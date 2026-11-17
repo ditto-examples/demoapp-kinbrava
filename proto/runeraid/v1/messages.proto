@@ -1,0 +1,126 @@
+// Rune Raid stream messages. One Envelope per Data Streams send, no extra framing.
+// Rules: never reuse or renumber a field; every enum starts at *_UNSPECIFIED = 0;
+// bump protocol_version (in Hello / ArenaHello) only for breaking changes.
+
+syntax = "proto3";
+package runeraid.v1;
+
+option java_package = "com.ditto.runeraid.proto";
+option java_multiple_files = true;
+option swift_prefix = "RR";
+
+// ---------- Enums ----------
+
+enum HeroClass { HERO_CLASS_UNSPECIFIED = 0; HERO_CLASS_WARRIOR = 1; HERO_CLASS_MAGE = 2; HERO_CLASS_CLERIC = 3; HERO_CLASS_ROGUE = 4; }
+enum Element { ELEMENT_UNSPECIFIED = 0; ELEMENT_PHYSICAL = 1; ELEMENT_FIRE = 2; ELEMENT_ICE = 3; ELEMENT_HOLY = 4; ELEMENT_POISON = 5; }
+enum Phase { PHASE_UNSPECIFIED = 0; PHASE_LOBBY = 1; PHASE_ROOM = 2; PHASE_DOORS = 3; PHASE_BOSS = 4; PHASE_RESULTS = 5; }
+enum Wing { WING_UNSPECIFIED = 0; WING_CRYPT = 1; WING_FUNGAL_CAVERN = 2; WING_FROZEN_LIBRARY = 3; WING_LAVA_FORGE = 4; }
+enum DoorType { DOOR_TYPE_UNSPECIFIED = 0; DOOR_TYPE_ELITE = 1; DOOR_TYPE_TREASURE = 2; DOOR_TYPE_MYSTERY = 3; }
+enum CastOutcome { CAST_OUTCOME_UNSPECIFIED = 0; CAST_OUTCOME_OK = 1; CAST_OUTCOME_NO_POWER = 2; CAST_OUTCOME_INVALID = 3; }
+enum CatchKind { CATCH_KIND_UNSPECIFIED = 0; CATCH_KIND_HEAL = 1; CATCH_KIND_DIVE_BEHIND = 2; }
+enum ArenaFormat { ARENA_FORMAT_UNSPECIFIED = 0; ARENA_FORMAT_1V1 = 1; ARENA_FORMAT_2V2 = 2; }
+
+// ---------- Envelope ----------
+
+message Envelope {
+  uint32 seq = 1;   // per sender, per topic; drop stale ones on rr_live
+  uint32 slot = 2;  // Raid: 0-3 assigned in Welcome. Arena: unused (0)
+
+  oneof body {
+    // Raid, phone -> host
+    Hello hello = 10;              // both topics, sent first
+    Cast cast = 11;                // rr_ctrl
+    Vote vote = 12;                // rr_ctrl
+    Ping ping = 13;                // rr_ctrl, every 1 s (Raid and Arena)
+    Aim aim = 14;                  // rr_live, 15 Hz while dragging
+    DoorHover door_hover = 15;     // rr_live, 10 Hz during the vote
+    CatchResult catch_result = 16; // rr_ctrl
+
+    // Raid, host -> phone
+    Welcome welcome = 20;          // rr_ctrl
+    CastResult cast_result = 21;   // rr_ctrl
+    Targeted targeted = 22;        // rr_ctrl, only to the targeted phone
+    PhaseChange phase = 23;        // rr_ctrl
+    Pong pong = 24;                // rr_ctrl (Raid and Arena)
+    State state = 25;              // rr_live, 10 Hz, tailored per phone
+    CatchPrompt catch_prompt = 26; // rr_ctrl, only to the catching phone
+
+    // Arena, phone <-> phone
+    ArenaHello arena_hello = 30;   // both topics, sent first by the connecting phone
+    ArenaState arena_state = 31;   // rr_live, 10 Hz to every peer
+    ArenaAim arena_aim = 32;       // rr_live, only to the phone being aimed at
+    ArenaCast arena_cast = 33;     // rr_ctrl, to the target
+    ArenaHit arena_hit = 34;       // rr_ctrl, target -> attacker
+    ArenaKo arena_ko = 35;         // rr_ctrl, to every peer
+
+    // Items (Arena: to/from the owner phone; Raid loot: to/from the host)
+    ItemClaim item_claim = 36;     // rr_ctrl
+    ItemAwarded item_awarded = 37; // rr_ctrl, to every phone
+
+    // Arena stuns
+    ArenaStun arena_stun = 38;                 // rr_ctrl, to the target
+    ArenaStunResult arena_stun_result = 39;    // rr_ctrl, target -> attacker
+  }
+}
+
+// ---------- Raid ----------
+
+message Hello { bytes player_id = 1; HeroClass hero_class = 2; uint32 protocol_version = 3; uint32 portrait_id = 4; }
+message Target { oneof kind { uint32 monster_index = 1; uint32 hero_slot = 2; } }
+message Cast { uint32 cast_id = 1; uint32 card_id = 2; Target target = 3; }  // card ids from Balance JSON; Interrupt = class stun card id
+message Vote { uint32 door_index = 1; }
+message Ping { uint32 client_time_ms = 1; }
+message Aim { uint32 card_id = 1; float x = 2; float y = 3; }  // card_id 0 = not aiming; x, y in 0..1
+message DoorHover { optional uint32 door_index = 1; }          // unset = not hovering
+
+message Welcome { uint32 slot = 1; uint32 player_count = 2; }
+message CastResult { uint32 cast_id = 1; CastOutcome outcome = 2; uint32 damage = 3; bool weakness = 4; bool combo = 5; bool kill = 6; }
+message Targeted { uint32 monster_index = 1; uint32 ms_until_hit = 2; uint32 damage = 3; }
+message PhaseChange { Phase phase = 1; uint32 room_index = 2; Wing wing = 3; repeated DoorType doors = 4; }
+message Pong { uint32 client_time_ms = 1; }
+message MonsterState { uint32 id = 1; uint32 hp_pct = 2; Element glow = 3; bool frozen = 4; bool poisoned = 5; bool marked = 6; }
+message State {
+  uint32 tick = 1;
+  repeated MonsterState monsters = 2;
+  repeated uint32 hero_hp_pct = 3;
+  uint32 your_power_tenths = 4;
+  repeated uint32 hand = 5;  // 4 card ids
+}
+
+message CatchPrompt { uint32 catch_id = 1; CatchKind kind = 2; uint32 from_slot = 3; uint32 window_ms = 4; }
+message CatchResult { uint32 catch_id = 1; bool success = 2; float accuracy = 3; }  // accuracy 0..1, 1 = perfect
+
+// ---------- Arena ----------
+
+message ArenaHello {
+  bytes player_id = 1;
+  HeroClass hero_class = 2;
+  uint32 team = 3;             // 1v1: each player its own team
+  string match_id = 4;
+  uint32 protocol_version = 5;
+  uint32 portrait_id = 6;
+  ArenaFormat format = 7;
+}
+message ArenaState {
+  uint32 hp = 1;
+  uint32 max_hp = 2;
+  uint32 power_tenths = 3;
+  Element glow = 4;            // current weakness
+  bool shielded = 5;
+  bool knocked_out = 6;
+  bool stunned = 7;
+  bool stun_immune = 8;
+  uint32 stun_charges = 9;
+}
+message ArenaAim { uint32 card_id = 1; float progress = 2; }  // only to the phone being aimed at; card_id 0 = stopped
+message ArenaCast { uint32 cast_id = 1; uint32 card_id = 2; float multiplier = 3; }  // attacker's buffs applied
+message ArenaHit { uint32 cast_id = 1; sint32 hp_change = 2; bool weakness = 3; bool blocked = 4; bool knocked_out = 5; }
+message ArenaKo { bytes knocked_out_by = 1; }
+
+message ArenaStun { uint32 stun_id = 1; HeroClass from_class = 2; uint32 duration_ms = 3; }
+message ArenaStunResult { uint32 stun_id = 1; bool landed = 2; bool blocked = 3; bool immune = 4; }
+
+// ---------- Items ----------
+
+message ItemClaim { uint32 item_id = 1; sint64 tap_time_ms = 2; }  // tap time corrected to the judge's clock
+message ItemAwarded { uint32 item_id = 1; bytes player_id = 2; uint32 item_type = 3; }

@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+# Build every variant of every app and report PASS/FAIL. Run on a Mac from anywhere in the repo:
+#   tools/build-all.sh
+# Logs: build/logs/<name>.log  ·  Summary: build/logs/summary.txt (both git-ignored)
+set -uo pipefail
+cd "$(dirname "$0")/.."
+LOG=build/logs
+DD=build/DerivedData
+mkdir -p "$LOG"
+: > "$LOG/summary.txt"
+fails=0
+
+run() {
+  local name=$1; shift
+  printf '==> %-28s' "$name"
+  if "$@" > "$LOG/$name.log" 2>&1; then
+    echo "PASS"; echo "PASS  $name" >> "$LOG/summary.txt"
+  else
+    echo "FAIL  (build/logs/$name.log)"; fails=$((fails + 1))
+    { echo "FAIL  $name"
+      grep -E "error:|error: |e: |FAILURE|What went wrong" "$LOG/$name.log" | grep -v "^warning" | sort -u | head -20 | sed 's/^/      /'
+    } >> "$LOG/summary.txt"
+  fi
+}
+
+# --- Kotlin: shared rules + Android ---
+run shared-jvmTest        ./gradlew :shared:jvmTest
+run android-debug         ./gradlew :android:app:assembleDebug
+run android-release       ./gradlew :android:app:assembleRelease
+
+# --- Apple: both apps × iOS simulator, iOS device, macOS ---
+# SKILL-FINDING SF-009: ARCHS=arm64 must be on the command line, not only in the project.
+# ARCHS=arm64 on the command line: Ditto 5.1+ ships no x86_64 slice, generic destinations
+# otherwise build x86_64 too, and the project's ARCHS setting does not reach SwiftPM package
+# targets such as RRNet (swift-sdk skill, references/versions.md).
+xb() {
+  local scheme=$1 dest=$2; shift 2
+  xcodebuild -project apple/RuneRaid.xcodeproj -scheme "$scheme" -configuration Debug \
+    -destination "$dest" -derivedDataPath "$DD" -allowProvisioningUpdates ARCHS=arm64 "$@" build
+}
+run host-ios-simulator    xb RuneRaidHost   'generic/platform=iOS Simulator'
+run host-ios-device       xb RuneRaidHost   'generic/platform=iOS'
+run host-macos            xb RuneRaidHost   'generic/platform=macOS'
+run player-ios-simulator  xb RuneRaidPlayer 'generic/platform=iOS Simulator'
+run player-ios-device     xb RuneRaidPlayer 'generic/platform=iOS'
+run player-macos          xb RuneRaidPlayer 'generic/platform=macOS'
+
+echo; cat "$LOG/summary.txt"
+echo; [ "$fails" -eq 0 ] && echo "ALL BUILDS PASSED" || echo "$fails BUILD(S) FAILED"
+exit "$fails"

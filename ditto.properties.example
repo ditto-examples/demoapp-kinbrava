@@ -1,0 +1,12 @@
+# Copy to ditto.properties (git-ignored) at the repo root. Used by the Android app.
+# Environment variables with the same meaning also work: DITTO_DATABASE_ID, DITTO_CONNECT_URL,
+# DITTO_DEVELOPMENT_TOKEN, DITTO_OFFLINE_LICENSE. Never commit real values.
+
+dittoDatabaseId=
+
+# Option A: Ditto Server (the portal's "Connect via SDK" https URL + the database's development token)
+dittoConnectUrl=
+dittoDevelopmentToken=
+
+# Option B: peer-to-peer only. Leave dittoConnectUrl empty and set an offline license.
+dittoOfflineLicense=

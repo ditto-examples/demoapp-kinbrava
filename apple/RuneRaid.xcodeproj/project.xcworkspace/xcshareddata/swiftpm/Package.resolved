@@ -1,0 +1,15 @@
+{
+  "originHash" : "fecb7e55b9dc932285640520bfecce4b62987ea18671e5d8a8338e52a9fab373",
+  "pins" : [
+    {
+      "identity" : "dittoswiftpackage",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/getditto/DittoSwiftPackage",
+      "state" : {
+        "revision" : "18455b383cc6b09f20dbfd6faa4f137c83490fde",
+        "version" : "5.2.0"
+      }
+    }
+  ],
+  "version" : 3
+}

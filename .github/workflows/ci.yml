@@ -1,0 +1,45 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  kotlin:
+    name: Shared rules + Android
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: android-actions/setup-android@v3
+      - name: Install Android platform 37
+        run: sdkmanager "platforms;android-37.0"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Test shared rules
+        run: ./gradlew :shared:jvmTest
+      - name: Build Android (debug + minified release)
+        run: ./gradlew :android:app:assembleDebug :android:app:assembleRelease
+
+  apple:
+    name: Apple apps
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      # Ad-hoc signing ("-"), never CODE_SIGNING_ALLOWED=NO: DittoSwift ships unsigned
+      # and must be signed with the app (Ditto swift-sdk skill, references/setup.md).
+      - name: Build RuneRaidHost (iPad simulator)
+        run: xcodebuild -project apple/RuneRaid.xcodeproj -scheme RuneRaidHost -destination 'generic/platform=iOS Simulator' ARCHS=arm64 CODE_SIGN_IDENTITY=- build
+      - name: Build RuneRaidHost (macOS)
+        run: xcodebuild -project apple/RuneRaid.xcodeproj -scheme RuneRaidHost -destination 'generic/platform=macOS' ARCHS=arm64 CODE_SIGN_IDENTITY=- build
+      - name: Build RuneRaidPlayer (iPhone/iPad simulator)
+        run: xcodebuild -project apple/RuneRaid.xcodeproj -scheme RuneRaidPlayer -destination 'generic/platform=iOS Simulator' ARCHS=arm64 CODE_SIGN_IDENTITY=- build
+      - name: Build RuneRaidPlayer (macOS)
+        run: xcodebuild -project apple/RuneRaid.xcodeproj -scheme RuneRaidPlayer -destination 'generic/platform=macOS' ARCHS=arm64 CODE_SIGN_IDENTITY=- build

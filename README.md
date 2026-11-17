@@ -1,0 +1,42 @@
+# Rune Raid — Ditto Data Streams demo game
+
+A pixel-art, real-time co-op card battler that shows off **Ditto Data Streams**. Raid mode: 2–4 phones and an iPad/Mac host. Arena mode: 1v1 / 2v2 phones only, true peer to peer. Design docs are in [docs/](docs/README.md).
+
+Status: **Phase 0** (repo foundation). See [docs/07-prototype-plan.md](docs/07-prototype-plan.md).
+
+## Repo layout
+
+| Path | What |
+| --- | --- |
+| `docs/` | Design, research, prototype plan, agent-skill findings |
+| `proto/` | `messages.proto` — the one schema for every stream message |
+| `shared/` | Kotlin Multiplatform rules engine (no Ditto, no UI); Android dependency + `RRShared` framework for Apple |
+| `android/app/` | Android player client (Jetpack Compose) |
+| `apple/` | `RuneRaid.xcodeproj`: `RuneRaidHost` (iPad + Mac), `RuneRaidPlayer` (iPhone + iPad + Mac); `Packages/RRNet` (Ditto setup) |
+| `gradle/libs.versions.toml` | Versions for every Kotlin module |
+
+## Versions
+
+| | Version |
+| --- | --- |
+| Ditto SDK | 5.2.0 (Kotlin `com.ditto:ditto-kotlin`, Swift `DittoSwiftPackage`) |
+| Kotlin / AGP / Gradle | 2.4.21 / 9.5.1 / 9.8.2 (wrapper) |
+| Android | minSdk 29, compileSdk/targetSdk 37/36 |
+| Apple | Xcode 16+, iOS/iPadOS 17, macOS 14 |
+| JDK | 17 or newer |
+
+## Setup
+
+1. **Ditto credentials** (never commit them):
+   - Android: copy `ditto.properties.example` → `ditto.properties`.
+   - Apple: copy `apple/Config/Secrets.xcconfig.example` → `apple/Config/Secrets.xcconfig` (also set `DEVELOPMENT_TEAM`).
+   - Use either Ditto Server (connect URL + **development token** from the portal) or an offline license (peer-to-peer only).
+2. **Android:** `./gradlew :android:app:installDebug` (or open the repo root in Android Studio). Needs Android SDK platform 37.
+3. **Apple:** `open apple/RuneRaid.xcodeproj`. Run `RuneRaidHost` on an iPad or "My Mac", and `RuneRaidPlayer` on an iPhone, iPad or "My Mac". The build runs Gradle to produce the `RRShared` framework, so a JDK must be on the path for Xcode (set `JAVA_HOME` if needed).
+4. **Tests:** `./gradlew :shared:jvmTest`.
+
+Each app opens a Phase 0 diagnostics screen: Ditto version, mode, sync state, Data Streams flag, **local peer key**, and remote peers seen through presence. Grant Bluetooth / local network when asked, and run on real devices (simulators and emulators have no Bluetooth).
+
+## Ditto agent skills
+
+All Ditto code is written using Ditto's agent skills (https://github.com/getditto/agent-skills), and errors in them are logged in [docs/skill-findings/](docs/skill-findings/FINDINGS.md). Rules for agents are in [AGENTS.md](AGENTS.md) (Claude Code reads it through `CLAUDE.md`). Skills for every agent live in `.agents/skills/`; `tools/link-skills.sh` exposes them to Claude Code.

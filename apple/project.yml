@@ -1,0 +1,111 @@
+# XcodeGen spec that RuneRaid.xcodeproj was generated from (XcodeGen 2.47.0).
+# RuneRaid.xcodeproj is checked in and is what you open and build. Edit it in Xcode as usual.
+# Since generation the project also has, set in Xcode: DEVELOPMENT_TEAM, the Xcode sandbox build settings
+# (ENABLE_APP_SANDBOX, network in/out, Bluetooth), and LD_RUNPATH_SEARCH_PATHS[sdk=macosx*] for both apps.
+# This file is kept as a record of the setup and to regenerate from scratch if needed:
+#   cd apple && xcodegen   (overwrites RuneRaid.xcodeproj — commit or stash Xcode edits first)
+name: RuneRaid
+
+options:
+  bundleIdPrefix: com.ditto.runeraid
+  createIntermediateGroups: true
+  deploymentTarget:
+    iOS: "17.0"
+    macOS: "14.0"
+
+configFiles:
+  Debug: Config/Shared.xcconfig
+  Release: Config/Shared.xcconfig
+
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "0.0.1"
+    CURRENT_PROJECT_VERSION: "1"
+    # Never disable signing: DittoSwift ships unsigned and is signed with the app
+    # (Ditto swift-sdk skill, references/setup.md). Simulator/CI builds can use ad-hoc "-".
+    CODE_SIGN_STYLE: Automatic
+    ENABLE_USER_SCRIPT_SANDBOXING: NO   # the Gradle build phase writes outside the sandbox
+    # SKILL-FINDING SF-009: also pass ARCHS=arm64 to xcodebuild; SwiftPM packages ignore this.
+    # Ditto 5.1+ ships arm64-only xcframework slices (swift-sdk skill, references/versions.md);
+    # generic Simulator/macOS builds otherwise add x86_64 and fail.
+    ARCHS: arm64
+
+packages:
+  # Latest stable DittoSwiftPackage tag at Phase 0 (2026-11-16). Keep equal to gradle/libs.versions.toml "ditto".
+  DittoSwiftPackage:
+    url: https://github.com/getditto/DittoSwiftPackage
+    exactVersion: 5.2.0
+  RRNet:
+    path: Packages/RRNet
+
+# Shared Kotlin rules engine (shared/), built by Gradle as the static RRShared framework.
+targetTemplates:
+  UsesSharedRules:
+    preBuildScripts:
+      - name: Build shared Kotlin rules (RRShared)
+        script: |
+          cd "$SRCROOT/.."
+          ./gradlew :shared:embedAndSignAppleFrameworkForXcode
+        basedOnDependencyAnalysis: false
+    settings:
+      base:
+        FRAMEWORK_SEARCH_PATHS: "$(inherited) $(SRCROOT)/../shared/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)"
+        OTHER_LDFLAGS: "$(inherited) -framework RRShared"
+
+targets:
+  # iPad + Mac host app: "Host a table" and "Leaderboard" modes (Phase 0: diagnostics only).
+  RuneRaidHost:
+    type: application
+    platform: auto
+    supportedDestinations: [iOS, macOS]
+    templates: [UsesSharedRules]
+    scheme: {}          # shared scheme, so xcodebuild -scheme works on a fresh clone and in CI
+    sources: [RuneRaidHost]
+    dependencies:
+      - package: RRNet
+    info:
+      path: RuneRaidHost/Info.plist
+      properties: &dittoInfo
+        CFBundleDisplayName: Rune Raid Host
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        # Permission text and Bonjour service from the Ditto native-app-config skill (references/apple.md).
+        NSBluetoothAlwaysUsageDescription: Rune Raid uses Bluetooth to play with nearby players without the internet.
+        NSLocalNetworkUsageDescription: Rune Raid uses your local network to play with nearby players.
+        NSBonjourServices: [_http-alt._tcp.]
+        # Ditto settings come from Config/Secrets.xcconfig (git-ignored).
+        DittoDatabaseID: $(DITTO_DATABASE_ID)
+        DittoConnectURL: $(DITTO_CONNECT_URL)
+        DittoDevelopmentToken: $(DITTO_DEVELOPMENT_TOKEN)
+        DittoOfflineLicense: $(DITTO_OFFLINE_LICENSE)
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.ditto.runeraid.host
+        TARGETED_DEVICE_FAMILY: "2"          # iPad only on iOS
+        SUPPORTS_MACCATALYST: NO
+        # Sandboxed macOS needs network client/server and Bluetooth (native-app-config skill).
+        "CODE_SIGN_ENTITLEMENTS[sdk=macosx*]": RuneRaidHost/RuneRaidHost-macOS.entitlements
+
+  # iPhone player client.
+  RuneRaidPlayer:
+    type: application
+    platform: auto
+    supportedDestinations: [iOS, macOS]
+    templates: [UsesSharedRules]
+    scheme: {}
+    sources: [RuneRaidPlayer]
+    dependencies:
+      - package: RRNet
+    info:
+      path: RuneRaidPlayer/Info.plist
+      properties:
+        <<: *dittoInfo
+        CFBundleDisplayName: Rune Raid
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.ditto.runeraid.player
+        TARGETED_DEVICE_FAMILY: "1,2"        # iPhone + iPad (plus native macOS)
+        SUPPORTS_MACCATALYST: NO
+        "CODE_SIGN_ENTITLEMENTS[sdk=macosx*]": RuneRaidPlayer/RuneRaidPlayer-macOS.entitlements

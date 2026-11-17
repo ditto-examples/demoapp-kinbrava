@@ -1,0 +1,113 @@
+# ============================================================
+# Secrets and local config — never commit
+# (copy the *.example files and fill them in locally)
+# ============================================================
+ditto.properties
+local.properties
+apple/Config/Secrets.xcconfig
+*.env
+.env
+.env.*
+!.env.example
+# Signing keys, certificates and provisioning profiles
+*.jks
+*.keystore
+keystore.properties
+signing.properties
+*.p8
+*.p12
+*.cer
+*.mobileprovision
+*.provisionprofile
+AuthKey_*.p8
+
+# ============================================================
+# Gradle / Kotlin / Kotlin Multiplatform
+# ============================================================
+.gradle/
+build/
+.kotlin/
+gradle-app.setting
+*.hprof
+hs_err_pid*.log
+replay_pid*.log
+# Keep the Gradle wrapper (it is required to build)
+!gradle/wrapper/gradle-wrapper.jar
+# Kotlin/Native framework output for Xcode (lives under shared/build, listed for clarity)
+shared/build/xcode-frameworks/
+
+# ============================================================
+# Android
+# ============================================================
+*.apk
+*.aab
+*.ap_
+*.dex
+output-metadata.json
+captures/
+.cxx/
+.externalNativeBuild/
+.navigation/
+lint/intermediates/
+lint/generated/
+lint/outputs/
+lint/tmp/
+# Android Studio / IntelliJ
+.idea/
+*.iml
+*.ipr
+*.iws
+out/
+
+# ============================================================
+# Xcode / SwiftPM
+# apple/RuneRaid.xcodeproj is checked in (incl. xcshareddata schemes);
+# only per-user state is ignored.
+# ============================================================
+*.xcodeproj/xcuserdata/
+*.xcworkspace/xcuserdata/
+xcuserdata/
+*.xcuserstate
+*.xcscmblueprint
+*.xccheckout
+*.moved-aside
+DerivedData/
+*.ipa
+*.dSYM
+*.dSYM.zip
+*.xcarchive
+*.xcresult
+# SwiftPM
+.swiftpm/
+.build/
+apple/Packages/*/Package.resolved
+# Fastlane (if added later)
+fastlane/report.xml
+fastlane/Preview.html
+fastlane/screenshots/
+fastlane/test_output/
+
+# ============================================================
+# Tools, logs, caches
+# ============================================================
+*.log
+__pycache__/
+*.pyc
+node_modules/
+# Local Ditto data written by tests or tools
+ditto-data/
+# Latency CSVs from device runs (summaries go in docs/latency.md)
+tools/latency/raw/
+
+# ============================================================
+# Editors, OS, agents (personal settings)
+# ============================================================
+.vscode/
+.fleet/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+.claude/settings.local.json
+CLAUDE.local.md

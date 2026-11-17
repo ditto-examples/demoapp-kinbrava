@@ -1,0 +1,10 @@
+// Shared build settings for every Rune Raid Apple target. This file is committed:
+// do NOT put real values here. Ditto settings and your signing team go in
+// Secrets.xcconfig (git-ignored) — copy Secrets.xcconfig.example to create it.
+
+DITTO_DATABASE_ID =
+DITTO_CONNECT_URL =
+DITTO_DEVELOPMENT_TOKEN =
+DITTO_OFFLINE_LICENSE =
+
+#include? "Secrets.xcconfig"
