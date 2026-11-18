@@ -173,25 +173,6 @@ final class MeshGraphViewModel {
     // SKILL-FINDING SF-013: swift-sdk skill has nothing on system:data_sync_info
     private func refreshSyncStatus() async {
         guard let ditto else { return }
-        var lookup: [String: MeshSyncStatus] = [:]
-        do {
-            let result = try await ditto.store.execute(query: "SELECT * FROM system:data_sync_info")
-            for item in result.items {
-                let value = item.value
-                guard let key = (value["_id"] ?? nil) as? String else { continue }
-                let raw = value["documents"] ?? nil
-                let docs: [String: Any?] = (raw as? [String: Any?]) ?? ((raw as? [String: Any])?.mapValues { Optional($0) } ?? [:])
-                // NSNumber, not `as? Int` (CBOR integer widths; swift-sdk skill anti-patterns).
-                lookup[key] = MeshSyncStatus(
-                    syncedUpToLocalCommitID: ((docs["synced_up_to_local_commit_id"] ?? nil) as? NSNumber)?.intValue,
-                    lastUpdateReceivedTime: ((docs["last_update_received_time"] ?? nil) as? NSNumber)?.doubleValue,
-                    sessionStatus: (docs["sync_session_status"] ?? nil) as? String
-                )
-                item.dematerialize()
-            }
-        } catch {
-            print("[RuneRaid] mesh graph: system:data_sync_info unavailable: \(error)")
-        }
-        syncByPeer = lookup
+        syncByPeer = await MeshSyncStatus.fetchAll(ditto: ditto)
     }
 }

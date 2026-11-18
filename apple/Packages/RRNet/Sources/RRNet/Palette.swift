@@ -9,6 +9,8 @@ enum Palette {
     static let muted = Color(red: 0.73, green: 0.68, blue: 0.82)
     static let warn = Color(red: 1.0, green: 0.48, blue: 0.27)
     static let ok = Color(red: 0.45, green: 0.85, blue: 0.55)
+    /// RaidScene.backgroundColor, so the host's detail view has no visible letterbox bars.
+    static let scene = Color(red: 0.07, green: 0.12, blue: 0.13)
     /// One color per Raid slot.
     static let slots: [Color] = [
         Color(red: 1.0, green: 0.42, blue: 0.36),

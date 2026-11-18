@@ -22,7 +22,7 @@ Android `ui/mainstudio/presence`). It always shows the **full mesh** — don't a
 | Drawing | `MeshGraph/MeshGraphScene.swift`, `MeshGraphNodes.swift` (SpriteKit) | `presence/PresenceGraphView.kt`, `PresenceGraphRenderer.kt`, `ConnectionStyles.kt` |
 | State | `MeshGraph/MeshGraphViewModel.swift` | `presence/PresenceScreen.kt` |
 | Chrome | `MeshGraph/MeshGraphView.swift` | `presence/PresenceUi.kt`, `PeerDetailCard.kt` |
-| Entry | `MeshGraphButton` in `PlayerView.header` and `HostLobbyView` | `PresenceButton` in `NetworkSheet.kt`, wired in `MainActivity.kt` |
+| Entry | `MeshGraphButton` in `PlayerView.header` and the host's main view (`HostMainView`) | `PresenceButton` in `NetworkSheet.kt`, wired in `MainActivity.kt` |
 | Metadata | `DittoBootstrap.setPlayer/setPlace/setHost`, `Characters.swift` (`PlayerMetadata`, `PresencePlace`, `DeviceCode`) | `DittoService.setPlayer/setPlace/deviceCode`, `Characters.kt` (`PlayerMetadata`, `Place`) |
 
 ## The metadata contract (cross-platform — change both sides)

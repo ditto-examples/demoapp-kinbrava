@@ -35,7 +35,6 @@ Things the code does differently from the design docs, or leftovers found while 
 ## UI / code leftovers
 
 - Unused `ClassPortraitPicker` (`ArenaView.swift`, `MainActivity.kt`) and `DiagnosticsView.swift`.
-- Host title still says "PHASE 4" (`HostLobbyView`).
 - `RaidCatalog.shared` is duplicated in both Apple app files.
 - Android doesn't remember the RAID/ARENA choice between launches (Apple does, `@AppStorage("playMode")`).
 - Strings that repeat balance numbers by hand: the Heal card's "15–45%", the heal-catch overlay label and its 0.6 sweet spot.

@@ -328,7 +328,7 @@ public final class TableClient {
         let since = hostLostSince ?? Date()
         hostLostSince = since
         if Date().timeIntervalSince(since) >= Self.revertAfter, bootstrap.status.transportSet != TransportSet.saved {
-            print("[RuneRaid] host unreachable for \(Int(Self.revertAfter)) s after a table switch; transports back to this phone's own setting")
+            AppLog.log("host unreachable for \(Int(Self.revertAfter)) s after a table switch; transports back to this phone's own setting")
             transportsSetByHost = false
             hostLostSince = nil
             await bootstrap.setTransports(TransportSet.saved) // back to the player's own choice

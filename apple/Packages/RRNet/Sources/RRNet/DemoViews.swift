@@ -1,47 +1,5 @@
 import SwiftUI
 
-/// Four big buttons: All / Wi-Fi / P2P Wi-Fi / Bluetooth, plus what the selected one means.
-struct TransportPicker: View {
-    let title: String
-    let current: TransportMode
-    let onSelect: (TransportMode) -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(title).font(.px(.caption)).foregroundStyle(Palette.muted)
-            HStack(spacing: 6) {
-                ForEach(TransportMode.allCases) { mode in
-                    Button { onSelect(mode) } label: {
-                        VStack(spacing: 2) {
-                            Image(systemName: mode.symbol).font(.px(.title3))
-                            Text(mode.label).font(.px(.caption, .bold)).lineLimit(1).minimumScaleFactor(0.7)
-                        }
-                        .frame(maxWidth: .infinity, minHeight: 48)
-                        .foregroundStyle(mode == current ? Palette.background : Palette.text)
-                        .background(mode == current ? Palette.gold : Palette.panel, in: RoundedRectangle(cornerRadius: 8))
-                        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Palette.gold.opacity(0.5)))
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("\(mode.label) transport")
-                    .accessibilityAddTraits(mode == current ? .isSelected : [])
-                }
-            }
-            Text(current.detail).font(.px(.caption2)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
-        }
-    }
-}
-
-extension TransportMode {
-    var symbol: String {
-        switch self {
-        case .all: return "antenna.radiowaves.left.and.right"
-        case .wifi: return "wifi"
-        case .p2pWifi: return "point.3.connected.trianglepath.dotted"
-        case .bluetooth: return "dot.radiowaves.right"
-        }
-    }
-}
-
 /// Human names for Ditto presence connection types.
 enum LinkNames {
     static func describe(_ transports: [String]) -> String {

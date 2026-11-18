@@ -19,6 +19,8 @@ public final class DittoStatus {
     /// Radios Ditto started with on this device (the sheet greys out the rest).
     public var transportsAvailable: TransportSet = .all
     public var error: String?
+    /// Where Ditto keeps its store and its log files (`absolutePersistenceDirectory`).
+    public var persistencePath = ""
 
     public init() {}
 }
@@ -60,13 +62,15 @@ public final class DittoBootstrap: @unchecked Sendable {
         do {
             try await open(settings: settings)
         } catch {
-            print("[RuneRaid] Ditto failed to start: \(error)")
+            AppLog.log("Ditto failed to start: \(error)", level: .error)
             let message = error.localizedDescription
             await MainActor.run { status.error = message }
         }
     }
 
     private func open(settings: DittoSettings) async throws {
+        // Ditto logs at the saved level, copied into the host inspector's Ditto Logs tab.
+        await MainActor.run { DittoLog.startCapture() }
         guard !settings.databaseID.isEmpty else { throw DittoBootstrapError.missingDatabaseID }
         if let url = settings.connectURL, (url.host ?? "").isEmpty {
             throw DittoBootstrapError.invalidConnectURL(url.absoluteString)
@@ -98,7 +102,7 @@ public final class DittoBootstrap: @unchecked Sendable {
             ditto.auth?.expirationHandler = { ditto, _ in
                 await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
                     ditto.auth?.login(token: token, provider: .development) { _, error in
-                        if let error { print("[RuneRaid] Ditto login failed: \(error)") }
+                        if let error { AppLog.log("Ditto login failed: \(error)", level: .error) }
                         continuation.resume()
                     }
                 }
@@ -118,7 +122,7 @@ public final class DittoBootstrap: @unchecked Sendable {
                 config.listen.tcp.interfaceIP = "0.0.0.0"
                 config.listen.tcp.port = port
             }
-            print("[RuneRaid] TCP listener on port \(port) (test switch)")
+            AppLog.log("TCP listener on port \(port) (test switch)")
         }
         let available = transportDefaults?.available ?? .all
         await MainActor.run { status.transportsAvailable = available }
@@ -138,10 +142,12 @@ public final class DittoBootstrap: @unchecked Sendable {
         // Touch the preview SPI so a missing import fails the build now, not in Phase 3.
         let streamsEndpoint = ditto.dataStreams
         let localPeerKey = ditto.presence.graph.localPeer.peerKey
-        print("[RuneRaid] Ditto \(Ditto.version) started; peerKey=\(localPeerKey); dataStreams=\(type(of: streamsEndpoint))")
+        AppLog.log("Ditto \(Ditto.version) started; peerKey=\(localPeerKey); dataStreams=\(type(of: streamsEndpoint))")
 
         let syncActive = ditto.sync.isActive
+        let persistencePath = ditto.absolutePersistenceDirectory.path
         await MainActor.run {
+            status.persistencePath = persistencePath
             status.mode = useServer ? "Ditto Server + development token" : "Small peers only (offline license)"
             status.started = true
             status.syncActive = syncActive
@@ -203,9 +209,9 @@ public final class DittoBootstrap: @unchecked Sendable {
         }
         do {
             try ditto.presence.setPeerMetadata(metadata)
-            print("[RuneRaid] presence metadata: \(metadata.compactMapValues { $0 })")
+            AppLog.log("presence metadata: \(metadata.compactMapValues { $0 })")
         } catch {
-            print("[RuneRaid] presence metadata rejected: \(error)")
+            AppLog.log("presence metadata rejected: \(error)", level: .warning)
         }
     }
 
@@ -218,7 +224,7 @@ public final class DittoBootstrap: @unchecked Sendable {
     public func setTransports(_ set: TransportSet) async {
         guard let ditto, let defaults = transportDefaults else { return }
         defaults.apply(set, to: ditto)
-        print("[RuneRaid] transports: \(set.label)")
+        AppLog.log("transports: \(set.label)")
         await MainActor.run {
             status.transportSet = set
             status.transportMode = set.mode ?? .all

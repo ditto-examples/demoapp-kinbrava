@@ -385,7 +385,7 @@ public final class ArenaClient {
             write(["_id": ["eventId": Self.eventID, "matchId": matchID], "status": "done",
                    "results": [playerID: ["placed": outcome == .win ? 1 : 2, "kos": opponent.knockedOut ? 1 : 0,
                                           "damage": hero.damageDealt, "weaknessHits": hero.weaknessHits]]])
-            print("[RuneRaid] arena \(matchID) finished: \(outcome.rawValue), dealt \(hero.damageDealt), weakness hits \(hero.weaknessHits)")
+            AppLog.log("arena \(matchID) finished: \(outcome.rawValue), dealt \(hero.damageDealt), weakness hits \(hero.weaknessHits)")
         }
     }
 

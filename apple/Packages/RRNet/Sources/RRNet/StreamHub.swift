@@ -395,7 +395,7 @@ public final class StreamHub: @unchecked Sendable {
                 return "stats \(names[peer] ?? String(peer.prefix(8))): rtt last \(samples.last.map(String.init) ?? "—") ms, median \(median) ms (n=\(samples.count)), recv ctrl \(ctrl)/s live \(live)/s, via \(route.isEmpty ? "routed" : route)"
             }
         }
-        lines.forEach { print("[RuneRaid] hub(\(role.rawValue)): \($0)") }
+        lines.forEach { AppLog.log("hub(\(role.rawValue)): \($0)") }
     }
 
     private func updatePresence(_ graph: DittoPresenceGraph) {
@@ -457,7 +457,7 @@ public final class StreamHub: @unchecked Sendable {
     }
 
     private func note(_ text: String) {
-        print("[RuneRaid] hub(\(role.rawValue)): \(text)")
+        AppLog.log("hub(\(role.rawValue)): \(text)")
         let stamp = Self.clockFormatter.string(from: Date())
         lock.withLock {
             events.append("\(stamp) \(text)")

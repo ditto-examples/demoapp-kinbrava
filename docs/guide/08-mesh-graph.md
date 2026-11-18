@@ -6,8 +6,8 @@ The mesh graph shows every Ditto peer in range, who is connected to whom, and ov
 
 | App | Entry | Presentation |
 | --- | --- | --- |
-| Player (iPhone, Mac) | Pixel graph icon (`MeshGraphButton`, icon `presence`) next to the cog in `PlayerView.header` | `fullScreenCover` on iOS, a large `sheet` on macOS |
-| Host (iPad, Mac) | Graph icon top-right of the side panel, or the MESH GRAPH button (`HostLobbyView`) | same |
+| Player (iPhone, Mac) | Pixel graph icon (`MeshGraphButton`, icon `presence`) next to the cog in `PlayerView.header` | `meshGraphCover`: `fullScreenCover` on iOS; on macOS an overlay filling the window below the title bar and toolbar (`MeshGraphOverlay` takes keyboard focus so Escape works) |
+| Host (iPad, Mac) | Graph icon top right of the main view (`HostMainView` in `HostLobbyView.swift`) | same |
 | Player (Android) | `PresenceButton` next to the cog (`NetworkSheet.kt`), screen `PresenceScreen` | full screen, back button or CLOSE |
 
 Every version closes with a CLOSE pixel button. Test switch: `RR_MESH=1` (Apple) opens it at launch.

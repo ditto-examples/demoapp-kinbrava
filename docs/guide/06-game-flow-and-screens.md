@@ -20,20 +20,35 @@ There is no Android host. Hosts are the Apple `RuneRaidHost` app on iPad or Mac.
 
 Entry: `RuneRaidHostApp` builds `TableHost(rules: SharedRaidRules())` and shows `HostLobbyView` (`RRNet/HostLobbyView.swift`). At launch it prints `RuneRaidRules.banner()`, starts Ditto, sets host presence metadata (`setHost(table:)`), then `table.start(ditto:)`.
 
-There is one host screen. It never changes; the scene inside it does.
+There is one host screen, a SwiftUI `NavigationSplitView` (`HostLobbyView`) with an inspector. **Naming used in code and docs:**
+
+- **Main view**: the left column (`HostMainView`). It holds the table controls and the player list. The sidebar button in the toolbar hides and shows it. It starts open (`columnVisibility = .all`, `.balanced` style).
+- **Detail view**: the right column (`HostDetailView`), with the raid scene: a SpriteKit scene at 480×360 with the wing background, up to 3 monsters, a party lineup of 4 seats, loot, aim reticles, damage numbers and banners (`RaidScene` in `RRNet/RaidScene.swift`, `MonsterNode`, `SlotNode`). Seats and scene text use hero names, not P1–P4. The scene sits in a box 98% of the column's width and height. It keeps its 4:3 shape (aspect-fit), and the space around it is the scene's own background color (`Palette.scene`), so no bars show.
+- **Inspector**: a drawer on the far right (SwiftUI `.inspector`). It is off by default. The toolbar button on the detail view (`sidebar.right`) opens and closes it.
+
+**Main view**
 
 | Part | What it shows | Code |
 | --- | --- | --- |
-| Raid scene (4:3, left or top) | SpriteKit scene at 480×360: wing background, up to 3 monsters, party lineup of 4 seats, loot, aim reticles, damage numbers and banners | `RaidScene` (`RRNet/RaidScene.swift`), `MonsterNode`, `SlotNode` |
-| Title | "RUNE RAID HOST · PHASE 4" and the mesh-graph icon | `HostLobbyView.sidePanel`, `MeshGraphButton` |
-| Join code | 4 big letters from `ACDEFHJKMNPRTUVWXY` (`TableHost.makeJoinCode`), and `table dev:<tableNo>` with "published" / "not published yet" | `TableHost.joinCode`, `tablePublished` |
+| Title | "RUNE RAID HOST". The mesh graph icon sits top right of the main view (the only way to open the graph) | `HostMainView`, `MeshGraphButton` |
+| Join code | 4 big letters from `ACDEFHJKMNPRTUVWXY` (`TableHost.makeJoinCode`), and `table dev:<tableNo>` with "published" / "not published yet". **NEW CODE** (after a confirmation) picks a different code: the `tables` document keeps its `_id` and gets the new `joinCode`, and the host presence metadata (mesh graph "HOST · code") follows. Seated players stay connected (they already know the host's peer key); the old code no longer finds the table | `TableHost.joinCode`, `newJoinCode(bootstrap:)`, `tablePublished` |
 | Start room | Button. Enabled when someone is seated and no room has started (`TableHost.canStart`). After that it reads "Room N in progress" and does nothing | `TableHost.startRoom()` |
-| Transports picker | "TRANSPORTS · WHOLE TABLE": All / Wi-Fi / P2P Wi-Fi / Bluetooth. Picking one stops the tour and switches the whole table | `TransportPicker` (`RRNet/DemoViews.swift`), `TableHost.setTableTransports` |
-| Tour toggle | "Tour (each mode for 20 s)": cycles the table through every mode. `RR_TOUR=1` turns it on at launch | `TableHost.setTour`, `TableHost.secondsPerMode` |
-| MESH GRAPH button | Opens the mesh graph full screen | `MeshGraphView` |
-| Players | One card per stream peer: "P1 · <hero name>", big RTT, link badges, 60-second RTT graph, median, messages per second | `PeerCard`, `RttSparkline` (`DemoViews.swift`) |
-| RTT log path, event log | Where the RTT CSV is written; the last 6 hub events | `EventLog` (`RRNet/Palette.swift`), `hub.state.events` |
-| Footer | Ditto version, mode, local peer key | `DittoStatus` |
+| Network | "NETWORK" card: Wi-Fi / P2P Wi-Fi / Bluetooth chips (lit = on, struck through = off), the whole-table mode if one was set, "Tour running" while touring. The cog (or a tap on the card) opens the network sheet | `NetworkSummary` |
+| Players | One card per stream peer, titled with the hero name only (no P1–P4). Big RTT, link badges, 60-second RTT graph, median, messages per second. The number color is the seat color | `PeerCard`, `RttSparkline` (`DemoViews.swift`) |
+| Event log | The last 6 hub events | `EventLog` (`RRNet/Palette.swift`), `hub.state.events` |
+
+**Network sheet** (`HostNetworkSheet`). It is the same sheet as the players' (`TransportSheet` in `NetworkSheet.swift`) and nothing else: Wi-Fi / P2P Wi-Fi / Bluetooth pixel toggles (any mix, at least one on) and CLOSE. On the host the toggles set **this host's** radios. CLOSE saves them (`TransportSet.save`) and applies them, but only if they changed since the sheet opened. There is no whole-table picker in the UI any more. `TableHost.setTableTransports` and the tour (`RR_TOUR=1`) still exist for test runs, and a change in the sheet stops the tour.
+
+**Inspector** (`HostInspectorView`, `RRNet/Diagnostics/`), a segmented control with four tabs:
+
+| Tab | What it shows | Code |
+| --- | --- | --- |
+| App Info | App name, version, build, bundle ID, platform, device, table. Ditto: SDK version, mode, sync active, Data Streams, transports, peer key, remote peers. **Ditto log level** button (Error / Warning / Info / Debug / Verbose; saved and applied before Ditto opens at the next launch). Files: the Ditto store + log directory (`absolutePersistenceDirectory`), the RTT CSV. **GENERATE SUPPORT BUNDLE** | `AppInfoPane`, `DittoLog.setLevel` |
+| Peers | Edge Studio's "Peers" cards (`ConnectedPeersView`), one per peer connected to this device right now (at least one live transport link in presence), plus a LOCAL PEER card. Peers reached only through others, and old `system:data_sync_info` rows of peers that left, get no card. Card colors are Edge Studio's per-transport gradients (dominant link: WebSocket > LAN > P2P Wi-Fi > Multicast > Bluetooth), drawn inside the pixel `hero_card_frame`, with Pixelify text. Pixel art: hero portrait (players in a lobby or game), else the raid icon (host), class icon, or presence icon; each active connection shows its pixel radio icon. Rows: name, device/class, OS, session status, peer key (double-click copies on the Mac), Ditto SDK, peer/identity metadata (collapsible), active connections, synced commit, last update. Sync rows refresh every 2 s while the tab is open. No distance: Swift 5.2.0's `DittoConnection` doesn't expose one | `PeersPane`, `PeerListModel` (`Diagnostics/PeersPane.swift`), `MeshSyncStatus.fetchAll` |
+| Ditto Logs | Terminal view of Ditto's own log lines at the chosen level, captured with `DittoLogger.setCustomLogCallback`. Filter, follow / pause, copy all, clear. Keeps the last 3000 lines | `LogTerminal`, `DittoLog.buffer` (`LogStore.swift`) |
+| App Logs | The same terminal for the app's own log (every `AppLog.log(...)`; these are the `[RuneRaid] …` console lines) | `LogTerminal`, `AppLog.buffer` |
+
+**Support bundle** (`SupportBundle.make`, Ditto 5.2+). It runs `EXECUTE FUNCTION system_request_support_bundle()`, then fetches the returned `file` attachment (a tar with Ditto's logs, metadata and config snapshot). It puts the tar next to `app-log.txt` and `app-info.txt`, zips the folder with the system archiver (`NSFileCoordinator .forUploading`), and opens a save dialog (`.fileExporter`) so the person picks where `RuneRaid-Support-<date>.zip` goes. Ditto allows 3 bundles per 10 minutes by default. A bundle can contain peer keys and file paths. On the Mac this needs the `com.apple.security.files.user-selected.read-write` entitlement. See SF-015.
 
 ### Raid scene states
 

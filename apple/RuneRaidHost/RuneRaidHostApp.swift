@@ -11,7 +11,7 @@ struct RuneRaidHostApp: App {
         WindowGroup {
             HostLobbyView(table: table, bootstrap: dittoBootstrap)
                 .task {
-                    print("[RuneRaid] \(RuneRaidRules.shared.banner())")
+                    AppLog.log("\(RuneRaidRules.shared.banner())")
                     DebugSnapshots.startIfRequested()
                     dittoBootstrap.setHost(table: table.joinCode) // presence metadata: the mesh graph's HOST node
                     await dittoBootstrap.start()

@@ -31,11 +31,37 @@ struct NetworkSheet: View {
     let peerRole: String
     let onClose: () -> Void
 
+    var body: some View {
+        TransportSheet(status: status,
+                       intro: "Choose which radios this device uses to find other players. Turn some off to see how each one performs.",
+                       notice: client.transportsSetByHost
+                           ? "The host switched the whole table to \(status.transportSet.label). Your choice applies when you close this."
+                           : nil) { choice in
+            client.setLocalTransports(choice) // saves and updates the Ditto transport config
+            onClose()
+        } extra: {
+            if let peer {
+                PeerCard(peer: peer, title: "\(peerRole) · \(peer.deviceName)")
+            }
+        }
+    }
+}
+
+/// The network sheet's body, shared by players (NetworkSheet) and the host (HostNetworkSheet):
+/// the three radio toggles, optional extra content, and CLOSE, which hands back the choice.
+struct TransportSheet<Extra: View>: View {
+    let status: DittoStatus
+    let intro: String
+    let notice: String?
+    let onClose: (TransportSet) -> Void
+    @ViewBuilder let extra: () -> Extra
+
     @State private var choice: TransportSet
     @State private var hint: String?
 
-    init(client: TableClient, status: DittoStatus, peer: HubPeer?, peerRole: String, onClose: @escaping () -> Void) {
-        self.client = client; self.status = status; self.peer = peer; self.peerRole = peerRole; self.onClose = onClose
+    init(status: DittoStatus, intro: String, notice: String?, onClose: @escaping (TransportSet) -> Void,
+         @ViewBuilder extra: @escaping () -> Extra) {
+        self.status = status; self.intro = intro; self.notice = notice; self.onClose = onClose; self.extra = extra
         _choice = State(initialValue: status.transportSet)
     }
 
@@ -47,11 +73,9 @@ struct NetworkSheet: View {
                     Spacer()
                     Text("Ditto \(status.sdkVersion)").font(.px(.caption2)).foregroundStyle(Palette.muted)
                 }
-                Text("Choose which radios this device uses to find other players. Turn some off to see how each one performs.")
-                    .font(.px(.footnote)).foregroundStyle(Palette.muted)
-                if client.transportsSetByHost {
-                    Text("The host switched the whole table to \(status.transportSet.label). Your choice applies when you close this.")
-                        .font(.px(.caption, .bold)).foregroundStyle(Palette.warn)
+                Text(intro).font(.px(.footnote)).foregroundStyle(Palette.muted)
+                if let notice {
+                    Text(notice).font(.px(.caption, .bold)).foregroundStyle(Palette.warn)
                 }
 
                 VStack(spacing: 10) {
@@ -66,15 +90,10 @@ struct NetworkSheet: View {
                     Text(hint).font(.px(.caption, .bold)).foregroundStyle(Palette.warn)
                 }
 
-                if let peer {
-                    PeerCard(peer: peer, title: "\(peerRole) · \(peer.deviceName)")
-                }
+                extra()
 
-                PixelButton("CLOSE", icon: "checkmark") {
-                    client.setLocalTransports(choice) // saves and updates the Ditto transport config
-                    onClose()
-                }
-                .padding(.top, 4)
+                PixelButton("CLOSE", icon: "checkmark") { onClose(choice) }
+                    .padding(.top, 4)
             }
             .padding(20)
         }

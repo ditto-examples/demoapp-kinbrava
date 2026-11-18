@@ -84,7 +84,7 @@ This repo is also a test of the Ditto agent skills.
    - `fromEnvironment` / `fromArg` if it needs a test switch.
 4. Update `TransportSet(mode)` / `TransportSet.of`, plus `.mode` and `label`.
 5. If it's a new radio, add it to `TransportDefaults` (Swift) and to `defaultBluetooth/Lan/WifiAware` + `setTransports` (Kotlin). Turn a radio on only if Ditto started with it.
-6. The host picker (`DemoViews.swift`) and the tour (`TableHost.setTour`) iterate `TransportMode.allCases`.
+6. The tour (`TableHost.setTour`, `RR_TOUR=1`) iterates `TransportMode.allCases`.
 7. Check `TableClient.checkHostReachable` (the 8 s safety net) still returns the phone to its saved set.
 
 ## Recipe: debug a peer that won't connect

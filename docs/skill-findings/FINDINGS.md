@@ -16,6 +16,7 @@
 | [SF-012](SF-012.md) | Kotlin skill (and docs) say peer metadata goes out only in the connection handshake; on 5.2.0 changes reach connected peers live | kotlin-sdk | Inconsistent | S3 | Verified (Swift, 2 peers) | Character creation | — |
 | [SF-013](SF-013.md) | swift-sdk skill has nothing on `system:data_sync_info` (kotlin-sdk does) | swift-sdk | Missing | S3 | Verified (Swift 5.2.0) | Mesh graph | — |
 | [SF-014](SF-014.md) | Kotlin `presence.observe()`: a second collector gets no first graph until the mesh changes (KDoc says immediately) | kotlin-sdk | Missing | S2 | Observed (Android emulator) | Mesh graph | — |
+| [SF-015](SF-015.md) | swift-sdk names support bundles but has no Swift recipe (token → `fetchAttachment` → tar); the docs' Swift sample uses an overload 5.2.0 lacks | swift-sdk, write-dql | Missing | S3 | Verified (iPad simulator) | Host split view | — |
 
 ## Verified correct
 
@@ -38,6 +39,7 @@ Skill claims we checked and found right. Worth recording so the report covers wh
 
 ## Phase summaries
 
+- **Host split view + inspector (2026-11-18):** 1 new finding. SF-015 (S3, Missing): swift-sdk gives no Swift steps for saving a 5.2 support bundle (the `file` attachment token → `fetchAttachment` → tar), and the public guide's Swift sample calls an overload 5.2.0 doesn't have. Verified correct in use: `DittoLogger.isEnabled` / `minimumLogLevel` / `setCustomLogCallback` with a `@Sendable` closure (observability.md), and `fetchAttachment` fetcher lifetime (attachments.md).
 - **Mesh graph (2026-11-17), presence viewer port:** 2 new findings. SF-013 (S3, Missing): swift-sdk has nothing on `system:data_sync_info` (the query works on Swift 5.2.0 with the Kotlin skill's shape). SF-014 (S2, Missing): on Android a second `presence.observe()` collector gets no first graph for 7–14 s+, against the SDK KDoc. Verified correct in use: Swift `presence.observe` + hop to main, `DittoPeerOS` switch with `@unknown default`, `setPeerMetadata` with a mixed map, live metadata changes (SF-012 still holds), Kotlin typed accessors on `data_sync_info`. Small open question: `last_update_received_time` units (Kotlin skill example in seconds, Edge Studio treats it as ms); both apps accept either.
 - **Build milestone 4 (2026-11-17), Full combat:** none found. The work is game rules (shared Kotlin), new stream messages and UI; the Ditto code paths (streams, `tables`) are unchanged from Phase 4, and the new messages ride the same reliable / unreliable topics. No skill was needed or contradicted.
 - **Phase 5 (2026-11-17), Arena spike:** none found. Two skill claims verified correct in use: (1) data-modeling / write-dql: under lenient mode a nested object is a MAP that merges per key, so two phones each upserting only their own `players.<id>` with `INSERT … ON ID CONFLICT DO UPDATE` both survive; (2) sync-subscriptions "a relay forwards only documents it holds": the iPad host had to subscribe to `arenaMatches` before the lobby document could cross it in the multi-hop test. Data Streams routed through a third peer with no app relay code, as the data-streams skill says.

@@ -245,6 +245,46 @@ struct MeshSyncStatus: Sendable, Equatable {
     let syncedUpToLocalCommitID: Int?
     let lastUpdateReceivedTime: TimeInterval?
     let sessionStatus: String?
+
+    /// Every row of `system:data_sync_info`, keyed by peer key (empty on error).
+    // SKILL-FINDING SF-013: swift-sdk skill has nothing on system:data_sync_info
+    @MainActor
+    static func fetchAll(ditto: Ditto) async -> [String: MeshSyncStatus] {
+        var lookup: [String: MeshSyncStatus] = [:]
+        do {
+            let result = try await ditto.store.execute(query: "SELECT * FROM system:data_sync_info")
+            for item in result.items {
+                let value = item.value
+                guard let key = (value["_id"] ?? nil) as? String else { continue }
+                let raw = value["documents"] ?? nil
+                let docs: [String: Any?] = (raw as? [String: Any?]) ?? ((raw as? [String: Any])?.mapValues { Optional($0) } ?? [:])
+                // NSNumber, not `as? Int` (CBOR integer widths; swift-sdk skill anti-patterns).
+                lookup[key] = MeshSyncStatus(
+                    syncedUpToLocalCommitID: ((docs["synced_up_to_local_commit_id"] ?? nil) as? NSNumber)?.intValue,
+                    lastUpdateReceivedTime: ((docs["last_update_received_time"] ?? nil) as? NSNumber)?.doubleValue,
+                    sessionStatus: (docs["sync_session_status"] ?? nil) as? String
+                )
+                item.dematerialize()
+            }
+        } catch {
+            AppLog.log("system:data_sync_info unavailable: \(error)", level: .warning)
+        }
+        return lookup
+    }
+
+    /// "Just now", "3 min ago", … or a date (Edge Studio `formattedLastUpdate`).
+    var lastUpdateText: String? {
+        guard var t = lastUpdateReceivedTime, t > 0 else { return nil }
+        if t > 100_000_000_000 { t /= 1000 } // milliseconds (Edge Studio) or seconds (docs example)
+        let elapsed = Date().timeIntervalSince(Date(timeIntervalSince1970: t))
+        switch elapsed {
+        case ..<0: return Date(timeIntervalSince1970: t).formatted(date: .abbreviated, time: .shortened)
+        case ..<60: return "Just now"
+        case ..<3600: return "\(Int(elapsed / 60)) min ago"
+        case ..<86400: return "\(Int(elapsed / 3600)) hr ago"
+        default: return Date(timeIntervalSince1970: t).formatted(date: .abbreviated, time: .shortened)
+        }
+    }
 }
 
 /// Edge Studio `PresencePeerDetail`.

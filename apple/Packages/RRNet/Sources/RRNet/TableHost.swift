@@ -50,7 +50,7 @@ public final class TableHost {
     public static let eventID = "dev"
 
     public let tableNo: Int
-    public let joinCode: String
+    public private(set) var joinCode: String
     public private(set) var players: [Int: TablePlayer] = [:]
     public private(set) var hub: StreamHub?
     public private(set) var error: String?
@@ -97,6 +97,7 @@ public final class TableHost {
 
     public func start(ditto: Ditto?) async {
         guard let ditto, hub == nil else { return }
+        self.ditto = ditto
         let hub = StreamHub(ditto: ditto, role: .host)
         self.hub = hub
         do {
@@ -135,7 +136,7 @@ public final class TableHost {
         guard !rules.started else { return }
         rules.startRoom(nowMs: nowMs)
         broadcastPhase()
-        print("[RuneRaid] room \(rules.snapshot(nowMs: nowMs).roomIndex + 1) started with \(players.count) player(s)")
+        AppLog.log("room \(rules.snapshot(nowMs: nowMs).roomIndex + 1) started with \(players.count) player(s)")
     }
 
     private func step(sendState: Bool) {
@@ -214,7 +215,7 @@ public final class TableHost {
                 for id in Set([fromID, toID]) { if let peer = peer(of: id) { hub.send(healed, to: peer, on: .ctrl) } }
                 if amount > 0 { addScene(.healed(slot: toSlot, amount: amount, quality: quality)) }
             case let .heroDown(id):
-                if let s = slot(of: id) { print("[RuneRaid] P\(s + 1) knocked down") }
+                if let s = slot(of: id) { AppLog.log("P\(s + 1) knocked down") }
             case let .heroUp(id, _):
                 if let s = slot(of: id) { addScene(.up(slot: s)) }
             case .lootDropped:
@@ -228,7 +229,7 @@ public final class TableHost {
                 if let s = slot(of: playerID) { addScene(.loot(slot: s, name: catalog.lootNames[itemWireID] ?? "Loot")) }
             case let .roomCleared(roomIndex, clean, points):
                 addScene(.cleared(clean: clean, points: points))
-                print("[RuneRaid] room \(roomIndex + 1) cleared\(clean ? " with no knockdowns (+\(points))" : "")")
+                AppLog.log("room \(roomIndex + 1) cleared\(clean ? " with no knockdowns (+\(points))" : "")")
             }
         }
     }
@@ -293,7 +294,7 @@ public final class TableHost {
         switch message.envelope.body {
         case .hello(let hello):
             guard hello.protocolVersion == StreamHub.protocolVersion else {
-                print("[RuneRaid] ignoring Hello with protocol \(hello.protocolVersion)")
+                AppLog.log("ignoring Hello with protocol \(hello.protocolVersion)")
                 return
             }
             let playerID = hello.playerID.map { String(format: "%02x", $0) }.joined()
@@ -360,7 +361,7 @@ public final class TableHost {
                 let name = catalog.card(cast.cardID)?.name ?? "?"
                 addScene(.cast(slot: player.slot, cardName: name, outcome: outcome, targetSlot: slot(of: outcome.targetPlayerID)))
                 let combos = outcome.combos.map(\.title).joined(separator: " ")
-                print("[RuneRaid] P\(player.slot + 1) \(name) → \(outcome.damage)\(outcome.weakness ? " weakness" : "")\(combos.isEmpty ? "" : " " + combos)\(outcome.kills > 0 ? " KILL×\(outcome.kills)" : "")\(slot(of: outcome.targetPlayerID).map { " on P\($0 + 1)" } ?? "")")
+                AppLog.log("P\(player.slot + 1) \(name) → \(outcome.damage)\(outcome.weakness ? " weakness" : "")\(combos.isEmpty ? "" : " " + combos)\(outcome.kills > 0 ? " KILL×\(outcome.kills)" : "")\(slot(of: outcome.targetPlayerID).map { " on P\($0 + 1)" } ?? "")")
             }
             handleRuleEvents()
         case .catchResult(let result):
@@ -421,7 +422,7 @@ public final class TableHost {
                     slotsByPlayer[player.playerID] = nil
                     lostSince[player.playerID] = nil
                     rules.removePlayer(id: player.playerID)
-                    print("[RuneRaid] \(player.deviceName) left the lobby")
+                    AppLog.log("\(player.deviceName) left the lobby")
                     continue
                 }
             }
@@ -475,6 +476,21 @@ public final class TableHost {
 
     // MARK: tables document
 
+    private var ditto: Ditto?
+
+    /// A fresh join code (never the current one). The `tables` document keeps its `_id` and gets
+    /// the new code, and the host's presence metadata follows. Seated players stay: they already
+    /// talk to this host by peer key. Players who look up the old code no longer find the table.
+    public func newJoinCode(bootstrap: DittoBootstrap) async {
+        var code = Self.makeJoinCode()
+        while code == joinCode { code = Self.makeJoinCode() }
+        let old = joinCode
+        joinCode = code
+        AppLog.log("join code changed \(old) → \(code)")
+        bootstrap.setHost(table: code) // mesh graph HOST · code
+        if let ditto { await publishTable(ditto: ditto) }
+    }
+
     private func publishTable(ditto: Ditto) async {
         let peerKey = ditto.presence.graph.localPeer.peerKey
         let doc: [String: Any?] = [
@@ -490,7 +506,7 @@ public final class TableHost {
                 arguments: ["doc": doc]
             )
             tablePublished = true
-            print("[RuneRaid] table \(Self.eventID):\(tableNo) published, code \(joinCode)")
+            AppLog.log("table \(Self.eventID):\(tableNo) published, code \(joinCode)")
         } catch {
             self.error = "Could not write the tables document: \(error.localizedDescription)"
         }

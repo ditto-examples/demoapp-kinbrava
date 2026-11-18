@@ -24,7 +24,7 @@ struct RuneRaidPlayerApp: App {
                         bootstrap.setPlayer(name: hero.name, classID: hero.classID, portraitID: hero.portraitID)
                     }
                     roster.announce() // before start: the first presence handshake already carries the name
-                    print("[RuneRaid] \(RuneRaidRules.shared.banner())")
+                    AppLog.log("\(RuneRaidRules.shared.banner())")
                     DebugSnapshots.startIfRequested()
                     await dittoBootstrap.start()
                     let catalog = RaidCatalog.shared(Balance.companion.default_)

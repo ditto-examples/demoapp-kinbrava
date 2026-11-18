@@ -509,16 +509,46 @@ struct MeshPeerCard: View {
         return nil
     }
 
-    private var lastUpdate: String? {
-        guard var t = detail.sync?.lastUpdateReceivedTime, t > 0 else { return nil }
-        if t > 100_000_000_000 { t /= 1000 } // milliseconds (Edge Studio) or seconds (docs example)
-        let elapsed = Date().timeIntervalSince(Date(timeIntervalSince1970: t))
-        switch elapsed {
-        case ..<0: return Date(timeIntervalSince1970: t).formatted(date: .abbreviated, time: .shortened)
-        case ..<60: return "Just now"
-        case ..<3600: return "\(Int(elapsed / 60)) min ago"
-        case ..<86400: return "\(Int(elapsed / 3600)) hr ago"
-        default: return Date(timeIntervalSince1970: t).formatted(date: .abbreviated, time: .shortened)
+    private var lastUpdate: String? { detail.sync?.lastUpdateText }
+}
+
+extension View {
+    /// Shows the mesh graph over the whole screen: a full-screen cover on iPhone/iPad, and on the
+    /// Mac an overlay that fills the window below its title bar and toolbar (a sheet there is a small fixed-size
+    /// panel). CLOSE or Escape (`.cancelAction`) dismisses it.
+    public func meshGraphCover(isPresented: Binding<Bool>, ditto: @escaping @autoclosure () -> Ditto?) -> some View {
+        #if os(iOS)
+        fullScreenCover(isPresented: isPresented) {
+            MeshGraphView(ditto: ditto()) { isPresented.wrappedValue = false }
         }
+        #else
+        overlay {
+            if isPresented.wrappedValue {
+                MeshGraphOverlay(ditto: ditto) { isPresented.wrappedValue = false }
+                    .transition(.opacity)
+            }
+        }
+        .animation(.easeInOut(duration: 0.2), value: isPresented.wrappedValue)
+        #endif
     }
 }
+
+#if os(macOS)
+/// The Mac's full-window mesh graph. It takes keyboard focus when it opens so Escape reaches it
+/// to MeshGraphView's own `onExitCommand` (in an overlay the window's cancel shortcut doesn't).
+private struct MeshGraphOverlay: View {
+    let ditto: () -> Ditto?
+    let onClose: () -> Void
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        // Stays inside the safe area: below the title bar and toolbar (window buttons, sidebar and
+        // inspector toggles), filling the rest of the window.
+        MeshGraphView(ditto: ditto(), onClose: onClose)
+            .focusable()
+            .focusEffectDisabled()
+            .focused($focused)
+            .onAppear { focused = true }
+    }
+}
+#endif

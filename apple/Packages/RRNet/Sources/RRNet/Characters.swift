@@ -121,7 +121,7 @@ public final class CharacterRoster {
             Task { @MainActor [weak self] in
                 try? await Task.sleep(nanoseconds: seconds * 1_000_000_000)
                 hero.name = newName
-                print("[RuneRaid] test: renaming the hero to \(newName)")
+                AppLog.log("test: renaming the hero to \(newName)")
                 self?.save(hero)
             }
         }

@@ -211,7 +211,7 @@ The traffic is ArenaCast → the target applies it (`receiveHit`) → ArenaHit b
 - **Player network sheet** (`NetworkSheet.swift`; Compose on Android): any mix, at least one radio on. Close calls `TableClient.setLocalTransports(set)`, which saves the set and applies it. Swift saves JSON to UserDefaults `transports`. Kotlin saves a `"101"`-style string to SharedPreferences `transports`. The saved set is re-applied at every launch in the bootstrap (if it isn't All).
 - **Test switch:** `RR_TRANSPORTS=ble|lan|p2p|all` (Apple, applied at open) or `--es transports …` (Android, applied after start). Neither is saved.
 - **Table-wide switch (host):** `TableHost.setTableTransports(mode)` broadcasts `SetTransports` on `rr_ctrl`, then switches the host 0.4 s later, so the command goes out over the old links. Phones that join later get `SetTransports` after `Welcome`. A phone accepts it only from its `hostPeerKey` and applies the mode as-is. Mode `all` means all radios, not the player's saved set. It sets `transportsSetByHost = (mode != all)`.
-- **Tour:** `TableHost.setTour(true)` (or `RR_TOUR=1`) cycles all four modes, 20 s each (`secondsPerMode`). Picking a mode by hand stops the tour (`HostLobbyView`).
+- **Tour:** `TableHost.setTour(true)` (or `RR_TOUR=1`) cycles all four modes, 20 s each (`secondsPerMode`). Changing the host's own toggles in the network sheet stops the tour (`HostNetworkSheet` in `HostLobbyView.swift`). The host UI no longer has a whole-table picker.
 - **8 s safety net:** `TableClient.checkHostReachable` runs every second. If transports were set by the host and there's been no open `rr_ctrl` stream to the host for 8 s (`revertAfter` / `REVERT_AFTER_MS`), it re-applies the player's saved set.
 
 ## RTT logs

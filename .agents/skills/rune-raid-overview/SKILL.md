@@ -18,7 +18,7 @@ Read `AGENTS.md` (rules), then `docs/STATUS.md` (what's done, what's next), then
 
 | App | Where | Role |
 | --- | --- | --- |
-| RuneRaidHost | iPad, Mac (`apple/RuneRaidHost`) | Join code, runs the Raid rules, draws the dungeon, table-wide transports |
+| RuneRaidHost | iPad, Mac (`apple/RuneRaidHost`) | Split view: main view (left: join code, network, players) and detail view (right: the dungeon); inspector with app info, Ditto/app logs and support bundle. Runs the Raid rules, table-wide transports |
 | RuneRaidPlayer | iPhone, Mac (`apple/RuneRaidPlayer`) | Heroes, join by code, cast cards; Arena 1v1 with no host |
 | Android player | `android/app` | Same as RuneRaidPlayer |
 

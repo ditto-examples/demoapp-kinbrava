@@ -118,7 +118,7 @@ parse; `Balance.validate()` rejects bad ids and ranges. **Rebuild after editing 
    reads `ArenaHeroView` directly.
 
 ### Change a screen
-- Host: `RRNet/HostLobbyView.swift`, `RRNet/RaidScene.swift`.
+- Host: `RRNet/HostLobbyView.swift` (split view: main view left, detail view right), `RRNet/RaidScene.swift`.
 - Player Raid: `RRNet/PlayerView.swift`, `RRNet/LobbyView.swift` ↔ `MainActivity.kt`
   (`Battle`, `LobbyScreen`).
 - Arena: `RRNet/ArenaView.swift` ↔ `MainActivity.kt` (`ArenaScreen`, `ArenaDuel`).

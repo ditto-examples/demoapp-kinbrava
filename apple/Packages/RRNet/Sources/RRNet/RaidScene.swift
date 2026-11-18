@@ -150,8 +150,8 @@ final class RaidScene: SKScene {
         for i in 0..<4 {
             let player = table.players[i]
             let seat = player.flatMap { p in seats.first { $0.id == p.playerID } }
-            let guardSlot = seat?.guardedBy.flatMap { id in table.players.values.first { $0.playerID == id }?.slot }
-            slots[i].update(player: player, seat: seat, guardSlot: guardSlot,
+            let guardName = seat?.guardedBy.flatMap { id in table.players.values.first { $0.playerID == id } }.map { String($0.deviceName.prefix(10)).uppercased() }
+            slots[i].update(player: player, seat: seat, guardName: guardName,
                             powerFraction: seat.map { Double($0.powerMilli) / Double(table.catalog.powerMax * 1000) },
                             powerColor: player.flatMap { table.catalog.heroClass($0.classID)?.powerColor } ?? .orange)
         }
@@ -211,6 +211,11 @@ final class RaidScene: SKScene {
         return node
     }
 
+    /// A seated hero's name (from presence metadata) for scene text; players aren't numbered.
+    private func who(_ slot: Int) -> String {
+        table?.players[slot].map { String($0.deviceName.prefix(10)).uppercased() } ?? "HERO"
+    }
+
     // MARK: Animations
 
     private func animate(_ event: SceneEvent, monsterCount: Int) {
@@ -218,7 +223,7 @@ final class RaidScene: SKScene {
         case let .cast(slot, cardName, outcome, targetSlot):
             if let targetSlot {
                 floatText(cardName.uppercased(), at: CGPoint(x: slots[targetSlot].position.x, y: 100), size: 10,
-                          color: SKColor(Palette.slots[slot % Palette.slots.count]), tag: "from P\(slot + 1)", tagColor: .white)
+                          color: SKColor(Palette.slots[slot % Palette.slots.count]), tag: "from \(who(slot))", tagColor: .white)
             } else {
                 let count = max(1, monsterCount)
                 if outcome.monsterIndex < 0 {
@@ -229,7 +234,7 @@ final class RaidScene: SKScene {
                 let at = monsterPosition(max(0, outcome.monsterIndex), of: count)
                 floatText("\(outcome.damage)\(outcome.weakness ? "!" : "")", at: at, size: outcome.combo ? 22 : (outcome.weakness ? 18 : 14),
                           color: outcome.weakness || outcome.combo ? SKColor(Palette.gold) : .white,
-                          tag: "P\(slot + 1) \(cardName)", tagColor: SKColor(Palette.slots[slot % Palette.slots.count]))
+                          tag: "\(who(slot)) \(cardName)", tagColor: SKColor(Palette.slots[slot % Palette.slots.count]))
             }
             for (n, combo) in outcome.combos.enumerated() { banner(combo.title, color: SKColor(combo.color), delay: Double(n) * 0.5) }
         case let .attack(monsterIndex, slot, damage, blocked, dodged, guardSlot, knockedDown):
@@ -238,9 +243,9 @@ final class RaidScene: SKScene {
             let text = dodged ? "DODGE" : (blocked ? "BLOCK" : "-\(damage)")
             let color: SKColor = dodged || blocked ? SKColor(RaidElement.holy.color) : SKColor(Palette.warn)
             floatText(text, at: CGPoint(x: slots[hurtSlot].position.x, y: 95), size: 14, color: color,
-                      tag: guardSlot != nil ? "GUARDED P\(slot + 1)" : nil, tagColor: .white)
+                      tag: guardSlot != nil ? "GUARDED \(who(slot))" : nil, tagColor: .white)
             if !blocked && !dodged { slots[hurtSlot].flash(SKColor(Palette.warn)) }
-            if knockedDown { banner("P\(hurtSlot + 1) DOWN!", color: SKColor(Palette.warn), delay: 0) }
+            if knockedDown { banner("\(who(hurtSlot)) DOWN!", color: SKColor(Palette.warn), delay: 0) }
         case let .poison(monsterIndex, damage):
             floatText("\(damage)", at: monsterPosition(monsterIndex, of: max(1, monsterCount)), size: 11,
                       color: SKColor(RaidElement.poison.color), tag: nil, tagColor: .white)
@@ -258,7 +263,7 @@ final class RaidScene: SKScene {
         case let .up(slot):
             floatText("BACK UP", at: CGPoint(x: slots[slot].position.x, y: 95), size: 11, color: SKColor(Palette.ok), tag: nil, tagColor: .white)
         case let .loot(slot, name):
-            floatText("P\(slot + 1) \(name.uppercased())", at: CGPoint(x: 240, y: 125), size: 12, color: SKColor(Palette.gold), tag: "+50", tagColor: .white)
+            floatText("\(who(slot)) \(name.uppercased())", at: CGPoint(x: 240, y: 125), size: 12, color: SKColor(Palette.gold), tag: "+50", tagColor: .white)
         case let .cleared(clean, points):
             if clean { banner("NO KNOCKDOWNS +\(points)", color: SKColor(Palette.ok), delay: 0.6) }
         }
@@ -510,14 +515,14 @@ private final class SlotNode: SKNode {
                              .colorize(withColorBlendFactor: 0, duration: 0.35)]), withKey: "flash")
     }
 
-    func update(player: TablePlayer?, seat: RaidPlayerSnapshot?, guardSlot: Int?, powerFraction: Double?, powerColor: Color) {
+    func update(player: TablePlayer?, seat: RaidPlayerSnapshot?, guardName: String?, powerFraction: Double?, powerColor: Color) {
         let color = SKColor(Palette.slots[index % Palette.slots.count])
         let filled = player != nil
         [portrait, initial, hpBack, hpFill, hpLabel, powerBack, powerFill, status].forEach { $0.isHidden = !filled }
         guard let player else {
             plateHolder.alpha = 0.45
             if plate.texture == nil { plate.color = SKColor(white: 0.12, alpha: 1) }
-            nameLabel.text = "P\(index + 1) · open"; nameLabel.fontColor = SKColor(white: 0.6, alpha: 1)
+            nameLabel.text = "open seat"; nameLabel.fontColor = SKColor(white: 0.6, alpha: 1)
             cls.text = ""
             return
         }
@@ -539,7 +544,7 @@ private final class SlotNode: SKNode {
                 initial.text = String(Portraits.name(player.portraitID).prefix(1))
             }
         }
-        nameLabel.text = "P\(index + 1) \(player.deviceName.prefix(8))"
+        nameLabel.text = String(player.deviceName.prefix(10))
         nameLabel.fontColor = color
         cls.text = player.classID.capitalized
         cls.fontColor = .white
@@ -555,7 +560,7 @@ private final class SlotNode: SKNode {
             if seat.blocking { tags.append("SHIELD") }
             if seat.dodging { tags.append("DODGE") }
             if seat.taunting { tags.append("TAUNT") }
-            if let g = guardSlot { tags.append("GUARD P\(g + 1)") }
+            if let g = guardName { tags.append("GUARD \(g)") }
         }
         status.text = tags.joined(separator: " ")
         status.fontColor = down ? SKColor(Palette.warn) : SKColor(RaidElement.holy.color)

@@ -65,16 +65,7 @@ public struct PlayerView: View {
                 .presentationBackground(Palette.background)
         }
         .onChange(of: presencePlace, initial: true) { _, place in bootstrap?.setPlace(place) }
-        #if os(iOS)
-        .fullScreenCover(isPresented: $showMesh) {
-            MeshGraphView(ditto: bootstrap?.ditto) { showMesh = false }
-        }
-        #else
-        .sheet(isPresented: $showMesh) {
-            MeshGraphView(ditto: bootstrap?.ditto) { showMesh = false }
-                .frame(minWidth: 900, idealWidth: 1100, minHeight: 680, idealHeight: 820)
-        }
-        #endif
+        .meshGraphCover(isPresented: $showMesh, ditto: bootstrap?.ditto)
         #if os(iOS)
         .fullScreenCover(item: $book) { page in
             SpellbookView(roster: roster, catalog: client.catalog, editing: page.hero) { book = nil }

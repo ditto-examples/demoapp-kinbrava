@@ -30,8 +30,8 @@ The Apple apps and the Android app implement the same player features separately
 | Arena | `ArenaView.swift` (`ArenaView`, `ClassPortraitPicker`, `HPBar`) | `ArenaScreen`, `ArenaLobby`, `WaitingCard`, `OpponentCard`, `ArenaDuel`, `HpBar` |
 | Network sheet (cog) | `NetworkSheet.swift` (`CogButton`, `NetworkSheet`) | `NetworkSheet.kt` (`CogButton`, `NetworkSheetContent`) |
 | Mesh graph | `MeshGraph/MeshGraphView.swift` (`MeshGraphButton`, `MeshGraphView`) | `NetworkSheet.kt` `PresenceButton`, `presence/PresenceScreen.kt` |
-| Host screen | `HostLobbyView.swift` + `RaidScene.swift` (SpriteKit) | — |
-| Shared bits | `DemoViews.swift` (`TransportPicker`, `RttSparkline`, `PeerCard`, `LinkNames`), `Palette.swift`, `PixelFont.swift`, `RaidModel.swift` (`Portraits`, `UIArt`, `FramePanel`) | `TransportPicker`, `RttSparkline`, `HostCard`, `EventLog`, `FramePanel` in `MainActivity.kt`; `Portraits.kt` |
+| Host screen | `HostLobbyView.swift` (split view: main view, detail view, network sheet) + `RaidScene.swift` (SpriteKit) + `Diagnostics/` (inspector, logs, support bundle) | — |
+| Shared bits | `DemoViews.swift` (`RttSparkline`, `PeerCard`, `LinkNames`), `Palette.swift`, `PixelFont.swift`, `RaidModel.swift` (`Portraits`, `UIArt`, `FramePanel`) | `TransportPicker`, `RttSparkline`, `HostCard`, `EventLog`, `FramePanel` in `MainActivity.kt`; `Portraits.kt` |
 
 ## Look and feel
 
