@@ -1,0 +1,77 @@
+# 08 — Mesh graph (presence viewer)
+
+The mesh graph shows every Ditto peer in range, who is connected to whom, and over which transport. It's a port of **Ditto Edge Studio's presence viewer** (`ditto-edge-studio/SwiftUI/EdgeStudio/Components/PresenceViewer` and `…/android/…/ui/mainstudio/presence`), restyled for the game and always showing the **full mesh** (Edge Studio's "direct connected only" mode was left out on purpose).
+
+## Where it opens
+
+| App | Entry | Presentation |
+| --- | --- | --- |
+| Player (iPhone, Mac) | Pixel graph icon (`MeshGraphButton`, icon `presence`) next to the cog in `PlayerView.header` | `fullScreenCover` on iOS, a large `sheet` on macOS |
+| Host (iPad, Mac) | Graph icon top-right of the side panel, or the MESH GRAPH button (`HostLobbyView`) | same |
+| Player (Android) | `PresenceButton` next to the cog (`NetworkSheet.kt`), screen `PresenceScreen` | full screen, back button or CLOSE |
+
+Every version closes with a CLOSE pixel button. Test switch: `RR_MESH=1` (Apple) opens it at launch.
+
+## How peers are drawn
+
+What a node looks like comes from that peer's **presence metadata** (set by `DittoBootstrap.applyPlayerMetadata` on Apple and `DittoService.applyPlayerMetadata` on Android):
+
+| Peer | Metadata | Node |
+| --- | --- | --- |
+| Player in a lobby or game | `{name, class, portrait, code, at: "lobby" \| "raid" \| "arena"}` | Hero portrait in a frame (border = portrait color) + name. Local peer: gold frame and a **YOU** tag |
+| Player on the menu | `{name?, class?, portrait?, code, at: "menu"}` | Edge-Studio pill with the device code: `#K7Q2` (local: blue pill `ME · #K7Q2`; remote: green) |
+| Host | `{role: "host", code, table}` | Gold pill `HOST · ABCD` (the join code) |
+| Ditto Cloud | (synthetic, only if this device has a server link) | Purple pill, purple cloud line |
+| Peer with no metadata | — | Pill with the device name |
+
+- **Device code** (`DeviceCode.current` in `Characters.swift`; `DittoService.deviceCode` on Android): 4 random characters from `ABCDEFGHJKMNPQRSTUVWXYZ23456789`, made once per install (`UserDefaults` / SharedPreferences `runeraid`, key `deviceCode`). Shown on the intro screen as `THIS DEVICE · #K7Q2` while the player is on the menu.
+- **`at` (place)**: computed by the player screen (`PlayerView.presencePlace`, `MainActivity`) and pushed with `setPlace`, which re-publishes metadata only when it changes. `lobby` = joined a Raid table, no room yet; `raid` = in a room; `arena` = Arena past its match list; `menu` = everything else.
+- Metadata changes reach peers that are already connected (SF-012), so a graph that's open updates live (a hero turns back into a code pill when that player leaves the lobby).
+- `name` is always sent once a hero exists, because hosts read it for player names. Before any hero exists, only `{code, at}` is sent.
+
+## Lines (connections)
+
+Colors and dash patterns are Edge Studio's, so the legend reads the same in both tools:
+
+| Transport | Color | Dash (Apple) |
+| --- | --- | --- |
+| Bluetooth | blue | `[3, 2]` |
+| LAN (access point) | green | `[16, 3]` |
+| P2P Wi-Fi (AWDL / Wi-Fi Aware) | crimson | `[6, 3]` |
+| WebSocket | orange | `[10, 3, 2, 3]` |
+| Multicast | yellow | `[2, 3]` |
+| Cloud | purple + dots | `[8, 4]` |
+
+Edges come from the local peer's **and** every remote peer's `connections`, deduplicated by (sorted peer pair, transport) — some transports are only advertised by one side. Several transports between one pair are fanned out side by side; peer-to-peer chords that don't touch the local peer bow outward so they don't cut through the cluster. Peers in no edge at all (discovered, no session yet) aren't drawn.
+
+## Features (all carried over from Edge Studio unless noted)
+
+- **Layout:** BFS rings from the local peer, expanded packing (radius × 1.75, balanced rings by capacity), ring-1 ordering so connected neighbours sit side by side. Apple: `MeshLayoutEngine` (bigger base radius than Edge Studio, for portrait nodes). Android: `PresenceGraphLayout.kt`, copied verbatim.
+- **Camera:** drag the canvas to pan; drag a node to move it; pinch, scroll wheel / two-finger scroll (Mac) and the − / + buttons zoom (25 %–200 %, readout in %). Reset re-centres and re-lays out.
+- **Auto-fit** (added): the camera keeps the whole mesh in view as peers come and go, until the user zooms or pans; Reset turns it back on.
+- **Focus mode:** tap a remote peer → it moves to the centre with its direct neighbours on one orbit; the rest dims to backdrop. Banner `FOCUSED ON <name>` with ✕. Tap empty canvas or ✕ to leave.
+- **Detail card:** in focus, tap any peer. Shows device code, hero + class, where they are, device name, peer key, OS, Ditto SDK, cloud link, compatible, peer / identity metadata key counts, and sync rows for directly connected peers (`Synced to commit`, `Last update`) from `SELECT * FROM system:data_sync_info`. "FOCUS THIS PEER" refocuses. Tapping your own node opens your card (added).
+- **Search:** matches hero name, `#code` (with or without `#`), device name and peer key; non-matches dim; picking a result focuses it; Return focuses the first hit.
+- **Background motes** (Apple; Edge Studio's floating squares in the game's purple/gold), toggle with ✦; they freeze after 3 s idle. **Eye** toggle hides the legend and zoom cluster.
+- **Throttle:** presence updates are coalesced to one scene update per 250 ms.
+- **Keys (Mac):** Escape closes the card, then clears the search, then leaves focus, then closes the screen.
+
+## Code map
+
+| Piece | Apple (`apple/Packages/RRNet/Sources/RRNet/MeshGraph/`) | Android |
+| --- | --- | --- |
+| Peer snapshot, edges, search, focus math, layout | `MeshGraphModel.swift` (`MeshPeer`, `MeshEdges`, `MeshSearch`, `MeshFocusPlanner`, `MeshLayoutEngine`) | `net/MeshPresence.kt` (snapshots + sync rows), `presence/PresenceGraphState.kt`, `PresenceGraphLayout.kt`, `PresencePeerSearch.kt` |
+| Drawing | SpriteKit: `MeshGraphScene.swift`, nodes/lines/background in `MeshGraphNodes.swift` | Compose `Canvas`: `PresenceGraphView.kt`, `PresenceGraphRenderer.kt`, `ConnectionStyles.kt` |
+| Screen state | `MeshGraphViewModel.swift` (presence observer, throttle, search, focus, card, `data_sync_info`) | `PresenceScreen.kt` |
+| UI chrome | `MeshGraphView.swift` (`MeshGraphView`, `MeshGraphButton`, `MeshLegend`, `MeshSearchResults`, `MeshPeerCard`) | `PresenceUi.kt`, `PeerDetailCard.kt`, `PeerCardPlacement.kt` |
+| Metadata publishing | `DittoBootstrap.setPlayer / setPlace / setHost`, `PlayerMetadata`, `PresencePlace`, `DeviceCode` | `DittoService.setPlayer / setPlace`, `PlayerMetadata` + `Place` |
+
+## Gotchas
+
+- **Swift:** presence callbacks arrive on an SDK thread. `MeshGraphViewModel.start` copies each `DittoPeer` into a Sendable `MeshPeer` inside the callback, then hops to the main actor (swift-sdk skill, presence.md). It also draws `ditto.presence.graph` once before observing, so the screen isn't empty.
+- **Swift:** the view takes Ditto lazily (`MeshGraphView(ditto: bootstrap.ditto)` is an autoclosure) and waits for it, because the graph can be opened before Ditto has started.
+- **Android (SF-014):** a second collector of `presence.observe()` got no first graph for 7–14 s+, so `MeshPresence.snapshots()` seeds the flow with `ditto.presence.graph` (`.onStart { emit(...) }`).
+- **`system:data_sync_info`** has rows only for directly connected peers. `last_update_received_time` may be seconds or milliseconds (the Kotlin skill's example is seconds, Edge Studio treats it as ms); both apps accept either. The Swift skill doesn't cover this query (SF-013).
+- **Numbers from metadata:** read `portrait` as `NSNumber` (Swift) — CBOR picks integer widths by value.
+- **Mac trackpad:** `scrollWheel` ignores events with no vertical delta and zooms by `exp(scrollingDeltaY × 0.01)`; `magnify` divides the scale by `1 + magnification`. Both set the camera scale directly — animating per event made it jerky and an early version zoomed in on every gesture.
+- Keep the two platforms in step: the metadata keys and `at` values are a contract between Swift and Kotlin peers.

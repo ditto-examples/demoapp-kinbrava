@@ -2,17 +2,23 @@
 
 A pixel-art, real-time co-op card battler that shows off **Ditto Data Streams**. Raid mode: 2–4 phones and an iPad/Mac host. Arena mode: 1v1 / 2v2 phones only, true peer to peer. Design docs are in [docs/](docs/README.md).
 
-Status: **Phase 0** (repo foundation). See [docs/07-prototype-plan.md](docs/07-prototype-plan.md).
+Status: playable prototype (Raid with an iPad/Mac host, Arena 1v1, heroes, lobby, mesh graph). Current state: [docs/STATUS.md](docs/STATUS.md). **How the code works:** [docs/guide/](docs/guide/README.md).
 
 ## Repo layout
 
 | Path | What |
 | --- | --- |
-| `docs/` | Design, research, prototype plan, agent-skill findings |
+| `docs/` | Design, research, prototype plan, agent-skill findings; `docs/guide/` = how the code works today |
 | `proto/` | `messages.proto` — the one schema for every stream message |
 | `shared/` | Kotlin Multiplatform rules engine (no Ditto, no UI); Android dependency + `RRShared` framework for Apple |
 | `android/app/` | Android player client (Jetpack Compose) |
-| `apple/` | `RuneRaid.xcodeproj`: `RuneRaidHost` (iPad + Mac), `RuneRaidPlayer` (iPhone + iPad + Mac); `Packages/RRNet` (Ditto setup) |
+| `android/net/` | Android Ditto setup, StreamHub, Raid/Arena clients, mesh presence |
+| `android/proto/` | Generated Kotlin messages (Wire) |
+| `apple/` | `RuneRaid.xcodeproj`: `RuneRaidHost` (iPad + Mac), `RuneRaidPlayer` (iPhone + iPad + Mac); `Packages/RRNet` (Ditto, streams and every screen), `Packages/RRProto` (generated Swift messages) |
+| `balance/` | `balance.json` — every game number |
+| `art/` | PixelLab art sources and manifests (installed into the apps by `tools/art/install_art.py`) |
+| `tools/` | `build-all.sh`, art scripts, fixture generator, latency summary, skill linking |
+| `.agents/skills/` | Agent skills: Ditto skills under test + `rune-raid-*` project skills |
 | `gradle/libs.versions.toml` | Versions for every Kotlin module |
 
 ## Versions
@@ -22,7 +28,7 @@ Status: **Phase 0** (repo foundation). See [docs/07-prototype-plan.md](docs/07-p
 | Ditto SDK | 5.2.0 (Kotlin `com.ditto:ditto-kotlin`, Swift `DittoSwiftPackage`) |
 | Kotlin / AGP / Gradle | 2.4.21 / 9.5.1 / 9.8.2 (wrapper) |
 | Android | minSdk 29, compileSdk/targetSdk 37/36 |
-| Apple | Xcode 16+, iOS/iPadOS 17, macOS 14 |
+| Apple | Xcode 27 (builds verified on 27.2), iOS/iPadOS 17, macOS 14 |
 | JDK | 17 or newer |
 
 ## Setup
@@ -36,7 +42,7 @@ Status: **Phase 0** (repo foundation). See [docs/07-prototype-plan.md](docs/07-p
 3. **Apple:** `open apple/RuneRaid.xcodeproj`. Run `RuneRaidHost` on an iPad or "My Mac", and `RuneRaidPlayer` on an iPhone, iPad or "My Mac". The build runs Gradle to produce the `RRShared` framework, so a JDK must be on the path for Xcode (set `JAVA_HOME` if needed).
 4. **Tests:** `./gradlew :shared:jvmTest`.
 
-Each app opens a Phase 0 diagnostics screen: Ditto version, mode, sync state, Data Streams flag, **local peer key**, and remote peers seen through presence. Grant Bluetooth / local network when asked, and run on real devices (simulators and emulators have no Bluetooth).
+The host opens on its table screen (join code, players, transports); the player opens on the hero/join screen. Grant Bluetooth / local network when asked, and run on real devices (simulators and emulators have no Bluetooth).
 
 ## Ditto agent skills
 

@@ -11,6 +11,8 @@ Status: **pre-prototype**. These docs are the agreed concept to prototype agains
 
 **Current status / handoff:** [STATUS.md](STATUS.md)
 
+**How the code works today (as built):** [guide/](guide/README.md) — architecture, networking, messages, rules, screens, build/test, mesh graph. Agent skills for this repo: `.agents/skills/rune-raid-*`.
+
 | File | What it covers |
 | --- | --- |
 | [01-game-design.md](01-game-design.md) | Rules for both modes: run structure, classes, cards, power bars, monsters, combos, catch moments, Arena items and stuns, scoring, leaderboard |

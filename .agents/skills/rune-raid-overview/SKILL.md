@@ -1,0 +1,72 @@
+---
+name: rune-raid-overview
+description: >
+  Start here for any work in the Rune Raid repo (Ditto Data Streams demo game: SwiftUI/SpriteKit
+  host and player apps, Jetpack Compose Android player, shared Kotlin Multiplatform rules, protobuf
+  stream messages). Explains how the apps fit together, where each kind of change goes, the
+  one-source-of-truth rules, Swift/Kotlin parity, and which other rune-raid-* skill to load next
+  (networking, game rules, build and test, mesh graph). Use before changing code, docs or art here.
+---
+
+# Rune Raid — orientation
+
+Rune Raid is a pixel-art co-op card battler built to show off **Ditto Data Streams** (Ditto 5.2.0).
+Read `AGENTS.md` (rules), then `docs/STATUS.md` (what's done, what's next), then the guide:
+[docs/guide/00-architecture.md](../../../docs/guide/00-architecture.md).
+
+## The apps
+
+| App | Where | Role |
+| --- | --- | --- |
+| RuneRaidHost | iPad, Mac (`apple/RuneRaidHost`) | Join code, runs the Raid rules, draws the dungeon, table-wide transports |
+| RuneRaidPlayer | iPhone, Mac (`apple/RuneRaidPlayer`) | Heroes, join by code, cast cards; Arena 1v1 with no host |
+| Android player | `android/app` | Same as RuneRaidPlayer |
+
+Shared Apple code is the SwiftPM package `apple/Packages/RRNet` (Ditto, streams, every screen).
+Android splits into `android/net` (Ditto, streams) and `android/app` (Compose screens).
+
+## Where a change goes (one source of truth each)
+
+| You want to change… | Edit | Then |
+| --- | --- | --- |
+| A stream message | `proto/runeraid/v1/messages.proto` only | Regenerate fixtures; rebuild both platforms → `rune-raid-networking` |
+| A game number | `balance/balance.json` only | Rebuild `:shared` → `rune-raid-game-rules` |
+| A game rule | `shared/src/commonMain/.../rules/` only | `./gradlew :shared:jvmTest` → `rune-raid-game-rules` |
+| Ditto setup, streams, tables, presence metadata, transports | RRNet + `android/net`, both | → `rune-raid-networking` |
+| A screen | RRNet view + Android composable, both | → [docs/guide/07-platform-map.md](../../../docs/guide/07-platform-map.md) |
+| The mesh graph | `RRNet/MeshGraph/` + `android/app/.../presence/` | → `rune-raid-mesh-graph` |
+| Art | `art/<set>/<set>.json` + `tools/art/*.py`, never hand-copied | → `rune-raid-build-and-test` |
+| Versions | `gradle/libs.versions.toml` and `apple/project.yml`/xcodeproj (same Ditto version) | |
+
+## Rules that bite
+
+- **Never edit generated code:** protobuf output, `proto/fixtures`, `shared/build` (RRShared).
+- **`apple/RuneRaid.xcodeproj` is the source of truth** for Apple targets; `apple/project.yml` is history. RRNet is SwiftPM, so new `.swift` files in `Sources/RRNet` are picked up automatically.
+- **Parity:** the Swift and Kotlin StreamHubs, TableClients, ArenaClients and presence metadata must behave the same. Change both. Map: [07-platform-map.md](../../../docs/guide/07-platform-map.md).
+- **Ditto code is a test of Ditto's agent skills.** Load the Ditto skill first (`swift-sdk`, `kotlin-sdk`, `data-streams`, `ditto-mesh-networking`, `sync-subscriptions`, `write-dql`, `data-modeling`, `native-app-config`). If a skill is wrong or missing something, add `docs/skill-findings/SF-###.md`, a row in `FINDINGS.md`, a `// SKILL-FINDING SF-###:` marker at the workaround, and mention it in the commit. Don't edit the Ditto skills. Process: [docs/08-agent-skills-testing.md](../../../docs/08-agent-skills-testing.md).
+- **Small-peers mode** with the offline license is the default (Data Streams fail in server mode, SF-011). Every device at a table must use the same mode.
+- **Look:** every visible string uses Pixelify Sans (`Font.px` / Android `Pixelify`) and the palette (`Palette` / `MainActivity.kt` colors). No system fonts in game UI.
+- **Secrets:** never commit `ditto.properties`, `apple/Config/Secrets.xcconfig`, `local.properties`.
+- **Art costs money:** PixelLab generations cost credits; ask before batches.
+- Don't ask the user about committing; they decide when.
+
+## Done means
+
+`tools/build-all.sh` → every line in `build/logs/summary.txt` is PASS (shared tests, proto checks,
+Android debug + minified release, host and player for iOS simulator, iOS device and macOS). For UI
+changes, also look at it running (`rune-raid-build-and-test` has the multi-device and screenshot
+recipes). Update `docs/STATUS.md` and the guide when behaviour changes.
+
+## Guide index
+
+| Page | Covers |
+| --- | --- |
+| [01-repo-and-build](../../../docs/guide/01-repo-and-build.md) | Repo map, toolchain, secrets, builds |
+| [02-tools-testing-and-art](../../../docs/guide/02-tools-testing-and-art.md) | Test switches, devices, screenshots, art, fonts, skills process |
+| [03-networking](../../../docs/guide/03-networking.md) | Ditto setup, presence, StreamHub, tables, Arena, transports |
+| [04-messages](../../../docs/guide/04-messages.md) | Protobuf schema, codegen, fixtures |
+| [05-game-rules](../../../docs/guide/05-game-rules.md) | Shared Kotlin rules and balance |
+| [06-game-flow-and-screens](../../../docs/guide/06-game-flow-and-screens.md) | Every screen and phase |
+| [07-platform-map](../../../docs/guide/07-platform-map.md) | Swift ↔ Kotlin file pairs |
+| [08-mesh-graph](../../../docs/guide/08-mesh-graph.md) | Presence/mesh graph |
+| [09-known-gaps](../../../docs/guide/09-known-gaps.md) | Known differences from the design, bugs, leftovers — check before "fixing" something that looks wrong |

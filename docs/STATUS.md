@@ -27,8 +27,8 @@ Read `AGENTS.md` first, then this file, then `docs/07-prototype-plan.md` (Phase 
  — rules, messages and both apps done; device test pending
 
 **Full combat (2026-11-17):**
-- **Rules (shared Kotlin, 92 JVM tests):** all 4 classes with 6-card Raid decks (24 cards) plus the 3 Arena-only self-heals; Divine Shield replaces Blessing. Card effects are data in `balance.json` (block, dodge, guard, taunt, poison, mark, party heal, heal catch, power gift, revive, backstab, always-weak). All four cross-player combos: Shatter, Steam Burst (ice then fire, 25 to all), Toxic Flare (fire on poison: the rest of the poison lands now), Judgment (a hit on another player's Radiant Mark: +100% instead of +50%). Monsters come from the current wing (4 wings, 3 grunts + 1 elite each); a monster's weaknesses come from its wing.
-- **Raid room:** 1–3 monsters per room by party size (brackets in `scaling.brackets`), each attacking a random standing hero every 4–7 s (frozen monsters wait). Shield Wall / Divine Shield block and Shadowstep dodges the next hit within 4 s; Guard Ally takes a teammate's next hit at half damage; Taunt draws the next attack. 0 HP = knocked down for 8 s, back at 25 %; Revive gets them up now. Heal: the recipient's phone gets a catch prompt (1.5 s timing bar): perfect 45 %, caught 30 %, missed/no answer 15 %. Room kinds cycle normal → treasure → elite (`raid.roomCycle`) until door votes exist: treasure rooms have weaker monsters, heal the party 30 % and drop 1–2 potions (first tap on any phone wins, judged by arrival order); elite rooms add the wing's elite and score ×1.5. Scoring per the design table (kills, weakness hits, combos, clean rooms, loot).
+- **Rules (shared Kotlin, 94 JVM tests):** all 4 classes with 6-card Raid decks (24 cards) plus the 3 Arena-only self-heals; Divine Shield replaces Blessing. Card effects are data in `balance.json` (block, dodge, guard, taunt, poison, mark, party heal, heal catch, power gift, revive, backstab, always-weak). All four cross-player combos: Shatter, Steam Burst (ice then fire, 25 to all), Toxic Flare (fire on poison: the rest of the poison lands now), Judgment (a hit on another player's Radiant Mark: +100% instead of +50%). Monsters come from the current wing (4 wings, 3 grunts + 1 elite each); a monster's weaknesses come from its wing.
+- **Raid room:** 1–3 monsters per room by party size (brackets in `scaling.brackets`), each attacking a random standing hero every 5–7 s (1–2 players) or 4–6 s (3–4 players) (frozen monsters wait). Shield Wall / Divine Shield block and Shadowstep dodges the next hit within 4 s; Guard Ally takes a teammate's next hit at half damage; Taunt draws the next attack. 0 HP = knocked down for 8 s, back at 25 %; Revive gets them up now. Heal: the recipient's phone gets a catch prompt (1.5 s timing bar): perfect 45 %, caught 30 %, missed/no answer 15 %. Room kinds cycle normal → treasure → elite (`raid.roomCycle`) until door votes exist: treasure rooms have weaker monsters, heal the party 30 % and drop 1–2 potions (first tap on any phone wins, judged by arrival order); elite rooms add the wing's elite and score ×1.5. Scoring per the design table (kills, weakness hits, combos, clean rooms, loot).
 - **Arena:** the same cards work 1v1 (`ArenaHero.deck`: teammate-only cards dropped, Heal heals yourself 30 %, plus the class's Arena card); shields and dodges block, Taunt reflects half of the next hit (`ArenaHit.reflected`), poison ticks on the target, Siphon heals the attacker, marks boost the next hit.
 - **Messages:** new `Hurt` (27), `Healed` (28), `HeroState` / `LootDrop` in `State`, combos/kills/catch_id in `CastResult`, room kind in `PhaseChange`, `ArenaHit.reflected`, cast outcomes NO_TARGET / KNOCKED_DOWN. 31 fixtures.
 - **Host scene:** up to 3 monsters with glow, frost, POISONED / MARKED, elite ★; party lineup with HP and power bars and SHIELD / DODGE / TAUNT / GUARD / DOWN tags; monster lunges, hit / block / dodge numbers, heals, all four combo banners, potions, score.
@@ -94,7 +94,7 @@ Design calls made in code (revisit in playtests): the Shatter combo needs a Phys
    - `shared-jvmTest`, `android-debug`, `android-release` (Gradle)
    - `RuneRaidHost` and `RuneRaidPlayer` × iOS simulator, iOS device, macOS (xcodebuild)
    - Logs: `build/logs/<name>.log`; summary: `build/logs/summary.txt`.
-2. Make the **first git commit** (none exists yet). Check `git status` shows no `ditto.properties` or `apple/Config/Secrets.xcconfig`.
+2. ~~Make the first git commit~~ (done). Keep checking `git status` shows no `ditto.properties` or `apple/Config/Secrets.xcconfig`.
 3. ✅ **Device run (2026-11-17):** Mac host, Mac player, iPhone 14 player and Pixel 10a all start Ditto 5.2.0 with Data Streams on, show their peer key, and connect to each other and to the Ditto server (see table below). Still to do: host and player on an **iPad**.
    Was: run on real devices (iPad + Mac host, iPhone/iPad/Mac player, Pixel) and confirm the Phase 0 exit check. Simulators/emulators have no Bluetooth.
 4. Log any Ditto-skill problems in `docs/skill-findings/` (rules in `AGENTS.md`), then write the Phase 0 summary in `FINDINGS.md`.
@@ -159,6 +159,12 @@ Direct connections seen in 60 seconds of logs (2026-11-17). Every pair connected
 | SF-008 | S3 | Observed | Kotlin skill calls the development token a "playground" token |
 | SF-010 | S2 (provisional) | Observed | With Data Streams on, Ditto also uses `_http-alt._udp.`; skills declare only `_tcp.` (macOS `NoAuth` still unexplained) |
 | SF-009 | S3 | Verified | arm64-only note omits generic macOS builds and that `ARCHS` must be on the `xcodebuild` command line |
+| SF-011 | **S1** | Verified | Data Streams fail in server-connected mode; skills show small-peers only |
+| SF-012 | S3 | Verified | Kotlin skill says peer metadata only goes out at handshake; changes reach peers live |
+| SF-013 | S3 | Verified | swift-sdk has nothing on `system:data_sync_info` |
+| SF-014 | S2 | Observed | Kotlin: a second `presence.observe()` collector gets no first graph for seconds |
+
+Full list: `docs/skill-findings/FINDINGS.md`.
 
 Ready to file at getditto/agent-skills: SF-006 first, then SF-001, 003, 005, 007, 008, 009.
 
