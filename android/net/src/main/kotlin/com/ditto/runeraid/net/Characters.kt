@@ -9,8 +9,33 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
 
-/** What a player puts in Ditto presence peer metadata: small and non-sensitive (~50 bytes). */
-data class PlayerMetadata(val name: String, val classId: String, val portraitId: Int) {
+/**
+ * What a player puts in Ditto presence peer metadata: small and non-sensitive (~90 bytes).
+ * Keys (same on Swift): name, class, portrait, code (this install's device code), at (a [Place]).
+ */
+data class PlayerMetadata(
+    val name: String,
+    val classId: String,
+    val portraitId: Int,
+    val code: String = "",
+    val at: String = Place.MENU,
+) {
+    /** The exact map published with setPeerMetadata. `name` is always present (hosts read it). */
+    fun toMap(): Map<String, Any> = mapOf("name" to name, "class" to classId, "portrait" to portraitId, "code" to code, "at" to at)
+
+    /** Where a player is, in presence metadata `at`. */
+    object Place {
+        /** Everything else: the intro/join screen, the Arena match list. */
+        const val MENU = "menu"
+        /** Joined a Raid table (TableClient connected), no room started yet. */
+        const val LOBBY = "lobby"
+        /** In a Raid room. */
+        const val RAID = "raid"
+        /** Arena, past the match list (waiting, connecting, countdown, live, finished). */
+        const val ARENA = "arena"
+        val all = setOf(MENU, LOBBY, RAID, ARENA)
+    }
+
     companion object {
         /** The hero name from a peer's metadata, if it set one. */
         fun name(metadata: DittoJsonSerializable.ObjectValue): String? =

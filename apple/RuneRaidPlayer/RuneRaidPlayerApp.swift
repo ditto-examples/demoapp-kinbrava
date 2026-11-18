@@ -11,7 +11,7 @@ struct RuneRaidPlayerApp: App {
 
     var body: some Scene {
         WindowGroup {
-            PlayerView(client: client, arena: arena, roster: roster, status: dittoBootstrap.status)
+            PlayerView(client: client, arena: arena, roster: roster, status: dittoBootstrap.status, bootstrap: dittoBootstrap)
                 .task {
                     // Name rules from the shared Kotlin rules (PlayerNames).
                     roster.cleanName = { PlayerNames.shared.clean(raw: $0) }

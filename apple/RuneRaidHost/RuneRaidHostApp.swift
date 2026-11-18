@@ -13,6 +13,7 @@ struct RuneRaidHostApp: App {
                 .task {
                     print("[RuneRaid] \(RuneRaidRules.shared.banner())")
                     DebugSnapshots.startIfRequested()
+                    dittoBootstrap.setHost(table: table.joinCode) // presence metadata: the mesh graph's HOST node
                     await dittoBootstrap.start()
                     await table.start(ditto: dittoBootstrap.ditto)
                     // RR_TOUR=1: start the transport tour at launch (unattended demos, test runs).

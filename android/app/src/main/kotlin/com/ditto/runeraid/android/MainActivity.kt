@@ -73,6 +73,8 @@ import com.ditto.runeraid.net.ArenaClient
 import com.ditto.runeraid.net.DittoStatus
 import com.ditto.runeraid.net.HubPeer
 import com.ditto.runeraid.net.HubState
+import com.ditto.runeraid.net.PlayerMetadata
+import com.ditto.runeraid.android.presence.PresenceScreen
 import com.ditto.runeraid.net.StreamTopic
 import com.ditto.runeraid.net.TableClient
 import com.ditto.runeraid.net.TransportMode
@@ -200,6 +202,16 @@ class MainActivity : ComponentActivity() {
                 val heroes by app.roster.state.collectAsStateWithLifecycle()
                 // The spellbook: null = closed, "" = new hero, else the id of the hero being edited.
                 var book by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
+                var showPresence by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+                // Where this player is, for presence metadata `at` (drives how the mesh draws us).
+                val inRoom = table.raid?.monsters?.isNotEmpty() == true || table.roomIndex != null
+                val place = when {
+                    arena.phase != ArenaClient.Phase.Lobby -> PlayerMetadata.Place.ARENA
+                    table.phase is TableClient.Phase.Connected && inRoom -> PlayerMetadata.Place.RAID
+                    table.phase is TableClient.Phase.Connected -> PlayerMetadata.Place.LOBBY
+                    else -> PlayerMetadata.Place.MENU
+                }
+                LaunchedEffect(place) { app.dittoService.setPlace(place) }
                 Box(Modifier.fillMaxSize()) {
                 PlayerScreen(
                     shelf = {
@@ -217,10 +229,18 @@ class MainActivity : ComponentActivity() {
                     client = app.tableClient,
                     missingPermissions = missing,
                     onRequestPermissions = { permissionLauncher.launch(missing.toTypedArray()) },
+                    onOpenPresence = { showPresence = true },
                 )
                 book?.let { id ->
                     SpellbookScreen(app.roster, app.tableClient.balance, heroes.characters.firstOrNull { it.id == id },
                         canDelete = heroes.characters.size > 1, onClose = { book = null })
+                }
+                if (showPresence) {
+                    PresenceScreen(
+                        app.dittoService,
+                        className = { id -> runCatching { app.tableClient.balance.heroClass(id).name }.getOrNull() },
+                        onClose = { showPresence = false },
+                    )
                 }
                 }
             }
@@ -244,6 +264,7 @@ private fun PlayerScreen(
     client: TableClient,
     missingPermissions: List<String>,
     onRequestPermissions: () -> Unit,
+    onOpenPresence: () -> Unit,
 ) {
     val raidHost = hubState?.peers?.firstOrNull { it.peerKey == table.hostPeerKey }
     val connected = raidHost?.openTopics?.contains(StreamTopic.CTRL) == true
@@ -268,6 +289,7 @@ private fun PlayerScreen(
                 if (!arenaMode && connected && !inRoom && table.phase is TableClient.Phase.Connected) {
                     PixelButton("LEAVE", compact = true, tint = Color(0xFFFF7366), onClick = client::leave)
                 }
+                PresenceButton(onOpenPresence)
                 CogButton { showNetwork = true }
             }
             if (arena.phase == ArenaClient.Phase.Lobby && !(connected && !arenaMode)) {
@@ -327,6 +349,10 @@ private fun JoinPanel(status: DittoStatus, table: TableClient.UiState, client: T
         PixelButton("JOIN", enabled = table.code.length == 4 && status.started && hasHero, compact = true, onClick = client::join)
     }
     Text(phaseText(status, table, host, connected), color = if (connected) Ok else TextColor, fontFamily = Pixelify)
+    if (status.deviceCode.isNotEmpty()) {
+        Text("THIS DEVICE · #${status.deviceCode}", color = Muted, fontFamily = Pixelify, fontSize = 11.sp,
+            modifier = Modifier.semantics { contentDescription = "This device's code: ${status.deviceCode.toList().joinToString(" ")}" })
+    }
     shelf()
     if (connected) Text("Waiting for the host to start the room…", color = Muted)
 }

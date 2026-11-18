@@ -2,12 +2,12 @@ import SpriteKit
 import SwiftUI
 
 /// Phase 3 host screen: join code, a dot per player that follows their Aim, the stream table
-/// and the "Show the mesh" overlay.
+/// and the mesh graph (MeshGraphView, full screen).
 public struct HostLobbyView: View {
     private let table: TableHost
     private let bootstrap: DittoBootstrap
     private var status: DittoStatus { bootstrap.status }
-    @State private var showMesh = false
+    @State private var showMesh = ProcessInfo.processInfo.environment["RR_MESH"] == "1" // test runs: open the mesh graph at launch
     @State private var scene = RaidScene()
 
     public init(table: TableHost, bootstrap: DittoBootstrap) {
@@ -31,15 +31,26 @@ public struct HostLobbyView: View {
         }
         .background(Palette.background)
         .font(.px(.body)) // default for text without its own font
-        .overlay(alignment: .bottomLeading) {
-            if showMesh, let hub = table.hub { MeshOverlay(state: hub.state).padding(16) }
+        #if os(iOS)
+        .fullScreenCover(isPresented: $showMesh) {
+            MeshGraphView(ditto: bootstrap.ditto) { showMesh = false }
         }
+        #else
+        .sheet(isPresented: $showMesh) {
+            MeshGraphView(ditto: bootstrap.ditto) { showMesh = false }
+                .frame(minWidth: 900, idealWidth: 1200, minHeight: 680, idealHeight: 860)
+        }
+        #endif
     }
 
     private var sidePanel: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                Text("RUNE RAID HOST · PHASE 4").font(.px(.headline)).foregroundStyle(Palette.gold)
+                HStack {
+                    Text("RUNE RAID HOST · PHASE 4").font(.px(.headline)).foregroundStyle(Palette.gold)
+                    Spacer()
+                    MeshGraphButton { showMesh = true }
+                }
                 VStack(alignment: .leading, spacing: 2) {
                     Text("JOIN CODE").font(.px(.caption)).foregroundStyle(Palette.muted)
                     Text(table.joinCode)
@@ -66,7 +77,8 @@ public struct HostLobbyView: View {
                         set: { table.setTour($0, bootstrap: bootstrap) }
                     )).foregroundStyle(Palette.text)
                 }
-                Toggle("Show the mesh", isOn: $showMesh).foregroundStyle(Palette.text)
+                PixelButton("MESH GRAPH", compact: true) { showMesh = true }
+                    .accessibilityLabel("Show the mesh graph")
                 Text("PLAYERS").font(.px(.caption)).foregroundStyle(Palette.muted)
                 if let hub = table.hub {
                     if hub.state.peers.isEmpty {
@@ -88,30 +100,5 @@ public struct HostLobbyView: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-    }
-}
-
-/// "Show the mesh": every presence connection plus per-peer stream health.
-struct MeshOverlay: View {
-    let state: HubState
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text("MESH · \(state.localName)").font(.px(.caption, .bold)).foregroundStyle(Palette.gold)
-            ForEach(state.mesh) { link in
-                Text("\(link.a) ⟷ \(link.b)  \(link.type)")
-            }
-            if state.mesh.isEmpty { Text("no connections") }
-            Divider().overlay(Palette.muted)
-            ForEach(state.peers) { peer in
-                Text("\(peer.deviceName): \(peer.rttMs.map { "\($0) ms" } ?? "—") via \(peer.transports.isEmpty ? "routed" : peer.transports.joined(separator: "+")), \(peer.receivedPerSec[.ctrl] ?? 0)+\(peer.receivedPerSec[.live] ?? 0) msg/s")
-            }
-        }
-        .font(.px(.caption))
-        .foregroundStyle(Palette.text)
-        .padding(12)
-        .background(Palette.background.opacity(0.92), in: RoundedRectangle(cornerRadius: 8))
-        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Palette.gold.opacity(0.6)))
-        .frame(maxWidth: 520, alignment: .leading)
     }
 }

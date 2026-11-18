@@ -1,4 +1,4 @@
-@file:OptIn(com.ditto.kotlin.PreviewDataStreams::class)
+@file:OptIn(com.ditto.kotlin.PreviewDataStreams::class, kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 
 package com.ditto.runeraid.net
 
@@ -13,6 +13,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.io.File
@@ -32,6 +36,8 @@ data class DittoStatus(
     /** Radios Ditto started with on this device (the sheet greys out the rest). */
     val transportsAvailable: TransportSet = TransportSet.ALL,
     val error: String? = null,
+    /** This install's random 4-character device code (shown as "#K7Q2"; in presence metadata `code`). */
+    val deviceCode: String = "",
 )
 
 /**
@@ -44,7 +50,21 @@ class DittoService(
     private val settings: DittoSettings,
 ) {
 
-    private val _status = MutableStateFlow(DittoStatus())
+    private val prefs = context.getSharedPreferences("runeraid", Context.MODE_PRIVATE)
+
+    /**
+     * Generated once per install from [DEVICE_CODE_ALPHABET] (no 0/O, 1/I/L) and kept in
+     * SharedPreferences "runeraid" / "deviceCode". Tells players apart in the presence graph.
+     */
+    val deviceCode: String by lazy {
+        prefs.getString("deviceCode", null)?.takeIf { it.length == 4 } ?: run {
+            val code = String(CharArray(4) { DEVICE_CODE_ALPHABET.random() })
+            prefs.edit().putString("deviceCode", code).apply()
+            code
+        }
+    }
+
+    private val _status = MutableStateFlow(DittoStatus(deviceCode = deviceCode))
     val status: StateFlow<DittoStatus> = _status.asStateFlow()
 
     @Volatile
@@ -71,6 +91,7 @@ class DittoService(
     }
 
     @Volatile private var player: PlayerMetadata? = null
+    @Volatile private var place: String = PlayerMetadata.Place.MENU
 
     /**
      * Tell the mesh who this player is: the selected hero's name, class and portrait go into Ditto
@@ -78,15 +99,38 @@ class DittoService(
      * opponents show "Freya" instead of the device name. Changes reach connected peers live (SF-012).
      */
     fun setPlayer(name: String, classId: String, portraitId: Int) {
-        player = PlayerMetadata(name, classId, portraitId)
+        player = PlayerMetadata(name, classId, portraitId, deviceCode, place)
         ditto?.let { applyPlayerMetadata(it) }
     }
 
+    /**
+     * Where this player is ([PlayerMetadata.Place]): drives how the presence graph draws us on
+     * every device. Re-publishes the peer metadata only when the place actually changes.
+     */
+    fun setPlace(newPlace: String) {
+        require(newPlace in PlayerMetadata.Place.all) { "unknown place '$newPlace'" }
+        if (newPlace == place) return
+        place = newPlace
+        player = player?.copy(at = newPlace)
+        ditto?.let { applyPlayerMetadata(it) }
+    }
+
+    /**
+     * The full mesh for the presence graph screen (cold; collect it while the screen is on).
+     * Empty until Ditto has started.
+     */
+    fun meshSnapshots(): kotlinx.coroutines.flow.Flow<MeshSnapshot> =
+        status.map { it.started }.distinctUntilChanged().flatMapLatest { started ->
+            val d = ditto
+            if (started && d != null) MeshPresence(d, scope).snapshots() else emptyFlow()
+        }
+
     private fun applyPlayerMetadata(ditto: Ditto) {
-        val p = player ?: return
+        // No hero yet: still publish the device code and place so the graph can label us.
+        val map: Map<String, Any> = player?.toMap() ?: mapOf("code" to deviceCode, "at" to place)
         try {
-            ditto.presence.setPeerMetadata(mapOf("name" to p.name, "class" to p.classId, "portrait" to p.portraitId))
-            Log.i(TAG, "presence metadata: ${p.name} (${p.classId}, portrait ${p.portraitId})")
+            ditto.presence.setPeerMetadata(map)
+            Log.i(TAG, "presence metadata: $map")
         } catch (t: Throwable) {
             Log.w(TAG, "presence metadata rejected", t)
         }
@@ -206,8 +250,6 @@ class DittoService(
         _status.update { it.copy(transportSet = set, transportMode = set.mode ?: TransportMode.ALL) }
     }
 
-    private val prefs = context.getSharedPreferences("runeraid", Context.MODE_PRIVATE)
-
     /** The player's saved choice, applied at every launch. */
     fun savedTransports(): TransportSet = TransportSet.decode(prefs.getString("transports", null))
 
@@ -220,6 +262,7 @@ class DittoService(
 
     companion object {
         const val TAG = "RuneRaid"
+        const val DEVICE_CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
     }
 }
 

@@ -3,6 +3,17 @@
 Where the Rune Raid prototype stands, for the next agent session (Claude Code on the Mac).
 Read `AGENTS.md` first, then this file, then `docs/07-prototype-plan.md` (Phase 0 checklist).
 
+## Mesh graph (2026-11-17)
+
+- **What:** a port of Ditto Edge Studio's presence viewer, always showing the full mesh (no "direct only" mode). Opened from a pixel-art graph icon (`art/icons/presence.png`) next to the player's cog, and on the host from the icon / MESH GRAPH button (it replaces the old "Show the mesh" text overlay). Full screen, CLOSE to dismiss. Everything in Pixelify Sans and the game palette.
+- **Nodes:** players in a lobby or game are their hero (portrait in a frame + name, YOU on this device); players on the menu are Edge-Studio pills with their **device code** (`#K7Q2`, random per install, shown on the intro screen as "THIS DEVICE · #K7Q2"); the host is a gold "HOST · ABCD" pill; Ditto Cloud appears if this device has a server link.
+- **Kept from Edge Studio:** BFS ring layout with expanded packing, per-transport line colors + dash patterns, parallel-edge fan-out, outward arcs, legend, pan / drag nodes / pinch / scroll / +− zoom with %, reset, focus mode with banner, detail card (peer key, OS, SDK, cloud link, compatible, metadata, sync rows from `system:data_sync_info`, "Focus this peer"), peer search with dimming, background motes (toggle, idle freeze), controls toggle, 250 ms presence throttle, Escape on Mac. Added: auto-fit as peers come and go (until you zoom/pan; Reset re-enables), and tapping your own node opens its card.
+- **Presence metadata contract** (both platforms): players `{name, class, portrait, code, at}` with `at` ∈ `menu|lobby|raid|arena`; hosts `{role: "host", code, table}`. A change (e.g. leaving a lobby) reaches open graphs live.
+- **Code:** Apple `apple/Packages/RRNet/Sources/RRNet/MeshGraph/` (model + layout, SpriteKit scene/nodes, view model, view); Android `android/app/.../android/presence/` (screen, graph, layout copied from Edge Studio) and `android/net/.../MeshPresence.kt` (snapshots). Test switch `RR_MESH=1` opens it at launch (Apple).
+- **Verified:** iPhone 18 Pro simulator with a Mac host, a Mac player and a second simulator: heroes, LAN + P2P Wi-Fi lines, focus, detail card with live sync rows, search, hero→code pill on leaving a lobby. Mac host/player and iPad builds pass; the Mac rendering and mouse/scroll/Escape weren't driven in a test.
+- **Skill findings:** SF-013 (swift-sdk has nothing on `system:data_sync_info`), SF-014 (Android: a second presence collector gets no first graph; seeded with the current graph).
+- **Android verified** on the emulator with one remote peer: open/close, code on the join screen, hero and pill looks for the local node, LAN line, focus, detail card with sync rows, search, zoom, pan, reset. Not driven: pinch, node drag, host pill, multi-peer graphs.
+
 ## Art, font and heroes (2026-11-17)
 
 - **PixelLab art** (`art/`, `tools/art/`, see `docs/05-art-direction.md`): 24 portraits (320×320), 16 monsters (256×256), 4 room backgrounds, mode and class icons, and UI panels (hero card frame, pixel button, spellbook page, all 9-slice). Installed into both apps by `tools/art/install_art.py`.

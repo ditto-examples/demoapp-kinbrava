@@ -58,6 +58,20 @@ fun CogButton(onClick: () -> Unit) {
     }
 }
 
+/** Pixel-art presence icon (art/icons/presence.png) that opens the full-screen presence graph. */
+@Composable
+fun PresenceButton(onClick: () -> Unit) {
+    val image = remember { Portraits.icon("presence") }
+    Box(
+        Modifier.size(44.dp).clickable(onClickLabel = "Presence graph", role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = "Presence graph" },
+        contentAlignment = Alignment.Center,
+    ) {
+        if (image != null) Image(image, null, filterQuality = FilterQuality.None, modifier = Modifier.size(40.dp))
+        else Text("◉", color = GoldPublic, fontSize = 26.sp)
+    }
+}
+
 /**
  * The player's network sheet: turn Wi-Fi, peer-to-peer Wi-Fi (Wi-Fi Aware) and Bluetooth on or off
  * (any mix, at least one on). Close saves the choice and applies it to Ditto's transport config.

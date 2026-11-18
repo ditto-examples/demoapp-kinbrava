@@ -57,6 +57,11 @@
       "id": "net_bluetooth",
       "name": "Bluetooth",
       "subject": "a glowing indigo bluetooth rune symbol carved into a small round stone token with gold rim"
+    },
+    {
+      "id": "presence",
+      "name": "Presence graph",
+      "subject": "a small constellation of four glowing gem nodes (gold, teal, violet, red) linked by bright magic threads in a network web, on a round dark stone token with a gold rim, no text, no letters"
     }
   ]
 }

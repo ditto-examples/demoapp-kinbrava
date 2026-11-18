@@ -7,9 +7,12 @@ public struct PlayerView: View {
     private let arena: ArenaClient
     private let roster: CharacterRoster
     private let status: DittoStatus
+    /// For the mesh graph (Ditto instance) and the player's place in presence metadata.
+    private let bootstrap: DittoBootstrap?
     /// The spellbook: nil = closed; `.new` or an existing hero to edit.
     @State private var book: BookPage?
     @State private var showNetworkSheet = false
+    @State private var showMesh = ProcessInfo.processInfo.environment["RR_MESH"] == "1" // test runs: open the mesh graph at launch
 
     enum BookPage: Identifiable {
         case new
@@ -23,11 +26,12 @@ public struct PlayerView: View {
     @State private var dragOffset: CGSize = .zero
     @State private var reviveHint = false
 
-    public init(client: TableClient, arena: ArenaClient, roster: CharacterRoster, status: DittoStatus) {
+    public init(client: TableClient, arena: ArenaClient, roster: CharacterRoster, status: DittoStatus, bootstrap: DittoBootstrap? = nil) {
         self.client = client
         self.arena = arena
         self.roster = roster
         self.status = status
+        self.bootstrap = bootstrap
     }
 
     private var heroShelf: some View {
@@ -60,6 +64,17 @@ public struct PlayerView: View {
                 .presentationDragIndicator(.visible)
                 .presentationBackground(Palette.background)
         }
+        .onChange(of: presencePlace, initial: true) { _, place in bootstrap?.setPlace(place) }
+        #if os(iOS)
+        .fullScreenCover(isPresented: $showMesh) {
+            MeshGraphView(ditto: bootstrap?.ditto) { showMesh = false }
+        }
+        #else
+        .sheet(isPresented: $showMesh) {
+            MeshGraphView(ditto: bootstrap?.ditto) { showMesh = false }
+                .frame(minWidth: 900, idealWidth: 1100, minHeight: 680, idealHeight: 820)
+        }
+        #endif
         #if os(iOS)
         .fullScreenCover(item: $book) { page in
             SpellbookView(roster: roster, catalog: client.catalog, editing: page.hero) { book = nil }
@@ -89,7 +104,13 @@ public struct PlayerView: View {
                 PixelButton("LEAVE", compact: true, tint: Color(red: 1, green: 0.45, blue: 0.4)) { client.leave() }
                     .accessibilityLabel("Leave the lobby")
             }
+            MeshGraphButton { showMesh = true }
             CogButton { showNetworkSheet = true }
+        }
+        if presencePlace == .menu {
+            // Tells devices apart in the mesh graph until a hero joins a lobby.
+            Text("THIS DEVICE · #\(DeviceCode.current)").font(.px(.caption2, .bold)).foregroundStyle(Palette.muted)
+                .accessibilityLabel("This device's code: \(DeviceCode.current.map(String.init).joined(separator: " "))")
         }
         if arena.phase == .lobby && !(connected && mode == "raid") {
             ModeSwitch(mode: $mode)
@@ -265,6 +286,18 @@ public struct PlayerView: View {
             return (peer, "Opponent")
         }
         return (hostPeer, "Host")
+    }
+
+    /// Where this player is, for presence metadata (`at`): the mesh graph shows heroes in a
+    /// lobby or game, and device codes elsewhere.
+    private var presencePlace: PresencePlace {
+        if mode == "arena" {
+            if case .lobby = arena.phase { return .menu }
+            return .arena
+        }
+        if inRoom { return .raid }
+        if inLobby { return .lobby }
+        return .menu
     }
 
     /// Joined a Raid table, waiting for the host to start.

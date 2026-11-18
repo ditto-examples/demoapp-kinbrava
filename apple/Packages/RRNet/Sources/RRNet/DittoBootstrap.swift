@@ -161,17 +161,49 @@ public final class DittoBootstrap: @unchecked Sendable {
     /// presence peer metadata (swift-sdk skill, presence.md "Peer metadata"; docs "End-user defined
     /// peer metadata"), so hosts and opponents show "Freya" instead of the device name.
     public func setPlayer(name: String, classID: String, portraitID: Int) {
-        pendingPlayer = PlayerMetadata(name: name, classID: classID, portraitID: portraitID)
+        metadataLock.withLock {
+            pendingPlayer = PlayerMetadata(name: name, classID: classID, portraitID: portraitID, place: place)
+        }
         applyPlayerMetadata()
     }
 
+    /// Where the player is (menu, lobby, raid, arena); re-sent only when it changes.
+    public func setPlace(_ place: PresencePlace) {
+        let changed: Bool = metadataLock.withLock {
+            guard self.place != place else { return false }
+            self.place = place
+            pendingPlayer?.place = place
+            return hostTable == nil
+        }
+        if changed { applyPlayerMetadata() }
+    }
+
+    /// Hosts: tell the mesh this peer is the table host (the mesh graph draws it as "HOST · ABCD").
+    public func setHost(table: String) {
+        metadataLock.withLock { hostTable = table }
+        applyPlayerMetadata()
+    }
+
+    private let metadataLock = NSLock()
     private var pendingPlayer: PlayerMetadata?
+    private var hostTable: String?
+    private var place: PresencePlace = .menu
 
     private func applyPlayerMetadata() {
-        guard let ditto, let player = pendingPlayer else { return }
+        guard let ditto else { return }
+        let (player, table) = metadataLock.withLock { (pendingPlayer, hostTable) }
+        let metadata: [String: Any?]
+        if let table {
+            metadata = ["role": "host", "code": DeviceCode.current, "table": table]
+        } else if let player {
+            metadata = player.dictionary
+        } else {
+            // No hero yet: still send the device code so the mesh graph can tell this device apart.
+            metadata = ["code": DeviceCode.current, "at": metadataLock.withLock { place.rawValue }]
+        }
         do {
-            try ditto.presence.setPeerMetadata(player.dictionary)
-            print("[RuneRaid] presence metadata: \(player.name) (\(player.classID), portrait \(player.portraitID))")
+            try ditto.presence.setPeerMetadata(metadata)
+            print("[RuneRaid] presence metadata: \(metadata.compactMapValues { $0 })")
         } catch {
             print("[RuneRaid] presence metadata rejected: \(error)")
         }

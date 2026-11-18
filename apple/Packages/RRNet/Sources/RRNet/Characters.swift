@@ -7,14 +7,39 @@ public struct PlayerMetadata: Sendable, Equatable {
     public let name: String
     public let classID: String
     public let portraitID: Int
+    /// Where the player is (`PresencePlace`): the mesh graph shows the hero's portrait only
+    /// once they're in a lobby or a game, and the device code before that.
+    public var place: PresencePlace = .menu
 
-    var dictionary: [String: Any?] { ["name": name, "class": classID, "portrait": portraitID] }
+    var dictionary: [String: Any?] {
+        ["name": name, "class": classID, "portrait": portraitID, "code": DeviceCode.current, "at": place.rawValue]
+    }
 
     /// The hero name from a peer's metadata, if it set one.
     static func name(_ metadata: [String: Any?]) -> String? {
         guard let name = (metadata["name"] ?? nil) as? String, !name.isEmpty else { return nil }
         return name
     }
+}
+
+/// Where a player is, sent as `at` in presence metadata (same strings on Android).
+public enum PresencePlace: String, Sendable {
+    case menu, lobby, raid, arena
+}
+
+/// A short random code that tells devices apart in the mesh graph before anyone has picked a
+/// hero (shown on the intro screen and sent as `code` in presence metadata). Made once per
+/// install. No 0/O/1/I/L, so it reads cleanly in the pixel font.
+public enum DeviceCode {
+    private static let alphabet = Array("ABCDEFGHJKMNPQRSTUVWXYZ23456789")
+
+    public static let current: String = {
+        let defaults = UserDefaults.standard
+        if let saved = defaults.string(forKey: "deviceCode"), saved.count == 4 { return saved }
+        let code = String((0..<4).map { _ in alphabet.randomElement()! })
+        defaults.set(code, forKey: "deviceCode")
+        return code
+    }()
 }
 
 /// One of the player's saved heroes.
