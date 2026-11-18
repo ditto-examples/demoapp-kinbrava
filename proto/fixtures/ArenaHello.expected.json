@@ -1,0 +1,12 @@
+{
+  "arenaHello" : {
+    "format" : "ARENA_FORMAT_1V1",
+    "heroClass" : "HERO_CLASS_ROGUE",
+    "matchId" : "arena-⚔️-01",
+    "playerId" : "8O/u7ezr6uno5+bl5OPi4Q==",
+    "portraitId" : 2,
+    "protocolVersion" : 1,
+    "team" : 2
+  },
+  "seq" : 1
+}

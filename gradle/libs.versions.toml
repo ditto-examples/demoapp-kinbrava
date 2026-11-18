@@ -15,6 +15,11 @@ opentelemetry-bom = "1.67.0"
 android-compileSdk = "37"
 android-targetSdk = "36"
 android-minSdk = "29"
+# Stream messages: Kotlin code generated from proto/runeraid/v1/messages.proto (android/proto).
+wire = "7.2.2"
+gson = "2.15.0"
+# Balance JSON loading in shared/. 1.13.0 is newer than two weeks; stay on 1.12.0 for now.
+kotlinx-serialization = "1.12.0"
 
 [libraries]
 ditto-kotlin = { module = "com.ditto:ditto-kotlin", version.ref = "ditto" }
@@ -30,8 +35,16 @@ compose-ui-tooling = { module = "androidx.compose.ui:ui-tooling" }
 activity-compose = { module = "androidx.activity:activity-compose", version.ref = "activity-compose" }
 lifecycle-runtime-compose = { module = "androidx.lifecycle:lifecycle-runtime-compose", version.ref = "lifecycle" }
 lifecycle-viewmodel-compose = { module = "androidx.lifecycle:lifecycle-viewmodel-compose", version.ref = "lifecycle" }
+wire-runtime = { module = "com.squareup.wire:wire-runtime", version.ref = "wire" }
+# Tests only: read the proto3 JSON in proto/fixtures/*.expected.json.
+wire-gson-support = { module = "com.squareup.wire:wire-gson-support", version.ref = "wire" }
+gson = { module = "com.google.code.gson:gson", version.ref = "gson" }
+kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "kotlinx-serialization" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
+android-library = { id = "com.android.library", version.ref = "agp" }
 android-kmp-library = { id = "com.android.kotlin.multiplatform.library", version.ref = "agp" }
 kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
+wire = { id = "com.squareup.wire", version.ref = "wire" }
+kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }

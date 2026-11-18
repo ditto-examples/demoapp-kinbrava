@@ -53,7 +53,7 @@ Rune Raid is a real-time card battler with two modes. Every fast, short-lived mo
 
 - Raid teams get a **generated team name** (adjective + noun, ~10,000 combinations, reroll only, no free text).
 - Arena players get a **generated player name** the same way.
-- Open question: whether Raid lobby should also use generated player names instead of first names (see Open questions).
+- **Raid players type their own name** on Join (decided 2026-11-17): up to 12 characters, trimmed, with a basic word filter for booth use. Team names stay generated.
 
 ### Card list (starting balance — tune in playtests)
 
@@ -75,7 +75,7 @@ Rune Raid is a real-time card battler with two modes. Every fast, short-lived mo
 | Cleric | Radiant Mark | 3 | Holy | 8 damage; next hit by anyone does +50% |
 | Cleric | Holy Nova | 5 | Holy | 10 damage to all; heals party 10% |
 | Cleric | Heal | 3 | — | Drag onto a teammate: they catch it for 15–45% heal |
-| Cleric | Blessing | 3 | — | Drag onto a teammate: their next card ×1.5 |
+| Cleric | Divine Shield | 3 | Holy | A shield of light. Tap to shield yourself, or drag onto a teammate: absorbs their next hit within 4 s (Arena: also blocks a stun) |
 | Cleric | Revive | 2 | — | Raid: revive a knocked-down teammate. Arena: revive a knocked-out partner at 25% (2v2 only) |
 | Rogue | Backstab | 2 | Physical | 14 damage; ×2 if the target is attacking/aiming at someone else |
 | Rogue | Poison Dagger | 2 | Poison | 8 damage + 4/s for 3 s |
@@ -93,7 +93,7 @@ Rune Raid is a real-time card battler with two modes. Every fast, short-lived mo
 
 ### Run structure (~5 minutes)
 
-1. **Lobby (~30 s).** Host shows a join code and QR. Phones join, pick a portrait and class; any player can reroll the team name.
+1. **Lobby (~30 s).** Host shows a join code and QR. Phones join, type a name, pick a portrait and class; any player can reroll the team name. Each phone has a **Ready** button. When every joined player is ready, the host and all phones count down **5, 4, 3, 2, 1** and the run starts. Anyone tapping Not Ready, or a new player joining, cancels the countdown (decided 2026-11-17).
 2. **Room (~60 s each).** 1–3 monsters on the host. Players cast from their phones in real time until the wave is cleared.
 3. **Door vote (5 s).** 2–3 doors; every player's finger hover shows live on the host. Majority wins at the timer; ties are random.
 4. Rooms 2 and 3, each followed by a door vote.
@@ -118,7 +118,7 @@ Each door also leads into one of 4 wings, so two runs rarely look the same.
 | --- | --- | --- | --- | --- | --- |
 | Crypt | Purple-black stone, warm candle glow | Holy, Fire | Skeleton Archer, Ghoul, Wailing Spirit | Bone Knight | The Lich Queen |
 | Fungal Cavern | Bioluminescent teal and violet | Fire, Ice | Spore Toad, Mushroom Brute, Cave Moth | Mycelium Hulk | The Rot Mother |
-| Frozen Library | Pale blue and white, frosted glass | Fire, Holy | Ink Wraith, Animated Tome, Frost Golem | Frost Archivist | The Glacial Scholar |
+| Frozen Library | Pale blue and white, frosted glass | Fire, Holy | Ink Wraith, Ice Elemental, Frost Golem | Frost Archivist | The Glacial Scholar |
 | Lava Forge | Molten orange on near-black | Ice, Poison | Ember Imp, Slag Hound, Magma Golem | Forge Warden | The Iron Tyrant |
 
 Each boss has one special move (for example The Iron Tyrant heats up and is immune to Fire for 5 s). Base stats before scaling: grunt 60 HP / 8 dmg, elite 150 HP / 14 dmg, boss 600 HP / 35 dmg per telegraphed hit.
@@ -143,7 +143,7 @@ The host judges combo timing by message arrival order, not phone clocks.
 ### Monster attacks and boss telegraphs
 
 - Grunts and elites hit a random hero every 4–6 s; that phone flashes and buzzes.
-- Bosses telegraph: a 3 s warning goes **only to the targeted player's phone**. Counters: Shield Wall, Shadowstep, a teammate's Guard Ally (+ dive), Taunt, or an **Interrupt**.
+- Bosses telegraph: a 3 s warning goes **only to the targeted player's phone**. Counters: Shield Wall, Divine Shield, Shadowstep, a teammate's Guard Ally (+ dive), Taunt, or an **Interrupt**.
 
 ### Catch moments (support needs two players)
 
@@ -151,6 +151,19 @@ The host judges combo timing by message arrival order, not phone clocks.
 - **Dive behind a guard:** when the boss targets you and a teammate plays Guard Ally on you, swipe toward your guard's portrait within 1.0 s. Made it: guard takes the hit at half damage. Missed: you take it.
 - **Party lineup:** heroes stand in a front and back row on the host so the dive is visible.
 - Catch moments are limited to support cards so the game doesn't become a reflex test. Every catch accepts a tap.
+
+### Rules settled while building Full combat (2026-11-17)
+
+- **Defensive cards last 4 s** and stop one hit: Shield Wall, Divine Shield (block), Shadowstep (dodge). Unused, they expire.
+- **Guard Ally on grunts and elites** redirects the teammate's next hit within 4 s to the guard at half damage, with no dive. The dive-behind catch is for boss telegraphs (Run structure).
+- **Taunt** (Raid) draws the next monster attack within 4 s, then ends. In the Arena it reflects half of the next hit within 4 s back at the attacker.
+- **Radiant Mark** lasts until the next damaging hit on that monster. Judgment needs that hit from another player within 1.0 s of the mark.
+- **Backstab** doubles when the monster's last attack (within 3 s) hit someone else.
+- **Poison** ticks once a second for its duration; a new poison replaces the old one.
+- **Heal catch:** the gold zone is at 60 % of the 1.5 s bar; accuracy 0.8 or better is perfect.
+- **Knocked-down heroes** can't play cards or grab loot. A heal on them fizzles.
+- **Until doors exist,** rooms cycle normal → treasure → elite (`raid.roomCycle` in `balance.json`).
+- **Arena 1v1 deck:** the class deck minus teammate-only cards (Guard Ally, Mana Gift, Revive); Heal heals yourself 30 %; plus the class's Arena card. The Cleric plays 5 cards.
 
 ### Interrupt
 
@@ -200,7 +213,7 @@ Tie-break: faster run time. Badges: Wings discovered (x/4), Bosses defeated (x/4
 
 - Your weakness element glows on your own portrait (2 s on, 2 s off, cycling). Opponents see it live and hit with the matching element for ×3.
 - When someone drags a card at you, your phone flashes **INCOMING!** in that card's element.
-- 2v2: Heal, Guard Ally, Mana Gift, Blessing and Revive go straight to your partner's phone.
+- 2v2: Heal, Guard Ally, Mana Gift, Divine Shield and Revive go straight to your partner's phone.
 - Non-Clerics get their Arena-only self-heal as a 7th card.
 
 ### Items (first to tap)
@@ -230,7 +243,7 @@ Who tapped first is judged without a host (details in 02-technical-architecture.
 
 - **2 charges per match** (try 1 in playtests), on a dedicated button, not a card.
 - Costs 3 power. Target can't play cards, stun or tap items for **1.5 s**.
-- Shield Wall, Shadowstep and Smoke Bomb block a stun (the charge is still spent).
+- Shield Wall, Divine Shield, Shadowstep and Smoke Bomb block a stun (the charge is still spent).
 - After a stun ends, the target is immune for **6 s** (grey ring on their portrait).
 - A tap the target made before the stun arrived still counts — the stun has to beat their finger.
 
@@ -249,9 +262,9 @@ Who tapped first is judged without a host (details in 02-technical-architecture.
 
 ## Open questions (game design)
 
-- Raid lobby: real first names or generated player names everywhere?
-- Who starts a Raid run: the host button, or the first ready phone?
-- Cleric has no block/dodge card when a boss targets them — intended (relies on guard/Interrupt), or add a defensive card?
+- ~~Raid lobby names~~ Decided 2026-11-17: players type their own name.
+- ~~Who starts a Raid run~~ Decided 2026-11-17: everyone taps Ready, then a 5-second countdown.
+- ~~Cleric defense~~ Decided 2026-11-17: Divine Shield (replaces Blessing).
 - Stun charges: 2 or 1?
 - Does a 150 ms item claim window feel fair in near-ties?
 - Combo (1.0 s) and catch windows depend on measured stream latency over BLE vs Wi-Fi.

@@ -1,0 +1,111 @@
+{
+  "model": "pixen",
+  "size": 256,
+  "seed": 7,
+  "outline": "single color black outline",
+  "detail": "highly detailed",
+  "no_background": true,
+  "style": "fantasy dungeon monster, full body, front facing toward the viewer, menacing but readable silhouette, game enemy sprite, transparent background, ",
+  "items": [
+    {
+      "id": "spore_toad",
+      "name": "Spore Toad",
+      "wing": "fungal_cavern",
+      "subject": "giant bloated toad covered in glowing teal and pink mushroom caps, spore clouds puffing from its back, eyes glowing orange like embers and icy blue"
+    },
+    {
+      "id": "mushroom_brute",
+      "name": "Mushroom Brute",
+      "wing": "fungal_cavern",
+      "subject": "hulking humanoid made of fungus with a huge violet mushroom cap head, thick fists, bioluminescent cyan spots, glowing orange eyes"
+    },
+    {
+      "id": "cave_moth",
+      "name": "Cave Moth",
+      "wing": "fungal_cavern",
+      "subject": "giant moth seen from directly in front facing the viewer, showing its furry pale underside and belly, head at the top with big glowing icy blue compound eyes and feathery antennae looking at the viewer, six legs on its belly, wings spread wide to both sides with glowing teal and pink patterns",
+      "seed": 21
+    },
+    {
+      "id": "mycelium_hulk",
+      "name": "Mycelium Hulk",
+      "wing": "fungal_cavern",
+      "subject": "massive elite brute woven from white mycelium threads and violet fungal plates, crown of glowing mushrooms, molten orange core in its chest, icy blue eyes"
+    },
+    {
+      "id": "skeleton_archer",
+      "name": "Skeleton Archer",
+      "wing": "crypt",
+      "subject": "skeleton archer drawing a bone bow, tattered purple hood, candle-orange flames in the eye sockets, gold glowing runes on the bow"
+    },
+    {
+      "id": "ghoul",
+      "name": "Ghoul",
+      "wing": "crypt",
+      "subject": "hunched grey ghoul with long claws and torn burial rags, purple-black skin, eyes glowing warm candle orange"
+    },
+    {
+      "id": "wailing_spirit",
+      "name": "Wailing Spirit",
+      "wing": "crypt",
+      "subject": "translucent wailing ghost woman with flowing bone-white hair and a screaming mouth, faint golden holy light leaking through cracks, orange glowing eyes"
+    },
+    {
+      "id": "bone_knight",
+      "name": "Bone Knight",
+      "wing": "crypt",
+      "subject": "elite skeleton knight in black spiked armor with a purple cape and a huge bone greatsword, golden holy runes on the blade, candle-orange flames in the eyes"
+    },
+    {
+      "id": "ink_wraith",
+      "name": "Ink Wraith",
+      "wing": "frozen_library",
+      "subject": "floating hooded wraith with no legs, its body a flowing cloak of dripping black ink that trails into wisps, shadowy face with glowing fire orange and golden eyes, thin clawed ink hands, frost crystals on the cloak edges, no bones, no horns, no muscles",
+      "seed": 21
+    },
+    {
+      "id": "ice_elemental",
+      "name": "Ice Elemental",
+      "wing": "frozen_library",
+      "seed": 21,
+      "subject": "ice elemental, a floating humanoid made of jagged pale blue ice shards and swirling snow, no legs, a vortex of frost below it, glowing fiery orange core visible through the ice, golden glowing eyes"
+    },
+    {
+      "id": "frost_golem",
+      "name": "Frost Golem",
+      "wing": "frozen_library",
+      "subject": "golem of pale blue ice blocks and frosted glass, books frozen inside its chest, glowing orange and gold cracks"
+    },
+    {
+      "id": "frost_archivist",
+      "name": "Frost Archivist",
+      "wing": "frozen_library",
+      "subject": "elite tall robed lich-like librarian in white and pale blue robes, holding a staff topped with a glowing ice crystal, ink-black hands, fiery orange eyes under the hood and a golden halo of runes behind the head, nothing floating around it",
+      "seed": 21
+    },
+    {
+      "id": "ember_imp",
+      "name": "Ember Imp",
+      "wing": "lava_forge",
+      "subject": "small grinning imp made of molten rock and embers, bat wings, cracked black skin with orange lava glowing through, icy blue and toxic green eyes"
+    },
+    {
+      "id": "slag_hound",
+      "name": "Slag Hound",
+      "wing": "lava_forge",
+      "subject": "iron and slag hound with molten orange drool, cooled black lava armor plates, glowing icy blue eyes"
+    },
+    {
+      "id": "magma_golem",
+      "name": "Magma Golem",
+      "wing": "lava_forge",
+      "subject": "towering magma golem of near-black basalt with rivers of molten orange and yellow, iron grey chains, toxic green glowing eyes"
+    },
+    {
+      "id": "forge_warden",
+      "name": "Forge Warden",
+      "wing": "lava_forge",
+      "subject": "elite armored forge warden in iron grey plate with a furnace grille helm glowing molten yellow, giant hammer, icy blue and green rune lights"
+    }
+  ]
+}

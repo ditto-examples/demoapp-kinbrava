@@ -2,6 +2,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <!-- No transport permissions here: the Ditto SDK's merged manifest supplies them
          (Ditto kotlin-sdk skill, references/setup.md). Runtime requests happen in MainActivity. -->
+    <!-- Short buzz when a monster hits you or a heal is incoming (normal permission, no prompt). -->
+    <uses-permission android:name="android.permission.VIBRATE" />
+
     <application
         android:name=".RuneRaidApp"
         android:label="Rune Raid"

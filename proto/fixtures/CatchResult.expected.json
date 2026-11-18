@@ -1,0 +1,9 @@
+{
+  "catchResult" : {
+    "accuracy" : 0.75,
+    "catchId" : 5,
+    "success" : true
+  },
+  "seq" : 21,
+  "slot" : 3
+}

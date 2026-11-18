@@ -1,0 +1,135 @@
+package com.ditto.runeraid.android
+
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.ditto.runeraid.net.DittoStatus
+import com.ditto.runeraid.net.TransportSet
+
+private val Ok = Color(0xFF73D98C)
+private val Warn = Color(0xFFFF7A45)
+private val PanelColor = Color(0xFF21192E)
+
+/** Pixel-art cog (PixelLab cog icon) that opens the network sheet. */
+@Composable
+fun CogButton(onClick: () -> Unit) {
+    val image = remember { Portraits.icon("cog") }
+    Box(
+        Modifier.size(44.dp).clickable(onClickLabel = "Network settings", role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = "Network settings" },
+        contentAlignment = Alignment.Center,
+    ) {
+        if (image != null) Image(image, null, filterQuality = FilterQuality.None, modifier = Modifier.size(40.dp))
+        else Text("⚙", color = GoldPublic, fontSize = 26.sp)
+    }
+}
+
+/**
+ * The player's network sheet: turn Wi-Fi, peer-to-peer Wi-Fi (Wi-Fi Aware) and Bluetooth on or off
+ * (any mix, at least one on). Close saves the choice and applies it to Ditto's transport config.
+ */
+@Composable
+fun NetworkSheetContent(status: DittoStatus, setByHost: Boolean, peerCard: @Composable () -> Unit, onClose: (TransportSet) -> Unit) {
+    var choice by remember { mutableStateOf(status.transportSet) }
+    var hint by remember { mutableStateOf<String?>(null) }
+    val available = status.transportsAvailable
+    fun flip(isOn: Boolean, canUse: Boolean, next: TransportSet) {
+        if (!canUse) return
+        if (isOn && choice.count == 1) { hint = "Keep at least one on, or this device can't reach anyone."; return }
+        hint = null
+        choice = next
+    }
+    Column(
+        Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 16.dp).navigationBarsPadding(),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("NETWORK", color = GoldPublic, fontWeight = FontWeight.Bold, fontSize = 22.sp, modifier = Modifier.weight(1f))
+            Text("Ditto ${status.sdkVersion}", color = MutedPublic, fontSize = 11.sp)
+        }
+        Text("Choose which radios this device uses to find other players. Turn some off to see how each one performs.", color = MutedPublic, fontSize = 13.sp)
+        if (setByHost) Text("The host switched the whole table to ${status.transportSet.label}. Your choice applies when you close this.", color = Warn, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+        RadioToggle("Wi-Fi", "Shared Wi-Fi network. Fastest when everyone is on the same access point.", "net_wifi", choice.wifi, available.wifi) {
+            flip(choice.wifi, available.wifi, choice.copy(wifi = !choice.wifi))
+        }
+        RadioToggle("P2P Wi-Fi", "Only can communicate with devices on the same Platform (Apple or Android)", "net_p2p", choice.p2pWifi, available.p2pWifi) {
+            flip(choice.p2pWifi, available.p2pWifi, choice.copy(p2pWifi = !choice.p2pWifi))
+        }
+        RadioToggle("Bluetooth", "Bluetooth LE. Slower, but works anywhere and between iPhone and Android.", "net_bluetooth", choice.bluetooth, available.bluetooth) {
+            flip(choice.bluetooth, available.bluetooth, choice.copy(bluetooth = !choice.bluetooth))
+        }
+        hint?.let { Text(it, color = Warn, fontWeight = FontWeight.Bold, fontSize = 12.sp) }
+        peerCard()
+        PixelButton("CLOSE", Modifier.fillMaxWidth().padding(top = 4.dp)) { onClose(choice) }
+    }
+}
+
+/** One radio as a pixel-art toggle: gold frame and bright icon when on, dark and dimmed when off. */
+@Composable
+private fun RadioToggle(name: String, detail: String, icon: String, isOn: Boolean, available: Boolean, onClick: () -> Unit) {
+    val image = remember(icon) { Portraits.icon(icon) }
+    Box(
+        Modifier.fillMaxWidth().alpha(if (available) 1f else 0.4f)
+            .clickable(role = Role.Switch, onClick = onClick)
+            .semantics { contentDescription = "$name, ${if (isOn) "on" else "off"}" },
+    ) {
+        if (isOn) FramePanelPublic("hero_card_frame", Modifier.matchParentSize())
+        else Box(Modifier.matchParentSize().background(PanelColor, RoundedCornerShape(10.dp)).border(1.5.dp, MutedPublic.copy(alpha = 0.35f), RoundedCornerShape(10.dp)))
+        // Same size on and off (only the look changes), so nothing below moves when toggling.
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 26.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            if (image != null) {
+                Image(
+                    image, null, filterQuality = FilterQuality.None, alpha = if (isOn) 1f else 0.45f,
+                    colorFilter = if (isOn) null else ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) }),
+                    modifier = Modifier.size(48.dp),
+                )
+            }
+            Column(Modifier.weight(1f)) {
+                Text(name, color = if (isOn) GoldPublic else TextColorPublic, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                Text(if (available) detail else "Not available on this device.", color = MutedPublic, fontSize = 11.sp)
+            }
+            Spacer(Modifier.width(4.dp))
+            // Fixed width, so ON/OFF never changes how the text wraps (tile height stays put).
+            Text(if (isOn) "ON" else "OFF", color = if (isOn) BackgroundPublic else MutedPublic, fontWeight = FontWeight.Bold, fontSize = 15.sp,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                modifier = Modifier.width(56.dp).background(if (isOn) Ok else Color.Black.copy(alpha = 0.4f), CircleShape).padding(vertical = 4.dp))
+        }
+    }
+}

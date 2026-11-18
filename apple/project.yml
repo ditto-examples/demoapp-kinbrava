@@ -73,7 +73,7 @@ targets:
         # Permission text and Bonjour service from the Ditto native-app-config skill (references/apple.md).
         NSBluetoothAlwaysUsageDescription: Rune Raid uses Bluetooth to play with nearby players without the internet.
         NSLocalNetworkUsageDescription: Rune Raid uses your local network to play with nearby players.
-        NSBonjourServices: [_http-alt._tcp.]
+        NSBonjourServices: [_http-alt._tcp., _http-alt._udp.]   # SKILL-FINDING SF-010: NGN also uses _udp
         # Ditto settings come from Config/Secrets.xcconfig (git-ignored).
         DittoDatabaseID: $(DITTO_DATABASE_ID)
         DittoConnectURL: $(DITTO_CONNECT_URL)

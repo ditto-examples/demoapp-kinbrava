@@ -1,0 +1,127 @@
+import SwiftUI
+
+/// After joining, before the host starts the room: everyone at the table and your live connection to
+/// the host. Your hero is locked in (no shelf here). The way out is the LEAVE button in the header.
+struct LobbyView: View {
+    let client: TableClient
+    let host: HubPeer?
+    let onLeave: () -> Void
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("LOBBY · TABLE \(client.code)").font(.px(size: 22, .bold)).foregroundStyle(Palette.gold)
+                    TimelineView(.periodic(from: .now, by: 0.5)) { context in
+                        let dots = String(repeating: ".", count: Int(context.date.timeIntervalSince1970 * 2) % 4)
+                        Text("Waiting for the host to start\(dots)").font(.px(.callout)).foregroundStyle(Palette.muted)
+                    }
+                }
+
+                Text("ADVENTURERS · \(heroes.count)").font(.px(.caption, .bold)).foregroundStyle(Palette.muted)
+                // Always one row (a table seats up to 4); a full table uses compact cards.
+                HStack(alignment: .top, spacing: heroes.count >= 4 ? 6 : 10) {
+                    ForEach(heroes) { hero in
+                        LobbyHeroCard(hero: hero, isMe: hero.slot == client.mySlot, compact: heroes.count >= 4)
+                    }
+                    if heroes.count < 3 { ForEach(heroes.count..<3, id: \.self) { _ in Color.clear.frame(maxWidth: .infinity) } }
+                }
+
+                Text("YOUR CONNECTION TO THE HOST").font(.px(.caption, .bold)).foregroundStyle(Palette.muted)
+                ConnectionPanel(peer: host)
+            }
+            .padding(.bottom, 12)
+        }
+    }
+
+    private var heroes: [PlayerHero] { (client.raid?.heroes ?? []).sorted { $0.slot < $1.slot } }
+}
+
+/// A player in the lobby: framed portrait, name, class emblem.
+struct LobbyHeroCard: View {
+    let hero: PlayerHero
+    let isMe: Bool
+    /// Four at the table: thinner frame, smaller portrait, class as an emblem only.
+    var compact = false
+
+    var body: some View {
+        VStack(spacing: compact ? 3 : 4) {
+            PortraitBadge(id: hero.portraitID, size: compact ? 44 : 56)
+            Text(hero.name.isEmpty ? "Adventurer" : hero.name).font(.px(size: compact ? 12 : 14, .bold))
+                .foregroundStyle(isMe ? Palette.gold : Palette.text).lineLimit(1).minimumScaleFactor(0.6)
+            HStack(spacing: 3) {
+                ClassEmblem(classID: hero.classID, size: compact ? 18 : 16)
+                if !compact { Text(hero.classID.capitalized).font(.px(.caption2)).foregroundStyle(Palette.muted) }
+            }
+        }
+        .padding(.horizontal, compact ? 12 : 22).padding(.top, compact ? 14 : 22).padding(.bottom, compact ? 14 : 24)
+        .frame(maxWidth: .infinity)
+        .background(FramePanel("hero_card_frame", pixelScale: compact ? 0.28 : 0.5))
+        .overlay(alignment: .top) {
+            if isMe {
+                Text("YOU").font(.px(size: 10, .bold)).foregroundStyle(Palette.background)
+                    .padding(.horizontal, 8).padding(.vertical, 2).background(Palette.gold, in: Capsule()).offset(y: -6)
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(isMe ? "You, " : "")\(hero.name), \(hero.classID)")
+    }
+}
+
+/// Live connection to the host: big ping, link type, and a scrolling pixel bar graph of the last
+/// minute of round trips (one Ping a second), colored by how fast each one was.
+struct ConnectionPanel: View {
+    let peer: HubPeer?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(peer?.rttMs.map(String.init) ?? "—").font(.px(size: 40, .bold)).foregroundStyle(PingColor.of(peer?.rttMs))
+                Text("ms").font(.px(.callout, .bold)).foregroundStyle(Palette.muted)
+                Spacer()
+                VStack(alignment: .trailing, spacing: 2) {
+                    Text(peer.map { LinkNames.describe($0.transports) } ?? "connecting…").font(.px(.callout, .bold)).foregroundStyle(Palette.gold)
+                    Text(peer?.openTopics.contains(.ctrl) == true ? "connected" : "reconnecting…")
+                        .font(.px(.caption2)).foregroundStyle(peer?.openTopics.contains(.ctrl) == true ? Palette.ok : Palette.warn)
+                }
+            }
+            // Same graph as the host's player cards (DemoViews RttSparkline).
+            RttSparkline(values: peer?.rttHistory ?? [], color: Palette.gold)
+                .frame(height: 110)
+                .background(Color.black.opacity(0.35), in: Rectangle())
+            Text("Ping to the host, last 60 seconds · dashed line = 100 ms").font(.px(size: 10)).foregroundStyle(Palette.muted)
+            HStack {
+                stat("MEDIAN", peer?.rttMedianMs.map { "\($0) ms" } ?? "—")
+                stat("WORST", (peer?.rttHistory.max()).map { "\($0) ms" } ?? "—")
+                stat("JITTER", jitter.map { "\($0) ms" } ?? "—")
+                stat("MSG/S", peer.map { "\(($0.receivedPerSec[.ctrl] ?? 0) + ($0.receivedPerSec[.live] ?? 0))" } ?? "—")
+            }
+        }
+        .padding(.horizontal, 24).padding(.vertical, 24)
+        .background(FramePanel("hero_card_frame"))
+    }
+
+    /// Average change between consecutive pings over the last 20.
+    private var jitter: Int? {
+        guard let h = peer?.rttHistory.suffix(20), h.count > 2 else { return nil }
+        let a = Array(h)
+        return zip(a, a.dropFirst()).map { abs($0 - $1) }.reduce(0, +) / (a.count - 1)
+    }
+
+    private func stat(_ label: String, _ value: String) -> some View {
+        VStack(spacing: 1) {
+            Text(value).font(.px(size: 15, .bold)).foregroundStyle(Palette.text)
+            Text(label).font(.px(size: 9, .semibold)).foregroundStyle(Palette.muted)
+        }
+        .frame(maxWidth: .infinity)
+    }
+}
+
+enum PingColor {
+    static func of(_ ms: Int?) -> Color {
+        guard let ms else { return Palette.muted }
+        if ms < 60 { return Palette.ok }
+        if ms < 150 { return Palette.gold }
+        return Palette.warn
+    }
+}

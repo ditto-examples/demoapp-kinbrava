@@ -1,0 +1,11 @@
+{
+  "arenaHit" : {
+    "blocked" : true,
+    "castId" : 12,
+    "hpChange" : -18,
+    "knockedOut" : true,
+    "reflected" : 9,
+    "weakness" : true
+  },
+  "seq" : 80
+}

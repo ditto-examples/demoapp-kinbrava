@@ -1,0 +1,130 @@
+{
+  "model": "pixen",
+  "size": 320,
+  "seed": 7,
+  "outline": "single color black outline",
+  "detail": "medium detail",
+  "style": "fantasy adventurer portrait, head and shoulders, three-quarter view facing right, plain dark purple background, ",
+  "items": [
+    {
+      "id": 1,
+      "name": "Freya",
+      "subject": "red-haired woman warrior with braided hair, freckles, leather and steel pauldron, determined look"
+    },
+    {
+      "id": 2,
+      "name": "Sylvan",
+      "subject": "hooded elf archer with pointed ears, green cloak hood, pale skin, sharp green eyes, quiver strap across chest"
+    },
+    {
+      "id": 3,
+      "name": "Borin",
+      "subject": "old dwarf with long braided white beard, bald head with tattoo, bushy eyebrows, bronze armor collar, kind eyes"
+    },
+    {
+      "id": 4,
+      "name": "Vexa",
+      "subject": "tiefling sorceress with curled ram horns, lavender skin, glowing violet eyes, dark hair, high-collared robe"
+    },
+    {
+      "id": 5,
+      "name": "Grok",
+      "subject": "orc berserker with tusks, green skin, red war paint, mohawk, fur shoulder"
+    },
+    {
+      "id": 6,
+      "name": "Pip",
+      "subject": "young halfling thief with curly brown hair, cheeky grin, hooded leather jacket"
+    },
+    {
+      "id": 7,
+      "name": "Aurelian",
+      "subject": "dark-skinned paladin with short beard, gold winged helm, white and gold armor"
+    },
+    {
+      "id": 8,
+      "name": "Selene",
+      "subject": "silver-haired battle mage woman with a silver circlet, blue eyes, star-embroidered robe"
+    },
+    {
+      "id": 9,
+      "name": "Morgan",
+      "subject": "one-eyed pirate captain with eyepatch, tricorn hat, scarred cheek, gold earring"
+    },
+    {
+      "id": 10,
+      "name": "Tenzin",
+      "subject": "shaved-head monk with calm expression, prayer beads, saffron robe"
+    },
+    {
+      "id": 11,
+      "name": "Fizzwick",
+      "subject": "gnome tinkerer with brass goggles on forehead, wild white hair, soot on cheek"
+    },
+    {
+      "id": 12,
+      "name": "Kesh",
+      "subject": "dragonborn knight with bronze scales, reptilian snout, horned brow, steel armor"
+    },
+    {
+      "id": 13,
+      "name": "Doctor Mire",
+      "subject": "plague doctor with long beak mask, wide-brimmed hat, dark leather coat"
+    },
+    {
+      "id": 14,
+      "name": "Hilde",
+      "subject": "barbarian woman with blonde hair, wolf fur mantle, scar across eyebrow"
+    },
+    {
+      "id": 15,
+      "name": "Grizelda",
+      "subject": "elderly witch with pointed hat, long grey hair, raven feather, knowing smile"
+    },
+    {
+      "id": 16,
+      "name": "Tobin",
+      "subject": "young squire with freckles and short hair, chainmail coif, eager look"
+    },
+    {
+      "id": 17,
+      "name": "Zahra",
+      "subject": "desert ranger woman with dark skin, sand-colored head wrap, kohl-lined eyes"
+    },
+    {
+      "id": 18,
+      "name": "Count Valen",
+      "subject": "pale vampire noble with slicked black hair, red eyes, high black collar with red lining"
+    },
+    {
+      "id": 19,
+      "name": "Rowan",
+      "subject": "druid with antler crown, mossy beard, leaf cloak"
+    },
+    {
+      "id": 20,
+      "name": "Shade",
+      "subject": "masked assassin with black hood, cloth mask over the lower face, piercing eyes"
+    },
+    {
+      "id": 21,
+      "name": "Lyra",
+      "subject": "cheerful bard with feathered cap, wavy auburn hair, lute strap over shoulder"
+    },
+    {
+      "id": 22,
+      "name": "Ingrid",
+      "subject": "ice warden woman with frost-blue braided hair, white fur hood, pale blue eyes"
+    },
+    {
+      "id": 23,
+      "name": "Ember",
+      "subject": "fire priestess with glowing ember tattoos on her face, dark curly hair, red and gold robe"
+    },
+    {
+      "id": 24,
+      "name": "Sir Bones",
+      "subject": "friendly skeleton knight with glowing blue eyes in the skull, dented helmet, tattered cape"
+    }
+  ]
+}

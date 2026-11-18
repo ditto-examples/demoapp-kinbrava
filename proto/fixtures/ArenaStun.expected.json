@@ -1,0 +1,8 @@
+{
+  "arenaStun" : {
+    "durationMs" : 1200,
+    "fromClass" : "HERO_CLASS_WARRIOR",
+    "stunId" : 4
+  },
+  "seq" : 93
+}

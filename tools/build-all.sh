@@ -25,6 +25,11 @@ run() {
 
 # --- Kotlin: shared rules + Android ---
 run shared-jvmTest        ./gradlew :shared:jvmTest
+
+# --- Message contract: fixtures current, Swift and Kotlin both match them ---
+run proto-fixtures-check  swift run --package-path tools/fixturegen fixturegen --check
+run proto-swift-test      swift test --package-path apple/Packages/RRProto
+run proto-kotlin-test     ./gradlew :android:proto:test
 run android-debug         ./gradlew :android:app:assembleDebug
 run android-release       ./gradlew :android:app:assembleRelease
 
@@ -35,7 +40,8 @@ run android-release       ./gradlew :android:app:assembleRelease
 # targets such as RRNet (swift-sdk skill, references/versions.md).
 xb() {
   local scheme=$1 dest=$2; shift 2
-  xcodebuild -project apple/RuneRaid.xcodeproj -scheme "$scheme" -configuration Debug \
+  # -skipPackagePluginValidation: RRProto runs the swift-protobuf build plugin (Xcode asks once in the GUI).
+  xcodebuild -project apple/RuneRaid.xcodeproj -scheme "$scheme" -configuration Debug -skipPackagePluginValidation \
     -destination "$dest" -derivedDataPath "$DD" -allowProvisioningUpdates ARCHS=arm64 "$@" build
 }
 run host-ios-simulator    xb RuneRaidHost   'generic/platform=iOS Simulator'

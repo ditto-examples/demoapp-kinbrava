@@ -1,5 +1,6 @@
 // swift-tools-version:6.0
-// RRNet: Ditto setup and (from Phase 3) the StreamHub Data Streams wrapper.
+// RRNet: Ditto setup, the StreamHub Data Streams wrapper, the tables document, and the
+// Phase 3 host/player screens.
 // Shared by RuneRaidHost (iPad/Mac) and RuneRaidPlayer (iPhone).
 import PackageDescription
 
@@ -12,11 +13,18 @@ let package = Package(
     dependencies: [
         // Keep equal to apple/project.yml and gradle/libs.versions.toml (Ditto 5.2.0).
         .package(url: "https://github.com/getditto/DittoSwiftPackage", exact: "5.2.0"),
+        // Stream messages generated from proto/runeraid/v1/messages.proto.
+        .package(path: "../RRProto"),
     ],
     targets: [
         .target(
             name: "RRNet",
-            dependencies: [.product(name: "DittoSwift", package: "DittoSwiftPackage")]
+            dependencies: [
+                .product(name: "DittoSwift", package: "DittoSwiftPackage"),
+                .product(name: "RRProto", package: "RRProto"),
+            ],
+            // Generated art (art/portraits, art/monsters, art/backgrounds, art/ui, art/icons, art/fonts), copied in by tools/art/install_art.py.
+            resources: [.copy("Resources/Portraits"), .copy("Resources/Monsters"), .copy("Resources/Backgrounds"), .copy("Resources/UI"), .copy("Resources/Icons"), .copy("Resources/Fonts")]
         ),
     ],
     swiftLanguageModes: [.v5]

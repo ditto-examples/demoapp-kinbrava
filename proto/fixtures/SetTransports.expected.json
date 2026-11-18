@@ -1,0 +1,6 @@
+{
+  "seq" : 95,
+  "setTransports" : {
+    "mode" : "TRANSPORT_MODE_BLUETOOTH"
+  }
+}

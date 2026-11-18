@@ -1,0 +1,14 @@
+{
+  "arenaState" : {
+    "glow" : "ELEMENT_POISON",
+    "hp" : 41,
+    "knockedOut" : true,
+    "maxHp" : 60,
+    "powerTenths" : 25,
+    "shielded" : true,
+    "stunCharges" : 2,
+    "stunImmune" : true,
+    "stunned" : true
+  },
+  "seq" : 77
+}

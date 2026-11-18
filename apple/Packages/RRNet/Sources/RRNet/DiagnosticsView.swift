@@ -16,7 +16,7 @@ public struct DiagnosticsView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 Text(title)
-                    .font(.title2.bold())
+                    .font(.px(.title2, .bold))
                     .foregroundStyle(Color(red: 1.0, green: 0.84, blue: 0.37))
                 line("Ditto SDK", status.sdkVersion)
                 line("Mode", status.mode.isEmpty ? "starting…" : status.mode)
@@ -39,10 +39,10 @@ public struct DiagnosticsView: View {
     private func line(_ label: String, _ value: String, color: Color = Color(red: 0.95, green: 0.92, blue: 0.85)) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(label.uppercased())
-                .font(.caption)
+                .font(.px(.caption))
                 .foregroundStyle(Color(red: 0.73, green: 0.68, blue: 0.82))
             Text(value)
-                .font(.system(.body, design: .monospaced))
+                .font(.px(.body))
                 .foregroundStyle(color)
                 .textSelection(.enabled)
         }

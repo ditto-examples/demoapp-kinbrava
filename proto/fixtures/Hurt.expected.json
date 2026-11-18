@@ -1,0 +1,11 @@
+{
+  "hurt" : {
+    "blocked" : true,
+    "damage" : 14,
+    "dodged" : true,
+    "guardSlot" : 1,
+    "knockedDown" : true,
+    "monsterIndex" : 2
+  },
+  "seq" : 48
+}

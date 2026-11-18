@@ -1,0 +1,37 @@
+{
+ "ui": [
+  {
+   "id": "hero_card_frame",
+   "width": 192,
+   "height": 256,
+   "nineSlice": {
+    "left": 42,
+    "right": 42,
+    "top": 51,
+    "bottom": 47
+   }
+  },
+  {
+   "id": "button_frame",
+   "width": 305,
+   "height": 125,
+   "nineSlice": {
+    "left": 28,
+    "right": 28,
+    "top": 24,
+    "bottom": 24
+   }
+  },
+  {
+   "id": "spellbook_page",
+   "width": 379,
+   "height": 500,
+   "nineSlice": {
+    "left": 62,
+    "right": 62,
+    "top": 64,
+    "bottom": 64
+   }
+  }
+ ]
+}

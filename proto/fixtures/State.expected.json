@@ -1,0 +1,66 @@
+{
+  "seq" : 300,
+  "slot" : 2,
+  "state" : {
+    "hand" : [
+      101,
+      102,
+      205,
+      310
+    ],
+    "heroes" : [
+      {
+        "guarded" : true,
+        "heroClass" : "HERO_CLASS_CLERIC",
+        "hp" : 74,
+        "maxHp" : 100,
+        "name" : "Freya",
+        "portraitId" : 2,
+        "shielded" : true,
+        "taunting" : true
+      },
+      {
+        "downMs" : 6500,
+        "heroClass" : "HERO_CLASS_ROGUE",
+        "maxHp" : 90,
+        "portraitId" : 4,
+        "slot" : 3
+      }
+    ],
+    "heroHpPct" : [
+      100,
+      75,
+      0,
+      33
+    ],
+    "loot" : [
+      {
+        "claimed" : true,
+        "itemId" : 601,
+        "lootId" : 3
+      },
+      {
+        "itemId" : 602,
+        "lootId" : 4
+      }
+    ],
+    "monsters" : [
+      {
+        "frozen" : true,
+        "glow" : "ELEMENT_FIRE",
+        "hpPct" : 64,
+        "id" : 1,
+        "marked" : true
+      },
+      {
+        "glow" : "ELEMENT_HOLY",
+        "hpPct" : 100,
+        "id" : 2,
+        "poisoned" : true
+      }
+    ],
+    "score" : 1375,
+    "tick" : 9001,
+    "yourPowerTenths" : 37
+  }
+}

@@ -30,8 +30,9 @@ Status: **Phase 0** (repo foundation). See [docs/07-prototype-plan.md](docs/07-p
 1. **Ditto credentials** (never commit them):
    - Android: copy `ditto.properties.example` → `ditto.properties`.
    - Apple: copy `apple/Config/Secrets.xcconfig.example` → `apple/Config/Secrets.xcconfig` (also set `DEVELOPMENT_TEAM`).
+     In xcconfig, `//` starts a comment, so write the connect URL as `https:/$()/your-host`. Writing `https://your-host` leaves just `https:` and Ditto fails with `empty host`.
    - Use either Ditto Server (connect URL + **development token** from the portal) or an offline license (peer-to-peer only).
-2. **Android:** `./gradlew :android:app:installDebug` (or open the repo root in Android Studio). Needs Android SDK platform 37.
+2. **Android:** in Android Studio, **File → Open… and pick the repo root** (`demoapp-dungeon-crawler/`, the folder with `settings.gradle.kts`), not `android/` or `android/app`. Those aren't Gradle projects on their own: the app depends on `:shared`, and the versions and plugins are set at the root. After the Gradle sync, pick the **`android.app`** run configuration and a device, then press Run. Command line: `./gradlew :android:app:installDebug`. Needs Android SDK platform 37 and Android Studio 2026.2.2 or later (AGP 9.5.1).
 3. **Apple:** `open apple/RuneRaid.xcodeproj`. Run `RuneRaidHost` on an iPad or "My Mac", and `RuneRaidPlayer` on an iPhone, iPad or "My Mac". The build runs Gradle to produce the `RRShared` framework, so a JDK must be on the path for Xcode (set `JAVA_HOME` if needed).
 4. **Tests:** `./gradlew :shared:jvmTest`.
 

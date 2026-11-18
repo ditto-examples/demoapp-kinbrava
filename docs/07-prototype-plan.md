@@ -117,67 +117,68 @@ Each phase ends with something you can run and a written exit check.
 
 ### Phase 0 — Repo foundation
 
-- [ ] `git init` (to do on the Mac).
+- [x] `git init` and first commit (2026-11-17).
 - [x] Root README, `.gitignore` (Xcode, Gradle, secrets, generated project), `.editorconfig`.
 - [x] `AGENTS.md` (imported by `CLAUDE.md`): build/test commands, "never edit generated code", where proto and balance live, how to run each app, and the agent-skill rules from 08-agent-skills-testing.md.
 - [x] Ditto skills installed in the repo at `75f83fed` (`tools/install-ditto-skills.sh`) and linked for Claude Code.
 - [x] Ditto setup, permissions and entitlements done **from the skills** (swift-sdk, kotlin-sdk, native-app-config); log any findings.
 - [x] Root Gradle build with `shared` (KMP module) and `android/app` (Compose diagnostics screen). Debug and minified release build verified; `:shared:jvmTest` passes.
-- [x] `apple/project.yml` with RuneRaidHost (iPad + Mac) and RuneRaidPlayer (iPhone + iPad + Mac), each showing a diagnostics screen. `RuneRaid.xcodeproj` checked in. **Not yet compiled**: build on the Mac.
-- [x] Ditto SDK 5.2.0 added on both platforms; apps start Ditto with Data Streams enabled and log their peer key (needs a device run).
+- [x] `apple/project.yml` with RuneRaidHost (iPad + Mac) and RuneRaidPlayer (iPhone + iPad + Mac), each showing a diagnostics screen. `RuneRaid.xcodeproj` checked in. All 6 Apple builds pass (`tools/build-all.sh`, 2026-11-17).
+- [x] Ditto SDK 5.2.0 added on both platforms; apps start Ditto with Data Streams enabled and log their peer key. Verified on Mac, iPad Pro 11, iPhone 14 and Pixel 10a, all connected to each other (2026-11-17).
 - [x] Move `docs/proto/` → `proto/`.
-- [x] CI workflow written (`.github/workflows/ci.yml`); green once pushed.
+- [x] CI workflow written (`.github/workflows/ci.yml`). Deferred: no remote yet; `tools/build-all.sh` is the local gate.
 
 **Exit:** all three apps launch on real devices and log a Ditto peer key; CI green.
 
 ### Phase 1 — Message contract
 
-- [ ] Codegen wired: SwiftPM protobuf plugin in `RRProto`; Wire (or protobuf-javalite) in `android/proto`.
-- [ ] `tools/fixturegen` writes one `.bin` + `.expected.json` per message (start with Hello, Cast, CastResult, State, Aim, Ping/Pong, ArenaHello, ArenaState, ArenaCast, ArenaHit).
-- [ ] Swift and Kotlin tests decode every fixture and compare field by field; round-trip test per message.
+- [x] Codegen wired: SwiftPM protobuf plugin in `RRProto` (swift-protobuf 1.41.0, builds its own protoc); Wire 7.2.2 in `android/proto`.
+- [x] `tools/fixturegen` writes one `.bin` + `.expected.json` per message: all 24 Envelope bodies plus 4 edge cases (28 fixtures); `--check` fails when stale.
+- [x] Swift and Kotlin tests decode every fixture and compare it with the expected JSON; both re-encode to identical bytes; Kotlin also checks every body has a fixture.
 
-**Exit:** fixture tests pass on both platforms in CI.
+**Exit:** fixture tests pass on both platforms in CI. ✅ Passing locally in `tools/build-all.sh` (2026-11-17); CI deferred.
 
 ### Phase 2 — Shared rules engine (KMP)
 
-- [ ] `balance/balance.json` with 2 classes (Warrior, Mage), 6 cards, 1 grunt, timings (weakness 2.0/1.5 s, combo 1.0 s, power refill 1/s).
-- [ ] Rules: damage, weakness windows, power bar, freeze, one combo (Shatter), seeded RNG.
-- [ ] JVM unit tests for each rule.
-- [ ] Called from the Android app and from Swift in RuneRaidHost (prove the bridge works).
+- [x] `balance/balance.json` with 2 classes (Warrior, Mage), 6 cards, 1 grunt, timings (weakness 2.0/1.5 s, combo 1.0 s, power refill 1/s).
+- [x] Rules: damage, weakness windows, power bar, freeze, one combo (Shatter), seeded RNG.
+- [x] JVM unit tests for each rule.
+- [x] Called from the Android app and from Swift in RuneRaidHost (prove the bridge works).
 
-**Exit:** `./gradlew :shared:jvmTest` green; both apps print a damage result from the shared engine.
+**Exit:** `./gradlew :shared:jvmTest` green; both apps print a damage result from the shared engine. ✅ Passed 2026-11-17 (41 tests; Mac host and Pixel minified release print the result).
 
 ### Phase 3 — Stream spike (the big risk)
 
-- [ ] StreamHub on both platforms (interface above).
-- [ ] Host: binds topics, shows a **join code**, writes a `tables` document with its peer key.
-- [ ] Players: enter the code, look up the host in `tables`, connect, send Hello.
-- [ ] Players send Aim at 15 Hz while dragging; host draws a dot per player.
-- [ ] Ping/Pong RTT logged to CSV on every device; "Show the mesh" overlay on the host.
-- [ ] Test matrix: iPad + iPhone + Pixel; Wi-Fi on vs off (BLE only); same room vs across a large room.
-- [ ] Write results to `docs/latency.md` (median and p95 RTT per transport).
+- [x] StreamHub on both platforms (interface above).
+- [x] Host: binds topics, shows a **join code**, writes a `tables` document with its peer key.
+- [x] Players: enter the code, look up the host in `tables`, connect, send Hello.
+- [x] Players send Aim at 15 Hz while dragging; host draws a dot per player.
+- [x] Ping/Pong RTT logged to CSV on every device; "Show the mesh" overlay on the host.
+- [x] Transport demo control: host switches the whole table between All / Wi-Fi / P2P Wi-Fi / Bluetooth (plus a 20 s tour); live RTT graph per player.
+- [ ] Test matrix: iPad + iPhone + Pixel; Wi-Fi on vs off (BLE only); same room vs across a large room. Same room, Wi-Fi on and Bluetooth only: done 2026-11-17. Large room: pending.
+- [ ] Write results to `docs/latency.md` (median and p95 RTT per transport). Runs 1–3 done 2026-11-17; large-room runs pending.
 
 **Exit:** three devices connected with Wi-Fi off, dots move smoothly, latency numbers recorded. **Decision point:** keep or adjust the 1.0 s combo window and 1.5 s / 1.0 s catch windows.
 
 ### Phase 4 — "One room" Raid slice
 
-- [ ] Host: SpriteKit scene at 480×360 (nearest-neighbor scaling), one gray-box monster with weakness glow, HP bar, damage numbers, party lineup.
-- [ ] Phone (SwiftUI + Compose): monster strip, power bar, hand of 4, drag-and-flick casting with tap fallback.
-- [ ] Cast → CastResult (reliable); State at 10 Hz (unreliable); host owns damage and power via the shared rules.
-- [ ] Shatter combo between two players, judged by arrival order.
-- [ ] Portrait picker stub (4 placeholder portraits) on join.
+- [x] Host: SpriteKit scene at 480×360 (nearest-neighbor scaling), one gray-box monster with weakness glow, HP bar, damage numbers, party lineup.
+- [x] Phone (SwiftUI + Compose): monster strip, power bar, hand of 4, drag-and-flick casting with tap fallback.
+- [x] Cast → CastResult (reliable); State at 10 Hz (unreliable); host owns damage and power via the shared rules.
+- [x] Shatter combo between two players, judged by arrival order.
+- [x] Portrait picker stub (4 placeholder portraits) on join.
 
-**Exit:** two or three people kill a monster together and can land a Shatter combo; quick feel check on combo timing.
+**Exit:** two or three people kill a monster together and can land a Shatter combo; quick feel check on combo timing. Mechanics verified 2026-11-17 with auto-play on iPad host + iPhone + Pixel (Shatters across iOS and Android); the human feel check is still to do.
 
 ### Phase 5 — 1v1 Arena spike (true peer to peer)
 
-- [ ] Arena lobby via an `arenaMatches` document (create / join, format 1v1).
-- [ ] Pair rule: both phones bind; smaller peer key connects and sends ArenaHello first.
-- [ ] ArenaState at 10 Hz both ways; ArenaCast → target applies → ArenaHit back.
-- [ ] Weakness glow on each portrait; INCOMING warning from ArenaAim.
-- [ ] Multi-hop check: two phones out of range with a third Ditto peer between them.
+- [x] Arena lobby via an `arenaMatches` document (create / join, format 1v1).
+- [x] Pair rule: both phones bind; smaller peer key connects and sends ArenaHello first.
+- [x] ArenaState at 10 Hz both ways; ArenaCast → target applies → ArenaHit back.
+- [x] Weakness glow on each portrait; INCOMING warning from ArenaAim.
+- [x] Multi-hop check: two phones out of range with a third Ditto peer between them.
 
-**Exit:** an iPhone and a Pixel duel with no host; the multi-hop path works and shows up in RTT.
+**Exit:** an iPhone and a Pixel duel with no host; the multi-hop path works and shows up in RTT. ✅ 2026-11-17 (auto-play): direct duel, and a duel with no common transport (iPhone Bluetooth only, Pixel Wi-Fi only) relayed through the iPad; RTT in `docs/latency.md`. "Out of range" was simulated with transport settings at the desk.
 
 ### After the prototype
 

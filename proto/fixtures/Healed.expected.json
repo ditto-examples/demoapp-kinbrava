@@ -1,0 +1,9 @@
+{
+  "healed" : {
+    "amount" : 36,
+    "fromSlot" : 1,
+    "quality" : "CATCH_QUALITY_PERFECT",
+    "toSlot" : 2
+  },
+  "seq" : 49
+}

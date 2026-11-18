@@ -28,7 +28,8 @@ Monsters carry the host screen at the booth, so they get the most art time.
 
 ## Portrait gallery
 
-- **24 portraits** at launch, 48×48 native, shown at ×2–×4. Fantasy adventurers of varied looks; no real people, no recognizable characters.
+- **24 portraits** at launch, **320×320** native (decided 2026-11-17 after a size test: 48×48 looked noisy when enlarged on the host; 320 reads as a detailed pixel illustration). Fantasy adventurers of varied looks; no real people, no recognizable characters.
+- Drawn with hard pixels at large sizes (host, Arena card, results) and smoothed when shrunk to chips (phone party strip, picker, door dots), where hard pixels would shimmer.
 - Independent of class: any portrait with any class.
 - Shown on the host lineup, door-vote dots (small), results, Arena opponent cards and the Arena leaderboard.
 - Consistent framing: head and shoulders, three-quarter view facing right, same light direction, plain background (frame drawn in code).
@@ -38,7 +39,7 @@ Monsters carry the host screen at the booth, so they get the most art time.
 
 | Asset | Count | Native size (px) | Animation |
 | --- | --- | --- | --- |
-| Portraits (gallery) | 24 | 48×48 | None |
+| Portraits (gallery) | 24 | 320×320 | None |
 | Hero battle sprites | 4 | 48×48 | Idle 4, cast 4 |
 | Card art | 27 | 64×64 | None (frame and text in code) |
 | Grunt monsters | 12 | 64×64 | Idle 4 |
@@ -54,12 +55,27 @@ Monsters carry the host screen at the booth, so they get the most art time.
 
 ## Generation pipeline
 
+**In use (portraits, 2026-11-17):** PixelLab through its hosted MCP server (`claude mcp add pixellab https://api.pixellab.ai/mcp -t http -s user -H "Authorization: Bearer …"`; token never in the repo).
+- `art/portraits/portraits.json`: shared style prompt, seed, size and one subject line per portrait. Model `pixen`, 1 generation each, ~30 s, one job at a time on the trial plan.
+- `tools/art/make_art.py portraits|monsters [ids]`: makes missing portraits (or the given ids) into `art/portraits/portrait_NN.png`.
+- `tools/art/gallery.py <set> --open`: review page (`build/art/portraits.html`) at host and phone sizes.
+- `tools/art/install_art.py`: copies the PNGs and an id/name list into the RRNet package resources (Apple) and Android assets.
+- License: PixelLab's terms give ownership and commercial use, but also require Open RAIL-M compliance; review before store submission.
+
+Original plan (still applies to the rest):
+
 1. **Generate** with a pixel-art model (Retro Diffusion for monsters, items, backgrounds; PixelLab for animated heroes and monster idles). Pass the wing palette.
 2. **Prompt pattern:** subject + pose + native size + "front facing, transparent background" + wing palette + one signature feature. For portraits: "head and shoulders, three-quarter view facing right".
 3. **Generate 4–8 options**, pick one, add it to the reference sheet, and use approved sprites as input images for the next ones.
 4. **Clean up in Aseprite:** stray pixels, palette lock, frame alignment. Expect generations to be ~90% there.
 5. **Export** PNG at native size; the apps scale with nearest-neighbor only.
 6. **License check:** confirm commercial terms for the generator; OFL fonts only.
+
+## Typeface
+
+**Pixelify Sans** everywhere (chosen 2026-11-17 from 8 OFL pixel fonts; comparison page: `build/art/fonts.html`). SIL OFL 1.1, files and license in `art/fonts` (Regular, Medium, SemiBold, Bold from github.com/eifetx/Pixelify-Sans), installed by `tools/art/install_art.py`.
+- Apple: registered from RRNet's resources at first use; SwiftUI uses `.font(.px(.caption, .bold))` / `.px(size:)` (Dynamic Type still scales it); SpriteKit labels use `PixelFont.name(.bold)`.
+- Android: `res/font/pixelify_sans_*.ttf`, the `Pixelify` family and a Material typography with every style in it, letter spacing 0.
 
 ## Rendering rules
 

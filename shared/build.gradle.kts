@@ -6,6 +6,29 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 plugins {
     kotlin("multiplatform")
     alias(libs.plugins.android.kmp.library)
+    alias(libs.plugins.kotlin.serialization)
+}
+
+// balance/balance.json is the only source of game numbers. Embed it as a Kotlin constant so
+// every target (JVM, Android, iOS, macOS) gets the same data with no file or resource loading.
+val balanceJson = rootProject.layout.projectDirectory.file("balance/balance.json")
+val generateBalance by tasks.registering {
+    val input = balanceJson
+    val outDir = layout.buildDirectory.dir("generated/balance/kotlin")
+    inputs.file(input)
+    outputs.dir(outDir)
+    doLast {
+        val text = input.asFile.readText()
+        require(!text.contains("\"\"\"")) { "balance.json must not contain three double quotes in a row" }
+        val escaped = text.replace("$", "\${'$'}")
+        val file = outDir.get().file("com/ditto/runeraid/rules/EmbeddedBalance.kt").asFile
+        file.parentFile.mkdirs()
+        file.writeText(
+            "// Generated from balance/balance.json by :shared:generateBalance. Do not edit.\n" +
+                "package com.ditto.runeraid.rules\n\n" +
+                "internal const val EMBEDDED_BALANCE_JSON: String = \"\"\"" + escaped + "\"\"\"\n",
+        )
+    }
 }
 
 kotlin {
@@ -30,8 +53,15 @@ kotlin {
     }
 
     sourceSets {
+        commonMain {
+            kotlin.srcDir(generateBalance)
+            dependencies {
+                implementation(libs.kotlinx.serialization.json)
+            }
+        }
         commonTest.dependencies {
             implementation(kotlin("test"))
         }
     }
 }
+

@@ -1,0 +1,529 @@
+import Foundation
+import RRProto
+import SwiftUI
+import ImageIO
+
+// Plain Swift views of the shared Kotlin rules (shared/, RaidRoom + Balance).
+// RRNet is a SwiftPM package and can't link the Gradle-built RRShared framework, so the apps
+// (which do link it) implement `RaidRules` and build a `RaidCatalog` with a thin adapter.
+// The rules themselves stay in Kotlin only.
+
+public enum RaidElement: String, Sendable, CaseIterable {
+    case physical, fire, ice, holy, poison
+
+    /// From the Kotlin enum name ("FIRE").
+    public init?(kotlinName: String) { self.init(rawValue: kotlinName.lowercased()) }
+
+    var proto: RRElement {
+        switch self {
+        case .physical: return .physical
+        case .fire: return .fire
+        case .ice: return .ice
+        case .holy: return .holy
+        case .poison: return .poison
+        }
+    }
+
+    init?(proto: RRElement) {
+        switch proto {
+        case .physical: self = .physical
+        case .fire: self = .fire
+        case .ice: self = .ice
+        case .holy: self = .holy
+        case .poison: self = .poison
+        default: return nil
+        }
+    }
+
+    public var label: String { rawValue.capitalized }
+
+    /// Element colors (docs/01-game-design.md, "Hand"); every element also has a symbol.
+    public var color: Color {
+        switch self {
+        case .physical: return Color(red: 0.80, green: 0.78, blue: 0.74)
+        case .fire: return Color(red: 1.0, green: 0.38, blue: 0.24)
+        case .ice: return Color(red: 0.45, green: 0.78, blue: 1.0)
+        case .holy: return Color(red: 1.0, green: 0.84, blue: 0.37)
+        case .poison: return Color(red: 0.45, green: 0.88, blue: 0.40)
+        }
+    }
+
+    public var symbol: String {
+        switch self {
+        case .physical: return "bolt.horizontal"
+        case .fire: return "flame"
+        case .ice: return "snowflake"
+        case .holy: return "sun.max"
+        case .poison: return "drop"
+        }
+    }
+}
+
+public enum RaidCardTarget: String, Sendable {
+    case monster, ally, `self`, allyOrSelf
+
+    /// From the Kotlin enum name ("ALLY_OR_SELF").
+    public init(kotlinName: String) {
+        switch kotlinName {
+        case "ALLY": self = .ally
+        case "CASTER": self = .self
+        case "ALLY_OR_SELF": self = .allyOrSelf
+        default: self = .monster
+        }
+    }
+}
+
+public struct RaidCard: Sendable, Identifiable, Equatable {
+    public var id: UInt32 { wireID }
+    public let wireID: UInt32
+    public let name: String
+    public let cost: Int
+    /// Nil for cards with no element (support cards, Exploit).
+    public let element: RaidElement?
+    public let damage: Int
+    public let freezes: Bool
+    public let shatters: Bool
+    public let targetsAll: Bool
+    public let target: RaidCardTarget
+    /// One line for the card face (shared `CardText.summary`).
+    public let summary: String
+    public let targetHint: String
+
+    public var isAttack: Bool { target == .monster }
+    /// Played on a teammate (Heal, Guard Ally, Mana Gift, Revive; Divine Shield optionally).
+    public var needsTeammate: Bool { target == .ally }
+
+    public init(wireID: UInt32, name: String, cost: Int, element: RaidElement?, damage: Int, freezes: Bool, shatters: Bool,
+                targetsAll: Bool, target: RaidCardTarget = .monster, summary: String = "", targetHint: String = "a monster") {
+        self.wireID = wireID; self.name = name; self.cost = cost; self.element = element
+        self.damage = damage; self.freezes = freezes; self.shatters = shatters; self.targetsAll = targetsAll
+        self.target = target; self.summary = summary; self.targetHint = targetHint
+    }
+}
+
+public struct RaidClass: Sendable, Identifiable, Equatable {
+    public let id: String       // "warrior", "mage", "cleric", "rogue"
+    public let name: String
+    public let powerName: String
+    public let role: String
+
+    public init(id: String, name: String, powerName: String, role: String = "") {
+        self.id = id; self.name = name; self.powerName = powerName; self.role = role
+    }
+
+    /// Power bar color per class (docs/01-game-design.md, "Power bars").
+    public var powerColor: Color {
+        switch id {
+        case "mage": return RaidElement.ice.color
+        case "cleric": return RaidElement.holy.color
+        default: return .orange
+        }
+    }
+
+    var heroClass: RRHeroClass {
+        switch id {
+        case "warrior": return .warrior
+        case "mage": return .mage
+        case "cleric": return .cleric
+        case "rogue": return .rogue
+        default: return .unspecified
+        }
+    }
+
+    static func id(for heroClass: RRHeroClass) -> String? {
+        switch heroClass {
+        case .warrior: return "warrior"
+        case .mage: return "mage"
+        case .cleric: return "cleric"
+        case .rogue: return "rogue"
+        default: return nil
+        }
+    }
+}
+
+/// Card, class, monster and loot names plus the power settings the phones need to draw their screen.
+public struct RaidCatalog: Sendable {
+    public let cards: [RaidCard]
+    public let classes: [RaidClass]
+    public let monsterNames: [UInt32: String]
+    public let lootNames: [UInt32: String]
+    public let powerMax: Int
+    public let refillPerSecond: Int
+    /// Heal catch window on the recipient's phone.
+    public let healWindowMs: Int
+
+    public init(cards: [RaidCard], classes: [RaidClass], monsterNames: [UInt32: String], lootNames: [UInt32: String] = [:],
+                powerMax: Int, refillPerSecond: Int, healWindowMs: Int = 1500) {
+        self.cards = cards; self.classes = classes; self.monsterNames = monsterNames; self.lootNames = lootNames
+        self.powerMax = powerMax; self.refillPerSecond = refillPerSecond; self.healWindowMs = healWindowMs
+    }
+
+    public func card(_ wireID: UInt32) -> RaidCard? { cards.first { $0.wireID == wireID } }
+    public func heroClass(_ id: String) -> RaidClass? { classes.first { $0.id == id } }
+}
+
+public enum RaidCastStatus: Sendable { case ok, noPower, invalid, noTarget, knockedDown }
+
+public enum RaidCombo: String, Sendable, CaseIterable {
+    case shatter, steamBurst, toxicFlare, judgment
+
+    public init?(kotlinName: String) {
+        switch kotlinName {
+        case "SHATTER": self = .shatter
+        case "STEAM_BURST": self = .steamBurst
+        case "TOXIC_FLARE": self = .toxicFlare
+        case "JUDGMENT": self = .judgment
+        default: return nil
+        }
+    }
+
+    public var title: String {
+        switch self {
+        case .shatter: return "SHATTER!"
+        case .steamBurst: return "STEAM BURST!"
+        case .toxicFlare: return "TOXIC FLARE!"
+        case .judgment: return "JUDGMENT!"
+        }
+    }
+
+    public var color: Color {
+        switch self {
+        case .shatter: return RaidElement.ice.color
+        case .steamBurst: return Color(white: 0.9)
+        case .toxicFlare: return RaidElement.poison.color
+        case .judgment: return RaidElement.holy.color
+        }
+    }
+
+    var proto: RRCombo {
+        switch self {
+        case .shatter: return .shatter
+        case .steamBurst: return .steamBurst
+        case .toxicFlare: return .toxicFlare
+        case .judgment: return .judgment
+        }
+    }
+
+    init?(proto: RRCombo) {
+        switch proto {
+        case .shatter: self = .shatter
+        case .steamBurst: self = .steamBurst
+        case .toxicFlare: self = .toxicFlare
+        case .judgment: self = .judgment
+        default: return nil
+        }
+    }
+}
+
+public enum RaidRoomKind: String, Sendable {
+    case normal, elite, treasure
+
+    public init(kotlinName: String) { self = RaidRoomKind(rawValue: kotlinName.lowercased()) ?? .normal }
+
+    var proto: RRRoomKind {
+        switch self {
+        case .normal: return .normal
+        case .elite: return .elite
+        case .treasure: return .treasure
+        }
+    }
+
+    init(proto: RRRoomKind) {
+        switch proto {
+        case .elite: self = .elite
+        case .treasure: self = .treasure
+        default: self = .normal
+        }
+    }
+}
+
+public enum RaidCatchQuality: Sendable {
+    case perfect, caught, missed
+
+    var proto: RRCatchQuality {
+        switch self {
+        case .perfect: return .perfect
+        case .caught: return .caught
+        case .missed: return .missed
+        }
+    }
+}
+
+public struct RaidCastOutcome: Sendable {
+    public let status: RaidCastStatus
+    public let cardWireID: UInt32
+    public let damage: Int
+    public let weakness: Bool
+    public let combo: Bool
+    public let shattered: Bool
+    public let froze: Bool
+    public let killed: Bool
+    public let combos: [RaidCombo]
+    public let kills: Int
+    /// Monster aimed at (-1 = none or all).
+    public let monsterIndex: Int
+    /// Support cards: the hero it landed on.
+    public let targetPlayerID: String?
+    public let catchID: Int
+
+    public init(status: RaidCastStatus, cardWireID: UInt32, damage: Int, weakness: Bool, combo: Bool, shattered: Bool, froze: Bool,
+                killed: Bool, combos: [RaidCombo] = [], kills: Int = 0, monsterIndex: Int = -1, targetPlayerID: String? = nil, catchID: Int = 0) {
+        self.status = status; self.cardWireID = cardWireID; self.damage = damage; self.weakness = weakness
+        self.combo = combo; self.shattered = shattered; self.froze = froze; self.killed = killed
+        self.combos = combos; self.kills = kills; self.monsterIndex = monsterIndex
+        self.targetPlayerID = targetPlayerID; self.catchID = catchID
+    }
+}
+
+public struct RaidMonsterSnapshot: Sendable, Equatable {
+    public let index: Int
+    public let wireID: UInt32
+    public let name: String
+    public let elite: Bool
+    public let hp: Int
+    public let maxHp: Int
+    public let hpPercent: Int
+    public let weakness: RaidElement
+    public let glowing: Bool
+    public let frozen: Bool
+    public let poisoned: Bool
+    public let marked: Bool
+    public var alive: Bool { hp > 0 }
+
+    public init(index: Int, wireID: UInt32, name: String, elite: Bool, hp: Int, maxHp: Int, hpPercent: Int, weakness: RaidElement,
+                glowing: Bool, frozen: Bool, poisoned: Bool, marked: Bool) {
+        self.index = index; self.wireID = wireID; self.name = name; self.elite = elite
+        self.hp = hp; self.maxHp = maxHp; self.hpPercent = hpPercent
+        self.weakness = weakness; self.glowing = glowing; self.frozen = frozen; self.poisoned = poisoned; self.marked = marked
+    }
+}
+
+public struct RaidPlayerSnapshot: Sendable, Equatable {
+    public let id: String
+    public let classID: String
+    public let powerMilli: Int
+    public let hand: [UInt32]
+    public let hp: Int
+    public let maxHp: Int
+    /// Knocked down: ms until back up (0 = standing).
+    public let downMs: Int
+    public let blocking: Bool
+    public let dodging: Bool
+    public let guardedBy: String?
+    public let taunting: Bool
+    public var down: Bool { downMs > 0 }
+    public var shielded: Bool { blocking || dodging }
+
+    public init(id: String, classID: String, powerMilli: Int, hand: [UInt32], hp: Int = 0, maxHp: Int = 0, downMs: Int = 0,
+                blocking: Bool = false, dodging: Bool = false, guardedBy: String? = nil, taunting: Bool = false) {
+        self.id = id; self.classID = classID; self.powerMilli = powerMilli; self.hand = hand
+        self.hp = hp; self.maxHp = maxHp; self.downMs = downMs; self.blocking = blocking; self.dodging = dodging
+        self.guardedBy = guardedBy; self.taunting = taunting
+    }
+}
+
+public struct RaidLootSnapshot: Sendable, Equatable {
+    public let lootID: Int
+    public let itemWireID: UInt32
+    public let name: String
+    public let claimedBy: String?
+
+    public init(lootID: Int, itemWireID: UInt32, name: String, claimedBy: String?) {
+        self.lootID = lootID; self.itemWireID = itemWireID; self.name = name; self.claimedBy = claimedBy
+    }
+}
+
+public struct RaidSnapshot: Sendable, Equatable {
+    public let roomIndex: Int
+    public let kind: RaidRoomKind
+    /// Wing id from balance.json ("fungal_cavern").
+    public let wing: String
+    public let monsters: [RaidMonsterSnapshot]
+    public let cleared: Bool
+    public let players: [RaidPlayerSnapshot]
+    public let loot: [RaidLootSnapshot]
+    public let score: Int
+    public let combos: Int
+    public let knockdowns: Int
+
+    /// The first living monster.
+    public var monster: RaidMonsterSnapshot? { monsters.first { $0.alive } ?? monsters.first }
+
+    public init(roomIndex: Int, kind: RaidRoomKind, wing: String = "fungal_cavern", monsters: [RaidMonsterSnapshot], cleared: Bool,
+                players: [RaidPlayerSnapshot], loot: [RaidLootSnapshot], score: Int, combos: Int, knockdowns: Int) {
+        self.roomIndex = roomIndex; self.kind = kind; self.wing = wing; self.monsters = monsters; self.cleared = cleared; self.players = players
+        self.loot = loot; self.score = score; self.combos = combos; self.knockdowns = knockdowns
+    }
+}
+
+/// What happened on the host, from the shared `RaidRoom.drainEvents()`.
+public enum RaidHostEvent: Sendable {
+    case monsterAttack(monsterIndex: Int, targetID: String, damage: Int, blocked: Bool, dodged: Bool, guardID: String?, knockedDown: Bool)
+    case poisonTick(monsterIndex: Int, damage: Int, killed: Bool)
+    case splash(byID: String, damage: Int, kills: Int)
+    case catchPrompt(catchID: Int, fromID: String, toID: String, windowMs: Int)
+    case healed(fromID: String, toID: String, amount: Int, quality: RaidCatchQuality?)
+    case heroDown(id: String)
+    case heroUp(id: String, revivedBy: String?)
+    case lootDropped(lootID: Int, itemWireID: UInt32)
+    case lootClaimed(lootID: Int, itemWireID: UInt32, playerID: String)
+    case roomCleared(roomIndex: Int, clean: Bool, points: Int)
+}
+
+/// The host's rules engine: implemented by the host app over the shared Kotlin `RaidRoom`.
+public protocol RaidRules: AnyObject {
+    var catalog: RaidCatalog { get }
+    var started: Bool { get }
+    @discardableResult func addPlayer(id: String, classID: String, nowMs: Int64) -> Bool
+    func removePlayer(id: String)
+    func startRoom(nowMs: Int64)
+    /// Lands monster attacks, poison and heal timeouts; starts the next room after a clear. True if it did.
+    func tick(nowMs: Int64) -> Bool
+    /// `monsterIndex` -1 = first living monster; `targetPlayerID` for teammate cards.
+    func cast(playerID: String, cardWireID: UInt32, monsterIndex: Int, targetPlayerID: String?, nowMs: Int64) -> RaidCastOutcome
+    /// The heal recipient's answer; returns HP healed, nil if unknown.
+    func catchResult(playerID: String, catchID: Int, success: Bool, accuracy: Float, nowMs: Int64) -> Int?
+    /// First tap wins.
+    func claimLoot(playerID: String, lootID: Int, nowMs: Int64) -> Bool
+    func drainEvents() -> [RaidHostEvent]
+    func snapshot(nowMs: Int64) -> RaidSnapshot
+}
+
+/// The portrait gallery (art/portraits, made with PixelLab; installed by tools/art/install_art.py).
+/// Any portrait with any class. Ids start at 1; a missing image falls back to a colored initial.
+public enum Portraits {
+    private struct Entry: Decodable { let id: Int; let name: String }
+    private struct Manifest: Decodable { let portraits: [Entry] }
+
+    private static let entries: [Entry] = {
+        guard let url = Bundle.module.url(forResource: "portraits", withExtension: "json", subdirectory: "Portraits"),
+              let data = try? Data(contentsOf: url),
+              let manifest = try? JSONDecoder().decode(Manifest.self, from: data) else { return [] }
+        return manifest.portraits.sorted { $0.id < $1.id }
+    }()
+
+    private static let cache = PortraitCache()
+
+    /// Valid ids, in gallery order.
+    public static var ids: [Int] { entries.isEmpty ? [1, 2, 3, 4] : entries.map(\.id) }
+    public static var count: Int { ids.count }
+
+    public static func name(_ id: Int) -> String {
+        entries.first { $0.id == id }?.name ?? "Hero \(id)"
+    }
+
+    /// The portrait as a CGImage (320×320), or nil if it isn't installed.
+    public static func cgImage(_ id: Int) -> CGImage? { cache.image(id) }
+
+    /// Fallback / accent color per portrait (frames and the no-image case).
+    public static func color(_ id: Int) -> Color {
+        let colors = [Color(red: 0.95, green: 0.55, blue: 0.25), Color(red: 0.40, green: 0.65, blue: 0.95),
+                      Color(red: 0.95, green: 0.80, blue: 0.30), Color(red: 0.70, green: 0.45, blue: 0.95)]
+        return colors[abs(id - 1) % colors.count]
+    }
+}
+
+/// Decodes each art PNG once (ImageIO works on iOS and macOS alike).
+private final class ArtCache: @unchecked Sendable {
+    private let lock = NSLock()
+    private var images: [String: CGImage?] = [:]
+
+    func image(_ file: String, in folder: String) -> CGImage? {
+        lock.lock(); defer { lock.unlock() }
+        let key = folder + "/" + file
+        if let cached = images[key] { return cached }
+        var image: CGImage?
+        if let url = Bundle.module.url(forResource: file, withExtension: "png", subdirectory: folder),
+           let source = CGImageSourceCreateWithURL(url as CFURL, nil) {
+            image = CGImageSourceCreateImageAtIndex(source, 0, nil)
+        }
+        images[key] = image
+        return image
+    }
+}
+
+private let artCache = ArtCache()
+
+private final class PortraitCache: @unchecked Sendable {
+    func image(_ id: Int) -> CGImage? { artCache.image(String(format: "portrait_%02d", id), in: "Portraits") }
+}
+
+/// Monster sprites (art/monsters, PixelLab), 256×256 with transparency, keyed by monster wire id.
+/// Monsters without art keep the gray placeholder box.
+public enum MonsterArt {
+    public static func cgImage(wireID: UInt32) -> CGImage? { artCache.image("monster_\(wireID)", in: "Monsters") }
+}
+
+/// UI panels (art/ui, PixelLab) with their 9-slice borders in image pixels (art/ui/ui.json).
+public enum UIArt {
+    public struct NineSlice: Decodable, Sendable { public let left, right, top, bottom: CGFloat }
+    private struct Entry: Decodable { let id: String; let nineSlice: NineSlice }
+    private struct Manifest: Decodable { let ui: [Entry] }
+
+    private static let slices: [String: NineSlice] = {
+        guard let url = Bundle.module.url(forResource: "ui", withExtension: "json", subdirectory: "UI"),
+              let data = try? Data(contentsOf: url),
+              let manifest = try? JSONDecoder().decode(Manifest.self, from: data) else { return [:] }
+        return Dictionary(uniqueKeysWithValues: manifest.ui.map { ($0.id, $0.nineSlice) })
+    }()
+
+    public static func cgImage(_ id: String) -> CGImage? { artCache.image(id, in: "UI") }
+    /// Menu icons (art/icons), 128×128 with transparency.
+    public static func icon(_ id: String) -> CGImage? { artCache.image(id, in: "Icons") }
+    public static func nineSlice(_ id: String) -> NineSlice? { slices[id] }
+}
+
+/// A PixelLab frame stretched to fill its space; corners and borders keep their pixels (9-slice).
+/// `pixelScale` = points per image pixel (0.5 = one image pixel per device pixel on a 2× screen).
+public struct FramePanel: View {
+    let id: String
+    var pixelScale: CGFloat = 0.5
+
+    public init(_ id: String, pixelScale: CGFloat = 0.5) { self.id = id; self.pixelScale = pixelScale }
+
+    public var body: some View {
+        if let cg = UIArt.cgImage(id), let s = UIArt.nineSlice(id) {
+            Image(decorative: cg, scale: 1 / pixelScale)
+                .resizable(capInsets: EdgeInsets(top: s.top * pixelScale, leading: s.left * pixelScale,
+                                                 bottom: s.bottom * pixelScale, trailing: s.right * pixelScale),
+                           resizingMode: .stretch)
+                .interpolation(.none)
+        } else {
+            RoundedRectangle(cornerRadius: 8).fill(Palette.panel)
+        }
+    }
+}
+
+/// Room backgrounds (art/backgrounds, PixelLab), 576×432, one per wing id ("fungal_cavern").
+public enum BackgroundArt {
+    public static func cgImage(wing: String) -> CGImage? { artCache.image("background_\(wing)", in: "Backgrounds") }
+}
+
+/// A round portrait. Large sizes keep hard pixels; small chips are smoothed so faces stay readable.
+public struct PortraitBadge: View {
+    let id: Int
+    let size: CGFloat
+
+    public init(id: Int, size: CGFloat) { self.id = id; self.size = size }
+
+    public var body: some View {
+        Group {
+            if let cg = Portraits.cgImage(id) {
+                Image(decorative: cg, scale: 1)
+                    .resizable()
+                    .interpolation(size >= 120 ? .none : .medium)
+                    .scaledToFill()
+            } else {
+                Text(String(Portraits.name(id).prefix(1)))
+                    .font(.px(size: size * 0.45, .heavy))
+                    .foregroundStyle(Palette.background)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Portraits.color(id))
+            }
+        }
+        .frame(width: size, height: size)
+        .clipShape(Circle())
+        .overlay(Circle().stroke(Portraits.color(id).opacity(0.8), lineWidth: max(1, size / 30)))
+        .accessibilityLabel("\(Portraits.name(id)) portrait")
+    }
+}

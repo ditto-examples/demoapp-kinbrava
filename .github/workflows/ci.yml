@@ -21,6 +21,8 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - name: Test shared rules
         run: ./gradlew :shared:jvmTest
+      - name: Test Kotlin messages against proto/fixtures
+        run: ./gradlew :android:proto:test
       - name: Build Android (debug + minified release)
         run: ./gradlew :android:app:assembleDebug :android:app:assembleRelease
 
@@ -33,13 +35,17 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
+      - name: Check proto fixtures are current
+        run: swift run --package-path tools/fixturegen fixturegen --check
+      - name: Test Swift messages against proto/fixtures
+        run: swift test --package-path apple/Packages/RRProto
       # Ad-hoc signing ("-"), never CODE_SIGNING_ALLOWED=NO: DittoSwift ships unsigned
       # and must be signed with the app (Ditto swift-sdk skill, references/setup.md).
       - name: Build RuneRaidHost (iPad simulator)
-        run: xcodebuild -project apple/RuneRaid.xcodeproj -scheme RuneRaidHost -destination 'generic/platform=iOS Simulator' ARCHS=arm64 CODE_SIGN_IDENTITY=- build
+        run: xcodebuild -project apple/RuneRaid.xcodeproj -scheme RuneRaidHost -destination 'generic/platform=iOS Simulator' -skipPackagePluginValidation ARCHS=arm64 CODE_SIGN_IDENTITY=- build
       - name: Build RuneRaidHost (macOS)
-        run: xcodebuild -project apple/RuneRaid.xcodeproj -scheme RuneRaidHost -destination 'generic/platform=macOS' ARCHS=arm64 CODE_SIGN_IDENTITY=- build
+        run: xcodebuild -project apple/RuneRaid.xcodeproj -scheme RuneRaidHost -destination 'generic/platform=macOS' -skipPackagePluginValidation ARCHS=arm64 CODE_SIGN_IDENTITY=- build
       - name: Build RuneRaidPlayer (iPhone/iPad simulator)
-        run: xcodebuild -project apple/RuneRaid.xcodeproj -scheme RuneRaidPlayer -destination 'generic/platform=iOS Simulator' ARCHS=arm64 CODE_SIGN_IDENTITY=- build
+        run: xcodebuild -project apple/RuneRaid.xcodeproj -scheme RuneRaidPlayer -destination 'generic/platform=iOS Simulator' -skipPackagePluginValidation ARCHS=arm64 CODE_SIGN_IDENTITY=- build
       - name: Build RuneRaidPlayer (macOS)
-        run: xcodebuild -project apple/RuneRaid.xcodeproj -scheme RuneRaidPlayer -destination 'generic/platform=macOS' ARCHS=arm64 CODE_SIGN_IDENTITY=- build
+        run: xcodebuild -project apple/RuneRaid.xcodeproj -scheme RuneRaidPlayer -destination 'generic/platform=macOS' -skipPackagePluginValidation ARCHS=arm64 CODE_SIGN_IDENTITY=- build

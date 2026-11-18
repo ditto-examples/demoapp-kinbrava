@@ -1,0 +1,9 @@
+{
+  "arenaStunResult" : {
+    "blocked" : true,
+    "immune" : true,
+    "landed" : true,
+    "stunId" : 4
+  },
+  "seq" : 94
+}

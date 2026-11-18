@@ -31,6 +31,8 @@ android {
         buildConfigField("String", "DITTO_CONNECT_URL", "\"${dittoSetting("dittoConnectUrl", "DITTO_CONNECT_URL")}\"")
         buildConfigField("String", "DITTO_DEVELOPMENT_TOKEN", "\"${dittoSetting("dittoDevelopmentToken", "DITTO_DEVELOPMENT_TOKEN")}\"")
         buildConfigField("String", "DITTO_OFFLINE_LICENSE", "\"${dittoSetting("dittoOfflineLicense", "DITTO_OFFLINE_LICENSE")}\"")
+        // SKILL-FINDING SF-011 (see RuneRaidApp.kt): server mode is opt-in, dittoUseServer=true.
+        buildConfigField("boolean", "DITTO_USE_SERVER", dittoSetting("dittoUseServer", "DITTO_USE_SERVER").ifEmpty { "false" })
     }
 
     buildTypes {
@@ -53,11 +55,8 @@ android {
 
 dependencies {
     implementation(project(":shared"))
-
-    // Align the SDK's transitive telemetry modules with the tracestate DoS fix (Ditto kotlin-sdk skill).
-    implementation(enforcedPlatform(libs.opentelemetry.bom))
-    // KMP root module; Gradle resolves the -android variant. No ditto-binaries needed on Android.
-    implementation(libs.ditto.kotlin)
+    // Ditto setup, StreamHub and the table client (brings in Ditto and the Wire messages).
+    implementation(project(":android:net"))
     implementation(libs.kotlinx.coroutines.android)
 
     implementation(platform(libs.compose.bom))

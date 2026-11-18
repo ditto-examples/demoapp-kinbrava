@@ -1,0 +1,8 @@
+{
+  "seq" : 44,
+  "targeted" : {
+    "damage" : 12,
+    "monsterIndex" : 1,
+    "msUntilHit" : 1500
+  }
+}

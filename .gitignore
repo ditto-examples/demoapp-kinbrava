@@ -81,6 +81,7 @@ DerivedData/
 .swiftpm/
 .build/
 apple/Packages/*/Package.resolved
+tools/*/Package.resolved
 # Fastlane (if added later)
 fastlane/report.xml
 fastlane/Preview.html

@@ -1,0 +1,34 @@
+{
+  "model": "pixen",
+  "width": 576,
+  "height": 432,
+  "seed": 7,
+  "outline": "lineless",
+  "detail": "highly detailed",
+  "no_background": false,
+  "style": "pixel art game background, interior of a dungeon chamber seen straight on from the front, wide empty stone floor in the middle and lower half for monsters to stand on, no characters, no creatures, no text, atmospheric lighting, ",
+  "items": [
+    {
+      "id": "crypt",
+      "name": "Crypt",
+      "subject": "ancient crypt with purple-black stone walls, stone coffins and bone niches along the back wall, warm orange candle clusters and candlelight, cobwebs, faint golden light from a high window"
+    },
+    {
+      "id": "fungal_cavern",
+      "name": "Fungal Cavern",
+      "subject": "underground cavern of deep teal rock, giant bioluminescent mushrooms in violet, cyan and pink growing only along the left and right walls and the back wall, glowing spores floating in the air, the whole center of the floor is clear flat mossy stone with nothing on it",
+      "seed": 21
+    },
+    {
+      "id": "frozen_library",
+      "name": "Frozen Library",
+      "subject": "frozen library hall with tall bookshelves of pale blue ice, frosted glass windows, ink-black books, white snow drifts, icicles hanging from arches, cold moonlight"
+    },
+    {
+      "id": "lava_forge",
+      "name": "Lava Forge",
+      "subject": "volcanic forge hall of near-black basalt, big glowing furnace in the center of the back wall, iron grey anvils and hanging chains only along the left and right walls, thin lava channels only at the far left and right edges, the whole center of the floor is empty flat dark stone tiles with no lava, no statues, no figures, no objects, glowing embers in the air",
+      "seed": 33
+    }
+  ]
+}

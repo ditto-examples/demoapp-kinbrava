@@ -1,0 +1,181 @@
+{
+  "version": 2,
+  "power": {
+    "max": 10,
+    "start": 5,
+    "refillPerSecond": 1
+  },
+  "weakness": {
+    "glowMs": 2000,
+    "darkMs": 1500,
+    "multiplier": 3
+  },
+  "combo": {
+    "windowMs": 1000,
+    "shatterMultiplier": 2,
+    "steamBurstDamage": 25,
+    "judgmentPct": 100
+  },
+  "effects": {
+    "guardDamagePct": 50,
+    "reflectPct": 50,
+    "backstabWindowMs": 3000,
+    "poisonTickMs": 1000
+  },
+  "heal": {
+    "windowMs": 1500,
+    "graceMs": 1000,
+    "perfectAccuracy": 0.8,
+    "perfectPct": 45,
+    "catchPct": 30,
+    "missPct": 15
+  },
+  "raid": {
+    "handSize": 4,
+    "nextRoomDelayMs": 3000,
+    "knockdownMs": 8000,
+    "returnHpPct": 25,
+    "reviveHpPct": 25,
+    "startWing": "fungal_cavern",
+    "roomCycle": ["normal", "treasure", "elite"]
+  },
+  "treasure": {
+    "hpPct": 60,
+    "partyHealPct": 30,
+    "lootMin": 1,
+    "lootMax": 2
+  },
+  "arena": {
+    "matchMs": 180000,
+    "countdownMs": 3000,
+    "glowMs": 2000,
+    "darkMs": 2000
+  },
+  "scaling": {
+    "hpBase": 0.6,
+    "hpPerPlayer": 0.4,
+    "brackets": [
+      { "players": 1, "monstersMin": 1, "monstersMax": 1, "attackEveryMinMs": 5000, "attackEveryMaxMs": 7000, "bossTelegraphEveryMs": 7000 },
+      { "players": 2, "monstersMin": 1, "monstersMax": 2, "attackEveryMinMs": 5000, "attackEveryMaxMs": 7000, "bossTelegraphEveryMs": 7000 },
+      { "players": 3, "monstersMin": 2, "monstersMax": 3, "attackEveryMinMs": 4000, "attackEveryMaxMs": 6000, "bossTelegraphEveryMs": 6000 },
+      { "players": 4, "monstersMin": 2, "monstersMax": 3, "attackEveryMinMs": 4000, "attackEveryMaxMs": 6000, "bossTelegraphEveryMs": 5000 }
+    ]
+  },
+  "scoring": {
+    "monsterKill": 100,
+    "eliteKill": 300,
+    "weaknessHit": 25,
+    "combo": 150,
+    "cleanRoom": 200,
+    "loot": 50,
+    "eliteRoomPct": 150
+  },
+  "classes": [
+    {
+      "id": "warrior",
+      "name": "Warrior",
+      "role": "Tank",
+      "raidHp": 140,
+      "arenaHp": 420,
+      "powerName": "Action",
+      "arenaWeaknesses": ["ice", "fire"],
+      "deck": ["cleave", "shatter_strike", "shield_wall", "flame_brand", "guard_ally", "taunt"],
+      "arenaCard": "second_wind"
+    },
+    {
+      "id": "mage",
+      "name": "Mage",
+      "role": "Damage",
+      "raidHp": 80,
+      "arenaHp": 240,
+      "powerName": "Mana",
+      "arenaWeaknesses": ["physical", "fire"],
+      "deck": ["firebolt", "frost_lance", "fireball", "blizzard", "arcane_spark", "mana_gift"],
+      "arenaCard": "siphon"
+    },
+    {
+      "id": "cleric",
+      "name": "Cleric",
+      "role": "Support",
+      "raidHp": 100,
+      "arenaHp": 300,
+      "powerName": "Holy Light",
+      "arenaWeaknesses": ["poison", "fire"],
+      "deck": ["smite", "heal", "radiant_mark", "divine_shield", "holy_nova", "revive"]
+    },
+    {
+      "id": "rogue",
+      "name": "Rogue",
+      "role": "Damage",
+      "raidHp": 90,
+      "arenaHp": 270,
+      "powerName": "Action",
+      "arenaWeaknesses": ["holy", "ice"],
+      "deck": ["backstab", "poison_dagger", "shadowstep", "exploit", "fan_of_knives", "venom_cloud"],
+      "arenaCard": "bandage"
+    }
+  ],
+  "cards": [
+    { "id": "cleave",         "wireId": 101, "name": "Cleave",         "cost": 2, "element": "physical", "damage": 12 },
+    { "id": "shatter_strike", "wireId": 102, "name": "Shatter Strike", "cost": 3, "element": "physical", "damage": 15, "shatters": true },
+    { "id": "flame_brand",    "wireId": 103, "name": "Flame Brand",    "cost": 4, "element": "fire",     "damage": 20 },
+    { "id": "shield_wall",    "wireId": 104, "name": "Shield Wall",    "cost": 3, "target": "self",  "blockMs": 4000 },
+    { "id": "guard_ally",     "wireId": 105, "name": "Guard Ally",     "cost": 2, "target": "ally",  "guardMs": 4000 },
+    { "id": "taunt",          "wireId": 106, "name": "Taunt",          "cost": 3, "target": "self",  "tauntMs": 4000 },
+    { "id": "second_wind",    "wireId": 107, "name": "Second Wind",    "cost": 3, "target": "self",  "selfHealPct": 20, "arenaOnly": true },
+
+    { "id": "firebolt",       "wireId": 201, "name": "Firebolt",       "cost": 2, "element": "fire",     "damage": 14 },
+    { "id": "frost_lance",    "wireId": 202, "name": "Frost Lance",    "cost": 3, "element": "ice",      "damage": 12, "freezeMs": 2000 },
+    { "id": "fireball",       "wireId": 203, "name": "Fireball",       "cost": 5, "element": "fire",     "damage": 18, "targetsAll": true },
+    { "id": "blizzard",       "wireId": 204, "name": "Blizzard",       "cost": 6, "element": "ice",      "damage": 10, "freezeMs": 1000, "targetsAll": true },
+    { "id": "arcane_spark",   "wireId": 205, "name": "Arcane Spark",   "cost": 1, "element": "physical", "damage": 6 },
+    { "id": "mana_gift",      "wireId": 206, "name": "Mana Gift",      "cost": 3, "target": "ally",  "powerGift": 3 },
+    { "id": "siphon",         "wireId": 207, "name": "Siphon",         "cost": 3, "element": "physical", "damage": 10, "siphon": true, "arenaOnly": true },
+
+    { "id": "smite",          "wireId": 401, "name": "Smite",          "cost": 2, "element": "holy",     "damage": 12 },
+    { "id": "radiant_mark",   "wireId": 402, "name": "Radiant Mark",   "cost": 3, "element": "holy",     "damage": 8,  "markPct": 50 },
+    { "id": "holy_nova",      "wireId": 403, "name": "Holy Nova",      "cost": 5, "element": "holy",     "damage": 10, "targetsAll": true, "partyHealPct": 10 },
+    { "id": "heal",           "wireId": 404, "name": "Heal",           "cost": 3, "target": "ally",  "healCatch": true, "soloHealPct": 30 },
+    { "id": "divine_shield",  "wireId": 405, "name": "Divine Shield",  "cost": 3, "element": "holy", "target": "allyOrSelf", "blockMs": 4000 },
+    { "id": "revive",         "wireId": 406, "name": "Revive",         "cost": 2, "target": "ally",  "revive": true },
+
+    { "id": "backstab",       "wireId": 501, "name": "Backstab",       "cost": 2, "element": "physical", "damage": 14, "backstab": true },
+    { "id": "poison_dagger",  "wireId": 502, "name": "Poison Dagger",  "cost": 2, "element": "poison",   "damage": 8,  "poisonPerTick": 4, "poisonMs": 3000 },
+    { "id": "venom_cloud",    "wireId": 503, "name": "Venom Cloud",    "cost": 5, "element": "poison",   "damage": 6,  "poisonPerTick": 3, "poisonMs": 3000, "targetsAll": true },
+    { "id": "fan_of_knives",  "wireId": 504, "name": "Fan of Knives",  "cost": 4, "element": "physical", "damage": 7,  "targetsAll": true },
+    { "id": "exploit",        "wireId": 505, "name": "Exploit",        "cost": 3, "damage": 10, "alwaysWeakness": true },
+    { "id": "shadowstep",     "wireId": 506, "name": "Shadowstep",     "cost": 2, "target": "self",  "dodgeMs": 4000 },
+    { "id": "bandage",        "wireId": 507, "name": "Bandage",        "cost": 2, "target": "self",  "selfHealPct": 15, "arenaOnly": true }
+  ],
+  "loot": [
+    { "id": "health_potion", "wireId": 601, "name": "Health Potion", "healPct": 25 },
+    { "id": "surge_potion",  "wireId": 602, "name": "Surge Potion",  "refillPower": true }
+  ],
+  "wings": [
+    { "id": "crypt",           "name": "Crypt",           "weaknesses": ["holy", "fire"] },
+    { "id": "fungal_cavern",   "name": "Fungal Cavern",   "weaknesses": ["fire", "ice"] },
+    { "id": "frozen_library",  "name": "Frozen Library",  "weaknesses": ["fire", "holy"] },
+    { "id": "lava_forge",      "name": "Lava Forge",      "weaknesses": ["ice", "poison"] }
+  ],
+  "monsters": [
+    { "id": "skeleton_archer", "wireId": 311, "name": "Skeleton Archer", "wing": "crypt",          "tier": "grunt", "hp": 60,  "damage": 8 },
+    { "id": "ghoul",           "wireId": 312, "name": "Ghoul",           "wing": "crypt",          "tier": "grunt", "hp": 60,  "damage": 8 },
+    { "id": "wailing_spirit",  "wireId": 313, "name": "Wailing Spirit",  "wing": "crypt",          "tier": "grunt", "hp": 60,  "damage": 8 },
+    { "id": "bone_knight",     "wireId": 314, "name": "Bone Knight",     "wing": "crypt",          "tier": "elite", "hp": 150, "damage": 14 },
+
+    { "id": "spore_toad",      "wireId": 301, "name": "Spore Toad",      "wing": "fungal_cavern",  "tier": "grunt", "hp": 60,  "damage": 8 },
+    { "id": "mushroom_brute",  "wireId": 302, "name": "Mushroom Brute",  "wing": "fungal_cavern",  "tier": "grunt", "hp": 60,  "damage": 8 },
+    { "id": "cave_moth",       "wireId": 303, "name": "Cave Moth",       "wing": "fungal_cavern",  "tier": "grunt", "hp": 60,  "damage": 8 },
+    { "id": "mycelium_hulk",   "wireId": 304, "name": "Mycelium Hulk",   "wing": "fungal_cavern",  "tier": "elite", "hp": 150, "damage": 14 },
+
+    { "id": "ink_wraith",      "wireId": 321, "name": "Ink Wraith",      "wing": "frozen_library", "tier": "grunt", "hp": 60,  "damage": 8 },
+    { "id": "ice_elemental",   "wireId": 322, "name": "Ice Elemental",   "wing": "frozen_library", "tier": "grunt", "hp": 60,  "damage": 8 },
+    { "id": "frost_golem",     "wireId": 323, "name": "Frost Golem",     "wing": "frozen_library", "tier": "grunt", "hp": 60,  "damage": 8 },
+    { "id": "frost_archivist", "wireId": 324, "name": "Frost Archivist", "wing": "frozen_library", "tier": "elite", "hp": 150, "damage": 14 },
+
+    { "id": "ember_imp",       "wireId": 331, "name": "Ember Imp",       "wing": "lava_forge",     "tier": "grunt", "hp": 60,  "damage": 8 },
+    { "id": "slag_hound",      "wireId": 332, "name": "Slag Hound",      "wing": "lava_forge",     "tier": "grunt", "hp": 60,  "damage": 8 },
+    { "id": "magma_golem",     "wireId": 333, "name": "Magma Golem",     "wing": "lava_forge",     "tier": "grunt", "hp": 60,  "damage": 8 },
+    { "id": "forge_warden",    "wireId": 334, "name": "Forge Warden",    "wing": "lava_forge",     "tier": "elite", "hp": 150, "damage": 14 }
+  ]
+}

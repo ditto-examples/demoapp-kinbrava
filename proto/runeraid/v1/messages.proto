@@ -1,6 +1,7 @@
 // Rune Raid stream messages. One Envelope per Data Streams send, no extra framing.
 // Rules: never reuse or renumber a field; every enum starts at *_UNSPECIFIED = 0;
 // bump protocol_version (in Hello / ArenaHello) only for breaking changes.
+// Repeated enum fields need an explicit [packed = true] (see PhaseChange).
 
 syntax = "proto3";
 package runeraid.v1;
@@ -16,9 +17,14 @@ enum Element { ELEMENT_UNSPECIFIED = 0; ELEMENT_PHYSICAL = 1; ELEMENT_FIRE = 2; 
 enum Phase { PHASE_UNSPECIFIED = 0; PHASE_LOBBY = 1; PHASE_ROOM = 2; PHASE_DOORS = 3; PHASE_BOSS = 4; PHASE_RESULTS = 5; }
 enum Wing { WING_UNSPECIFIED = 0; WING_CRYPT = 1; WING_FUNGAL_CAVERN = 2; WING_FROZEN_LIBRARY = 3; WING_LAVA_FORGE = 4; }
 enum DoorType { DOOR_TYPE_UNSPECIFIED = 0; DOOR_TYPE_ELITE = 1; DOOR_TYPE_TREASURE = 2; DOOR_TYPE_MYSTERY = 3; }
-enum CastOutcome { CAST_OUTCOME_UNSPECIFIED = 0; CAST_OUTCOME_OK = 1; CAST_OUTCOME_NO_POWER = 2; CAST_OUTCOME_INVALID = 3; }
+enum CastOutcome { CAST_OUTCOME_UNSPECIFIED = 0; CAST_OUTCOME_OK = 1; CAST_OUTCOME_NO_POWER = 2; CAST_OUTCOME_INVALID = 3; CAST_OUTCOME_NO_TARGET = 4; CAST_OUTCOME_KNOCKED_DOWN = 5; }
+enum Combo { COMBO_UNSPECIFIED = 0; COMBO_SHATTER = 1; COMBO_STEAM_BURST = 2; COMBO_TOXIC_FLARE = 3; COMBO_JUDGMENT = 4; }
+enum RoomKind { ROOM_KIND_UNSPECIFIED = 0; ROOM_KIND_NORMAL = 1; ROOM_KIND_ELITE = 2; ROOM_KIND_TREASURE = 3; }
+enum CatchQuality { CATCH_QUALITY_UNSPECIFIED = 0; CATCH_QUALITY_PERFECT = 1; CATCH_QUALITY_CAUGHT = 2; CATCH_QUALITY_MISSED = 3; }
 enum CatchKind { CATCH_KIND_UNSPECIFIED = 0; CATCH_KIND_HEAL = 1; CATCH_KIND_DIVE_BEHIND = 2; }
 enum ArenaFormat { ARENA_FORMAT_UNSPECIFIED = 0; ARENA_FORMAT_1V1 = 1; ARENA_FORMAT_2V2 = 2; }
+// Demo control: which Ditto transports a device keeps on. P2P_WIFI = AWDL (Apple) / Wi-Fi Aware (Android).
+enum TransportMode { TRANSPORT_MODE_UNSPECIFIED = 0; TRANSPORT_MODE_ALL = 1; TRANSPORT_MODE_WIFI = 2; TRANSPORT_MODE_P2P_WIFI = 3; TRANSPORT_MODE_BLUETOOTH = 4; }
 
 // ---------- Envelope ----------
 
@@ -44,6 +50,8 @@ message Envelope {
     Pong pong = 24;                // rr_ctrl (Raid and Arena)
     State state = 25;              // rr_live, 10 Hz, tailored per phone
     CatchPrompt catch_prompt = 26; // rr_ctrl, only to the catching phone
+    Hurt hurt = 27;                // rr_ctrl, to a hero a monster attacked (and their guard)
+    Healed healed = 28;            // rr_ctrl, to the healed hero and the healer
 
     // Arena, phone <-> phone
     ArenaHello arena_hello = 30;   // both topics, sent first by the connecting phone
@@ -60,6 +68,9 @@ message Envelope {
     // Arena stuns
     ArenaStun arena_stun = 38;                 // rr_ctrl, to the target
     ArenaStunResult arena_stun_result = 39;    // rr_ctrl, target -> attacker
+
+    // Demo control (Raid host -> every phone)
+    SetTransports set_transports = 40;         // rr_ctrl: switch the whole table's transports
   }
 }
 
@@ -74,9 +85,16 @@ message Aim { uint32 card_id = 1; float x = 2; float y = 3; }  // card_id 0 = no
 message DoorHover { optional uint32 door_index = 1; }          // unset = not hovering
 
 message Welcome { uint32 slot = 1; uint32 player_count = 2; }
-message CastResult { uint32 cast_id = 1; CastOutcome outcome = 2; uint32 damage = 3; bool weakness = 4; bool combo = 5; bool kill = 6; }
+message CastResult {
+  uint32 cast_id = 1; CastOutcome outcome = 2; uint32 damage = 3; bool weakness = 4; bool combo = 5; bool kill = 6;
+  repeated Combo combos = 7 [packed = true];  // every combo this cast completed
+  uint32 kills = 8;
+  uint32 catch_id = 9;                        // Heal: the catch the recipient answers
+}
 message Targeted { uint32 monster_index = 1; uint32 ms_until_hit = 2; uint32 damage = 3; }
-message PhaseChange { Phase phase = 1; uint32 room_index = 2; Wing wing = 3; repeated DoorType doors = 4; }
+// doors: [packed = true] is already the proto3 default; it's written out because Wire (Kotlin)
+// doesn't pack repeated enums otherwise, and Swift and Kotlin must produce identical bytes.
+message PhaseChange { Phase phase = 1; uint32 room_index = 2; Wing wing = 3; repeated DoorType doors = 4 [packed = true]; RoomKind room_kind = 5; }
 message Pong { uint32 client_time_ms = 1; }
 message MonsterState { uint32 id = 1; uint32 hp_pct = 2; Element glow = 3; bool frozen = 4; bool poisoned = 5; bool marked = 6; }
 message State {
@@ -85,7 +103,17 @@ message State {
   repeated uint32 hero_hp_pct = 3;
   uint32 your_power_tenths = 4;
   repeated uint32 hand = 5;  // 4 card ids
+  repeated HeroState heroes = 6;  // every seated hero, in slot order (yours included)
+  repeated LootDrop loot = 7;     // Treasure rooms: potions to tap
+  uint32 score = 8;
 }
+// down_ms > 0: knocked down, back up in that many ms.
+// name: the hero name from the player's Ditto presence metadata (empty if not known yet).
+message HeroState { uint32 slot = 1; HeroClass hero_class = 2; uint32 portrait_id = 3; uint32 hp = 4; uint32 max_hp = 5; uint32 down_ms = 6; bool shielded = 7; bool guarded = 8; bool taunting = 9; string name = 10; }
+message LootDrop { uint32 loot_id = 1; uint32 item_id = 2; bool claimed = 3; }
+// A monster attacked you. guard_slot is the guard's slot + 1 (0 = no guard).
+message Hurt { uint32 monster_index = 1; uint32 damage = 2; bool blocked = 3; bool dodged = 4; uint32 guard_slot = 5; bool knocked_down = 6; }
+message Healed { uint32 from_slot = 1; uint32 to_slot = 2; uint32 amount = 3; CatchQuality quality = 4; }
 
 message CatchPrompt { uint32 catch_id = 1; CatchKind kind = 2; uint32 from_slot = 3; uint32 window_ms = 4; }
 message CatchResult { uint32 catch_id = 1; bool success = 2; float accuracy = 3; }  // accuracy 0..1, 1 = perfect
@@ -114,7 +142,7 @@ message ArenaState {
 }
 message ArenaAim { uint32 card_id = 1; float progress = 2; }  // only to the phone being aimed at; card_id 0 = stopped
 message ArenaCast { uint32 cast_id = 1; uint32 card_id = 2; float multiplier = 3; }  // attacker's buffs applied
-message ArenaHit { uint32 cast_id = 1; sint32 hp_change = 2; bool weakness = 3; bool blocked = 4; bool knocked_out = 5; }
+message ArenaHit { uint32 cast_id = 1; sint32 hp_change = 2; bool weakness = 3; bool blocked = 4; bool knocked_out = 5; uint32 reflected = 6; }  // reflected: Taunt damage back to the attacker
 message ArenaKo { bytes knocked_out_by = 1; }
 
 message ArenaStun { uint32 stun_id = 1; HeroClass from_class = 2; uint32 duration_ms = 3; }
@@ -124,3 +152,7 @@ message ArenaStunResult { uint32 stun_id = 1; bool landed = 2; bool blocked = 3;
 
 message ItemClaim { uint32 item_id = 1; sint64 tap_time_ms = 2; }  // tap time corrected to the judge's clock
 message ItemAwarded { uint32 item_id = 1; bytes player_id = 2; uint32 item_type = 3; }
+
+// ---------- Demo control ----------
+
+message SetTransports { TransportMode mode = 1; }

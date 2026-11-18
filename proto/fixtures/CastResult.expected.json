@@ -1,0 +1,19 @@
+{
+  "castResult" : {
+    "castId" : 7,
+    "catchId" : 9,
+    "combo" : true,
+    "combos" : [
+      "COMBO_SHATTER",
+      "COMBO_STEAM_BURST",
+      "COMBO_TOXIC_FLARE",
+      "COMBO_JUDGMENT"
+    ],
+    "damage" : 36,
+    "kill" : true,
+    "kills" : 2,
+    "outcome" : "CAST_OUTCOME_OK",
+    "weakness" : true
+  },
+  "seq" : 43
+}

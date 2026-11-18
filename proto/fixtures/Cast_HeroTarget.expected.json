@@ -1,0 +1,11 @@
+{
+  "cast" : {
+    "cardId" : 301,
+    "castId" : 8,
+    "target" : {
+      "heroSlot" : 3
+    }
+  },
+  "seq" : 43,
+  "slot" : 1
+}

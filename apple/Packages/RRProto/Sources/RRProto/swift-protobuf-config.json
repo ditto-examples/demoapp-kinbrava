@@ -1,0 +1,8 @@
+{
+  "invocations": [
+    {
+      "protoFiles": ["runeraid/v1/messages.proto"],
+      "visibility": "public"
+    }
+  ]
+}

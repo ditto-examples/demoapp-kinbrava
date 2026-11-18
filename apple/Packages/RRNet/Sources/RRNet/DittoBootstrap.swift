@@ -13,6 +13,11 @@ public final class DittoStatus {
     public var dataStreamsEnabled = false
     public var localPeerKey = ""
     public var remotePeers: [String] = []
+    public var transportMode: TransportMode = .all
+    /// What's on right now (the player's sheet, or the host's table-wide switch).
+    public var transportSet: TransportSet = .all
+    /// Radios Ditto started with on this device (the sheet greys out the rest).
+    public var transportsAvailable: TransportSet = .all
     public var error: String?
 
     public init() {}
@@ -21,6 +26,7 @@ public final class DittoStatus {
 public enum DittoBootstrapError: LocalizedError {
     case missingDatabaseID
     case missingOfflineLicense
+    case invalidConnectURL(String)
 
     public var errorDescription: String? {
         switch self {
@@ -28,6 +34,8 @@ public enum DittoBootstrapError: LocalizedError {
             return "Missing Ditto database ID. Copy apple/Config/Secrets.xcconfig.example to Secrets.xcconfig."
         case .missingOfflineLicense:
             return "No connect URL and no offline license. Set one of them in apple/Config/Secrets.xcconfig."
+        case .invalidConnectURL(let value):
+            return "Ditto connect URL \"\(value)\" has no host. In Secrets.xcconfig, // starts a comment: write https:/$()/your-host, not https://your-host."
         }
     }
 }
@@ -37,6 +45,7 @@ public final class DittoBootstrap: @unchecked Sendable {
     public let status: DittoStatus
     public private(set) var ditto: Ditto?
     private var presenceObserver: DittoObserver?
+    private var transportDefaults: TransportDefaults?
 
     /// Pass a status object to share one; by default a new one is created.
     /// The default is built inside the initializer (which runs on the main actor),
@@ -59,6 +68,9 @@ public final class DittoBootstrap: @unchecked Sendable {
 
     private func open(settings: DittoSettings) async throws {
         guard !settings.databaseID.isEmpty else { throw DittoBootstrapError.missingDatabaseID }
+        if let url = settings.connectURL, (url.host ?? "").isEmpty {
+            throw DittoBootstrapError.invalidConnectURL(url.absoluteString)
+        }
         let useServer = settings.connectURL != nil
         if !useServer && settings.offlineLicense.isEmpty { throw DittoBootstrapError.missingOfflineLicense }
 
@@ -95,6 +107,30 @@ public final class DittoBootstrap: @unchecked Sendable {
             try ditto.setOfflineOnlyLicenseToken(settings.offlineLicense)
         }
 
+        transportDefaults = TransportDefaults(ditto)
+        // Test runs: RR_TRANSPORTS=ble|lan|p2p starts with only those transports.
+        // Test runs: RR_TCP_LISTEN=4040 accepts direct TCP connections (ditto-mesh-networking skill,
+        // transports.md §6), e.g. from an Android emulator, which can't discover peers over mDNS but
+        // can reach this Mac at 10.0.2.2.
+        if let port = ProcessInfo.processInfo.environment["RR_TCP_LISTEN"].flatMap(UInt16.init) {
+            ditto.updateTransportConfig { config in
+                config.listen.tcp.isEnabled = true
+                config.listen.tcp.interfaceIP = "0.0.0.0"
+                config.listen.tcp.port = port
+            }
+            print("[RuneRaid] TCP listener on port \(port) (test switch)")
+        }
+        let available = transportDefaults?.available ?? .all
+        await MainActor.run { status.transportsAvailable = available }
+        if let mode = TransportMode.fromEnvironment() {
+            await setTransports(mode)
+        } else if TransportSet.saved != .all {
+            await setTransports(TransportSet.saved) // the player's saved network choice
+        }
+
+        // Hero name etc. in presence metadata before sync starts, so the first handshake carries it.
+        applyPlayerMetadata()
+
         // With NGN enabled, sync.start() needs a large stack in debug builds; start it on a
         // dedicated thread (swift-sdk skill, references/data-streams.md, "Stack caveat").
         try await startSyncOnLargeStack(ditto)
@@ -118,6 +154,42 @@ public final class DittoBootstrap: @unchecked Sendable {
         presenceObserver = ditto.presence.observe { @Sendable graph in
             let peers = graph.remotePeers.map { "\($0.deviceName) · \($0.peerKey.prefix(12))…" }
             Task { @MainActor in status.remotePeers = peers }
+        }
+    }
+
+    /// Tell the mesh who this player is: the selected hero's name, class and portrait go into Ditto
+    /// presence peer metadata (swift-sdk skill, presence.md "Peer metadata"; docs "End-user defined
+    /// peer metadata"), so hosts and opponents show "Freya" instead of the device name.
+    public func setPlayer(name: String, classID: String, portraitID: Int) {
+        pendingPlayer = PlayerMetadata(name: name, classID: classID, portraitID: portraitID)
+        applyPlayerMetadata()
+    }
+
+    private var pendingPlayer: PlayerMetadata?
+
+    private func applyPlayerMetadata() {
+        guard let ditto, let player = pendingPlayer else { return }
+        do {
+            try ditto.presence.setPeerMetadata(player.dictionary)
+            print("[RuneRaid] presence metadata: \(player.name) (\(player.classID), portrait \(player.portraitID))")
+        } catch {
+            print("[RuneRaid] presence metadata rejected: \(error)")
+        }
+    }
+
+    /// Demo control: keep only the transports for `mode` (takes effect at once, no sync restart).
+    public func setTransports(_ mode: TransportMode) async {
+        await setTransports(TransportSet(mode))
+    }
+
+    /// Keep exactly these radios on (takes effect at once, no sync restart).
+    public func setTransports(_ set: TransportSet) async {
+        guard let ditto, let defaults = transportDefaults else { return }
+        defaults.apply(set, to: ditto)
+        print("[RuneRaid] transports: \(set.label)")
+        await MainActor.run {
+            status.transportSet = set
+            status.transportMode = set.mode ?? .all
         }
     }
 

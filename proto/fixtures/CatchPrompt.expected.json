@@ -1,0 +1,9 @@
+{
+  "catchPrompt" : {
+    "catchId" : 5,
+    "fromSlot" : 1,
+    "kind" : "CATCH_KIND_DIVE_BEHIND",
+    "windowMs" : 1000
+  },
+  "seq" : 47
+}

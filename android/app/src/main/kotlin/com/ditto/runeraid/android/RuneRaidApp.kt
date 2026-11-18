@@ -1,8 +1,14 @@
 package com.ditto.runeraid.android
 
 import android.app.Application
+import com.ditto.runeraid.net.DittoService
+import com.ditto.runeraid.net.DittoSettings
+import com.ditto.runeraid.net.ArenaClient
+import com.ditto.runeraid.net.TableClient
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 
 class RuneRaidApp : Application() {
     /** App-wide scope; Ditto lives as long as the process. */
@@ -10,9 +16,44 @@ class RuneRaidApp : Application() {
 
     lateinit var dittoService: DittoService
         private set
+    lateinit var tableClient: TableClient
+        private set
+    lateinit var arenaClient: ArenaClient
+    lateinit var roster: com.ditto.runeraid.net.CharacterRoster
+        private set
 
     override fun onCreate() {
         super.onCreate()
-        dittoService = DittoService(this, appScope).also { it.start() }
+        Portraits.init(this)
+        // SKILL-FINDING SF-011: Data Streams fail in server mode (no NGN X.509 identity from our
+        // Ditto server), so use small peers + the offline license whenever one is configured.
+        // dittoUseServer=true in ditto.properties opts back into the server.
+        val useServer = BuildConfig.DITTO_USE_SERVER || BuildConfig.DITTO_OFFLINE_LICENSE.isBlank()
+        val settings = DittoSettings(
+            databaseId = BuildConfig.DITTO_DATABASE_ID,
+            connectUrl = if (useServer) BuildConfig.DITTO_CONNECT_URL else "",
+            developmentToken = BuildConfig.DITTO_DEVELOPMENT_TOKEN,
+            offlineLicense = BuildConfig.DITTO_OFFLINE_LICENSE,
+        )
+        dittoService = DittoService(this, appScope, settings).also { it.start() }
+        tableClient = TableClient(this, appScope, dittoService)
+        // First launch: a random portrait, so a table of new players doesn't all look the same.
+        val saved = getSharedPreferences("runeraid", MODE_PRIVATE).getInt("portraitId", 0)
+        if (saved !in Portraits.ids) tableClient.setPortrait(Portraits.ids.random())
+        arenaClient = ArenaClient(this, appScope, tableClient)
+        // The selected hero drives the class, portrait, Arena name and Ditto presence metadata.
+        roster = com.ditto.runeraid.net.CharacterRoster(this).also { r ->
+            r.onSelect = { hero ->
+                tableClient.setClass(hero.classId)
+                tableClient.setPortrait(hero.portraitId)
+                arenaClient.playerName = hero.name
+                dittoService.setPlayer(hero.name, hero.classId, hero.portraitId)
+            }
+            r.announce()
+        }
+        appScope.launch {
+            dittoService.status.first { it.started }
+            dittoService.ditto?.let { tableClient.attach(it); arenaClient.attach(it) }
+        }
     }
 }

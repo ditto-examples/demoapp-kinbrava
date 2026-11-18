@@ -1,0 +1,202 @@
+package com.ditto.runeraid.rules
+
+/**
+ * Arena (docs/01-game-design.md, "Arena mode"): no host; every phone is the authority for its
+ * own hero. The attacker pays for a card ([prepareCast]); attack cards go to the opponent as
+ * ArenaCast, everything else lands on the caster right away. The target applies an attack to
+ * itself ([receiveHit]) using its own weakness glow and defenses at arrival, and replies with
+ * ArenaHit, which the attacker records ([recordHit]). Time is each phone's own clock in ms.
+ *
+ * 1v1 deck: the class deck without teammate-only cards (Heal becomes a self-heal), plus the
+ * class's Arena-only card.
+ */
+class ArenaHero(private val balance: Balance, val classId: String, startMs: Long) {
+    private val cls = balance.heroClass(classId)
+    private val weaknessTiming = WeaknessBalance(balance.arena.glowMs, balance.arena.darkMs, balance.weakness.multiplier)
+    private val cycleStartMs = startMs
+
+    val maxHp: Int = cls.arenaHp
+    var hp: Int = maxHp
+        private set
+    private var power = PowerBar.start(startMs, balance.power)
+    private var hand = Hand.deal(deck(balance, classId), balance.raid.handSize)
+
+    private var blockUntilMs = 0L
+    private var dodgeUntilMs = 0L
+    private var reflectUntilMs = 0L
+    private var markPct = 0
+    private var poison: Poison? = null
+
+    // Running totals for the results map.
+    var damageDealt: Int = 0
+        private set
+    var weaknessHits: Int = 0
+        private set
+
+    val knockedOut: Boolean get() = hp <= 0
+
+    /** True if [cardWireId] is sent to the opponent (an attack); false if it lands on me. */
+    fun sendsToOpponent(cardWireId: Int): Boolean = balance.cardByWireId(cardWireId)?.isAttack == true
+
+    /**
+     * Pay and cycle the hand. For an attack, OK means "send ArenaCast with multiplier 1.0".
+     * Self cards (shields, dodges, taunt, heals) take effect here.
+     */
+    fun prepareCast(cardWireId: Int, nowMs: Long): CastStatus {
+        tick(nowMs)
+        if (knockedOut) return CastStatus.INVALID
+        val card = balance.cardByWireId(cardWireId) ?: return CastStatus.INVALID
+        if (!hand.holds(card.id)) return CastStatus.INVALID
+        power = power.spend(card.cost, nowMs) ?: return CastStatus.NO_POWER
+        hand = hand.play(card.id)
+        if (!card.isAttack) {
+            if (card.blockMs > 0) blockUntilMs = nowMs + card.blockMs
+            if (card.dodgeMs > 0) dodgeUntilMs = nowMs + card.dodgeMs
+            if (card.tauntMs > 0) reflectUntilMs = nowMs + card.tauntMs
+            heal(card.selfHealPct + card.soloHealPct)
+        }
+        heal(card.partyHealPct) // Holy Nova heals its caster's side
+        return CastStatus.OK
+    }
+
+    /** Target side: apply an incoming card. Returns what to send back in ArenaHit. */
+    fun receiveHit(cardWireId: Int, multiplier: Float, nowMs: Long): ArenaHitOutcome {
+        tick(nowMs)
+        val card = balance.cardByWireId(cardWireId)
+        if (card == null || knockedOut || !card.isAttack) return ArenaHitOutcome(0, weakness = false, knockedOut = knockedOut)
+        if (dodgeUntilMs > nowMs || blockUntilMs > nowMs) {
+            if (dodgeUntilMs > nowMs) dodgeUntilMs = 0 else blockUntilMs = 0
+            return ArenaHitOutcome(0, weakness = false, knockedOut = false, blocked = true)
+        }
+        val w = Weakness.at(nowMs, cycleStartMs, cls.arenaWeaknesses, weaknessTiming)
+        val weak = card.alwaysWeakness || (w.glowing && w.element == card.element)
+        var damage = card.damage * (if (weak) balance.weakness.multiplier else 1)
+        if (markPct > 0 && card.damage > 0) { damage = damage * (100 + markPct) / 100; markPct = 0 }
+        damage = (damage * multiplier.coerceIn(0f, 3f)).toInt()
+        var reflected = 0
+        if (reflectUntilMs > nowMs) {
+            reflected = damage * balance.effects.reflectPct / 100
+            damage -= reflected
+            reflectUntilMs = 0
+        }
+        hp = (hp - damage).coerceAtLeast(0)
+        if (!knockedOut) {
+            if (card.markPct > 0) markPct = card.markPct
+            if (card.poisonPerTick > 0) {
+                val tick = balance.effects.poisonTickMs
+                poison = Poison(card.poisonPerTick, nowMs + tick, nowMs + card.poisonMs, "opponent", nowMs)
+            }
+        }
+        return ArenaHitOutcome(damage, weak, knockedOut, blocked = false, reflected = reflected)
+    }
+
+    /**
+     * Attacker side: record the target's ArenaHit. Siphon heals by the damage dealt; a Taunt's
+     * reflected share hurts me.
+     */
+    fun recordHit(cardWireId: Int, damage: Int, weakness: Boolean, reflected: Int, nowMs: Long) {
+        tick(nowMs)
+        damageDealt += damage
+        if (weakness) weaknessHits++
+        if (knockedOut) return
+        if (balance.cardByWireId(cardWireId)?.siphon == true) hp = minOf(maxHp, hp + damage)
+        if (reflected > 0) hp = (hp - reflected).coerceAtLeast(0)
+    }
+
+    /** Lands poison ticks that are due. [view] calls it too; returns the damage taken. */
+    fun tick(nowMs: Long): Int {
+        val p = poison ?: return 0
+        if (knockedOut) { poison = null; return 0 }
+        var at = p.nextTickMs
+        var dealt = 0
+        while (at <= nowMs && at <= p.untilMs && hp > 0) {
+            val d = minOf(hp, p.perTick)
+            hp -= d; dealt += d
+            at += balance.effects.poisonTickMs
+        }
+        poison = if (at > p.untilMs || hp == 0) null else p.copy(nextTickMs = at)
+        return dealt
+    }
+
+    fun view(nowMs: Long): ArenaHeroView {
+        tick(nowMs)
+        val w = Weakness.at(nowMs, cycleStartMs, cls.arenaWeaknesses, weaknessTiming)
+        return ArenaHeroView(
+            hp = hp,
+            maxHp = maxHp,
+            powerMilli = power.milliAt(nowMs),
+            hand = hand.held.map { balance.card(it).wireId },
+            weakness = w.element,
+            glowing = w.glowing && !knockedOut,
+            knockedOut = knockedOut,
+            shielded = !knockedOut && (blockUntilMs > nowMs || dodgeUntilMs > nowMs),
+            reflecting = !knockedOut && reflectUntilMs > nowMs,
+            poisoned = poison != null,
+            marked = markPct > 0,
+        )
+    }
+
+    private fun heal(pct: Int) {
+        if (pct <= 0 || knockedOut) return
+        hp = minOf(maxHp, hp + maxOf(1, maxHp * pct / 100))
+    }
+
+    companion object {
+        /** The 1v1 Arena deck for [classId]. */
+        fun deck(balance: Balance, classId: String): List<String> {
+            val cls = balance.heroClass(classId)
+            val solo = cls.deck.filter { id ->
+                val c = balance.card(id)
+                c.target != CardTarget.ALLY || c.soloHealPct > 0
+            }
+            return solo + listOfNotNull(cls.arenaCard)
+        }
+    }
+}
+
+data class ArenaHitOutcome(
+    val damage: Int,
+    val weakness: Boolean,
+    val knockedOut: Boolean,
+    /** A shield or dodge stopped it. */
+    val blocked: Boolean = false,
+    /** Taunt: damage sent back to the attacker. */
+    val reflected: Int = 0,
+)
+
+data class ArenaHeroView(
+    val hp: Int,
+    val maxHp: Int,
+    val powerMilli: Int,
+    val hand: List<Int>,
+    val weakness: Element,
+    val glowing: Boolean,
+    val knockedOut: Boolean,
+    val shielded: Boolean = false,
+    val reflecting: Boolean = false,
+    val poisoned: Boolean = false,
+    val marked: Boolean = false,
+) {
+    /** 0–1000, so ties at time-out are rare. */
+    val hpPerMille: Int get() = if (maxHp == 0) 0 else hp * 1000 / maxHp
+}
+
+enum class ArenaResult { WIN, LOSE, DRAW }
+
+object ArenaRules {
+    /**
+     * Who won, from my side. KO decides; otherwise (time-out) the higher HP percentage wins
+     * (docs/01-game-design.md, "Format").
+     */
+    fun result(myHpPerMille: Int, myKo: Boolean, theirHpPerMille: Int, theirKo: Boolean): ArenaResult = when {
+        myKo && theirKo -> ArenaResult.DRAW
+        theirKo -> ArenaResult.WIN
+        myKo -> ArenaResult.LOSE
+        myHpPerMille > theirHpPerMille -> ArenaResult.WIN
+        myHpPerMille < theirHpPerMille -> ArenaResult.LOSE
+        else -> ArenaResult.DRAW
+    }
+
+    /** Pair rule (docs/02, "Arena: full mesh"): the smaller peer key connects and says hello first. */
+    fun iConnect(myPeerKey: String, theirPeerKey: String): Boolean = myPeerKey < theirPeerKey
+}

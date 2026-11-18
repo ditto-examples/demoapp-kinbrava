@@ -1,0 +1,14 @@
+{
+  "phase" : {
+    "doors" : [
+      "DOOR_TYPE_ELITE",
+      "DOOR_TYPE_TREASURE",
+      "DOOR_TYPE_MYSTERY"
+    ],
+    "phase" : "PHASE_DOORS",
+    "roomIndex" : 4,
+    "roomKind" : "ROOM_KIND_TREASURE",
+    "wing" : "WING_FROZEN_LIBRARY"
+  },
+  "seq" : 45
+}

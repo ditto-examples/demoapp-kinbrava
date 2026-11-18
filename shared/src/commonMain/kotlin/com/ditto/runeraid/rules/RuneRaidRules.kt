@@ -1,22 +1,30 @@
 package com.ditto.runeraid.rules
 
 /**
- * Entry point of the shared rules engine.
- *
- * Phase 0 only proves the module builds and is callable from Android and Swift.
- * Phase 2 adds Balance loading, damage, weakness windows, power bars, combos and scaling
- * (docs/07-prototype-plan.md).
+ * Entry point of the shared rules engine, used by Android and by Swift (RRShared framework).
+ * The rules themselves live in Balance, Weakness, Power, Combat, Scaling and SeededRng.
  */
 object RuneRaidRules {
-    const val VERSION: String = "0.0.1-phase0"
+    const val VERSION: String = "0.2.0-full-combat"
 
-    /** Weakness-window hits do ×3 damage (docs/01-game-design.md). */
-    const val WEAKNESS_MULTIPLIER: Int = 3
+    val balance: Balance get() = Balance.default
 
-    /** Damage for a hit; [weaknessHit] is true when the element matched the glowing weakness. */
-    fun damage(base: Int, weaknessHit: Boolean): Int =
-        if (weaknessHit) base * WEAKNESS_MULTIPLIER else base
-
-    /** One-line banner the apps print at launch to prove the bridge works. */
-    fun banner(): String = "Rune Raid rules $VERSION (12 dmg on weakness = ${damage(12, true)})"
+    /**
+     * One-line banner the apps print at launch to prove the bridge works. It runs a real
+     * sequence through the engine: a Mage's Frost Lance during the Ice glow, then a
+     * Warrior's Cleave 0.5 s later (Shatter combo).
+     */
+    fun banner(): String {
+        val b = balance
+        val toad = b.monster("spore_toad")
+        // Fire glows 0–2 s, Ice glows 3.5–5.5 s from the cycle start.
+        var m = MonsterState.spawn(toad, players = 2, nowMs = 0, balance = b)
+        val lance = Combat.resolveHit(m, Hit("mage", "frost_lance", atMs = 4_000), b)
+        m = lance.monster
+        val cleave = Combat.resolveHit(m, Hit("warrior", "cleave", atMs = 4_500), b)
+        return "Rune Raid rules $VERSION, balance v${b.version}: ${toad.name} ${m.maxHp} HP; " +
+            "Frost Lance ${lance.damage}${if (lance.weaknessHit) " (weakness)" else ""}, " +
+            "Cleave ${cleave.damage}${cleave.combo?.let { " (${it.name.lowercase()})" } ?: ""}, " +
+            "${cleave.monster.hp} HP left"
+    }
 }

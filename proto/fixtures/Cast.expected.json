@@ -1,0 +1,11 @@
+{
+  "cast" : {
+    "cardId" : 104,
+    "castId" : 7,
+    "target" : {
+      "monsterIndex" : 2
+    }
+  },
+  "seq" : 42,
+  "slot" : 1
+}

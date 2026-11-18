@@ -15,7 +15,7 @@ Concepts from the mockup canvas: https://claude.ai/artifact/2kx43SyThVKkDQxupKL1
 
 | Screen | What's on it | Streams / docs |
 | --- | --- | --- |
-| Lobby | Logo, QR + join code, 4 player slots (portrait, class, device, ready), team name, bracket badge (Duo/Trio/Squad with scaling summary), Start Run, Leaderboard mode, Booth settings (PIN) | `tables` doc; Hello on both topics |
+| Lobby | Logo, QR + join code, 4 player slots (name, portrait, class, device, ready), team name, bracket badge (Duo/Trio/Squad with scaling summary), big 5→1 countdown once everyone is ready, Leaderboard mode, Booth settings (PIN) | `tables` doc; Hello on both topics |
 | Room battle | Wing + room + door badge, team name, score, run timer; background; monsters with weakness glow, HP and timer chip; teammates' aim reticles; damage numbers; combo banner; loot drop; party lineup (front/back rows) with HP and class power bar; "Show the mesh" overlay | State out (10 Hz), Aim in (15 Hz), Cast/CastResult, ItemClaim/ItemAwarded |
 | Door vote | 3 doors (Elite / Treasure / Mystery) with wing hint, live hover dots per player, vote counts, countdown | DoorHover (rr_live), Vote (rr_ctrl), PhaseChange |
 | Boss fight | Boss name + big HP bar, boss bonus counter; giant boss sprite with weakness chip and special-move chip; "TARGETING SAM 2.1s" banner; guard-in-progress panel; Interrupts-left panel; lineup with GUARDING / DIVING states | Targeted, CatchPrompt (dive), Cast (Interrupt) |
@@ -25,7 +25,7 @@ Concepts from the mockup canvas: https://claude.ai/artifact/2kx43SyThVKkDQxupKL1
 
 | Screen | What's on it |
 | --- | --- |
-| Join | Raid/Arena switch, table + connection status, team name + reroll, **portrait picker**, class grid (bar type, role, stun name, taken-by), class blurb, Ready |
+| Join | Raid/Arena switch, table + connection status, **your name** (text field), team name + reroll, **portrait picker**, class grid (bar type, role, stun name, taken-by), class blurb, Ready / Not Ready toggle, 5→1 countdown when everyone is ready |
 | Hand | Mini monster strip mirroring glows, combo hint ("Ghoul frozen — Shatter 0.8s"), drag area, loot TAP button, HP + power bar, Interrupt button (boss only), hand of 4 with combo card lifted, "next" preview |
 | Catch a heal | "Heal incoming from Sam", glowing orb, swipe-up arrow, timing bar with sweet spot (Miss 15 / Catch 30 / Perfect 45), tap fallback |
 | Boss targets you | Full-screen warning with countdown, guard's portrait at the edge, "swipe toward Aaron" with dive window, consequence line, Interrupt button, dimmed hand, tap fallback |
@@ -50,7 +50,5 @@ Logo, event + date, prize panel; tabs Duo / Trio / Squad / Arena (Arena splits 1
 
 ## Decisions the mockups raised
 
-- Raid player names: real first names vs generated names.
-- Who starts a run: host button vs first ready phone.
-- Cleric defense when targeted.
+- Decided 2026-11-17: Raid players type their own name; the run starts after everyone taps Ready and a 5→1 countdown; the Cleric defends with Divine Shield.
 - Screens not yet mocked: Arena results, Arena leaderboard contents, booth settings (PIN), reconnecting/"please update" states, portrait picker detail.

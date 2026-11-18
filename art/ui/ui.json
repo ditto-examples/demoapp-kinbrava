@@ -1,0 +1,56 @@
+{
+  "note": "PixelLab create_ui_asset panels. nineSlice = border widths in image pixels (measured from the PNG), so the corners never stretch.",
+  "items": [
+    {
+      "id": "hero_card_frame",
+      "name": "Hero card frame",
+      "width": 192,
+      "height": 256,
+      "nineSlice": {
+        "left": 42,
+        "right": 42,
+        "top": 51,
+        "bottom": 47
+      },
+      "ui_asset_id": "0d8e2ed1-6b8b-43d6-803d-6199b63ff1bc",
+      "seed": 7,
+      "style_image": "art/portraits/portrait_01.png",
+      "subject": "fantasy RPG character sheet card frame for a hero, dark purple stone panel with ornate gold trim and small gem corners, rune engravings on the border, plain dark empty center for text and a portrait"
+    },
+    {
+      "id": "button_frame",
+      "name": "Pixel button",
+      "width": 305,
+      "height": 125,
+      "seed": 7,
+      "style_image": "art/portraits/portrait_01.png",
+      "color_palette": "dark wood, bright gold, deep purple",
+      "subject": "fantasy RPG menu button, rounded rectangle with a thick gold metal rim and small rivets, dark purple enamel face, slight bevel highlight on top, plain empty center for a label",
+      "ui_asset_id": "cc76e8d5-d288-4fb9-9aa5-5cfe8cf83c87",
+      "nineSlice": {
+        "left": 28,
+        "right": 28,
+        "top": 24,
+        "bottom": 24
+      }
+    },
+    {
+      "id": "spellbook_page",
+      "name": "Spellbook page",
+      "width": 379,
+      "height": 500,
+      "seed": 7,
+      "style_image": "art/portraits/portrait_01.png",
+      "color_palette": "aged parchment cream, brown leather, gold",
+      "subject": "open fantasy spellbook page, aged cream parchment with faint stains, brown leather cover edge around it, ornate gold corner clasps, small arcane runes and inked vine flourishes in the margins only, large plain empty parchment center for writing",
+      "ui_asset_id": "29f0f6b3-0cfe-45f1-b697-55175cda1d3c",
+      "nineSlice": {
+        "left": 62,
+        "right": 62,
+        "top": 64,
+        "bottom": 64
+      },
+      "note": "Center is transparent (PixelLab removed the parchment as background): apps fill parchment behind it. Margin vines/runes erased by tools/art/clean_page.py from spellbook_page_original.png. 9-slice set by hand to the gold corner pieces."
+    }
+  ]
+}
