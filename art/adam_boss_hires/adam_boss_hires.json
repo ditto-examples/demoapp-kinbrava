@@ -1,0 +1,110 @@
+{
+  "model": "create_image_pro",
+  "width": 256,
+  "height": 256,
+  "no_background": true,
+  "budget_generations": 30,
+  "review_status": "H3 approved by user; face shape, bone structure and hair are the identity reference",
+  "style_reference": "build/art/adam_hires_refs/body_style.png",
+  "style_copy": [
+    "outline",
+    "detail",
+    "shading"
+  ],
+  "room_reference": "art/office_rooms/office_cubes.png",
+  "comparison_sprite": "art/adam_boss_selected/adam_c3_crossed.png",
+  "preview_scene": {
+    "width": 480,
+    "height": 360,
+    "boss_canvas_size": 220
+  },
+  "references": [
+    {
+      "path": "build/art/adam_hires_refs/headshot.png",
+      "usage": "PRIMARY IDENTITY: accurate frontal face geometry, forehead height, temporal hairline, subtle brow curves, eye spacing, nose width and length, cheek-to-jaw taper and rounded chin. Match the real head shape, not the old sprite. Remove stubble only; keep actual anatomy."
+    },
+    {
+      "path": "build/art/adam_hires_refs/adam1.png",
+      "usage": "SAME MAN: verify bone structure and natural smiling facial proportions. Match the side-part direction, low swept brown hair volume, full forehead and soft cheek transitions. Preserve his individual features, not a stock handsome face. Ignore suit and facial stubble."
+    },
+    {
+      "path": "build/art/adam_hires_refs/adam2.png",
+      "usage": "SAME MAN from an angle: use to understand nose projection, jaw and chin depth, temples, ears, side-part placement, cropped sides and swept top hair silhouette. This is anatomical evidence; final sprite faces forward. No microphone or suit."
+    },
+    {
+      "path": "build/art/adam_hires_refs/body_style.png",
+      "usage": "BODY AND PIXEL TECHNIQUE ONLY: head deliberately removed so you must build likeness from the three photos. Retain crossed bare forearms, plain black short-sleeve T-shirt, blue jeans, shoes, pose and proportions. Use these pixel clusters and restrained palette."
+    }
+  ],
+  "style": "Create a faithful pixel-art likeness of the EXACT man in the three photographic references. Facial identity is the priority. Reconstruct his actual cranial shape and bone structure: fairly tall forehead, subtly recessed temples, oval-to-rectangular face, softly narrowing lower jaw and rounded substantial chin; gentle cheek volume, not hollow cheeks or a broad square superhero jaw. Match his brown eye spacing and subtle upper lids, natural gently curved medium brows, substantial straight nose with rounded tip, and individual mouth proportions. Match the photos' hair silhouette: short dark-brown sides, modest swept top with visible side part, natural hairline and temple recession; no giant quiff. Clean shaven, no stubble, moustache, beard, gray muzzle or dark etched nasolabial lines. Preserve adult facial anatomy without caricature or idealization. Head and hair about 46-50 px tall, centered at x128 near y15-65. Crisp readable face pixels with restrained soft stepped shading, not photorealistic anti-aliasing or tiny high-contrast facial grooves. Full-body front-facing sprite, same crossed-arms stance as body reference, black short-sleeve crew-neck shirt, blue jeans and dark shoes. Keep body proportions and placement; head-to-shoes about 234 px on transparent 256x256 canvas. No other people, props, scenery, logos or text. ",
+  "reference_preparation": {
+    "headshot": {
+      "source": "~/Downloads/adam/adam_fish_headshot.jpg",
+      "crop_xywh": [
+        1080,
+        180,
+        2000,
+        2700
+      ]
+    },
+    "adam1": {
+      "source": "~/Downloads/adam/adam1.jpg",
+      "crop_xywh": [
+        1600,
+        300,
+        2320,
+        3280
+      ]
+    },
+    "adam2": {
+      "source": "~/Downloads/adam/adam2.jpg",
+      "crop_xywh": [
+        3690,
+        190,
+        1340,
+        1660
+      ]
+    },
+    "resize_longest_side": 768,
+    "body_style": "C3 crossed-arms sprite with the first 68 rows made transparent; avoids anchoring generation to its old face."
+  },
+  "items": [
+    {
+      "id": "adam_h1",
+      "label": "H1",
+      "name": "H1 \u00b7 Headshot structure",
+      "seed": 301,
+      "subject": "Weight the frontal blue-shirt headshot most heavily for face outline, eye and nose placement and the relaxed upper-teeth smile. Use the two other photos only to confirm the same anatomy.",
+      "generation": {
+        "job_id": "af48f030-8fb0-4fbb-b0d9-4702edc6a08f",
+        "cost_generations": 10,
+        "status": "downloaded"
+      }
+    },
+    {
+      "id": "adam_h2",
+      "label": "H2",
+      "name": "H2 \u00b7 Natural smile",
+      "seed": 317,
+      "subject": "Weight adam1 (the white-shirt portrait) most heavily for the exact shape of the smiling cheeks, jaw, eyes, asymmetric tooth-showing smile, part and swept hair. Keep smile natural, not a wide cartoon grin.",
+      "generation": {
+        "job_id": "14f068a0-2543-4b1b-965c-ad729d5f79be",
+        "cost_generations": 10,
+        "status": "downloaded"
+      }
+    },
+    {
+      "id": "adam_h3",
+      "label": "H3",
+      "name": "H3 \u00b7 Combined structure",
+      "seed": 331,
+      "subject": "Synthesize all three views for strongest identity. Use frontal headshot geometry, angled-photo nose/chin/temples and adam1 hairline. Front-facing head, relaxed subtle upper-teeth smile, faithful elongated facial proportions and rounded chin.",
+      "generation": {
+        "job_id": "eea97726-b21e-478b-bccb-b896aca5c201",
+        "cost_generations": 10,
+        "status": "downloaded"
+      }
+    }
+  ],
+  "selected_item": "adam_h3"
+}

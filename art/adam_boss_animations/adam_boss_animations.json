@@ -1,0 +1,66 @@
+{
+  "model": "animate_image_pixminimax",
+  "source": "art/adam_boss_selected/adam_c3_crossed.png",
+  "room_reference": "art/office_rooms/office_main.png",
+  "width": 256,
+  "height": 256,
+  "preview_scene": {
+    "width": 480,
+    "height": 360,
+    "boss_canvas_size": 220
+  },
+  "frame_count": 24,
+  "fps": 12,
+  "budget_generations": 12,
+  "status": "art and encounter concept; not installed in native game",
+  "items": [
+    {
+      "id": "karate_chop",
+      "name": "Karate Chop",
+      "description": "Unfold his arms, draw his right open hand back beside his shoulder, fingers together as a knife hand. Deliver one forceful diagonal downward karate chop across his torso, briefly hold the chopping follow-through, retract, and fold both arms again. Keep the feet planted, head position and facial likeness stable; no camera movement, zoom, turns, facial hair, outfit changes, extra limbs or props. Crisp pixel-art clusters and transparent background. Finish in exactly the starting crossed-arms stance.",
+      "concept": "Heavy single-target strike; punish a missed block or dodge.",
+      "seed": 211,
+      "generation": {
+        "job_id": "db20278c-45fe-4b3b-8cb0-be9a73177d8e",
+        "status": "submitted",
+        "cost_generations": 3
+      }
+    },
+    {
+      "id": "always_rock",
+      "name": "Rock. Every time.",
+      "description": "Unfold both arms for rock paper scissors. Hold left palm up at waist height. Pump a tightly CLOSED right fist vertically onto the left palm three times, then thrust that SAME CLOSED FIST forward as the ROCK reveal and hold clearly. His right hand NEVER opens or forms scissors; no rock object. Retract and fold arms again. Keep the feet planted, head position and facial likeness stable; no camera movement, zoom, turns, facial hair, outfit changes, extra limbs or props. Crisp pixel-art clusters and transparent background. Finish in exactly the starting crossed-arms stance.",
+      "concept": "Three-count tell, then a heavy rock strike. Always reveals a closed fist.",
+      "seed": 212,
+      "generation": {
+        "job_id": "d1e07b6a-b13a-45eb-991e-1a9de18885a6",
+        "status": "submitted",
+        "cost_generations": 3
+      }
+    },
+    {
+      "id": "vulcan_salute",
+      "name": "Vulcan Salute",
+      "description": "Unfold his right arm, keep left forearm across his torso. Raise his right hand BESIDE his shoulder with PALM facing the viewer. Form a clear five-finger Vulcan salute: thumb extended separately, index and middle fingers touching as one pair, ring and little fingers touching as the second pair, a wide V-shaped gap BETWEEN middle and ring fingers. Hold the salute clearly, lower the hand and fold both arms again. Keep the feet planted, head position and facial likeness stable; no camera movement, zoom, turns, facial hair, outfit changes, extra limbs or props. Crisp pixel-art clusters and transparent background. Finish in exactly the starting crossed-arms stance.",
+      "concept": "Party-wide psychic pulse; coordinate defenses during the salute.",
+      "seed": 213,
+      "generation": {
+        "job_id": "9443d1f3-0c19-4d74-b6dd-7af6374f128f",
+        "status": "submitted",
+        "cost_generations": 3
+      }
+    },
+    {
+      "id": "executive_recovery",
+      "name": "Executive Recovery",
+      "description": "Begin with arms crossed. Slowly unfold both arms, draw both fists inward toward the chest, brace the shoulders and stand proudly as a restrained emerald-green healing aura briefly rises around his torso. Hold the gathering-energy pose, let the aura fade, and fold his arms again. Keep the face visible throughout. No explosions, weapons, floating text or objects. Keep the feet planted, head position and facial likeness stable; no camera movement, zoom, turns, facial hair, outfit changes, extra limbs or props. Crisp pixel-art clusters and transparent background. Finish in exactly the starting crossed-arms stance.",
+      "concept": "Once per fight below 25% HP, restores health to 75% of maximum and starts phase two.",
+      "seed": 214,
+      "generation": {
+        "job_id": "5b0e3995-6a8f-4329-bb62-fae6e17f341a",
+        "status": "submitted",
+        "cost_generations": 3
+      }
+    }
+  ]
+}

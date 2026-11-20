@@ -1,0 +1,121 @@
+{
+  "model": "create_image_pro",
+  "width": 256,
+  "height": 256,
+  "no_background": true,
+  "budget_generations": 30,
+  "review_status": "draft",
+  "style_reference": "art/adam_boss/adam_c.png",
+  "style_copy": [
+    "outline",
+    "detail",
+    "shading"
+  ],
+  "room_reference": "art/office_rooms/office_main.png",
+  "references": [
+    {
+      "path": "build/art/adam_likeness_refs/fish_face.png",
+      "usage": "PRIMARY AND AUTHORITATIVE FACIAL LIKENESS: faithfully reproduce THIS man, including wider softly squared face, cheek volume, eyes, brows, nose, hairline and broad upper-teeth smile. Treat this as a portrait commission. Remove stubble while retaining the actual facial anatomy. This photo overrides the sprite face completely."
+    },
+    {
+      "path": "art/adam_boss/adam_c.png",
+      "usage": "BODY, OUTFIT, POSE AND PIXEL STYLE ONLY. Keep this open-palm gesture, other hand on hip, black T-shirt, blue jeans and shoes. Its FACE IS WRONG: do not preserve or copy the existing generic face, tiny head, pointed chin or narrow cheeks. Replace the entire head with a faithful likeness from the portrait photo."
+    }
+  ],
+  "style": "A faithful pixel-art portrait likeness translated onto the full-body sprite in reference C. The ONLY important change is that the head must now look like the man in the photo, not a generic handsome game hero. Study and match the real face: broad softly squared jaw, full cheeks, rounded chin, tall forehead and subtly receding temples, short brown hair brushed upward and to the side, fairly straight medium eyebrows, smaller slightly hooded eyes with smile creases, a substantial straight nose with rounded tip, and a broad natural smile showing the upper teeth. Preserve the real asymmetry and adult facial proportions. No sharp pointy chin, hollow cheeks, exaggerated arched brows, huge eyes, enormous quiff or idealized angular model face. Completely CLEAN SHAVEN: no beard, moustache, stubble or gray muzzle; normal warm skin shading only. Keep C's one open-hand gesture and opposite hand on hip, relaxed slim build, plain BLACK crew-neck short-sleeve shirt, BLUE JEANS and dark sneakers. Show full body and both shoes on transparent background, centered, about 224px tall on a 256x256 canvas. Allocate about 40-44 pixels to the head height so recognizable facial details survive at game size, without a bobblehead look. Crisp restrained pixel clusters and stepped shading from C, with a faithful portrait face, not exaggerated cartoon facial lines. No scenery, props, text, logos, extra people or magic. ",
+  "reference_preparation": {
+    "fish_face": {
+      "source": "~/Downloads/adam/adam-fish.jpg",
+      "crop_yxhw": [
+        0,
+        140,
+        320,
+        260
+      ],
+      "resize_longest_side": 256
+    },
+    "business_face": {
+      "source": "~/Downloads/adam/adam-business.png",
+      "crop_yxhw": [
+        20,
+        250,
+        800,
+        620
+      ],
+      "resize_longest_side": 256
+    },
+    "note": "Cropped and resized only the photographic references; original photos and generated sprites untouched."
+  },
+  "items": [
+    {
+      "id": "adam_c1",
+      "label": "C1",
+      "name": "C1 \u00b7 Portrait Smile",
+      "seed": 61,
+      "subject": "Match the primary casual portrait especially closely: reproduce its broad smiling mouth, raised cheeks, gently narrowed smiling eyes and natural swept hair. Same open-hand C pose.",
+      "references": [
+        {
+          "path": "build/art/adam_likeness_refs/fish_face.png",
+          "usage": "PRIMARY AND AUTHORITATIVE FACIAL LIKENESS: faithfully reproduce THIS man, including wider softly squared face, cheek volume, eyes, brows, nose, hairline and broad upper-teeth smile. Treat this as a portrait commission. Remove stubble while retaining the actual facial anatomy. This photo overrides the sprite face completely."
+        },
+        {
+          "path": "art/adam_boss/adam_c.png",
+          "usage": "BODY, OUTFIT, POSE AND PIXEL STYLE ONLY. Keep this open-palm gesture, other hand on hip, black T-shirt, blue jeans and shoes. Its FACE IS WRONG: do not preserve or copy the existing generic face, tiny head, pointed chin or narrow cheeks. Replace the entire head with a faithful likeness from the portrait photo."
+        }
+      ],
+      "generation": {
+        "job_id": "968f8953-6da9-4b43-8f96-92368436f38f",
+        "cost_generations": 10,
+        "status": "downloaded"
+      }
+    },
+    {
+      "id": "adam_c2",
+      "label": "C2",
+      "name": "C2 \u00b7 Business Portrait",
+      "seed": 73,
+      "subject": "Match the business headshot especially closely: fuller softly squared face and jaw, smaller hooded eyes, substantial nose and relaxed upper-teeth smile. Same open-hand C pose.",
+      "references": [
+        {
+          "path": "build/art/adam_likeness_refs/business_face.png",
+          "usage": "AUTHORITATIVE FACIAL LIKENESS: match THIS exact man, with substantial cheek and jaw width, tall forehead, short naturally side-swept brown hair, slightly hooded brown eyes, nose and tooth-showing smile. Clean shaven but preserve facial anatomy. Do not copy the shirt. This photo overrides the sprite face completely."
+        },
+        {
+          "path": "art/adam_boss/adam_c.png",
+          "usage": "BODY, OUTFIT, POSE AND PIXEL STYLE ONLY. Keep this open-palm gesture, other hand on hip, black T-shirt, blue jeans and shoes. Its FACE IS WRONG: do not preserve or copy the existing generic face, tiny head, pointed chin or narrow cheeks. Replace the entire head with a faithful likeness from the portrait photo."
+        }
+      ],
+      "generation": {
+        "job_id": "6f7c0567-1fe8-46d1-9c26-2652e301ce49",
+        "cost_generations": 10,
+        "status": "downloaded"
+      }
+    },
+    {
+      "id": "adam_c3",
+      "label": "C3",
+      "name": "C3 \u00b7 Combined Likeness",
+      "seed": 89,
+      "subject": "Use both close-up photographs to retain the real facial structure, head width and hairline. Give him the warm broad tooth-showing smile of the casual portrait and fuller cheeks of the business portrait. Same open-hand C pose.",
+      "references": [
+        {
+          "path": "build/art/adam_likeness_refs/business_face.png",
+          "usage": "AUTHORITATIVE FACIAL LIKENESS: match THIS exact man, with substantial cheek and jaw width, tall forehead, short naturally side-swept brown hair, slightly hooded brown eyes, nose and tooth-showing smile. Clean shaven but preserve facial anatomy. Do not copy the shirt. This photo overrides the sprite face completely."
+        },
+        {
+          "path": "build/art/adam_likeness_refs/fish_face.png",
+          "usage": "PRIMARY AND AUTHORITATIVE FACIAL LIKENESS: faithfully reproduce THIS man, including wider softly squared face, cheek volume, eyes, brows, nose, hairline and broad upper-teeth smile. Treat this as a portrait commission. Remove stubble while retaining the actual facial anatomy. This photo overrides the sprite face completely."
+        },
+        {
+          "path": "art/adam_boss/adam_c.png",
+          "usage": "BODY, OUTFIT, POSE AND PIXEL STYLE ONLY. Keep this open-palm gesture, other hand on hip, black T-shirt, blue jeans and shoes. Its FACE IS WRONG: do not preserve or copy the existing generic face, tiny head, pointed chin or narrow cheeks. Replace the entire head with a faithful likeness from the portrait photo."
+        }
+      ],
+      "generation": {
+        "job_id": "883ee0df-3b59-4ae8-b405-7031a07d1f54",
+        "cost_generations": 10,
+        "status": "downloaded"
+      }
+    }
+  ]
+}

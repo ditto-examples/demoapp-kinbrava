@@ -24,6 +24,7 @@ Status: **pre-prototype**. These docs are the agreed concept to prototype agains
 | [06-build-plan.md](06-build-plan.md) | Milestones, prototype scope, open questions |
 | [07-prototype-plan.md](07-prototype-plan.md) | Monorepo layout, tooling, StreamHub interface, and the phased Swift + Kotlin prototype plan with exit criteria |
 | [08-agent-skills-testing.md](08-agent-skills-testing.md) | How the prototype tests Ditto's Swift and Kotlin agent skills, rules for agents, and the finding workflow |
+| [hidden-boss-adam.md](hidden-boss-adam.md) | Approved Adam Fish hidden-boss art, office rooms, animation contract and native-integration handoff |
 | [skill-findings/](skill-findings/FINDINGS.md) | Log of errors and gaps found in the agent skills, one ready-to-file report per finding |
 
 ## Links

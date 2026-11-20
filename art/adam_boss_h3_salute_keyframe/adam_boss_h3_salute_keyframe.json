@@ -1,0 +1,28 @@
+{
+  "model": "inpaint_image",
+  "source": "art/adam_boss_h3_animations/vulcan_salute/012.png",
+  "width": 256,
+  "height": 256,
+  "budget_generations": 10,
+  "edit": {
+    "description": "Correct ONLY the raised hand into the unmistakable Vulcan salute. Palm faces the viewer; five fingers total. The thumb points separately to the RIGHT. The FOUR upright fingers must form TWO CLOSE PAIRS: index touching middle on the RIGHT, ring touching little on the LEFT. A large clear V-shaped empty gap separates the two pairs BETWEEN middle and ring fingers. Each pair is a joined narrow upright shape with just a tiny notch at the fingertips to suggest two fingers. This is NOT a spread-finger wave, not a peace sign and not three upright prongs. Keep the small hand scale, wrist location, pixel clusters, skin colors and shading consistent. Keep the arm, face and all pixels outside this hand region unchanged. Transparent background in gaps.",
+    "mask_x": 76,
+    "mask_y": 32,
+    "mask_width": 36,
+    "mask_height": 43,
+    "crop_to_mask": true,
+    "no_background": true,
+    "seed": 527
+  },
+  "items": [
+    {
+      "id": "vulcan_salute_key",
+      "name": "Corrected paired-finger salute",
+      "generation": {
+        "job_id": "26f23ce3-3144-4210-95f6-553e35aea88a",
+        "cost_generations": null,
+        "status": "downloaded"
+      }
+    }
+  ]
+}

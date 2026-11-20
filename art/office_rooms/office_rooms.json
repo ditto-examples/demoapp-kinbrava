@@ -1,0 +1,54 @@
+{
+  "model": "create_image_pro",
+  "width": 576,
+  "height": 432,
+  "seed": 7,
+  "no_background": false,
+  "style_reference": "art/office_rooms/references/great_hall.png",
+  "style_copy": [
+    "outline",
+    "detail",
+    "shading"
+  ],
+  "review_status": "draft",
+  "budget_generations": 75,
+  "style": "A finished 576x432 pixel-art RPG battle-room background for Rune Raid. Use the office photo only for recognizable architecture, materials, furniture and signage. Use the separate game style image for crisp pixel clusters, edge treatment, texture density and stepped shading; do not copy its gothic architecture. A modern office, with muted warm wood and brick, cool charcoal shadows, moss green and restrained blue accents, atmospheric warm lighting. Front-facing room with modest depth, level camera, landscape 4:3 composition. Pull the camera back and arrange furniture at the back and sides so the middle and lower half contain a broad, empty, continuous floor for game monsters. High-detail pixel art with controlled contrast, no photographic texture, no blur, no smooth painted gradients. Entirely unoccupied: remove ALL people from the photo and reconstruct the wall, furniture and floor behind them. NO humans, faces, body parts, silhouettes, human reflections, characters, creatures or animals anywhere, including screens and windows. Screens show simple abstract pixels, no readable UI. Keep only the main Ditto wall sign as signage; omit other text, watermarks and brand marks. ",
+  "items": [
+    {
+      "id": "office_cubes",
+      "name": "Ditto Office Cubes",
+      "source_photo": "~/Downloads/adam/Ditto Office Cubes.jpg",
+      "subject": "Preserve the distinctive green moss panel with white Ditto logo on the upper back wall, warm vertical wooden slat wall below it, large silver industrial pendant lamps, exposed dark ceiling duct, cream walls, gray felt cubicle partitions and white desks with dark monitors at the far left and right. Remove the seated worker completely, as well as boxes and loose cables. Widen the central aisle substantially into an empty concrete battle floor; desks and chairs frame its edges, never block the center. Keep the moss sign and wood panel clearly recognizable, with no fantasy ruins or medieval props.",
+      "generation": {
+        "job_id": "c8d22fca-bc5a-4e7a-a216-b7cbefbbf70d",
+        "cost_generations": 25,
+        "status": "downloaded"
+      },
+      "review_notes": "Visually inspected: no visible people or human reflections; central floor clear. Awaiting user art approval."
+    },
+    {
+      "id": "office_kitchen",
+      "name": "Ditto Office Kitchen",
+      "source_photo": "~/Downloads/adam/Ditto Office Kitchen.jpg",
+      "subject": "Preserve the red-brown exposed brick back wall, tall industrial window at the right, white kitchen counter and vivid blue bar stools, warm cream kitchenette alcove and stainless refrigerator at the left, exposed ceiling pipe and concrete floor. Remove the seated person and all human reflections completely. Move the obstructing white support column to the far left edge, and place the counter and empty stools along the rear wall, to reveal a wide clear concrete floor across the middle and foreground. Remove the foreground desk, loose bags and clutter. A recognizable contemporary office kitchen, no dungeon props.",
+      "generation": {
+        "job_id": "0a6aa333-2d6d-4b43-8c4e-f7e4a0cc8737",
+        "cost_generations": 25,
+        "status": "downloaded"
+      },
+      "review_notes": "Visually inspected: no visible people or human reflections; central floor clear. Awaiting user art approval."
+    },
+    {
+      "id": "office_main",
+      "name": "Ditto Office Main",
+      "source_photo": "~/Downloads/adam/Ditto Office Main.jpg",
+      "subject": "Preserve tall industrial windows in the red-brown brick back wall, the warm wooden Ditto logo panel, a small round white cafe table with empty dark chairs toward the left rear, and the white framed glass acoustic phone booth on the far right with a warm overhead light and empty chair inside. Keep the distinctive Ditto sign legible if possible; omit the booth's Gray and pillar lettering. Pull the camera back to show a broad clear concrete floor across the center and lower half, placing the booth entirely at the right perimeter. No people inside the booth, reflected in glass, outside windows, or anywhere else. No fantasy or gothic props.",
+      "generation": {
+        "job_id": "4652a2d1-0870-46ba-8142-04bcf754c462",
+        "cost_generations": 25,
+        "status": "downloaded"
+      },
+      "review_notes": "Visually inspected: no visible people or human reflections; central floor clear. Awaiting user art approval."
+    }
+  ]
+}

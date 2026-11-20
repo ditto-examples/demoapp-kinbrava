@@ -1,0 +1,75 @@
+{
+  "model": "create_image_pro",
+  "width": 256,
+  "height": 256,
+  "no_background": true,
+  "budget_generations": 30,
+  "review_status": "draft",
+  "style_reference": "art/monsters/bone_knight.png",
+  "style_copy": [
+    "outline",
+    "detail",
+    "shading"
+  ],
+  "room_reference": "art/office_rooms/office_main.png",
+  "preview_scene": {
+    "width": 480,
+    "height": 360,
+    "boss_canvas_size": 210,
+    "feet_position": "foreground center; composition mockup"
+  },
+  "references": [
+    {
+      "path": "~/Downloads/adam/adam-fish.jpg",
+      "usage": "PRIMARY face and likeness reference for the one man to depict: short swept-up brown hair, face shape, brows, nose and smile. Remove ALL facial hair and stubble; change clothing to a plain black short-sleeve crew-neck shirt and blue jeans. No photo background."
+    },
+    {
+      "path": "~/Downloads/adam/adam-business.png",
+      "usage": "Additional face detail for the same man. Copy his recognizable facial proportions and hair, but make cheeks, chin and upper lip completely clean shaven. Ignore the blue shirt, background and website carousel controls."
+    },
+    {
+      "path": "~/Downloads/adam/adam-standing.jpg",
+      "usage": "Body build and side-view head reference ONLY for the brown-haired man on the LEFT in the gray suit. Omit the other man and airplane entirely. Do not copy the suit, handshake or photo composition. Black shirt and jeans override the photographed clothing."
+    },
+    {
+      "path": "art/office_rooms/office_main.png",
+      "usage": "Destination environment for this sprite: match its warm overhead light, cool charcoal shadows and pixel texture density. Character stands in the open foreground at natural human proportions. Do NOT draw this room or any background into the transparent sprite."
+    }
+  ],
+  "style": "Create ONE full-body pixel-art enemy sprite of the man in the supplied portrait photos, Adam, as a charismatic secret final boss for a modern-office RPG. Recognizable likeness: short swept-up brown hair, light skin, straight nose, familiar brow and jaw shape. COMPLETELY CLEAN SHAVEN: smooth warm skin on cheeks, chin and upper lip, NO beard, NO moustache, NO stubble, NO gray beard shadow, no facial-hair dots. Outfit is a plain BLACK short-sleeve crew-neck shirt, BLUE DENIM JEANS, and dark sneakers. No jacket, suit, tie, armor, cape, weapons, logos or text. Match the separate monster style image only in crisp pixel clusters, thin dark contour, texture density and stepped shading; do NOT copy its skeleton, armor, proportions or fantasy features. Readable human proportions, about 5.5-6 heads tall, slightly enlarged face for recognition but not chibi. Head faces the viewer. Entire body and both shoes visible, centered in a 256x256 canvas, about 224 pixels tall with 12-16 transparent pixels above and below. Transparent background with clean alpha edges, no floor, no scenery, no cast-shadow blob, no aura, no extra characters. Warm highlights from above left and restrained cool rim accents distinguish the black shirt from the dark office backdrop. ",
+  "items": [
+    {
+      "id": "adam_a",
+      "name": "A \u00b7 The Founder",
+      "seed": 17,
+      "subject": "Confident relaxed boss stance, feet shoulder-width apart, arms folded across his chest, shoulders square, a subtle knowing smile. Calm authority, slightly raised eyebrow. Natural slim athletic build; welcoming face with an intimidatingly confident pose.",
+      "generation": {
+        "job_id": "c65554c5-7575-4de6-bd29-dbaa7b35a0a4",
+        "cost_generations": 10,
+        "status": "downloaded"
+      }
+    },
+    {
+      "id": "adam_b",
+      "name": "B \u00b7 Ready for Business",
+      "seed": 31,
+      "subject": "Combat-ready idle stance, feet apart, one foot slightly forward, knees slightly bent, both hands loosely clenched beside his waist and fully readable. Determined focused expression, closed relaxed mouth. Head still faces the viewer; athletic but not muscular or monstrous.",
+      "generation": {
+        "job_id": "f5f007f3-c15d-435f-9c8b-658c9a0f652f",
+        "cost_generations": 10,
+        "status": "downloaded"
+      }
+    },
+    {
+      "id": "adam_c",
+      "name": "C \u00b7 The Final Word",
+      "seed": 47,
+      "subject": "Commanding confident stance, one hand held up near chest height with an open palm gesturing toward the player, the other resting on his hip. Feet firmly planted, a small mischievous grin. A charismatic human final boss, clean unarmed silhouette, no magic effects or floating objects.",
+      "generation": {
+        "job_id": "deec59f9-ade4-495b-80d2-f97b47a489f3",
+        "cost_generations": 10,
+        "status": "downloaded"
+      }
+    }
+  ]
+}

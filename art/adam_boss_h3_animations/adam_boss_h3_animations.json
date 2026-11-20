@@ -1,0 +1,2233 @@
+{
+  "model": "animate_image_pixminimax",
+  "source": "art/adam_boss_hires/adam_h3.png",
+  "room_reference": "art/office_rooms/office_cubes.png",
+  "width": 256,
+  "height": 256,
+  "preview_scene": {
+    "width": 480,
+    "height": 360,
+    "boss_canvas_size": 220
+  },
+  "frame_count": 24,
+  "fps": 12,
+  "budget_generations": 24,
+  "status": "approved art; native integration delegated to next agent",
+  "items": [
+    {
+      "id": "karate_chop",
+      "name": "Karate Chop",
+      "description": "Unfold his arms, draw his right open hand back beside his shoulder, fingers together as a knife hand. Deliver one forceful diagonal downward karate chop across his torso, briefly hold the chopping follow-through, retract, and fold both arms again. Keep head completely still facing front: preserve the exact face shape, bone structure, hairline, hairstyle and clean-shaven appearance of the supplied sprite. Feet remain planted; no camera movement, zoom, turns, facial hair, outfit changes, extra limbs or props. Crisp pixel-art clusters and transparent background. Finish in exactly the starting crossed-arms stance.",
+      "concept": "Heavy single-target strike; punish a missed block or dodge.",
+      "seed": 411,
+      "generation": {
+        "job_id": "2ddff180-5de8-45d3-8222-4a353aedd744",
+        "status": "downloaded",
+        "cost_generations": 3,
+        "frame_files": [
+          "karate_chop/000.png",
+          "karate_chop/001.png",
+          "karate_chop/002.png",
+          "karate_chop/003.png",
+          "karate_chop/004.png",
+          "karate_chop/005.png",
+          "karate_chop/006.png",
+          "karate_chop/007.png",
+          "karate_chop/008.png",
+          "karate_chop/009.png",
+          "karate_chop/010.png",
+          "karate_chop/011.png",
+          "karate_chop/012.png",
+          "karate_chop/013.png",
+          "karate_chop/014.png",
+          "karate_chop/015.png",
+          "karate_chop/016.png",
+          "karate_chop/017.png",
+          "karate_chop/018.png",
+          "karate_chop/019.png",
+          "karate_chop/020.png",
+          "karate_chop/021.png",
+          "karate_chop/022.png",
+          "karate_chop/023.png",
+          "karate_chop/024.png"
+        ]
+      },
+      "playback": {
+        "original": {
+          "frame_files": [
+            "prepared/original/karate_chop/000.png",
+            "prepared/original/karate_chop/001.png",
+            "prepared/original/karate_chop/002.png",
+            "prepared/original/karate_chop/003.png",
+            "prepared/original/karate_chop/004.png",
+            "prepared/original/karate_chop/005.png",
+            "prepared/original/karate_chop/006.png",
+            "prepared/original/karate_chop/007.png",
+            "prepared/original/karate_chop/008.png",
+            "prepared/original/karate_chop/009.png",
+            "prepared/original/karate_chop/010.png",
+            "prepared/original/karate_chop/011.png",
+            "prepared/original/karate_chop/012.png",
+            "prepared/original/karate_chop/013.png",
+            "prepared/original/karate_chop/014.png",
+            "prepared/original/karate_chop/015.png",
+            "prepared/original/karate_chop/016.png",
+            "prepared/original/karate_chop/017.png",
+            "prepared/original/karate_chop/018.png",
+            "prepared/original/karate_chop/019.png",
+            "prepared/original/karate_chop/020.png",
+            "prepared/original/karate_chop/021.png",
+            "prepared/original/karate_chop/022.png",
+            "prepared/original/karate_chop/023.png",
+            "prepared/original/karate_chop/024.png"
+          ],
+          "head_scale": 1.0,
+          "tracking": [
+            {
+              "x": 0,
+              "y": 0,
+              "source_pixels_copied": 1781,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": 0,
+              "source_pixels_copied": 1781,
+              "eyes": "open"
+            },
+            {
+              "x": -1,
+              "y": 1,
+              "source_pixels_copied": 1781,
+              "eyes": "open"
+            },
+            {
+              "x": -1,
+              "y": 1,
+              "source_pixels_copied": 1781,
+              "eyes": "open"
+            },
+            {
+              "x": -1,
+              "y": 1,
+              "source_pixels_copied": 1781,
+              "eyes": "open"
+            },
+            {
+              "x": -1,
+              "y": 1,
+              "source_pixels_copied": 1781,
+              "eyes": "open"
+            },
+            {
+              "x": 8,
+              "y": 10,
+              "source_pixels_copied": 1781,
+              "eyes": "open"
+            },
+            {
+              "x": 8,
+              "y": 11,
+              "source_pixels_copied": 1781,
+              "eyes": "half"
+            },
+            {
+              "x": 8,
+              "y": 10,
+              "source_pixels_copied": 1781,
+              "eyes": "closed"
+            },
+            {
+              "x": 7,
+              "y": 9,
+              "source_pixels_copied": 1781,
+              "eyes": "half"
+            },
+            {
+              "x": 7,
+              "y": 8,
+              "source_pixels_copied": 1781,
+              "eyes": "open"
+            },
+            {
+              "x": 6,
+              "y": 7,
+              "source_pixels_copied": 1781,
+              "eyes": "open"
+            },
+            {
+              "x": 4,
+              "y": 5,
+              "source_pixels_copied": 1781,
+              "eyes": "open"
+            },
+            {
+              "x": 2,
+              "y": 3,
+              "source_pixels_copied": 1781,
+              "eyes": "open"
+            },
+            {
+              "x": 1,
+              "y": 2,
+              "source_pixels_copied": 1781,
+              "eyes": "open"
+            },
+            {
+              "x": 1,
+              "y": 1,
+              "source_pixels_copied": 1781,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": 0,
+              "source_pixels_copied": 1781,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": 0,
+              "source_pixels_copied": 1781,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": 0,
+              "source_pixels_copied": 1781,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": 0,
+              "source_pixels_copied": 1781,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": 0,
+              "source_pixels_copied": 1781,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": 0,
+              "source_pixels_copied": 1781,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": 0,
+              "source_pixels_copied": 1781,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": 0,
+              "source_pixels_copied": 1781,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": 0,
+              "source_pixels_copied": 1781,
+              "eyes": "open"
+            }
+          ],
+          "sprite_sheet": {
+            "file": "prepared/original/karate_chop_sheet.png",
+            "columns": 5,
+            "rows": 5,
+            "frame_width": 256,
+            "frame_height": 256,
+            "order": "row-major",
+            "frame_count": 25
+          }
+        },
+        "detail": {
+          "frame_files": [
+            "prepared/detail/karate_chop/000.png",
+            "prepared/detail/karate_chop/001.png",
+            "prepared/detail/karate_chop/002.png",
+            "prepared/detail/karate_chop/003.png",
+            "prepared/detail/karate_chop/004.png",
+            "prepared/detail/karate_chop/005.png",
+            "prepared/detail/karate_chop/006.png",
+            "prepared/detail/karate_chop/007.png",
+            "prepared/detail/karate_chop/008.png",
+            "prepared/detail/karate_chop/009.png",
+            "prepared/detail/karate_chop/010.png",
+            "prepared/detail/karate_chop/011.png",
+            "prepared/detail/karate_chop/012.png",
+            "prepared/detail/karate_chop/013.png",
+            "prepared/detail/karate_chop/014.png",
+            "prepared/detail/karate_chop/015.png",
+            "prepared/detail/karate_chop/016.png",
+            "prepared/detail/karate_chop/017.png",
+            "prepared/detail/karate_chop/018.png",
+            "prepared/detail/karate_chop/019.png",
+            "prepared/detail/karate_chop/020.png",
+            "prepared/detail/karate_chop/021.png",
+            "prepared/detail/karate_chop/022.png",
+            "prepared/detail/karate_chop/023.png",
+            "prepared/detail/karate_chop/024.png"
+          ],
+          "head_scale": 1.12,
+          "tracking": [
+            {
+              "x": 0,
+              "y": 0,
+              "source_pixels_copied": 2228,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": 0,
+              "source_pixels_copied": 2228,
+              "eyes": "open"
+            },
+            {
+              "x": -1,
+              "y": 1,
+              "source_pixels_copied": 2228,
+              "eyes": "open"
+            },
+            {
+              "x": -1,
+              "y": 1,
+              "source_pixels_copied": 2228,
+              "eyes": "open"
+            },
+            {
+              "x": -1,
+              "y": 1,
+              "source_pixels_copied": 2228,
+              "eyes": "open"
+            },
+            {
+              "x": -1,
+              "y": 1,
+              "source_pixels_copied": 2228,
+              "eyes": "open"
+            },
+            {
+              "x": 8,
+              "y": 10,
+              "source_pixels_copied": 2228,
+              "eyes": "open"
+            },
+            {
+              "x": 8,
+              "y": 11,
+              "source_pixels_copied": 2228,
+              "eyes": "half"
+            },
+            {
+              "x": 8,
+              "y": 10,
+              "source_pixels_copied": 2228,
+              "eyes": "closed"
+            },
+            {
+              "x": 7,
+              "y": 9,
+              "source_pixels_copied": 2228,
+              "eyes": "half"
+            },
+            {
+              "x": 7,
+              "y": 8,
+              "source_pixels_copied": 2228,
+              "eyes": "open"
+            },
+            {
+              "x": 6,
+              "y": 7,
+              "source_pixels_copied": 2228,
+              "eyes": "open"
+            },
+            {
+              "x": 4,
+              "y": 5,
+              "source_pixels_copied": 2228,
+              "eyes": "open"
+            },
+            {
+              "x": 2,
+              "y": 3,
+              "source_pixels_copied": 2228,
+              "eyes": "open"
+            },
+            {
+              "x": 1,
+              "y": 2,
+              "source_pixels_copied": 2228,
+              "eyes": "open"
+            },
+            {
+              "x": 1,
+              "y": 1,
+              "source_pixels_copied": 2228,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": 0,
+              "source_pixels_copied": 2228,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": 0,
+              "source_pixels_copied": 2228,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": 0,
+              "source_pixels_copied": 2228,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": 0,
+              "source_pixels_copied": 2228,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": 0,
+              "source_pixels_copied": 2228,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": 0,
+              "source_pixels_copied": 2228,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": 0,
+              "source_pixels_copied": 2228,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": 0,
+              "source_pixels_copied": 2228,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": 0,
+              "source_pixels_copied": 2228,
+              "eyes": "open"
+            }
+          ],
+          "sprite_sheet": {
+            "file": "prepared/detail/karate_chop_sheet.png",
+            "columns": 5,
+            "rows": 5,
+            "frame_width": 256,
+            "frame_height": 256,
+            "order": "row-major",
+            "frame_count": 25
+          }
+        }
+      },
+      "validation": {
+        "all_frames_256_rgba": true,
+        "frame_zero_pixel_identical_to_H3": true
+      },
+      "blink_start_frame": 7
+    },
+    {
+      "id": "always_rock",
+      "name": "Rock. Every time.",
+      "description": "Unfold both arms for rock paper scissors. Hold left palm up at waist height. Pump a tightly CLOSED right fist vertically onto the left palm three times, then thrust that SAME CLOSED FIST forward as the ROCK reveal and hold clearly. His right hand NEVER opens or forms scissors; no rock object. Retract and fold arms again. Keep head completely still facing front: preserve the exact face shape, bone structure, hairline, hairstyle and clean-shaven appearance of the supplied sprite. Feet remain planted; no camera movement, zoom, turns, facial hair, outfit changes, extra limbs or props. Crisp pixel-art clusters and transparent background. Finish in exactly the starting crossed-arms stance.",
+      "concept": "Three-count tell, then a heavy rock strike. Always reveals a closed fist.",
+      "seed": 412,
+      "generation": {
+        "job_id": "4a31b00f-266e-46e9-9659-e03d9ddba290",
+        "status": "downloaded",
+        "cost_generations": 3,
+        "frame_files": [
+          "always_rock/000.png",
+          "always_rock/001.png",
+          "always_rock/002.png",
+          "always_rock/003.png",
+          "always_rock/004.png",
+          "always_rock/005.png",
+          "always_rock/006.png",
+          "always_rock/007.png",
+          "always_rock/008.png",
+          "always_rock/009.png",
+          "always_rock/010.png",
+          "always_rock/011.png",
+          "always_rock/012.png",
+          "always_rock/013.png",
+          "always_rock/014.png",
+          "always_rock/015.png",
+          "always_rock/016.png",
+          "always_rock/017.png",
+          "always_rock/018.png",
+          "always_rock/019.png",
+          "always_rock/020.png",
+          "always_rock/021.png",
+          "always_rock/022.png",
+          "always_rock/023.png",
+          "always_rock/024.png"
+        ]
+      },
+      "playback_indices": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        14,
+        14,
+        14,
+        14,
+        13,
+        12,
+        7,
+        6,
+        5,
+        4,
+        3,
+        2,
+        1,
+        0
+      ],
+      "playback_note": "Three closed-fist pumps and held rock reveal; exclude raw frames 15\u201321 which incorrectly open the hand. Reverse the preparation for recovery.",
+      "playback": {
+        "original": {
+          "frame_files": [
+            "prepared/original/always_rock/000.png",
+            "prepared/original/always_rock/001.png",
+            "prepared/original/always_rock/002.png",
+            "prepared/original/always_rock/003.png",
+            "prepared/original/always_rock/004.png",
+            "prepared/original/always_rock/005.png",
+            "prepared/original/always_rock/006.png",
+            "prepared/original/always_rock/007.png",
+            "prepared/original/always_rock/008.png",
+            "prepared/original/always_rock/009.png",
+            "prepared/original/always_rock/010.png",
+            "prepared/original/always_rock/011.png",
+            "prepared/original/always_rock/012.png",
+            "prepared/original/always_rock/013.png",
+            "prepared/original/always_rock/014.png",
+            "prepared/original/always_rock/015.png",
+            "prepared/original/always_rock/016.png",
+            "prepared/original/always_rock/017.png",
+            "prepared/original/always_rock/018.png",
+            "prepared/original/always_rock/019.png",
+            "prepared/original/always_rock/020.png",
+            "prepared/original/always_rock/021.png",
+            "prepared/original/always_rock/022.png",
+            "prepared/original/always_rock/023.png",
+            "prepared/original/always_rock/024.png",
+            "prepared/original/always_rock/025.png",
+            "prepared/original/always_rock/026.png",
+            "prepared/original/always_rock/027.png",
+            "prepared/original/always_rock/028.png",
+            "prepared/original/always_rock/029.png",
+            "prepared/original/always_rock/030.png",
+            "prepared/original/always_rock/031.png",
+            "prepared/original/always_rock/032.png",
+            "prepared/original/always_rock/033.png"
+          ],
+          "head_scale": 1.0,
+          "tracking": [
+            {
+              "x": 0,
+              "y": 0,
+              "source_pixels_copied": 1781,
+              "eyes": "open"
+            },
+            {
+              "x": 2,
+              "y": -1,
+              "source_pixels_copied": 1781,
+              "eyes": "open"
+            },
+            {
+              "x": 4,
+              "y": -1,
+              "source_pixels_copied": 1781,
+              "eyes": "open"
+            },
+            {
+              "x": 4,
+              "y": -1,
+              "source_pixels_copied": 1781,
+              "eyes": "open"
+            },
+            {
+              "x": 4,
+              "y": -1,
+              "source_pixels_copied": 1781,
+              "eyes": "open"
+            },
+            {
+              "x": 4,
+              "y": 1,
+              "source_pixels_copied": 1781,
+              "eyes": "open"
+            },
+            {
+              "x": 4,
+              "y": 1,
+              "source_pixels_copied": 1781,
+              "eyes": "open"
+            },
+            {
+              "x": 4,
+              "y": 0,
+              "source_pixels_copied": 1781,
+              "eyes": "open"
+            },
+            {
+              "x": 4,
+              "y": -1,
+              "source_pixels_copied": 1781,
+              "eyes": "open"
+            },
+            {
+              "x": 4,
+              "y": -1,
+              "source_pixels_copied": 1781,
+              "eyes": "open"
+            },
+            {
+              "x": 4,
+              "y": 1,
+              "source_pixels_copied": 1781,
+              "eyes": "open"
+            },
+            {
+              "x": 4,
+              "y": 1,
+              "source_pixels_copied": 1781,
+              "eyes": "open"
+            },
+            {
+              "x": 4,
+              "y": 0,
+              "source_pixels_copied": 1781,
+              "eyes": "open"
+            },
+            {
+              "x": 4,
+              "y": -1,
+              "source_pixels_copied": 1781,
+              "eyes": "open"
+            },
+            {
+              "x": 4,
+              "y": -1,
+              "source_pixels_copied": 1781,
+              "eyes": "open"
+            },
+            {
+              "x": 4,
+              "y": 1,
+              "source_pixels_copied": 1781,
+              "eyes": "open"
+            },
+            {
+              "x": 4,
+              "y": 1,
+              "source_pixels_copied": 1781,
+              "eyes": "open"
+            },
+            {
+              "x": 4,
+              "y": 0,
+              "source_pixels_copied": 1781,
+              "eyes": "open"
+            },
+            {
+              "x": 3,
+              "y": -1,
+              "source_pixels_copied": 1781,
+              "eyes": "open"
+            },
+            {
+              "x": 5,
+              "y": -2,
+              "source_pixels_copied": 1781,
+              "eyes": "open"
+            },
+            {
+              "x": 5,
+              "y": -2,
+              "source_pixels_copied": 1781,
+              "eyes": "open"
+            },
+            {
+              "x": 5,
+              "y": -2,
+              "source_pixels_copied": 1781,
+              "eyes": "open"
+            },
+            {
+              "x": 5,
+              "y": -2,
+              "source_pixels_copied": 1781,
+              "eyes": "open"
+            },
+            {
+              "x": 5,
+              "y": -2,
+              "source_pixels_copied": 1781,
+              "eyes": "open"
+            },
+            {
+              "x": 3,
+              "y": -1,
+              "source_pixels_copied": 1781,
+              "eyes": "open"
+            },
+            {
+              "x": 4,
+              "y": 0,
+              "source_pixels_copied": 1781,
+              "eyes": "open"
+            },
+            {
+              "x": 4,
+              "y": 0,
+              "source_pixels_copied": 1781,
+              "eyes": "open"
+            },
+            {
+              "x": 4,
+              "y": 1,
+              "source_pixels_copied": 1781,
+              "eyes": "open"
+            },
+            {
+              "x": 4,
+              "y": 1,
+              "source_pixels_copied": 1781,
+              "eyes": "half"
+            },
+            {
+              "x": 4,
+              "y": -1,
+              "source_pixels_copied": 1781,
+              "eyes": "closed"
+            },
+            {
+              "x": 4,
+              "y": -1,
+              "source_pixels_copied": 1781,
+              "eyes": "half"
+            },
+            {
+              "x": 4,
+              "y": -1,
+              "source_pixels_copied": 1781,
+              "eyes": "open"
+            },
+            {
+              "x": 2,
+              "y": -1,
+              "source_pixels_copied": 1781,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": 0,
+              "source_pixels_copied": 1781,
+              "eyes": "open"
+            }
+          ],
+          "sprite_sheet": {
+            "file": "prepared/original/always_rock_sheet.png",
+            "columns": 5,
+            "rows": 7,
+            "frame_width": 256,
+            "frame_height": 256,
+            "order": "row-major",
+            "frame_count": 34
+          }
+        },
+        "detail": {
+          "frame_files": [
+            "prepared/detail/always_rock/000.png",
+            "prepared/detail/always_rock/001.png",
+            "prepared/detail/always_rock/002.png",
+            "prepared/detail/always_rock/003.png",
+            "prepared/detail/always_rock/004.png",
+            "prepared/detail/always_rock/005.png",
+            "prepared/detail/always_rock/006.png",
+            "prepared/detail/always_rock/007.png",
+            "prepared/detail/always_rock/008.png",
+            "prepared/detail/always_rock/009.png",
+            "prepared/detail/always_rock/010.png",
+            "prepared/detail/always_rock/011.png",
+            "prepared/detail/always_rock/012.png",
+            "prepared/detail/always_rock/013.png",
+            "prepared/detail/always_rock/014.png",
+            "prepared/detail/always_rock/015.png",
+            "prepared/detail/always_rock/016.png",
+            "prepared/detail/always_rock/017.png",
+            "prepared/detail/always_rock/018.png",
+            "prepared/detail/always_rock/019.png",
+            "prepared/detail/always_rock/020.png",
+            "prepared/detail/always_rock/021.png",
+            "prepared/detail/always_rock/022.png",
+            "prepared/detail/always_rock/023.png",
+            "prepared/detail/always_rock/024.png",
+            "prepared/detail/always_rock/025.png",
+            "prepared/detail/always_rock/026.png",
+            "prepared/detail/always_rock/027.png",
+            "prepared/detail/always_rock/028.png",
+            "prepared/detail/always_rock/029.png",
+            "prepared/detail/always_rock/030.png",
+            "prepared/detail/always_rock/031.png",
+            "prepared/detail/always_rock/032.png",
+            "prepared/detail/always_rock/033.png"
+          ],
+          "head_scale": 1.12,
+          "tracking": [
+            {
+              "x": 0,
+              "y": 0,
+              "source_pixels_copied": 2228,
+              "eyes": "open"
+            },
+            {
+              "x": 2,
+              "y": -1,
+              "source_pixels_copied": 2228,
+              "eyes": "open"
+            },
+            {
+              "x": 4,
+              "y": -1,
+              "source_pixels_copied": 2228,
+              "eyes": "open"
+            },
+            {
+              "x": 4,
+              "y": -1,
+              "source_pixels_copied": 2228,
+              "eyes": "open"
+            },
+            {
+              "x": 4,
+              "y": -1,
+              "source_pixels_copied": 2228,
+              "eyes": "open"
+            },
+            {
+              "x": 4,
+              "y": 1,
+              "source_pixels_copied": 2228,
+              "eyes": "open"
+            },
+            {
+              "x": 4,
+              "y": 1,
+              "source_pixels_copied": 2228,
+              "eyes": "open"
+            },
+            {
+              "x": 4,
+              "y": 0,
+              "source_pixels_copied": 2228,
+              "eyes": "open"
+            },
+            {
+              "x": 4,
+              "y": -1,
+              "source_pixels_copied": 2228,
+              "eyes": "open"
+            },
+            {
+              "x": 4,
+              "y": -1,
+              "source_pixels_copied": 2228,
+              "eyes": "open"
+            },
+            {
+              "x": 4,
+              "y": 1,
+              "source_pixels_copied": 2228,
+              "eyes": "open"
+            },
+            {
+              "x": 4,
+              "y": 1,
+              "source_pixels_copied": 2228,
+              "eyes": "open"
+            },
+            {
+              "x": 4,
+              "y": 0,
+              "source_pixels_copied": 2228,
+              "eyes": "open"
+            },
+            {
+              "x": 4,
+              "y": -1,
+              "source_pixels_copied": 2228,
+              "eyes": "open"
+            },
+            {
+              "x": 4,
+              "y": -1,
+              "source_pixels_copied": 2228,
+              "eyes": "open"
+            },
+            {
+              "x": 4,
+              "y": 1,
+              "source_pixels_copied": 2228,
+              "eyes": "open"
+            },
+            {
+              "x": 4,
+              "y": 1,
+              "source_pixels_copied": 2228,
+              "eyes": "open"
+            },
+            {
+              "x": 4,
+              "y": 0,
+              "source_pixels_copied": 2228,
+              "eyes": "open"
+            },
+            {
+              "x": 3,
+              "y": -1,
+              "source_pixels_copied": 2228,
+              "eyes": "open"
+            },
+            {
+              "x": 5,
+              "y": -2,
+              "source_pixels_copied": 2228,
+              "eyes": "open"
+            },
+            {
+              "x": 5,
+              "y": -2,
+              "source_pixels_copied": 2228,
+              "eyes": "open"
+            },
+            {
+              "x": 5,
+              "y": -2,
+              "source_pixels_copied": 2228,
+              "eyes": "open"
+            },
+            {
+              "x": 5,
+              "y": -2,
+              "source_pixels_copied": 2228,
+              "eyes": "open"
+            },
+            {
+              "x": 5,
+              "y": -2,
+              "source_pixels_copied": 2228,
+              "eyes": "open"
+            },
+            {
+              "x": 3,
+              "y": -1,
+              "source_pixels_copied": 2228,
+              "eyes": "open"
+            },
+            {
+              "x": 4,
+              "y": 0,
+              "source_pixels_copied": 2228,
+              "eyes": "open"
+            },
+            {
+              "x": 4,
+              "y": 0,
+              "source_pixels_copied": 2228,
+              "eyes": "open"
+            },
+            {
+              "x": 4,
+              "y": 1,
+              "source_pixels_copied": 2228,
+              "eyes": "open"
+            },
+            {
+              "x": 4,
+              "y": 1,
+              "source_pixels_copied": 2228,
+              "eyes": "half"
+            },
+            {
+              "x": 4,
+              "y": -1,
+              "source_pixels_copied": 2228,
+              "eyes": "closed"
+            },
+            {
+              "x": 4,
+              "y": -1,
+              "source_pixels_copied": 2228,
+              "eyes": "half"
+            },
+            {
+              "x": 4,
+              "y": -1,
+              "source_pixels_copied": 2228,
+              "eyes": "open"
+            },
+            {
+              "x": 2,
+              "y": -1,
+              "source_pixels_copied": 2228,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": 0,
+              "source_pixels_copied": 2228,
+              "eyes": "open"
+            }
+          ],
+          "sprite_sheet": {
+            "file": "prepared/detail/always_rock_sheet.png",
+            "columns": 5,
+            "rows": 7,
+            "frame_width": 256,
+            "frame_height": 256,
+            "order": "row-major",
+            "frame_count": 34
+          }
+        }
+      },
+      "validation": {
+        "all_frames_256_rgba": true,
+        "frame_zero_pixel_identical_to_H3": true
+      },
+      "blink_start_frame": 28
+    },
+    {
+      "id": "vulcan_salute",
+      "name": "Vulcan Salute",
+      "description": "Slowly unfold the right arm and raise the hand beside his shoulder into EXACTLY the paired-finger Vulcan salute shown in the ending frame. Keep the palm toward the viewer, two close upright finger pairs separated by a wide V gap, thumb separate. Keep the other arm across the chest. Finish holding the exact ending pose; do not lower the hand. Head stays still, front-facing, with the same face, hair and colors. Feet planted, no camera motion or body turn. Preserve crisp pixel clusters and transparency.",
+      "concept": "Party-wide psychic pulse; coordinate defenses during the salute.",
+      "seed": 541,
+      "previous_generations": [
+        {
+          "job_id": "317bf5b2-da57-4e22-ad23-f52f1ec9aef7",
+          "status": "downloaded",
+          "cost_generations": 3,
+          "frame_files": [
+            "vulcan_salute/000.png",
+            "vulcan_salute/001.png",
+            "vulcan_salute/002.png",
+            "vulcan_salute/003.png",
+            "vulcan_salute/004.png",
+            "vulcan_salute/005.png",
+            "vulcan_salute/006.png",
+            "vulcan_salute/007.png",
+            "vulcan_salute/008.png",
+            "vulcan_salute/009.png",
+            "vulcan_salute/010.png",
+            "vulcan_salute/011.png",
+            "vulcan_salute/012.png",
+            "vulcan_salute/013.png",
+            "vulcan_salute/014.png",
+            "vulcan_salute/015.png",
+            "vulcan_salute/016.png",
+            "vulcan_salute/017.png",
+            "vulcan_salute/018.png",
+            "vulcan_salute/019.png",
+            "vulcan_salute/020.png",
+            "vulcan_salute/021.png",
+            "vulcan_salute/022.png",
+            "vulcan_salute/023.png",
+            "vulcan_salute/024.png"
+          ]
+        }
+      ],
+      "frame_folder": "vulcan_salute_raise_v2",
+      "frame_count": 16,
+      "last_frame": "art/adam_boss_h3_salute_keyframe/vulcan_salute_key.png",
+      "playback_indices": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        16,
+        16,
+        16,
+        16,
+        16,
+        16,
+        16,
+        16,
+        15,
+        14,
+        13,
+        12,
+        11,
+        10,
+        9,
+        8,
+        7,
+        6,
+        5,
+        4,
+        3,
+        2,
+        1,
+        0
+      ],
+      "playback_note": "Raise to corrected salute target, hold, then reverse the same frames back to crossed arms.",
+      "generation": {
+        "job_id": "aa2a56e1-600b-410f-b137-afd82495eaa7",
+        "status": "downloaded",
+        "cost_generations": 2,
+        "frame_files": [
+          "vulcan_salute_raise_v2/000.png",
+          "vulcan_salute_raise_v2/001.png",
+          "vulcan_salute_raise_v2/002.png",
+          "vulcan_salute_raise_v2/003.png",
+          "vulcan_salute_raise_v2/004.png",
+          "vulcan_salute_raise_v2/005.png",
+          "vulcan_salute_raise_v2/006.png",
+          "vulcan_salute_raise_v2/007.png",
+          "vulcan_salute_raise_v2/008.png",
+          "vulcan_salute_raise_v2/009.png",
+          "vulcan_salute_raise_v2/010.png",
+          "vulcan_salute_raise_v2/011.png",
+          "vulcan_salute_raise_v2/012.png",
+          "vulcan_salute_raise_v2/013.png",
+          "vulcan_salute_raise_v2/014.png",
+          "vulcan_salute_raise_v2/015.png",
+          "vulcan_salute_raise_v2/016.png"
+        ]
+      },
+      "frame_overrides": {
+        "16": "art/adam_boss_h3_salute_keyframe/vulcan_salute_key.png"
+      },
+      "playback": {
+        "original": {
+          "frame_files": [
+            "prepared/original/vulcan_salute/000.png",
+            "prepared/original/vulcan_salute/001.png",
+            "prepared/original/vulcan_salute/002.png",
+            "prepared/original/vulcan_salute/003.png",
+            "prepared/original/vulcan_salute/004.png",
+            "prepared/original/vulcan_salute/005.png",
+            "prepared/original/vulcan_salute/006.png",
+            "prepared/original/vulcan_salute/007.png",
+            "prepared/original/vulcan_salute/008.png",
+            "prepared/original/vulcan_salute/009.png",
+            "prepared/original/vulcan_salute/010.png",
+            "prepared/original/vulcan_salute/011.png",
+            "prepared/original/vulcan_salute/012.png",
+            "prepared/original/vulcan_salute/013.png",
+            "prepared/original/vulcan_salute/014.png",
+            "prepared/original/vulcan_salute/015.png",
+            "prepared/original/vulcan_salute/016.png",
+            "prepared/original/vulcan_salute/017.png",
+            "prepared/original/vulcan_salute/018.png",
+            "prepared/original/vulcan_salute/019.png",
+            "prepared/original/vulcan_salute/020.png",
+            "prepared/original/vulcan_salute/021.png",
+            "prepared/original/vulcan_salute/022.png",
+            "prepared/original/vulcan_salute/023.png",
+            "prepared/original/vulcan_salute/024.png",
+            "prepared/original/vulcan_salute/025.png",
+            "prepared/original/vulcan_salute/026.png",
+            "prepared/original/vulcan_salute/027.png",
+            "prepared/original/vulcan_salute/028.png",
+            "prepared/original/vulcan_salute/029.png",
+            "prepared/original/vulcan_salute/030.png",
+            "prepared/original/vulcan_salute/031.png",
+            "prepared/original/vulcan_salute/032.png",
+            "prepared/original/vulcan_salute/033.png",
+            "prepared/original/vulcan_salute/034.png",
+            "prepared/original/vulcan_salute/035.png",
+            "prepared/original/vulcan_salute/036.png",
+            "prepared/original/vulcan_salute/037.png",
+            "prepared/original/vulcan_salute/038.png",
+            "prepared/original/vulcan_salute/039.png",
+            "prepared/original/vulcan_salute/040.png"
+          ],
+          "head_scale": 1.0,
+          "tracking": [
+            {
+              "x": 0,
+              "y": 0,
+              "source_pixels_copied": 1781,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": 0,
+              "source_pixels_copied": 1781,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": 0,
+              "source_pixels_copied": 1781,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": -1,
+              "source_pixels_copied": 1781,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": -1,
+              "source_pixels_copied": 1781,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": -1,
+              "source_pixels_copied": 1781,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": -1,
+              "source_pixels_copied": 1781,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": -1,
+              "source_pixels_copied": 1781,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": -1,
+              "source_pixels_copied": 1781,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": -1,
+              "source_pixels_copied": 1781,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": -1,
+              "source_pixels_copied": 1781,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": -1,
+              "source_pixels_copied": 1781,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": -1,
+              "source_pixels_copied": 1781,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": -1,
+              "source_pixels_copied": 1781,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": -1,
+              "source_pixels_copied": 1781,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": -1,
+              "source_pixels_copied": 1781,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": -1,
+              "source_pixels_copied": 1781,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": -1,
+              "source_pixels_copied": 1781,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": -1,
+              "source_pixels_copied": 1781,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": -1,
+              "source_pixels_copied": 1781,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": -1,
+              "source_pixels_copied": 1781,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": -1,
+              "source_pixels_copied": 1781,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": -1,
+              "source_pixels_copied": 1781,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": -1,
+              "source_pixels_copied": 1781,
+              "eyes": "half"
+            },
+            {
+              "x": 0,
+              "y": -1,
+              "source_pixels_copied": 1781,
+              "eyes": "closed"
+            },
+            {
+              "x": 0,
+              "y": -1,
+              "source_pixels_copied": 1781,
+              "eyes": "half"
+            },
+            {
+              "x": 0,
+              "y": -1,
+              "source_pixels_copied": 1781,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": -1,
+              "source_pixels_copied": 1781,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": -1,
+              "source_pixels_copied": 1781,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": -1,
+              "source_pixels_copied": 1781,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": -1,
+              "source_pixels_copied": 1781,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": -1,
+              "source_pixels_copied": 1781,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": -1,
+              "source_pixels_copied": 1781,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": -1,
+              "source_pixels_copied": 1781,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": -1,
+              "source_pixels_copied": 1781,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": -1,
+              "source_pixels_copied": 1781,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": -1,
+              "source_pixels_copied": 1781,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": -1,
+              "source_pixels_copied": 1781,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": 0,
+              "source_pixels_copied": 1781,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": 0,
+              "source_pixels_copied": 1781,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": 0,
+              "source_pixels_copied": 1781,
+              "eyes": "open"
+            }
+          ],
+          "sprite_sheet": {
+            "file": "prepared/original/vulcan_salute_sheet.png",
+            "columns": 5,
+            "rows": 9,
+            "frame_width": 256,
+            "frame_height": 256,
+            "order": "row-major",
+            "frame_count": 41
+          }
+        },
+        "detail": {
+          "frame_files": [
+            "prepared/detail/vulcan_salute/000.png",
+            "prepared/detail/vulcan_salute/001.png",
+            "prepared/detail/vulcan_salute/002.png",
+            "prepared/detail/vulcan_salute/003.png",
+            "prepared/detail/vulcan_salute/004.png",
+            "prepared/detail/vulcan_salute/005.png",
+            "prepared/detail/vulcan_salute/006.png",
+            "prepared/detail/vulcan_salute/007.png",
+            "prepared/detail/vulcan_salute/008.png",
+            "prepared/detail/vulcan_salute/009.png",
+            "prepared/detail/vulcan_salute/010.png",
+            "prepared/detail/vulcan_salute/011.png",
+            "prepared/detail/vulcan_salute/012.png",
+            "prepared/detail/vulcan_salute/013.png",
+            "prepared/detail/vulcan_salute/014.png",
+            "prepared/detail/vulcan_salute/015.png",
+            "prepared/detail/vulcan_salute/016.png",
+            "prepared/detail/vulcan_salute/017.png",
+            "prepared/detail/vulcan_salute/018.png",
+            "prepared/detail/vulcan_salute/019.png",
+            "prepared/detail/vulcan_salute/020.png",
+            "prepared/detail/vulcan_salute/021.png",
+            "prepared/detail/vulcan_salute/022.png",
+            "prepared/detail/vulcan_salute/023.png",
+            "prepared/detail/vulcan_salute/024.png",
+            "prepared/detail/vulcan_salute/025.png",
+            "prepared/detail/vulcan_salute/026.png",
+            "prepared/detail/vulcan_salute/027.png",
+            "prepared/detail/vulcan_salute/028.png",
+            "prepared/detail/vulcan_salute/029.png",
+            "prepared/detail/vulcan_salute/030.png",
+            "prepared/detail/vulcan_salute/031.png",
+            "prepared/detail/vulcan_salute/032.png",
+            "prepared/detail/vulcan_salute/033.png",
+            "prepared/detail/vulcan_salute/034.png",
+            "prepared/detail/vulcan_salute/035.png",
+            "prepared/detail/vulcan_salute/036.png",
+            "prepared/detail/vulcan_salute/037.png",
+            "prepared/detail/vulcan_salute/038.png",
+            "prepared/detail/vulcan_salute/039.png",
+            "prepared/detail/vulcan_salute/040.png"
+          ],
+          "head_scale": 1.12,
+          "tracking": [
+            {
+              "x": 0,
+              "y": 0,
+              "source_pixels_copied": 2228,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": 0,
+              "source_pixels_copied": 2228,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": 0,
+              "source_pixels_copied": 2228,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": -1,
+              "source_pixels_copied": 2228,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": -1,
+              "source_pixels_copied": 2228,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": -1,
+              "source_pixels_copied": 2228,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": -1,
+              "source_pixels_copied": 2228,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": -1,
+              "source_pixels_copied": 2228,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": -1,
+              "source_pixels_copied": 2228,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": -1,
+              "source_pixels_copied": 2228,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": -1,
+              "source_pixels_copied": 2228,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": -1,
+              "source_pixels_copied": 2228,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": -1,
+              "source_pixels_copied": 2228,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": -1,
+              "source_pixels_copied": 2228,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": -1,
+              "source_pixels_copied": 2228,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": -1,
+              "source_pixels_copied": 2228,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": -1,
+              "source_pixels_copied": 2228,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": -1,
+              "source_pixels_copied": 2228,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": -1,
+              "source_pixels_copied": 2228,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": -1,
+              "source_pixels_copied": 2228,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": -1,
+              "source_pixels_copied": 2228,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": -1,
+              "source_pixels_copied": 2228,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": -1,
+              "source_pixels_copied": 2228,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": -1,
+              "source_pixels_copied": 2228,
+              "eyes": "half"
+            },
+            {
+              "x": 0,
+              "y": -1,
+              "source_pixels_copied": 2228,
+              "eyes": "closed"
+            },
+            {
+              "x": 0,
+              "y": -1,
+              "source_pixels_copied": 2228,
+              "eyes": "half"
+            },
+            {
+              "x": 0,
+              "y": -1,
+              "source_pixels_copied": 2228,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": -1,
+              "source_pixels_copied": 2228,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": -1,
+              "source_pixels_copied": 2228,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": -1,
+              "source_pixels_copied": 2228,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": -1,
+              "source_pixels_copied": 2228,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": -1,
+              "source_pixels_copied": 2228,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": -1,
+              "source_pixels_copied": 2228,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": -1,
+              "source_pixels_copied": 2228,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": -1,
+              "source_pixels_copied": 2228,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": -1,
+              "source_pixels_copied": 2228,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": -1,
+              "source_pixels_copied": 2228,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": -1,
+              "source_pixels_copied": 2228,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": 0,
+              "source_pixels_copied": 2228,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": 0,
+              "source_pixels_copied": 2228,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": 0,
+              "source_pixels_copied": 2228,
+              "eyes": "open"
+            }
+          ],
+          "sprite_sheet": {
+            "file": "prepared/detail/vulcan_salute_sheet.png",
+            "columns": 5,
+            "rows": 9,
+            "frame_width": 256,
+            "frame_height": 256,
+            "order": "row-major",
+            "frame_count": 41
+          }
+        }
+      },
+      "validation": {
+        "all_frames_256_rgba": true,
+        "frame_zero_pixel_identical_to_H3": true
+      },
+      "blink_start_frame": 23
+    },
+    {
+      "id": "executive_recovery",
+      "name": "Executive Recovery",
+      "description": "Begin with arms crossed. Slowly unfold both arms, draw both fists inward toward the chest, brace the shoulders and stand proudly as a restrained emerald-green healing aura briefly rises around his torso. Hold the gathering-energy pose, let the aura fade, and fold his arms again. Keep the face visible throughout. No explosions, weapons, floating text or objects. Keep head completely still facing front: preserve the exact face shape, bone structure, hairline, hairstyle and clean-shaven appearance of the supplied sprite. Feet remain planted; no camera movement, zoom, turns, facial hair, outfit changes, extra limbs or props. Crisp pixel-art clusters and transparent background. Finish in exactly the starting crossed-arms stance.",
+      "concept": "Once per fight below 25% HP, restores health to 75% of maximum and starts phase two.",
+      "seed": 414,
+      "generation": {
+        "job_id": "73d0acab-ce81-4680-b992-b7bcae5355ed",
+        "status": "downloaded",
+        "cost_generations": 3,
+        "frame_files": [
+          "executive_recovery/000.png",
+          "executive_recovery/001.png",
+          "executive_recovery/002.png",
+          "executive_recovery/003.png",
+          "executive_recovery/004.png",
+          "executive_recovery/005.png",
+          "executive_recovery/006.png",
+          "executive_recovery/007.png",
+          "executive_recovery/008.png",
+          "executive_recovery/009.png",
+          "executive_recovery/010.png",
+          "executive_recovery/011.png",
+          "executive_recovery/012.png",
+          "executive_recovery/013.png",
+          "executive_recovery/014.png",
+          "executive_recovery/015.png",
+          "executive_recovery/016.png",
+          "executive_recovery/017.png",
+          "executive_recovery/018.png",
+          "executive_recovery/019.png",
+          "executive_recovery/020.png",
+          "executive_recovery/021.png",
+          "executive_recovery/022.png",
+          "executive_recovery/023.png",
+          "executive_recovery/024.png"
+        ]
+      },
+      "playback": {
+        "original": {
+          "frame_files": [
+            "prepared/original/executive_recovery/000.png",
+            "prepared/original/executive_recovery/001.png",
+            "prepared/original/executive_recovery/002.png",
+            "prepared/original/executive_recovery/003.png",
+            "prepared/original/executive_recovery/004.png",
+            "prepared/original/executive_recovery/005.png",
+            "prepared/original/executive_recovery/006.png",
+            "prepared/original/executive_recovery/007.png",
+            "prepared/original/executive_recovery/008.png",
+            "prepared/original/executive_recovery/009.png",
+            "prepared/original/executive_recovery/010.png",
+            "prepared/original/executive_recovery/011.png",
+            "prepared/original/executive_recovery/012.png",
+            "prepared/original/executive_recovery/013.png",
+            "prepared/original/executive_recovery/014.png",
+            "prepared/original/executive_recovery/015.png",
+            "prepared/original/executive_recovery/016.png",
+            "prepared/original/executive_recovery/017.png",
+            "prepared/original/executive_recovery/018.png",
+            "prepared/original/executive_recovery/019.png",
+            "prepared/original/executive_recovery/020.png",
+            "prepared/original/executive_recovery/021.png",
+            "prepared/original/executive_recovery/022.png",
+            "prepared/original/executive_recovery/023.png",
+            "prepared/original/executive_recovery/024.png"
+          ],
+          "head_scale": 1.0,
+          "tracking": [
+            {
+              "x": 0,
+              "y": 0,
+              "source_pixels_copied": 1781,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": 0,
+              "source_pixels_copied": 1781,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": 0,
+              "source_pixels_copied": 1781,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": 0,
+              "source_pixels_copied": 1781,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": 0,
+              "source_pixels_copied": 1781,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": 0,
+              "source_pixels_copied": 1781,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": 0,
+              "source_pixels_copied": 1781,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": 0,
+              "source_pixels_copied": 1781,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": 0,
+              "source_pixels_copied": 1781,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": 0,
+              "source_pixels_copied": 1781,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": 0,
+              "source_pixels_copied": 1781,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": 0,
+              "source_pixels_copied": 1781,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": 0,
+              "source_pixels_copied": 1781,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": 0,
+              "source_pixels_copied": 1781,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": 0,
+              "source_pixels_copied": 1781,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": 0,
+              "source_pixels_copied": 1781,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": 0,
+              "source_pixels_copied": 1781,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": 0,
+              "source_pixels_copied": 1781,
+              "eyes": "half"
+            },
+            {
+              "x": 0,
+              "y": 0,
+              "source_pixels_copied": 1781,
+              "eyes": "closed"
+            },
+            {
+              "x": 0,
+              "y": 0,
+              "source_pixels_copied": 1781,
+              "eyes": "half"
+            },
+            {
+              "x": 0,
+              "y": 0,
+              "source_pixels_copied": 1781,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": 0,
+              "source_pixels_copied": 1781,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": 0,
+              "source_pixels_copied": 1781,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": 0,
+              "source_pixels_copied": 1781,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": 0,
+              "source_pixels_copied": 1781,
+              "eyes": "open"
+            }
+          ],
+          "sprite_sheet": {
+            "file": "prepared/original/executive_recovery_sheet.png",
+            "columns": 5,
+            "rows": 5,
+            "frame_width": 256,
+            "frame_height": 256,
+            "order": "row-major",
+            "frame_count": 25
+          }
+        },
+        "detail": {
+          "frame_files": [
+            "prepared/detail/executive_recovery/000.png",
+            "prepared/detail/executive_recovery/001.png",
+            "prepared/detail/executive_recovery/002.png",
+            "prepared/detail/executive_recovery/003.png",
+            "prepared/detail/executive_recovery/004.png",
+            "prepared/detail/executive_recovery/005.png",
+            "prepared/detail/executive_recovery/006.png",
+            "prepared/detail/executive_recovery/007.png",
+            "prepared/detail/executive_recovery/008.png",
+            "prepared/detail/executive_recovery/009.png",
+            "prepared/detail/executive_recovery/010.png",
+            "prepared/detail/executive_recovery/011.png",
+            "prepared/detail/executive_recovery/012.png",
+            "prepared/detail/executive_recovery/013.png",
+            "prepared/detail/executive_recovery/014.png",
+            "prepared/detail/executive_recovery/015.png",
+            "prepared/detail/executive_recovery/016.png",
+            "prepared/detail/executive_recovery/017.png",
+            "prepared/detail/executive_recovery/018.png",
+            "prepared/detail/executive_recovery/019.png",
+            "prepared/detail/executive_recovery/020.png",
+            "prepared/detail/executive_recovery/021.png",
+            "prepared/detail/executive_recovery/022.png",
+            "prepared/detail/executive_recovery/023.png",
+            "prepared/detail/executive_recovery/024.png"
+          ],
+          "head_scale": 1.12,
+          "tracking": [
+            {
+              "x": 0,
+              "y": 0,
+              "source_pixels_copied": 2228,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": 0,
+              "source_pixels_copied": 2228,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": 0,
+              "source_pixels_copied": 2228,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": 0,
+              "source_pixels_copied": 2228,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": 0,
+              "source_pixels_copied": 2228,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": 0,
+              "source_pixels_copied": 2228,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": 0,
+              "source_pixels_copied": 2228,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": 0,
+              "source_pixels_copied": 2228,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": 0,
+              "source_pixels_copied": 2228,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": 0,
+              "source_pixels_copied": 2228,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": 0,
+              "source_pixels_copied": 2228,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": 0,
+              "source_pixels_copied": 2228,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": 0,
+              "source_pixels_copied": 2228,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": 0,
+              "source_pixels_copied": 2228,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": 0,
+              "source_pixels_copied": 2228,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": 0,
+              "source_pixels_copied": 2228,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": 0,
+              "source_pixels_copied": 2228,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": 0,
+              "source_pixels_copied": 2228,
+              "eyes": "half"
+            },
+            {
+              "x": 0,
+              "y": 0,
+              "source_pixels_copied": 2228,
+              "eyes": "closed"
+            },
+            {
+              "x": 0,
+              "y": 0,
+              "source_pixels_copied": 2228,
+              "eyes": "half"
+            },
+            {
+              "x": 0,
+              "y": 0,
+              "source_pixels_copied": 2228,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": 0,
+              "source_pixels_copied": 2228,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": 0,
+              "source_pixels_copied": 2228,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": 0,
+              "source_pixels_copied": 2228,
+              "eyes": "open"
+            },
+            {
+              "x": 0,
+              "y": 0,
+              "source_pixels_copied": 2228,
+              "eyes": "open"
+            }
+          ],
+          "sprite_sheet": {
+            "file": "prepared/detail/executive_recovery_sheet.png",
+            "columns": 5,
+            "rows": 5,
+            "frame_width": 256,
+            "frame_height": 256,
+            "order": "row-major",
+            "frame_count": 25
+          }
+        }
+      },
+      "validation": {
+        "all_frames_256_rgba": true,
+        "frame_zero_pixel_identical_to_H3": true
+      },
+      "blink_start_frame": 17
+    }
+  ],
+  "identity_reference": "User-approved H3. Preserve face geometry, hairline, hairstyle and clean-shaven appearance.",
+  "face_preservation": {
+    "source": "art/adam_boss_hires/adam_h3.png",
+    "crop_xywh": [
+      108,
+      8,
+      44,
+      60
+    ],
+    "method": "Original H3 head pixels copied at tracked translation; point sampling only",
+    "head_scale_options": [
+      1.0,
+      1.12
+    ],
+    "default": "detail",
+    "blink": {
+      "states": [
+        "open",
+        "half",
+        "closed",
+        "half",
+        "open"
+      ],
+      "duration_ms_at_12_fps": 250,
+      "idle_period_ms": 3500,
+      "scope": "Eye openings only; remaining H3 face pixels unchanged"
+    },
+    "validation": {
+      "prepared_frames_checked": 250,
+      "blink_frames_checked": 24,
+      "all_head_pixels_match_approved_state_RGBA": true,
+      "blink_changes_confined_to_eye_openings": true
+    }
+  },
+  "hand_correction": {
+    "file": "refinements/vulcan_five_fingers.png",
+    "method": "Deterministic pixel cleanup, four upright fingertips in two pairs and one separate thumb",
+    "applies_to": "vulcan_salute raw indices 4\u201316 in both raise and return"
+  },
+  "handoff_document": "docs/hidden-boss-adam.md"
+}

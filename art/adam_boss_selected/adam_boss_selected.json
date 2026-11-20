@@ -1,0 +1,45 @@
+{
+  "model": "inpaint_image",
+  "source": "art/adam_boss_likeness/adam_c3.png",
+  "width": 256,
+  "height": 256,
+  "no_background": true,
+  "budget_generations": 10,
+  "review_status": "C3 face and 220 px display scale selected by user; animation review in progress",
+  "room_reference": "art/office_rooms/office_main.png",
+  "preview_scene": {
+    "width": 480,
+    "height": 360,
+    "boss_canvas_size": 220,
+    "previous_size": 210,
+    "scale_change_percent": 4.76
+  },
+  "edit": {
+    "description": "Change ONLY the torso and arms within this region. The same man wears the same plain black short-sleeve T-shirt, now with BOTH ARMS FOLDED ACROSS HIS CHEST in a confident relaxed crossed-arms pose. Two natural bare forearms overlap horizontally in front of his chest, one hand tucked under the opposite upper arm and the other hand resting on the opposite biceps. Correct human anatomy, exactly two arms and two hands. Remove the old raised/open hand and the hand-on-hip pose completely; pixels left empty beside the new silhouette must be transparent. Match the existing crisp pixel clusters, skin tones, black fabric and warm rim lighting. Preserve his neck, shoulders, body width, waist connection and blue jeans. No extra hands, props, weapons or background. Do not redraw or change the head, face, hair, legs or shoes outside this region.",
+    "mask_x": 48,
+    "mask_y": 64,
+    "mask_width": 144,
+    "mask_height": 80,
+    "crop_to_mask": true,
+    "no_background": true,
+    "seed": 101
+  },
+  "items": [
+    {
+      "id": "adam_c3_crossed",
+      "label": "C3",
+      "name": "C3 \u00b7 Arms Folded",
+      "subject": "Selected C3 face, folded arms and a taller office preview.",
+      "generation": {
+        "job_id": "fc4a39d2-7f07-4343-a0df-548f74f3002c",
+        "cost_generations": 10,
+        "status": "downloaded"
+      }
+    }
+  ],
+  "validation": {
+    "unchanged_pixels_outside_mask": true,
+    "face_pixel_identical_to_C3": true,
+    "changed_pixels_inside_mask": 4021
+  }
+}

@@ -1,0 +1,46 @@
+{
+  "id": "adam_fish",
+  "name": "Adam Fish",
+  "role": "ultimate hidden boss",
+  "status": "approved_art_ready_for_native_integration",
+  "approved_likeness": "H3",
+  "source_manifest": "art/adam_boss_h3_animations/adam_boss_h3_animations.json",
+  "approved_portrait_sprite": "art/adam_boss_hires/adam_h3.png",
+  "default_variant": "detail",
+  "variants": {
+    "detail": {"head_scale": 1.12, "description": "Approved review default: original H3 face pixels, head enlarged 12% for readability"},
+    "original": {"head_scale": 1.0, "description": "Original H3 head proportions; same motion and blinking"}
+  },
+  "scene": {
+    "room_id": "office_cubes",
+    "background_source": "art/office_rooms/office_cubes.png",
+    "logical_width": 480,
+    "logical_height": 360,
+    "sprite_canvas_size": 220,
+    "preview_center_x": 240,
+    "preview_canvas_bottom_y": 43.2,
+    "preview_background_dim_opacity": 0.28,
+    "filtering": "nearest",
+    "note": "Placement and dimming reproduce the approved browser composition, not a combat hitbox. Coordinates use bottom-left origin."
+  },
+  "room_sources": {
+    "office_cubes": "art/office_rooms/office_cubes.png",
+    "office_kitchen": "art/office_rooms/office_kitchen.png",
+    "office_main": "art/office_rooms/office_main.png"
+  },
+  "animation_ids": ["karate_chop", "always_rock", "vulcan_salute", "executive_recovery"],
+  "idle_sequence": [
+    {"state": "open", "duration_ms": 3250},
+    {"state": "half", "duration_ms": 83},
+    {"state": "closed", "duration_ms": 84},
+    {"state": "half", "duration_ms": 83}
+  ],
+  "gameplay": {
+    "implementation": "pending",
+    "difficulty_intent": "very hard",
+    "heal_target_percent_of_maximum": 75,
+    "rock_choice": "always_rock",
+    "document": "docs/hidden-boss-adam.md",
+    "note": "These are requested design constraints. The integration agent must put actual game numbers and rules in balance/balance.json and shared Kotlin; this asset manifest is not a second gameplay engine."
+  }
+}
