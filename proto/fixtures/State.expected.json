@@ -2,6 +2,11 @@
   "seq" : 300,
   "slot" : 2,
   "state" : {
+    "belt" : [
+      601,
+      602
+    ],
+    "enraged" : true,
     "hand" : [
       101,
       102,
@@ -10,21 +15,36 @@
     ],
     "heroes" : [
       {
+        "away" : true,
+        "bot" : true,
         "guarded" : true,
         "heroClass" : "HERO_CLASS_CLERIC",
+        "hitBy" : 2,
         "hp" : 74,
+        "life" : "HERO_LIFE_UP",
         "maxHp" : 100,
         "name" : "Freya",
         "portraitId" : 2,
         "shielded" : true,
-        "taunting" : true
+        "shieldMs" : 42000,
+        "taunting" : true,
+        "vote" : "DIFFICULTY_HARD"
       },
       {
         "downMs" : 6500,
         "heroClass" : "HERO_CLASS_ROGUE",
+        "life" : "HERO_LIFE_UNCONSCIOUS",
         "maxHp" : 90,
         "portraitId" : 4,
+        "reviveWindowMs" : 20000,
         "slot" : 3
+      },
+      {
+        "heroClass" : "HERO_CLASS_MAGE",
+        "life" : "HERO_LIFE_DEAD",
+        "maxHp" : 80,
+        "portraitId" : 7,
+        "slot" : 1
       }
     ],
     "heroHpPct" : [
@@ -33,6 +53,7 @@
       0,
       33
     ],
+    "interruptReady" : true,
     "loot" : [
       {
         "claimed" : true,
@@ -46,6 +67,11 @@
     ],
     "monsters" : [
       {
+        "ability" : 3,
+        "abilityMs" : 1200,
+        "abilityTarget" : 2,
+        "abilityWindupMs" : 2000,
+        "boss" : true,
         "frozen" : true,
         "glow" : "ELEMENT_FIRE",
         "hpPct" : 64,
@@ -59,6 +85,7 @@
         "poisoned" : true
       }
     ],
+    "roomMsLeft" : 45000,
     "score" : 1375,
     "tick" : 9001,
     "yourPowerTenths" : 37

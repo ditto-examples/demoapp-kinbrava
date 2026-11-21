@@ -28,6 +28,8 @@
 	<string>$(DITTO_OFFLINE_LICENSE)</string>
 	<key>DittoDevelopmentToken</key>
 	<string>$(DITTO_DEVELOPMENT_TOKEN)</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Rune Raid Host scans the prize code QR on a player's phone to look up the run and mark the prize claimed.</string>
 	<key>NSBluetoothAlwaysUsageDescription</key>
 	<string>Rune Raid uses Bluetooth to play with nearby players without the internet.</string>
 	<key>NSBonjourServices</key>

@@ -67,7 +67,7 @@ private val Leather = Color(0xFF29170F)
 
 /** A pixel-art button (PixelLab button_frame, 9-slice) with a Pixelify label. */
 @Composable
-fun PixelButton(text: String, modifier: Modifier = Modifier, enabled: Boolean = true, compact: Boolean = false, tint: Color = GoldPublic, onClick: () -> Unit) {
+fun PixelButton(text: String, modifier: Modifier = Modifier, enabled: Boolean = true, compact: Boolean = false, tint: Color = GoldPublic, forwardIcon: Boolean = false, onClick: () -> Unit) {
     Box(
         modifier
             .alpha(if (enabled) 1f else 0.55f)
@@ -76,11 +76,28 @@ fun PixelButton(text: String, modifier: Modifier = Modifier, enabled: Boolean = 
         contentAlignment = Alignment.Center,
     ) {
         FramePanelPublic("button_frame", Modifier.matchParentSize(), pixelDp = if (compact) 0.35f else 0.45f)
-        Text(
-            text, color = if (enabled) tint else MutedPublic, fontWeight = FontWeight.Bold,
-            fontSize = if (compact) 15.sp else 19.sp, maxLines = 1,
-            modifier = Modifier.padding(horizontal = if (compact) 22.dp else 30.dp, vertical = if (compact) 14.dp else 20.dp),
-        )
+        Row(
+            Modifier.padding(horizontal = if (compact) 22.dp else 30.dp, vertical = if (compact) 14.dp else 20.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            // The same "forward" glyph the iOS button uses (SF Symbol forward.fill): two triangles.
+            if (forwardIcon) {
+                val iconColor = if (enabled) tint else MutedPublic
+                androidx.compose.foundation.Canvas(Modifier.size(if (compact) 14.dp else 18.dp)) {
+                    val w = size.width / 2f
+                    for (i in 0..1) {
+                        val path = androidx.compose.ui.graphics.Path().apply {
+                            moveTo(i * w, 0f); lineTo(i * w + w, size.height / 2f); lineTo(i * w, size.height); close()
+                        }
+                        drawPath(path, iconColor)
+                    }
+                }
+            }
+            Text(
+                text, color = if (enabled) tint else MutedPublic, fontWeight = FontWeight.Bold,
+                fontSize = if (compact) 15.sp else 19.sp, maxLines = 1,
+            )
+        }
     }
 }
 
@@ -152,10 +169,11 @@ fun HeroShelf(state: CharacterRoster.State, roster: CharacterRoster, balance: Ba
 /** Create or edit a hero on a spellbook page: name in ink, class emblems, portrait gallery. */
 @Composable
 fun SpellbookScreen(roster: CharacterRoster, balance: Balance, editing: HeroCharacter?, canDelete: Boolean, onClose: () -> Unit) {
-    var name by remember { mutableStateOf(editing?.name ?: "") }
-    var classId by remember { mutableStateOf(editing?.classId ?: "warrior") }
-    var portraitId by remember { mutableIntStateOf(editing?.portraitId ?: Portraits.ids.random()) }
-    var tried by remember { mutableStateOf(false) }
+    // Saveable: folding, unfolding or rotating mid-edit keeps the name, class and portrait.
+    var name by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(editing?.name ?: "") }
+    var classId by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(editing?.classId ?: "warrior") }
+    var portraitId by androidx.compose.runtime.saveable.rememberSaveable { mutableIntStateOf(editing?.portraitId ?: Portraits.ids.random()) }
+    var tried by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     val problem = PlayerNames.problem(name)
     Box(Modifier.fillMaxSize().background(Leather).safeDrawingPadding().padding(horizontal = 8.dp, vertical = 12.dp)) {
         Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {

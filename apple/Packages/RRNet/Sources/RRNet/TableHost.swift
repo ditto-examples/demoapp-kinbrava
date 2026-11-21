@@ -18,6 +18,14 @@ public struct TablePlayer: Identifiable, Sendable, Equatable {
     public var aiming = false
     public var aimCard: UInt32 = 0
     public var connected = true
+    /// A host bot: no phone; its `BotEngine` plays the seat in memory (peer key "bot:<n>").
+    public var bot: BotLevel?
+    public var isBot: Bool { bot != nil }
+    /// The run record's view of the seat (event stats): the hero id (frozen once the run starts; a bot's own id), the
+    /// phone's claim-code hash (the code stays on the phone) and bot mode, sticky for the run (`RunSeatState`).
+    public var seat = RunSeatState()
+    /// The device code from presence metadata (`code`), kept for the record after the phone has gone.
+    public var deviceCode: String = ""
 }
 
 /// Something the host scene should animate.
@@ -32,9 +40,37 @@ public struct SceneEvent: Identifiable, Sendable {
         case up(slot: Int)
         case loot(slot: Int, name: String)
         case cleared(clean: Bool, points: Int)
+        /// A telegraphed ability landed (its hits follow as `attack`s).
+        case ability(monsterIndex: Int, name: String, signature: Bool)
+        /// A hero's Interrupt cancelled an ability.
+        case interrupted(monsterIndex: Int, slot: Int?, name: String)
+        /// The room clock ran out.
+        case enraged
+        /// The boss fell.
+        case victory(score: Int)
     }
     public let id: Int
     public let kind: Kind
+}
+
+/// How a raid ended: shown on the host and every phone until the host goes back to the lobby.
+public struct RaidResults: Sendable, Equatable {
+    /// True: no connected hero was left up. False: won, or the host ended the raid.
+    public let defeat: Bool
+    public let roomsCleared: Int
+    public let score: Int
+    /// The boss fell (RAID_OUTCOME_VICTORY).
+    public let victory: Bool
+    /// Rooms in the run, the boss room included (0 = unknown).
+    public let roomCount: Int
+
+    public init(defeat: Bool, roomsCleared: Int, score: Int, victory: Bool = false, roomCount: Int = 0) {
+        self.defeat = defeat; self.roomsCleared = roomsCleared; self.score = score
+        self.victory = victory; self.roomCount = roomCount
+    }
+
+    /// DEFEAT, VICTORY or RAID OVER (ended by the host).
+    public var title: String { victory ? "VICTORY" : (defeat ? "DEFEAT" : "RAID OVER") }
 }
 
 /// Host side of a Raid table: join code and `tables` document, seats, the room's rules, and
@@ -57,6 +93,8 @@ public final class TableHost {
     public private(set) var tablePublished = false
     /// Latest view of the room (10 Hz).
     public private(set) var snapshot: RaidSnapshot?
+    /// Host time (`nowMs`) the snapshot was taken at: the scene runs countdowns on from it between snapshots.
+    public private(set) var snapshotAtMs: Int64 = 0
     public private(set) var events: [SceneEvent] = []
     public var comboCount: Int { snapshot?.combos ?? 0 }
     /// Set when the presenter switches the whole table's transports; nil = never switched.
@@ -64,7 +102,33 @@ public final class TableHost {
 
     public let rules: RaidRules
     public var catalog: RaidCatalog { rules.catalog }
-    public var autoStart = ProcessInfo.processInfo.environment["RR_AUTOSTART"] == "1"
+    /// Set when the raid is over (lost, or ended by the host); cleared by `backToLobby()`.
+    public private(set) var results: RaidResults?
+    /// The room results screen after a cleared room (and after the boss room, into VICTORY); nil while a room is
+    /// fought. Refreshed with every State (its countdown) and whenever readiness changes.
+    public private(set) var roomResults: RoomResultsBoard?
+    /// Between rooms: the results wait for CONTINUE (not the boss room's).
+    public var betweenRooms: Bool { roomResults.map { !$0.lastRoom } ?? false }
+    /// The players' majority vote (sets the revive window); fixed once the raid has started.
+    public var difficulty: RaidDifficulty { rules.difficulty }
+    /// Test runs: `RR_AUTOSTART=1` starts the room on the first phone's Hello; `RR_AUTOSTART=3` waits until
+    /// three seats are filled (bots included), so several phones can join before it starts.
+    public var autoStartSeats = Int(ProcessInfo.processInfo.environment["RR_AUTOSTART"] ?? "") ?? 0
+    public var autoStart: Bool { autoStartSeats > 0 }
+    /// System Configuration (difficulty, event), saved on this host; `RR_DIFFICULTY`, `RR_EVENT` and
+    /// `RR_TABLE_LABEL` win for this launch without being saved.
+    public private(set) var settings: SettingsStore<HostSettings>
+    /// The event name and table label phones see (the `tables` document). A change made during a run
+    /// waits for the lobby, so the run in progress keeps the label it started with.
+    public private(set) var sharedEvent = TableEvent()
+    /// The event and table this run started with (project 2 stamps run records with it).
+    public private(set) var runEvent = TableEvent()
+    /// This run's id (the `runs` record's `_id.runId`, sent to phones in PhaseChange.run_id); nil in the lobby.
+    public private(set) var runID: String?
+    /// When the run's first room started (epoch ms).
+    private var runStartedAtMs: Int64 = 0
+    /// The last run record this host wrote (diagnostics; a re-send writes the same document again).
+    public private(set) var lastRunRecord: Stats.RunRecord?
 
     private var slotsByPlayer: [String: Int] = [:]
     private var recentCasts: [String: [UInt32]] = [:]
@@ -77,6 +141,15 @@ public final class TableHost {
     private var consumer: Task<Void, Never>?
     private var arenaSubscription: DittoSyncSubscription?
 
+    // Host bots (docs/superpowers/specs/2026-11-18-demo-bots-design.md): seats played by the shared bot
+    // in memory. They get the envelopes a phone would get and their replies go through `handle`.
+    /// Makes a bot (the app adapts the shared Kotlin `BotPlayer`).
+    public var botFactory: ((BotLevel, String) -> BotEngine)?
+    /// Bot hero names ("Bot Mira"), from balance.json `bots.names`.
+    public var botNames: [String] = ["Mira"]
+    private var botEngines: [String: BotEngine] = [:]  // by peer key "bot:<n>"
+    private var nextBotNo = 1
+
     public init(rules: RaidRules) {
         self.rules = rules
         let defaults = UserDefaults.standard
@@ -85,6 +158,50 @@ public final class TableHost {
         tableNo = no
         // RR_HOST_CODE (test runs) fixes the join code so players can be launched with RR_JOIN_CODE.
         joinCode = ProcessInfo.processInfo.environment["RR_HOST_CODE"].map { String($0.uppercased().prefix(4)) } ?? Self.makeJoinCode()
+        let env = ProcessInfo.processInfo.environment
+        settings = SettingsStore(key: HostSettings.key, fallback: HostSettings()) { HostSettings.applyLaunchSwitches(&$0, environment: env) }
+        rules.setHostDifficulty(settings.effective.difficulty.raid)
+        sharedEvent = TableEvent(settings.effective.event)
+        runEvent = sharedEvent
+    }
+
+    // MARK: System Configuration
+
+    /// The host's difficulty (System Configuration): PLAYERS VOTE, or a fixed pick that overrides the votes.
+    /// It never changes a run in progress: the rules hold it until the table is back in the lobby.
+    public func setDifficultyChoice(_ choice: DifficultyChoice) {
+        settings.update { $0.difficulty = choice }
+        rules.setHostDifficulty(choice.raid)
+        snapshot = rules.snapshot(nowMs: nowMs)
+        snapshotAtMs = nowMs
+        if !rules.started { broadcastPhase() }
+        AppLog.log("difficulty: \(choice.title)\(rules.started ? " (from the next run)" : "")")
+    }
+
+    /// The host's fixed difficulty in force (nil = the players' vote).
+    public var lockedDifficulty: RaidDifficulty? { rules.lockedDifficulty }
+    /// A difficulty change waiting for the next run (`.some(nil)` = back to the players' vote).
+    public var pendingDifficulty: RaidDifficulty?? { rules.pendingHostDifficulty }
+
+    /// Event mode, event name and table label (System Configuration). Saved now; phones see it in the
+    /// lobby (`tables` document), and a run in progress keeps the label it started with.
+    public func setEvent(_ event: EventSettings) {
+        guard event != settings.effective.event else { return }
+        settings.update { $0.event = event }
+        AppLog.log("event: \(event.enabled ? "on" : "off") \"\(event.name)\" table \"\(event.tableLabel)\"")
+        shareEventIfInLobby()
+    }
+
+    /// The event phones see differs from the settings, and waits for the lobby.
+    public var eventPending: Bool { sharedEvent != TableEvent(settings.effective.event) }
+
+    private func shareEventIfInLobby() {
+        guard !rules.started else { return }
+        let next = TableEvent(settings.effective.event)
+        runEvent = next
+        guard next != sharedEvent else { return }
+        sharedEvent = next
+        if let ditto { Task { await publishTable(ditto: ditto) } }
     }
 
     /// Letters that can't be misread for each other or for digits.
@@ -93,7 +210,8 @@ public final class TableHost {
         return String((0..<4).map { _ in alphabet.randomElement()! })
     }
 
-    var nowMs: Int64 { Int64((DispatchTime.now().uptimeNanoseconds - startUptime) / 1_000_000) }
+    /// Host milliseconds since launch (the rules' clock).
+    public var nowMs: Int64 { Int64((DispatchTime.now().uptimeNanoseconds - startUptime) / 1_000_000) }
 
     public func start(ditto: Ditto?) async {
         guard let ditto, hub == nil else { return }
@@ -133,31 +251,275 @@ public final class TableHost {
     public var canStart: Bool { !rules.started && !players.isEmpty }
 
     public func startRoom() {
-        guard !rules.started else { return }
+        guard !rules.started, results == nil else { return }
         rules.startRoom(nowMs: nowMs)
+        runEvent = sharedEvent
+        // A new run: its record's id, sent to every phone with the phase (phones keep their code under it). Each seat's
+        // hero id is frozen and its bot mode counts for the whole run from here.
+        for slot in players.keys { players[slot]?.seat.runStarted() }
+        runID = UUID().uuidString.lowercased()
+        runStartedAtMs = Self.epochMs()
+        lastRunRecord = nil
         broadcastPhase()
         AppLog.log("room \(rules.snapshot(nowMs: nowMs).roomIndex + 1) started with \(players.count) player(s)")
     }
 
     private func step(sendState: Bool) {
+        tickBots()
         let now = nowMs
-        let newRoom = rules.tick(nowMs: now)
+        // After the raid is over the room stands still until the host goes back to the lobby.
+        let newRoom = results == nil ? rules.tick(nowMs: now) : false
         handleRuleEvents()
-        if newRoom { broadcastPhase() }
+        if newRoom { roomResults = nil; broadcastPhase() }
         guard sendState else { return }
         let view = rules.snapshot(nowMs: now)
         snapshot = view
+        snapshotAtMs = now
         refreshConnected()
-        sendStates(view)
+        refreshRoomResults(nowMs: now)
+        if view.won && results == nil { finish(defeat: false, view) }
+        if view.lost && results == nil { finish(defeat: true, view) }
+        sendStates(view, nowMs: now)
+    }
+
+    /// The host ends a raid in progress ("Raid over" on every screen).
+    public func endRaid() {
+        guard rules.started, results == nil else { return }
+        rules.end() // nothing can be cast after RAID OVER (a bot restarted on the results screen, a late Cast)
+        finish(defeat: false, rules.snapshot(nowMs: nowMs))
+    }
+
+    /// After the results: players who left during the raid lose their seat, everyone else is back in
+    /// the lobby alive, and the table opens to new players again.
+    public func backToLobby() {
+        guard results != nil else { return }
+        for (slot, player) in players where !player.connected {
+            players[slot] = nil
+            slotsByPlayer[player.playerID] = nil
+            lostSince[player.playerID] = nil
+            rules.removePlayer(id: player.playerID)
+        }
+        rules.reset(nowMs: nowMs)
+        results = nil
+        roomResults = nil
+        runID = nil
+        for slot in players.keys { players[slot]?.seat.backToLobby() }
+        snapshot = rules.snapshot(nowMs: nowMs)
+        snapshotAtMs = nowMs
+        broadcastPhase()
+        shareEventIfInLobby() // an event change made during the run
+        AppLog.log("back to the lobby with \(players.count) player(s)")
+    }
+
+    private func finish(defeat: Bool, _ view: RaidSnapshot) {
+        // VICTORY: the whole run's results already went out with the boss clear's `.resultsUpdated` (handled
+        // earlier in the same step), so every phone has them before the PhaseChange below.
+        refreshRoomResults(nowMs: nowMs)
+        results = RaidResults(defeat: defeat, roomsCleared: view.roomIndex + (view.cleared ? 1 : 0), score: view.score,
+                              victory: view.won, roomCount: view.roomCount)
+        broadcastPhase()
+        saveRunRecord(final: true)
+        AppLog.log(view.won ? "raid won, score \(view.score)"
+                   : (defeat ? "raid lost in room \(view.roomIndex + 1), score \(view.score)" : "raid ended by the host, score \(view.score)"))
+    }
+
+    // MARK: Run records (event stats)
+
+    static func epochMs() -> Int64 { Int64(Date().timeIntervalSince1970 * 1000) }
+
+    /// This run's `runs` record from the rules and the seats, or nil outside a run.
+    private func buildRunRecord() -> Stats.RunRecord? {
+        guard let runID else { return nil }
+        let seats = players.values.sorted { $0.slot < $1.slot }.map { p in
+            RunSeatInput(playerID: p.playerID, heroID: p.seat.heroID, deviceCode: p.isBot ? DeviceCode.current : p.deviceCode,
+                         characterName: p.deviceName, portraitID: p.portraitID, isBot: p.isBot || p.seat.isBotRow,
+                         codeHash: p.isBot ? nil : p.seat.recordHash)
+        }
+        return rules.runRecord(runID: runID, startedAtMs: runStartedAtMs, endedAtMs: Self.epochMs(), hostCode: DeviceCode.current,
+                               tableLabel: runEvent.tableLabel ?? "", eventName: runEvent.eventName, seats: seats, nowMs: nowMs)
+    }
+
+    /// Writes the run's final record (victory, defeat, End raid) with `ON ID CONFLICT DO UPDATE`: one document per run
+    /// id, replacing a partial record written when the host left mid-run. The full document shape is written every time
+    /// (`writeDocument`: no field left out, so the merge keeps nothing stale). Never blocks the game: failures are logged.
+    private func saveRunRecord(final: Bool) {
+        guard let ditto, let record = buildRunRecord() else { return }
+        if final { lastRunRecord = record }
+        StatsSync.write(record.writeDocument, into: Stats.Collections.runs, ditto: ditto,
+                        label: "\(record.runId) (\(record.outcome.rawValue), score \(record.score), \(record.players.count) players\(record.hasBots ? ", bots" : ""), \(record.players.filter { $0.codeHash != nil }.count) codes [\(record.players.compactMap { $0.codeHash.map { String($0.prefix(8)) } }.joined(separator: " "))]\(final ? "" : ", run still going"))", onConflict: final ? .update : .keepExisting)
+    }
+
+    /// The host app is going to the background or quitting during a run: save what the run has so far (outcome
+    /// "ended"), so the players' codes still find a record. Written with `ON ID CONFLICT DO NOTHING`, so this partial
+    /// record (or a late retry of it) never replaces anything; the final record replaces it. `wait`: block up to 1.5 s
+    /// for the write (quitting). `completion` runs when the write is done (the background task's end); it also runs at
+    /// once when there is nothing to save.
+    public func saveRunInProgress(wait: Bool, completion: (@Sendable () -> Void)? = nil) {
+        guard rules.started, results == nil, let ditto, let record = buildRunRecord() else { completion?(); return }
+        let label = "\(record.runId) (run still going: host leaving, \(record.players.count) players)"
+        if wait {
+            _ = StatsSync.writeAndWait(record.writeDocument, into: Stats.Collections.runs, ditto: ditto, label: label, onConflict: .keepExisting)
+            completion?()
+        } else {
+            StatsSync.write(record.writeDocument, into: Stats.Collections.runs, ditto: ditto, label: label, onConflict: .keepExisting,
+                            completion: completion)
+        }
+    }
+
+    /// The host's CONTINUE on the room results: the next room starts for everyone on the next tick.
+    public func hostContinue() {
+        guard betweenRooms, rules.hostContinue(nowMs: nowMs) else { return }
+        AppLog.log("host continued from room \((roomResults?.roomIndex ?? 0) + 1)'s results")
+    }
+
+    /// The rules' results as the host screen shows them (names and portraits from the seats).
+    private func refreshRoomResults(nowMs now: Int64) {
+        guard let r = rules.results(nowMs: now) else { roomResults = nil; return }
+        let rows: [RoomResultsBoard.Row] = r.heroes.compactMap { h in
+            guard let p = players.values.first(where: { $0.playerID == h.id }) else { return nil }
+            return RoomResultsBoard.Row(slot: p.slot, name: p.deviceName, portraitID: p.portraitID, classID: h.classID, bot: p.isBot,
+                                        room: h.room, run: h.run, continued: h.continued, away: h.away)
+        }.sorted { $0.slot < $1.slot }
+        roomResults = RoomResultsBoard(roomIndex: r.roomIndex, kind: r.kind, wingName: catalog.wingName(r.wing), roomCount: r.roomCount,
+                                       roomPoints: r.roomPoints, score: r.score, roomMs: r.roomMs, runMs: r.runMs, combos: r.combos,
+                                       runCombos: r.runCombos, rows: rows, ready: r.ready, needed: r.needed, msLeft: r.msLeft,
+                                       lastRoom: r.lastRoom)
+    }
+
+    /// RoomResults for every phone: one row per seated hero, in slot order (`ms_left` as of now; phones count down).
+    private func resultsEnvelope(_ r: RaidResultsSnapshot) -> RREnvelope {
+        func stats(_ s: RaidHeroStats) -> RRHeroStats {
+            var out = RRHeroStats()
+            out.damage = UInt32(max(0, s.damage)); out.healing = UInt32(max(0, s.healing)); out.saves = UInt32(max(0, s.saves))
+            return out
+        }
+        var envelope = RREnvelope()
+        envelope.roomResults.roomIndex = UInt32(r.roomIndex)
+        envelope.roomResults.wing = RaidSnapshot.wingProto(r.wing)
+        envelope.roomResults.roomKind = r.kind.proto
+        envelope.roomResults.roomCount = UInt32(r.roomCount)
+        envelope.roomResults.roomPoints = UInt32(max(0, r.roomPoints))
+        envelope.roomResults.score = UInt32(max(0, r.score))
+        envelope.roomResults.roomMs = UInt32(max(0, r.roomMs))
+        envelope.roomResults.runMs = UInt32(max(0, r.runMs))
+        envelope.roomResults.combos = UInt32(r.combos)
+        envelope.roomResults.runCombos = UInt32(r.runCombos)
+        envelope.roomResults.heroes = r.heroes.compactMap { h -> RRHeroResult? in
+            guard let s = slot(of: h.id) else { return nil }
+            var row = RRHeroResult()
+            row.slot = UInt32(s)
+            row.room = stats(h.room)
+            row.run = stats(h.run)
+            row.continued = h.continued
+            row.away = h.away
+            return row
+        }.sorted { $0.slot < $1.slot }
+        envelope.roomResults.ready = UInt32(r.ready)
+        envelope.roomResults.needed = UInt32(r.needed)
+        envelope.roomResults.msLeft = UInt32(max(0, r.msLeft))
+        envelope.roomResults.lastRoom = r.lastRoom
+        return envelope
+    }
+
+    /// Lobby, room or results, with the difficulty (and the results when over).
+    private func phaseEnvelope() -> RREnvelope {
+        let view = rules.snapshot(nowMs: nowMs)
+        var envelope = RREnvelope()
+        if let results {
+            envelope.phase.phase = .results
+            envelope.phase.outcome = results.victory ? .victory : (results.defeat ? .defeat : .ended)
+            envelope.phase.roomsCleared = UInt32(results.roomsCleared)
+            envelope.phase.score = UInt32(results.score)
+        } else {
+            envelope.phase.phase = rules.started ? .room : .lobby
+        }
+        if rules.started, let runID { envelope.phase.runID = runID }
+        envelope.phase.roomIndex = UInt32(view.roomIndex)
+        envelope.phase.wing = view.wingProto // each room's own wing (the lobby: the run's first room's)
+        envelope.phase.roomKind = view.kind.proto
+        envelope.phase.difficulty = rules.difficulty.proto
+        envelope.phase.difficultySetByHost = rules.lockedDifficulty != nil
+        envelope.phase.roomCount = UInt32(view.roomCount)
+        return envelope
     }
 
     private func broadcastPhase() {
-        var envelope = RREnvelope()
-        envelope.phase.phase = .room
-        envelope.phase.roomIndex = UInt32(rules.snapshot(nowMs: nowMs).roomIndex)
-        envelope.phase.wing = .fungalCavern
-        envelope.phase.roomKind = rules.snapshot(nowMs: nowMs).kind.proto
-        hub?.broadcast(envelope, on: .ctrl)
+        broadcast(phaseEnvelope(), on: .ctrl)
+    }
+
+    // MARK: Delivery (phones over the hub, bots in memory)
+
+    private static func isBotPeer(_ peerKey: String) -> Bool { peerKey.hasPrefix("bot:") }
+
+    /// To one seat: a phone over its stream, a bot straight into its engine.
+    private func deliver(_ envelope: RREnvelope, to peerKey: String, on topic: StreamTopic) {
+        if Self.isBotPeer(peerKey) {
+            if let engine = botEngines[peerKey], let bytes = try? envelope.serializedData() { engine.onMessage(bytes, nowMs: BotClock.nowMs()) }
+        } else {
+            hub?.send(envelope, to: peerKey, on: topic)
+        }
+    }
+
+    /// To every phone and every bot.
+    private func broadcast(_ envelope: RREnvelope, on topic: StreamTopic) {
+        hub?.broadcast(envelope, on: topic)
+        guard !botEngines.isEmpty, let bytes = try? envelope.serializedData() else { return }
+        let now = BotClock.nowMs()
+        botEngines.values.forEach { $0.onMessage(bytes, nowMs: now) }
+    }
+
+    // MARK: Host bots
+
+    /// Room for another bot: before the start, with a free seat.
+    public var canAddBot: Bool { !rules.started && results == nil && players.count < 4 && botFactory != nil }
+
+    /// Seats a bot (lobby only), named from the balance's list. It never disconnects and doesn't vote.
+    public func addBot(classID: String, level: BotLevel) {
+        guard canAddBot, let botFactory, let slot = (0..<4).first(where: { players[$0] == nil }) else { return }
+        let no = nextBotNo
+        nextBotNo += 1
+        let peerKey = "bot:\(no)", playerID = "bot-\(no)"
+        let name = "Bot \(botNames.isEmpty ? "\(no)" : botNames[(no - 1) % botNames.count])"
+        let engine = botFactory(level, classID)
+        botEngines[peerKey] = engine
+        slotsByPlayer[playerID] = slot
+        // A bot's hero id: unique within the table (this host's device code + the bot's number) and never a code. The number
+        // starts again at each host launch, so the same id can come back in a later session; harmless, as bots never rank.
+        var player = TablePlayer(slot: slot, peerKey: peerKey, playerID: playerID, deviceName: name, classID: classID,
+                                 portraitID: Portraits.ids.randomElement() ?? 1, bot: level, deviceCode: DeviceCode.current)
+        player.seat.hello(heroID: "bot-\(DeviceCode.current)-\(no)", codeHash: "", botMode: true, fallbackID: playerID, runStarted: false)
+        players[slot] = player
+        rules.addPlayer(id: playerID, classID: classID, nowMs: nowMs)
+        var welcome = RREnvelope()
+        welcome.slot = UInt32(slot)
+        welcome.welcome.slot = UInt32(slot)
+        welcome.welcome.playerCount = UInt32(players.count)
+        deliver(welcome, to: peerKey, on: .ctrl)
+        broadcastPhase()
+        AppLog.log("\(name) (\(level.rawValue) \(classID)) joined seat \(slot + 1)")
+    }
+
+    /// Removes a bot (lobby only).
+    public func removeBot(slot: Int) {
+        guard !rules.started, let player = players[slot], player.isBot else { return }
+        players[slot] = nil
+        slotsByPlayer[player.playerID] = nil
+        botEngines[player.peerKey] = nil
+        rules.removePlayer(id: player.playerID)
+        broadcastPhase()
+        AppLog.log("\(player.deviceName) left the table")
+    }
+
+    /// Each bot's turn: what it sends goes through `handle`, as a phone's message would.
+    private func tickBots() {
+        guard !botEngines.isEmpty else { return }
+        let now = BotClock.nowMs()
+        for (peerKey, engine) in botEngines {
+            for out in engine.tick(nowMs: now) {
+                guard let envelope = try? RREnvelope(serializedBytes: out.bytes) else { continue }
+                handle(HubMessage(peerKey: peerKey, topic: out.ctrl ? .ctrl : .live, envelope: envelope))
+            }
+        }
     }
 
     private func addScene(_ kind: SceneEvent.Kind) {
@@ -181,18 +543,28 @@ public final class TableHost {
         for event in rules.drainEvents() {
             switch event {
             case let .monsterAttack(monsterIndex, targetID, damage, blocked, dodged, guardID, knockedDown):
-                guard let targetSlot = slot(of: targetID) else { continue }
-                var hurt = RREnvelope()
-                hurt.hurt.monsterIndex = UInt32(monsterIndex)
-                hurt.hurt.damage = UInt32(damage)
-                hurt.hurt.blocked = blocked
-                hurt.hurt.dodged = dodged
-                hurt.hurt.guardSlot = slot(of: guardID).map { UInt32($0 + 1) } ?? 0
-                hurt.hurt.knockedDown = knockedDown
-                if let peer = peer(of: targetID) { hub.send(hurt, to: peer, on: .ctrl) }
-                if let guardID, let peer = peer(of: guardID) { hub.send(hurt, to: peer, on: .ctrl) }
-                addScene(.attack(monsterIndex: monsterIndex, slot: targetSlot, damage: damage, blocked: blocked, dodged: dodged,
-                                 guardSlot: slot(of: guardID), knockedDown: knockedDown))
+                hurt(RaidHit(monsterIndex: monsterIndex, targetID: targetID, damage: damage, blocked: blocked, dodged: dodged,
+                             guardID: guardID, knockedDown: knockedDown), ability: 0)
+            case let .abilityTelegraph(monsterIndex, telegraph):
+                targeted(monsterIndex: monsterIndex, telegraph)
+                let ability = catalog.abilities[telegraph.abilityWireID]
+                AppLog.log("\(ability?.name ?? "ability") winding up on \(telegraph.targetID.flatMap { slot(of: $0) }.map { "P\($0 + 1)" } ?? "everyone")")
+            case let .abilityLanded(monsterIndex, abilityWireID, hits):
+                // Each hero the ability reached gets a Hurt with the ability's id (and their guard, as for an attack).
+                let ability = catalog.abilities[abilityWireID]
+                addScene(.ability(monsterIndex: monsterIndex, name: ability?.name ?? "Ability", signature: ability?.signature ?? false))
+                hits.forEach { hurt($0, ability: abilityWireID) }
+                if hits.isEmpty { AppLog.log("\(ability?.name ?? "ability") fizzled") }
+            case let .abilityInterrupted(monsterIndex, abilityWireID, byID):
+                let name = catalog.abilities[abilityWireID]?.name ?? "Ability"
+                addScene(.interrupted(monsterIndex: monsterIndex, slot: slot(of: byID), name: name))
+                AppLog.log("\(slot(of: byID).map { "P\($0 + 1)" } ?? "a hero") interrupted \(name)")
+            case let .enraged(roomIndex):
+                addScene(.enraged)
+                AppLog.log("room \(roomIndex + 1): the clock ran out, the monsters enrage")
+            case let .raidWon(score):
+                addScene(.victory(score: score))
+                // finish(defeat:) on the next State, from the snapshot (as for a loss)
             case let .poisonTick(monsterIndex, damage, _):
                 addScene(.poison(monsterIndex: monsterIndex, damage: damage))
             case let .splash(_, damage, _):
@@ -204,7 +576,7 @@ public final class TableHost {
                 prompt.catchPrompt.kind = .heal
                 prompt.catchPrompt.fromSlot = UInt32(slot(of: fromID) ?? 0)
                 prompt.catchPrompt.windowMs = UInt32(windowMs)
-                hub.send(prompt, to: peer, on: .ctrl)
+                deliver(prompt, to: peer, on: .ctrl)
             case let .healed(fromID, toID, amount, quality):
                 guard let toSlot = slot(of: toID) else { continue }
                 var healed = RREnvelope()
@@ -212,12 +584,20 @@ public final class TableHost {
                 healed.healed.toSlot = UInt32(toSlot)
                 healed.healed.amount = UInt32(amount)
                 healed.healed.quality = quality?.proto ?? .unspecified
-                for id in Set([fromID, toID]) { if let peer = peer(of: id) { hub.send(healed, to: peer, on: .ctrl) } }
+                for id in Set([fromID, toID]) { if let peer = peer(of: id) { deliver(healed, to: peer, on: .ctrl) } }
                 if amount > 0 { addScene(.healed(slot: toSlot, amount: amount, quality: quality)) }
             case let .heroDown(id):
                 if let s = slot(of: id) { AppLog.log("P\(s + 1) knocked down") }
             case let .heroUp(id, _):
                 if let s = slot(of: id) { addScene(.up(slot: s)) }
+            case let .heroDied(id):
+                if let s = slot(of: id) { AppLog.log("P\(s + 1) died") }
+            case let .itemUsed(byID, toID, itemWireID):
+                if let by = slot(of: byID), let to = slot(of: toID) {
+                    AppLog.log("P\(by + 1) used \(catalog.lootNames[itemWireID] ?? "a potion") on P\(to + 1)")
+                }
+            case .raidLost:
+                break // finish(defeat:) on the next State, from the snapshot
             case .lootDropped:
                 break // shown from the snapshot
             case let .lootClaimed(lootID, itemWireID, playerID):
@@ -225,8 +605,12 @@ public final class TableHost {
                 awarded.itemAwarded.itemID = UInt32(lootID)
                 awarded.itemAwarded.playerID = Data(hex: playerID) ?? Data()
                 awarded.itemAwarded.itemType = itemWireID
-                hub.broadcast(awarded, on: .ctrl)
+                broadcast(awarded, on: .ctrl)
                 if let s = slot(of: playerID) { addScene(.loot(slot: s, name: catalog.lootNames[itemWireID] ?? "Loot")) }
+            case .resultsUpdated:
+                // The results opened, or someone continued, went away or came back: every phone and bot gets them.
+                if let r = rules.results(nowMs: nowMs) { broadcast(resultsEnvelope(r), on: .ctrl) }
+                refreshRoomResults(nowMs: nowMs)
             case let .roomCleared(roomIndex, clean, points):
                 addScene(.cleared(clean: clean, points: points))
                 AppLog.log("room \(roomIndex + 1) cleared\(clean ? " with no knockdowns (+\(points))" : "")")
@@ -234,8 +618,43 @@ public final class TableHost {
         }
     }
 
+    /// A monster hit (or tried to hit) a hero: Hurt to the hero and their guard, and the hit on this screen.
+    /// `ability`: the telegraphed ability's wire id (0 = an ordinary attack).
+    private func hurt(_ hit: RaidHit, ability: UInt32) {
+        guard let targetSlot = slot(of: hit.targetID) else { return }
+        var hurt = RREnvelope()
+        hurt.hurt.monsterIndex = UInt32(hit.monsterIndex)
+        hurt.hurt.damage = UInt32(hit.damage)
+        hurt.hurt.blocked = hit.blocked
+        hurt.hurt.dodged = hit.dodged
+        hurt.hurt.guardSlot = slot(of: hit.guardID).map { UInt32($0 + 1) } ?? 0
+        hurt.hurt.knockedDown = hit.knockedDown
+        hurt.hurt.ability = ability
+        if let peer = peer(of: hit.targetID) { deliver(hurt, to: peer, on: .ctrl) }
+        if let guardID = hit.guardID, let peer = peer(of: guardID) { deliver(hurt, to: peer, on: .ctrl) }
+        addScene(.attack(monsterIndex: hit.monsterIndex, slot: targetSlot, damage: hit.damage, blocked: hit.blocked, dodged: hit.dodged,
+                         guardSlot: slot(of: hit.guardID), knockedDown: hit.knockedDown))
+    }
+
+    /// A telegraph: Targeted to the named hero's phone (a slam: every phone), with the hit it would take uncountered.
+    /// A charge goes to the hero it names even under a taunt (the rules decide who it lands on).
+    private func targeted(monsterIndex: Int, _ telegraph: RaidTelegraphSnapshot) {
+        guard let ability = catalog.abilities[telegraph.abilityWireID] else { return }
+        let now = nowMs
+        let seats = rules.snapshot(nowMs: now).players
+        let targets = ability.kind == .slam || telegraph.targetID == nil ? seats : seats.filter { $0.id == telegraph.targetID }
+        for seat in targets {
+            guard let peer = peer(of: seat.id) else { continue }
+            var envelope = RREnvelope()
+            envelope.targeted.monsterIndex = UInt32(monsterIndex)
+            envelope.targeted.msUntilHit = UInt32(telegraph.msLeft(now))
+            envelope.targeted.damage = UInt32(max(0, rules.abilityDamage(abilityWireID: telegraph.abilityWireID, targetMaxHp: seat.maxHp)))
+            deliver(envelope, to: peer, on: .ctrl)
+        }
+    }
+
     /// One State per phone, tailored with its own power and hand (docs/02, "Network ticks").
-    private func sendStates(_ view: RaidSnapshot) {
+    private func sendStates(_ view: RaidSnapshot, nowMs now: Int64) {
         guard let hub else { return }
         tick &+= 1
         let bySlot = players.values.sorted { $0.slot < $1.slot }
@@ -247,6 +666,14 @@ public final class TableHost {
             ms.frozen = m.frozen
             ms.poisoned = m.poisoned
             ms.marked = m.marked
+            ms.boss = m.boss
+            if let t = m.telegraph {
+                // The countdown and sweep come from the rules' telegraph (freeze pauses included), not the event.
+                ms.ability = t.abilityWireID
+                ms.abilityMs = UInt32(t.msLeft(now))
+                ms.abilityWindupMs = UInt32(max(0, t.windupMs))
+                ms.abilityTarget = t.targetID.flatMap { slot(of: $0) }.map { UInt32($0 + 1) } ?? 0
+            }
             return ms
         }
         let heroes: [RRHeroState] = bySlot.compactMap { player in
@@ -258,10 +685,17 @@ public final class TableHost {
             h.hp = UInt32(max(0, seat.hp))
             h.maxHp = UInt32(seat.maxHp)
             h.downMs = UInt32(seat.downMs)
+            h.life = seat.life.proto
+            h.reviveWindowMs = UInt32(seat.reviveWindowMs)
+            h.away = seat.away
+            h.shieldMs = UInt32(seat.shieldMs)
+            h.hitBy = UInt32(seat.lastHitBy + 1)
+            h.vote = seat.vote?.proto ?? .unspecified
             h.shielded = seat.shielded
             h.guarded = seat.guardedBy != nil
             h.taunting = seat.taunting
-            h.name = player.deviceName // the hero name from presence metadata (StreamHub names)
+            h.name = player.deviceName // the hero name from presence metadata (StreamHub names), or the bot's
+            h.bot = player.isBot
             return h
         }
         let loot: [RRLootDrop] = view.loot.map { l in
@@ -283,7 +717,11 @@ public final class TableHost {
             envelope.state.heroes = heroes
             envelope.state.loot = loot
             envelope.state.score = UInt32(view.score)
-            hub.send(envelope, to: player.peerKey, on: .live)
+            envelope.state.belt = seat.belt
+            envelope.state.roomMsLeft = UInt32(max(0, view.roomMsLeft))
+            envelope.state.enraged = view.enraged
+            envelope.state.interruptReady = seat.interruptReady
+            deliver(envelope, to: player.peerKey, on: .live)
         }
     }
 
@@ -291,6 +729,8 @@ public final class TableHost {
 
     private func handle(_ message: HubMessage) {
         guard let hub else { return }
+        // A Hello can't claim a bot's seat.
+        if case .hello = message.envelope.body, Self.isBotPeer(message.peerKey) { return }
         switch message.envelope.body {
         case .hello(let hello):
             guard hello.protocolVersion == StreamHub.protocolVersion else {
@@ -298,14 +738,32 @@ public final class TableHost {
                 return
             }
             let playerID = hello.playerID.map { String(format: "%02x", $0) }.joined()
-            guard let classID = RaidClass.id(for: hello.heroClass), let slot = slotFor(player: playerID) else { return }
+            // Once the raid has started the table is locked: seated players (alive, unconscious or
+            // dead) get their seat back; anyone new is told to wait for the next raid.
+            if rules.started && slotsByPlayer[playerID] == nil {
+                if message.topic == .ctrl { refuse(message.peerKey, .raidInProgress) }
+                return
+            }
+            guard let classID = RaidClass.id(for: hello.heroClass) else { return }
+            guard let slot = slotFor(player: playerID) else {
+                if message.topic == .ctrl { refuse(message.peerKey, .tableFull) }
+                return
+            }
             var player = players[slot] ?? TablePlayer(slot: slot, peerKey: message.peerKey, playerID: playerID,
                                                        deviceName: hub.shortName(message.peerKey),
                                                        classID: classID, portraitID: Int(hello.portraitID))
             player.peerKey = message.peerKey
             player.deviceName = hub.shortName(message.peerKey)
-            player.classID = classID
-            player.portraitID = Int(hello.portraitID)
+            // Event stats: the hero, the claim-code hash (the code stays on the phone) and bot mode. A phone without a
+            // hero id (an older build) is keyed by its player id.
+            player.seat.hello(heroID: hello.heroID, codeHash: hello.botMode ? "" : hello.codeHash, botMode: hello.botMode,
+                              fallbackID: playerID, runStarted: rules.started)
+            if let code = hub.deviceCode(message.peerKey) { player.deviceCode = code }
+            // A seated player who comes back after the start keeps their original hero.
+            if !rules.started {
+                player.classID = classID
+                player.portraitID = Int(hello.portraitID)
+            }
             players[slot] = player
             rules.addPlayer(id: playerID, classID: classID, nowMs: nowMs)
             if message.topic == .ctrl {
@@ -319,8 +777,10 @@ public final class TableHost {
                 hub.send(welcome, to: message.peerKey, on: .ctrl)
                 // A phone joining (or rejoining) a switched table follows the table's transports.
                 if let mode = tableTransports { hub.send(Self.setTransports(mode), to: message.peerKey, on: .ctrl) }
-                if rules.started { send(phaseTo: message.peerKey) }
-                if autoStart && !rules.started { startRoom() }
+                send(phaseTo: message.peerKey)
+                // A phone (re)joining while the results are up gets them, with whether we already have its CONTINUE.
+                if let r = rules.results(nowMs: nowMs) { hub.send(resultsEnvelope(r), to: message.peerKey, on: .ctrl) }
+                if autoStart && !rules.started && players.count >= autoStartSeats { startRoom() }
             }
         case .cast(let cast):
             guard let player = players.values.first(where: { $0.peerKey == message.peerKey }) else { return }
@@ -356,8 +816,8 @@ public final class TableHost {
             reply.castResult.combos = outcome.combos.map(\.proto)
             reply.castResult.kills = UInt32(outcome.kills)
             reply.castResult.catchID = UInt32(outcome.catchID)
-            hub.send(reply, to: message.peerKey, on: .ctrl)
-            if outcome.status == .ok {
+            deliver(reply, to: message.peerKey, on: .ctrl)
+            if outcome.status == .ok, catalog.card(cast.cardID) != nil {
                 let name = catalog.card(cast.cardID)?.name ?? "?"
                 addScene(.cast(slot: player.slot, cardName: name, outcome: outcome, targetSlot: slot(of: outcome.targetPlayerID)))
                 let combos = outcome.combos.map(\.title).joined(separator: " ")
@@ -374,6 +834,16 @@ public final class TableHost {
             // Raid loot: the host judges by arrival order (docs/01, "Treasure loot").
             _ = rules.claimLoot(playerID: player.playerID, lootID: Int(claim.itemID), nowMs: nowMs)
             handleRuleEvents()
+        case .difficultyVote(let vote):
+            guard let player = players.values.first(where: { $0.peerKey == message.peerKey }), !player.isBot,
+                  let pick = RaidDifficulty(proto: vote.difficulty), !rules.started else { return }
+            rules.vote(id: player.playerID, difficulty: pick)
+            broadcastPhase() // every lobby shows the new majority
+        case .continueRoom(let tap):
+            // Room results: the rules ignore a late or repeated CONTINUE; an accepted one updates every screen.
+            guard let player = players.values.first(where: { $0.peerKey == message.peerKey }) else { return }
+            rules.continueRoom(id: player.playerID, roomIndex: Int(tap.roomIndex), nowMs: nowMs)
+            handleRuleEvents()
         case .aim(let aim):
             guard let slot = players.values.first(where: { $0.peerKey == message.peerKey })?.slot else { return }
             players[slot]?.aiming = aim.cardID != 0
@@ -388,12 +858,14 @@ public final class TableHost {
     }
 
     private func send(phaseTo peer: String) {
+        deliver(phaseEnvelope(), to: peer, on: .ctrl)
+    }
+
+    private func refuse(_ peer: String, _ reason: RRJoinRefusal) {
         var envelope = RREnvelope()
-        envelope.phase.phase = .room
-        envelope.phase.roomIndex = UInt32(rules.snapshot(nowMs: nowMs).roomIndex)
-        envelope.phase.wing = .fungalCavern
-        envelope.phase.roomKind = rules.snapshot(nowMs: nowMs).kind.proto
+        envelope.joinRefused.reason = reason
         hub?.send(envelope, to: peer, on: .ctrl)
+        AppLog.log("turned a player away: \(reason == .raidInProgress ? "raid in progress" : "table full")")
     }
 
     /// Same player id keeps its slot across reconnects; otherwise the lowest free slot 0–3.
@@ -408,8 +880,8 @@ public final class TableHost {
         guard let hub else { return }
         let open = Set(hub.state.peers.filter { $0.openTopics.contains(.ctrl) }.map(\.peerKey))
         let now = Date()
-        for (slot, player) in players {
-            // Before the room starts, a player gone for 5 s gave up their seat (left the lobby). The
+        for (slot, player) in players where !player.isBot {
+            // Bots never disconnect. Before the room starts, a player gone for 5 s gave up their seat (left the lobby). The
             // grace period matters: the hub's stream list only refreshes about once a second, so a
             // player who just said Hello can look disconnected for a moment.
             if open.contains(player.peerKey) {
@@ -422,14 +894,20 @@ public final class TableHost {
                     slotsByPlayer[player.playerID] = nil
                     lostSince[player.playerID] = nil
                     rules.removePlayer(id: player.playerID)
+                    broadcastPhase() // the majority may have changed
                     AppLog.log("\(player.deviceName) left the lobby")
                     continue
                 }
             }
-            if player.connected != open.contains(player.peerKey) { players[slot]?.connected = open.contains(player.peerKey) }
+            if player.connected != open.contains(player.peerKey) {
+                players[slot]?.connected = open.contains(player.peerKey)
+                // During the raid: a dropped phone puts the hero in the protection bubble.
+                rules.setAway(id: player.playerID, away: !open.contains(player.peerKey), nowMs: nowMs)
+            }
             // Presence may learn the device name after the Hello arrived.
             let name = hub.shortName(player.peerKey)
             if name != player.deviceName { players[slot]?.deviceName = name }
+            if let code = hub.deviceCode(player.peerKey), code != player.deviceCode { players[slot]?.deviceCode = code }
         }
     }
 
@@ -498,6 +976,9 @@ public final class TableHost {
             "hostPeerKey": peerKey,
             "joinCode": joinCode,
             "status": "open",
+            // Event mode (System Configuration): labels only; "" = off. Plain registers, one writer (this host).
+            "eventName": sharedEvent.eventName ?? "",
+            "tableLabel": sharedEvent.tableLabel ?? "",
             "updatedAt": ISO8601DateFormatter().string(from: Date()),
         ]
         do {

@@ -2,7 +2,7 @@ import SpriteKit
 import SwiftUI
 
 /// The host screen, a NavigationSplitView (docs/guide/06-game-flow-and-screens.md, "Host"):
-/// - **main view** (left column): join code, Start room, network summary + NETWORK sheet,
+/// - **main view** (left column): join code, Start room, network summary + the cog (System Configuration),
 ///   players, and the mesh graph icon (top right of the main view). It can be hidden and
 ///   shown with the sidebar button; it starts open.
 /// - **detail view** (right): the raid scene, filling 98% of the space it has.
@@ -14,8 +14,12 @@ public struct HostLobbyView: View {
     @State private var columns: NavigationSplitViewVisibility = .all
     @State private var showInspector = false
     @State private var showMesh = ProcessInfo.processInfo.environment["RR_MESH"] == "1" // test runs: open the mesh graph at launch
-    @State private var showNetwork = false
+    /// System Configuration (the cog). `RR_CONFIG=1` (test runs) opens it at launch.
+    @State private var showNetwork = ProcessInfo.processInfo.environment["RR_CONFIG"] == "1"
     @State private var scene = RaidScene()
+    /// Event stats: the LEADERBOARD and CLAIM screens. `RR_STATS=leaderboard|claim` opens one at launch (test runs).
+    @State private var showBoard = ProcessInfo.processInfo.environment["RR_STATS"] == "leaderboard"
+    @State private var showClaim = ProcessInfo.processInfo.environment["RR_STATS"] == "claim"
 
     public init(table: TableHost, bootstrap: DittoBootstrap) {
         self.table = table
@@ -24,7 +28,7 @@ public struct HostLobbyView: View {
 
     public var body: some View {
         NavigationSplitView(columnVisibility: $columns) {
-            HostMainView(table: table, bootstrap: bootstrap, showMesh: $showMesh, showNetwork: $showNetwork)
+            HostMainView(table: table, bootstrap: bootstrap, showMesh: $showMesh, showNetwork: $showNetwork, showBoard: $showBoard, showClaim: $showClaim)
                 .navigationSplitViewColumnWidth(min: 300, ideal: 360, max: 480)
         } detail: {
             HostDetailView(scene: scene, table: table)
@@ -50,12 +54,30 @@ public struct HostLobbyView: View {
         .preferredColorScheme(.dark)
         .font(.px(.body)) // default for text without its own font
         .sheet(isPresented: $showNetwork) {
-            HostNetworkSheet(table: table, bootstrap: bootstrap) { showNetwork = false }
+            HostConfigSheet(table: table, bootstrap: bootstrap,
+                            onOpenMesh: { showNetwork = false; later { showMesh = true } },
+                            onOpenInspector: { showNetwork = false; later { showInspector = true } },
+                            onOpenLeaderboard: { showNetwork = false; later { showBoard = true } },
+                            onOpenClaim: { showNetwork = false; later { showClaim = true } },
+                            onClose: { showNetwork = false })
                 #if os(macOS)
-                .frame(minWidth: 460, idealWidth: 520, minHeight: 560, idealHeight: 720)
+                .frame(minWidth: 520, idealWidth: 640, minHeight: 600, idealHeight: 820)
                 #endif
         }
         .meshGraphCover(isPresented: $showMesh, ditto: bootstrap.ditto)
+        .statsCover(isPresented: $showBoard) {
+            LeaderboardView(status: bootstrap.status, event: TableEvent(table.settings.effective.event).eventName, host: true) { showBoard = false }
+        }
+        .statsCover(isPresented: $showClaim) { ClaimView(status: bootstrap.status, ditto: { [bootstrap] in bootstrap.ditto }) { showClaim = false } }
+    }
+}
+
+/// After a sheet has gone (one presentation at a time).
+@MainActor
+private func later(_ action: @escaping @MainActor () -> Void) {
+    Task { @MainActor in
+        try? await Task.sleep(nanoseconds: 400_000_000)
+        action()
     }
 }
 
@@ -69,11 +91,42 @@ struct HostDetailView: View {
         GeometryReader { geo in
             SpriteView(scene: scene, preferredFramesPerSecond: 60)
                 .aspectRatio(4 / 3, contentMode: .fit)
+                // The room results over the room (after every clear; after the boss, the run's totals into VICTORY).
+                .overlay { HostResultsOverlay(table: table) }
                 .frame(width: geo.size.width * 0.98, height: geo.size.height * 0.98)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .onAppear { scene.table = table }
         }
         .background(Palette.scene.ignoresSafeArea())
+    }
+}
+
+/// The room results on the host, over the room: the table, "n/4 ready", the seconds left and the big CONTINUE
+/// that moves everyone on. After the boss: the whole run's totals, VICTORY, and BACK TO LOBBY.
+struct HostResultsOverlay: View {
+    let table: TableHost
+
+    var body: some View {
+        if let board = table.roomResults {
+            GeometryReader { geo in
+                // Designed for a 640-point-wide room; bigger on a big iPad, never smaller than a phone's.
+                let scale = min(1.8, max(1, geo.size.width / 640))
+                ScrollView {
+                    RoomResultsPanel(board: board, scale: scale, host: true, offer: board.lastRoom ? .none : .host,
+                                     onContinue: { table.hostContinue() }) {
+                        if board.lastRoom, table.results != nil {
+                            PixelButton("BACK TO LOBBY", icon: "arrow.uturn.backward", compact: true) { table.backToLobby() }
+                        }
+                    }
+                    .frame(maxWidth: min(geo.size.width * 0.92, 980 * scale / 1.8))
+                    .padding(.vertical, 12)
+                    .frame(maxWidth: .infinity, minHeight: geo.size.height)
+                }
+                .scrollBounceBehavior(.basedOnSize)
+            }
+            .background(Color.black.opacity(0.35))
+            .transition(.opacity)
+        }
     }
 }
 
@@ -83,7 +136,10 @@ struct HostMainView: View {
     let bootstrap: DittoBootstrap
     @Binding var showMesh: Bool
     @Binding var showNetwork: Bool
+    @Binding var showBoard: Bool
+    @Binding var showClaim: Bool
     @State private var confirmNewCode = false
+    @State var confirmEnd = false
     private var status: DittoStatus { bootstrap.status }
 
     var body: some View {
@@ -93,6 +149,7 @@ struct HostMainView: View {
                     Text("RUNE RAID HOST").font(.px(.headline)).foregroundStyle(Palette.gold)
                     Spacer()
                     MeshGraphButton { showMesh = true }
+                    CogButton { showNetwork = true }
                 }
                 VStack(alignment: .leading, spacing: 2) {
                     Text("JOIN CODE").font(.px(.caption)).foregroundStyle(Palette.muted)
@@ -103,12 +160,17 @@ struct HostMainView: View {
                         .textSelection(.enabled)
                     Text("table \(TableHost.eventID):\(table.tableNo) · \(table.tablePublished ? "published" : "not published yet")")
                         .font(.px(.caption)).foregroundStyle(Palette.muted)
+                    if let label = TableEventLabel.text(table: table.sharedEvent.tableLabel, event: table.sharedEvent.eventName) {
+                        Text(label).font(.px(.callout, .bold)).foregroundStyle(Palette.text)
+                            .accessibilityLabel("Event: \(label)")
+                    }
                 }
                 // Start room and New code: pixel-art buttons on one row.
                 HStack(spacing: 12) {
                     if table.hub != nil {
-                        PixelButton(table.rules.started ? "ROOM \((table.snapshot?.roomIndex ?? 0) + 1) IN PROGRESS" : "START ROOM",
-                                    icon: table.rules.started ? "hourglass" : "play.fill", compact: true) { table.startRoom() }
+                        // On the results screen (VICTORY, DEFEAT, RAID OVER) the button names the result until Back to lobby.
+                        PixelButton(table.results.map { $0.title } ?? (table.rules.started ? "\(table.snapshot?.kind == .boss ? "BOSS" : "ROOM \((table.snapshot?.roomIndex ?? 0) + 1)") IN PROGRESS" : "START ROOM"),
+                                    icon: table.results != nil ? "flag.checkered" : (table.rules.started ? "hourglass" : "play.fill"), compact: true) { table.startRoom() }
                             .disabled(!table.canStart)
                     }
                     PixelButton("NEW CODE", icon: "arrow.triangle.2.circlepath", compact: true) { confirmNewCode = true }
@@ -121,11 +183,18 @@ struct HostMainView: View {
                             Text("Players already at the table stay connected. Anyone joining from now on needs the new code; the old one stops working.")
                         }
                 }
+                raidControls
+                HStack(spacing: 12) {
+                    PixelButton("LEADERBOARD", icon: "trophy", compact: true) { showBoard = true }
+                    PixelButton("CLAIM", icon: "qrcode.viewfinder", compact: true) { showClaim = true }
+                        .accessibilityLabel("Claim a prize: scan or type a player's code")
+                }
                 if let error = table.error ?? status.error {
                     Text(error).foregroundStyle(Palette.warn).font(.px(.callout))
                 }
                 NetworkSummary(table: table, status: status) { showNetwork = true }
                 Text("PLAYERS").font(.px(.caption)).foregroundStyle(Palette.muted)
+                if table.hub != nil, table.botFactory != nil { HostBotsSection(table: table) }
                 if let hub = table.hub {
                     if hub.state.peers.isEmpty {
                         Text("no streams yet").foregroundStyle(Palette.muted).font(.px(.caption))
@@ -144,6 +213,45 @@ struct HostMainView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .background(Palette.background.ignoresSafeArea())
+    }
+}
+
+extension HostMainView {
+    /// Difficulty before the start; End raid during it; the results and Back to lobby after it.
+    @ViewBuilder
+    var raidControls: some View {
+        if let results = table.results {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(results.title).font(.px(size: 28, .heavy))
+                    .foregroundStyle(results.defeat ? Palette.warn : Palette.gold)
+                if results.victory { Text("The boss is defeated!").font(.px(.callout, .bold)).foregroundStyle(Palette.gold) }
+                Text("Rooms cleared: \(results.roomsCleared)\(results.roomCount > 0 ? "/\(results.roomCount)" : "") · Score: \(NumberText.grouped(results.score))")
+                    .font(.px(.callout)).foregroundStyle(Palette.text)
+                PixelButton("BACK TO LOBBY", icon: "arrow.uturn.backward", compact: true) { table.backToLobby() }
+            }
+            .padding(12)
+            .background(Palette.panel, in: RoundedRectangle(cornerRadius: 10))
+        } else if table.rules.started {
+            PixelButton("END RAID", icon: "flag.checkered", compact: true) { confirmEnd = true }
+                .confirmationDialog("End this raid?", isPresented: $confirmEnd, titleVisibility: .visible) {
+                    Button("End raid", role: .destructive) { table.endRaid() }
+                    Button("Cancel", role: .cancel) {}
+                } message: {
+                    Text("Everyone sees the results, then you can take the table back to the lobby.")
+                }
+        } else {
+            // The players vote on their phones; the majority wins (a tie goes to the easier).
+            let votes = table.snapshot?.players.compactMap(\.vote) ?? []
+            let fixed = table.lockedDifficulty != nil
+            VStack(alignment: .leading, spacing: 4) {
+                Text(fixed ? "DIFFICULTY · SET BY HOST" : "DIFFICULTY · PLAYERS' VOTE").font(.px(.caption)).foregroundStyle(Palette.muted)
+                Text(table.difficulty.title).font(.px(size: 24, .heavy)).foregroundStyle(Palette.gold)
+                Text(RaidDifficulty.allCases.map { d in "\(d.title.capitalized) \(votes.filter { $0 == d }.count)" }.joined(separator: " · "))
+                    .font(.px(.caption)).foregroundStyle(Palette.text)
+                Text((fixed ? "Fixed in System Configuration (the cog); the phones' votes don't count. " : "Players pick on their phones; the majority wins, a tie goes to the easier. ") + "It sets how long the party has to revive a fallen hero: " + RaidDifficulty.allCases.map { "\($0.title.capitalized) \(table.catalog.reviveText($0).replacingOccurrences(of: " to revive", with: ""))" }.joined(separator: ", ") + ".")
+                    .font(.px(.caption2)).foregroundStyle(Palette.muted)
+            }
+        }
     }
 }
 
@@ -179,7 +287,7 @@ struct NetworkSummary: View {
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Network: \(status.transportSet.label)")
         .accessibilityAddTraits(.isButton)
-        .accessibilityAction(named: "Change network", open)
+        .accessibilityAction(named: "Open System Configuration", open)
     }
 
     private func chip(_ name: String, icon: String, on: Bool) -> some View {
@@ -204,31 +312,56 @@ struct NetworkSummary: View {
     }
 }
 
-/// The host's network sheet: the same radio toggles as the players' sheet, for this host.
-struct HostNetworkSheet: View {
+/// Host bots: "+ ADD BOT" (class and skill) before the start, up to the 4 seats; × removes one. Bots
+/// play their seat in memory with the shared bot, so a call with one phone still has a party.
+struct HostBotsSection: View {
     let table: TableHost
-    let bootstrap: DittoBootstrap
-    let onClose: () -> Void
-    /// The radios when the sheet opened: only a change made with the toggles is applied on CLOSE.
-    @State private var opened: TransportSet
+    @State private var classID = "warrior"
+    @State private var level: BotLevel = .good
 
-    init(table: TableHost, bootstrap: DittoBootstrap, onClose: @escaping () -> Void) {
-        self.table = table; self.bootstrap = bootstrap; self.onClose = onClose
-        _opened = State(initialValue: bootstrap.status.transportSet)
-    }
+    private var bots: [TablePlayer] { table.players.values.filter(\.isBot).sorted { $0.slot < $1.slot } }
 
     var body: some View {
-        TransportSheet(status: bootstrap.status,
-                       intro: "Choose which radios this host uses to find players. Turn some off to see how each one performs.",
-                       notice: table.touring ? "The transport tour is running; closing with a change stops it." : nil) { choice in
-            if choice != opened {
-                table.setTour(false, bootstrap: bootstrap)
-                choice.save()
-                Task { await bootstrap.setTransports(choice) }
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(bots) { bot in
+                HStack(spacing: 8) {
+                    PortraitBadge(id: bot.portraitID, size: 30)
+                    VStack(alignment: .leading, spacing: 1) {
+                        HStack(spacing: 4) {
+                            Text(bot.deviceName).font(.px(.callout, .bold)).foregroundStyle(Palette.slots[bot.slot % Palette.slots.count])
+                            BotTag()
+                        }
+                        Text("\(table.catalog.heroClass(bot.classID)?.name ?? bot.classID) · \(bot.bot?.rawValue ?? "")")
+                            .font(.px(.caption2)).foregroundStyle(Palette.muted)
+                    }
+                    Spacer()
+                    if !table.rules.started {
+                        Button { table.removeBot(slot: bot.slot) } label: {
+                            Image(systemName: "xmark").font(.px(.callout, .bold)).foregroundStyle(Palette.warn)
+                                .frame(width: 32, height: 32)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Remove \(bot.deviceName)")
+                    }
+                }
+                .padding(8)
+                .background(Palette.panel, in: RoundedRectangle(cornerRadius: 10))
             }
-            onClose()
-        } extra: {
-            EmptyView()
+            if table.canAddBot {
+                HStack(spacing: 8) {
+                    Picker("Class", selection: $classID) {
+                        ForEach(table.catalog.classes, id: \.id) { Text($0.name).tag($0.id) }
+                    }
+                    .pickerStyle(.menu).tint(Palette.gold)
+                    Picker("Skill", selection: $level) {
+                        ForEach(BotLevel.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
+                    }
+                    .pickerStyle(.menu).tint(Palette.gold)
+                    PixelButton("+ ADD BOT", compact: true) { table.addBot(classID: classID, level: level) }
+                        .accessibilityLabel("Add a bot to the table")
+                }
+                .font(.px(.caption))
+            }
         }
     }
 }

@@ -29,11 +29,13 @@ Android splits into `android/net` (Ditto, streams) and `android/app` (Compose sc
 
 | You want to change… | Edit | Then |
 | --- | --- | --- |
-| A stream message | `proto/runeraid/v1/messages.proto` only | Regenerate fixtures; rebuild both platforms → `rune-raid-networking` |
-| A game number | `balance/balance.json` only | Rebuild `:shared` → `rune-raid-game-rules` |
+| A stream message | `proto/runeraid/v1/messages.proto` only | Regenerate fixtures; bump the protocol version (6 today) if old builds would misread it; rebuild both platforms → `rune-raid-networking` |
+| A game number (incl. a difficulty's run, abilities, bosses) | `balance/balance.json` only | Rebuild `:shared`; `./gradlew :shared:simulate` and the gates → `rune-raid-game-rules` |
 | A game rule | `shared/src/commonMain/.../rules/` only | `./gradlew :shared:jvmTest` → `rune-raid-game-rules` |
 | Ditto setup, streams, tables, presence metadata, transports | RRNet + `android/net`, both | → `rune-raid-networking` |
-| A screen | RRNet view + Android composable, both | → [docs/guide/07-platform-map.md](../../../docs/guide/07-platform-map.md) |
+| A screen (keep it working wide, tight and in one column: `PlayerLayout`) | RRNet view + Android composable, both | → [docs/guide/07-platform-map.md](../../../docs/guide/07-platform-map.md) |
+| A device setting (System Configuration: the cog) | `RRFormat/DeviceSettings.swift` + `android/net/.../DeviceSettings.kt` (model, saved, `RR_*` switches win for one launch), `SystemConfigView.swift` + `SystemConfig.kt` (screen) | Tests: `DeviceSettingsTests` (`swift test --package-path apple/Packages/RRNet --filter RRFormatTests`), `DeviceSettingsTest` (`:android:net:testDebugUnitTest`) |
+| Run/Arena records, prize codes, rankings, claims | Rules (code format and hash, document shapes, `Leaderboard`, `Claims`, `PhoneCodes`): `shared/.../stats/` only, with Swift twins in `RRFormat` (`Stats.*`). Sync: `StatsSync` in RRNet + `android/net`. Screens: `StatsViews.swift` / `ClaimViews.swift` + `StatsScreens.kt` | `./gradlew :shared:jvmTest`, `swift test --package-path apple/Packages/RRNet --filter RRFormatTests`; [docs/guide/10-records-leaderboard-claims.md](../../../docs/guide/10-records-leaderboard-claims.md) |
 | The mesh graph | `RRNet/MeshGraph/` + `android/app/.../presence/` | → `rune-raid-mesh-graph` |
 | Art | `art/<set>/<set>.json` + `tools/art/*.py`, never hand-copied | → `rune-raid-build-and-test` |
 | Versions | `gradle/libs.versions.toml` and `apple/project.yml`/xcodeproj (same Ditto version) | |
@@ -69,4 +71,5 @@ recipes). Update `docs/STATUS.md` and the guide when behaviour changes.
 | [06-game-flow-and-screens](../../../docs/guide/06-game-flow-and-screens.md) | Every screen and phase |
 | [07-platform-map](../../../docs/guide/07-platform-map.md) | Swift ↔ Kotlin file pairs |
 | [08-mesh-graph](../../../docs/guide/08-mesh-graph.md) | Presence/mesh graph |
+| [10-records-leaderboard-claims](../../../docs/guide/10-records-leaderboard-claims.md) | `runs` / `arenaResults` / `claims`, prize codes, leaderboard, CLAIM |
 | [09-known-gaps](../../../docs/guide/09-known-gaps.md) | Known differences from the design, bugs, leftovers — check before "fixing" something that looks wrong |

@@ -1,0 +1,443 @@
+import SwiftUI
+
+// System Configuration (docs/superpowers/specs/2026-11-20-settings-events-stats-design.md, project 1): what
+// the cog opens on the host and the phones. Twin of Android's SystemConfig.kt.
+
+/// The event name and table label a host shares with phones (the `tables` document's `eventName` and
+/// `tableLabel`; "" there = none).
+public struct TableEvent: Equatable, Sendable {
+    public var eventName: String?
+    public var tableLabel: String?
+
+    public init(eventName: String? = nil, tableLabel: String? = nil) {
+        self.eventName = eventName.flatMap(EventSettings.clean)
+        self.tableLabel = tableLabel.flatMap(EventSettings.clean)
+    }
+
+    /// What a host with these settings shares (nothing while event mode is off).
+    public init(_ settings: EventSettings) { self.init(eventName: settings.eventName, tableLabel: settings.table) }
+
+    public var isEmpty: Bool { eventName == nil && tableLabel == nil }
+}
+
+extension DifficultyChoice {
+    /// The fixed pick, nil for the players' vote.
+    var raid: RaidDifficulty? {
+        switch self {
+        case .vote: nil
+        case .easy: .easy
+        case .normal: .normal
+        case .hard: .hard
+        }
+    }
+
+    init(_ d: RaidDifficulty?) {
+        switch d {
+        case nil: self = .vote
+        case .easy: self = .easy
+        case .normal: self = .normal
+        case .hard: self = .hard
+        }
+    }
+}
+
+// MARK: Pieces
+
+/// A section heading ("NETWORK", "GAME", …) over its content.
+struct ConfigSection<Content: View>: View {
+    let title: String
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(title).font(.px(size: 20, .heavy)).foregroundStyle(Palette.gold)
+                .accessibilityAddTraits(.isHeader)
+            content()
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Palette.panel.opacity(0.55), in: RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Palette.gold.opacity(0.25), lineWidth: 1.5))
+    }
+}
+
+/// A small label over a row of picks.
+struct ConfigLabel: View {
+    let text: String
+    init(_ text: String) { self.text = text }
+    var body: some View { Text(text).font(.px(.caption, .bold)).foregroundStyle(Palette.muted) }
+}
+
+/// One choice in a row of picks: gold when selected.
+struct ConfigPick: View {
+    let selected: Bool
+    let title: String
+    var hint: String = ""
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            VStack(spacing: 2) {
+                Text(title).font(.px(size: 13, .heavy)).lineLimit(1).minimumScaleFactor(0.6)
+                if !hint.isEmpty { Text(hint).font(.px(size: 9)).lineLimit(1).minimumScaleFactor(0.6) }
+            }
+            .foregroundStyle(selected ? Palette.background : Palette.text)
+            .frame(maxWidth: .infinity, minHeight: 52)
+            .padding(.horizontal, 4)
+            .background(selected ? Palette.gold : Palette.panel, in: RoundedRectangle(cornerRadius: 10))
+            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Palette.gold.opacity(selected ? 1 : 0.4), lineWidth: 2))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(hint.isEmpty ? title : "\(title), \(hint)")
+        .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
+    }
+}
+
+/// A pixel text field with a caption.
+struct ConfigTextField: View {
+    let label: String
+    let prompt: String
+    @Binding var text: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            ConfigLabel(label)
+            TextField(prompt, text: $text)
+                .font(.px(size: 18, .bold)).foregroundStyle(Palette.gold)
+                .autocorrectionDisabled()
+                .padding(.horizontal, 12).padding(.vertical, 10)
+                .background(Color.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 8))
+                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Palette.gold.opacity(0.4), lineWidth: 1.5))
+                .onChange(of: text) { _, v in if v.count > EventSettings.maxLength { text = String(v.prefix(EventSettings.maxLength)) } }
+                .accessibilityLabel(label)
+        }
+    }
+}
+
+/// The screen's frame: title, the sections, CLOSE.
+struct ConfigScreen<Content: View>: View {
+    let status: DittoStatus
+    let onClose: () -> Void
+    /// Runs when the screen goes away however it was dismissed (CLOSE, a drag, a tap outside).
+    let onDismiss: () -> Void
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text("SYSTEM CONFIGURATION").font(.px(size: 22, .heavy)).foregroundStyle(Palette.gold)
+                        .lineLimit(1).minimumScaleFactor(0.6)
+                    Spacer()
+                    Text("Ditto \(status.sdkVersion)").font(.px(.caption2)).foregroundStyle(Palette.muted)
+                }
+                content()
+                PixelButton("CLOSE", icon: "checkmark", action: onClose)
+                    .padding(.top, 4)
+            }
+            .padding(20)
+            .frame(maxWidth: 720)
+            .frame(maxWidth: .infinity)
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .onDisappear(perform: onDismiss)
+        .background(Palette.background)
+        .font(.px(.body))
+    }
+}
+
+/// Event mode on/off and the event name (and, on the host, the table label).
+struct EventFields: View {
+    @Binding var event: EventSettings
+    var host = false
+
+    var body: some View {
+        HStack(spacing: 8) {
+            ConfigPick(selected: !event.enabled, title: "OFF", hint: "no event") { event.enabled = false }
+            ConfigPick(selected: event.enabled, title: "ON", hint: host ? "name this table" : "name the event") { event.enabled = true }
+        }
+        if event.enabled {
+            ConfigTextField(label: "EVENT NAME", prompt: "DevCon 2026", text: $event.name)
+            if host { ConfigTextField(label: "TABLE LABEL", prompt: "Table 4", text: $event.tableLabel) }
+        }
+    }
+}
+
+// MARK: Phones
+
+/// The phone's System Configuration: Network, Player (human or bot), Event, CLEAR PLAYERS FROM DEVICE,
+/// and the extras. It replaces the old network sheet and the hidden BOT MODE sheet (5 taps on the title
+/// still open it). Radios and the event name apply on CLOSE; bot mode and clearing apply at once.
+struct PlayerConfigSheet: View {
+    let client: TableClient
+    let status: DittoStatus
+    /// The connection to show (host, or Arena opponent), if any.
+    let peer: HubPeer?
+    let peerRole: String
+    let onStartBot: (BotSettings) -> Void
+    let onClearPlayers: () -> Void
+    let onOpenMesh: () -> Void
+    let onOpenCodes: () -> Void
+    let onOpenLeaderboard: () -> Void
+    let onClose: () -> Void
+
+    @State private var choice: TransportSet
+    private let opened: TransportSet
+    @State private var event: EventSettings
+    @State private var botOn: Bool
+    @State private var level: BotLevel
+    @State private var classID: String
+    @State private var nearest: Bool
+    @State private var code: String
+    @State private var confirmClear = false
+    @State private var applied = false
+
+    init(client: TableClient, status: DittoStatus, peer: HubPeer?, peerRole: String, onStartBot: @escaping (BotSettings) -> Void,
+         onClearPlayers: @escaping () -> Void, onOpenMesh: @escaping () -> Void, onOpenCodes: @escaping () -> Void,
+         onOpenLeaderboard: @escaping () -> Void, onClose: @escaping () -> Void) {
+        self.client = client; self.status = status; self.peer = peer; self.peerRole = peerRole
+        self.onStartBot = onStartBot; self.onClearPlayers = onClearPlayers; self.onOpenMesh = onOpenMesh
+        self.onOpenCodes = onOpenCodes; self.onOpenLeaderboard = onOpenLeaderboard; self.onClose = onClose
+        opened = status.transportSet
+        _choice = State(initialValue: status.transportSet)
+        _event = State(initialValue: client.settings.effective.event)
+        let bot = client.bot
+        _botOn = State(initialValue: bot != nil)
+        _level = State(initialValue: bot?.level ?? .good)
+        _classID = State(initialValue: bot?.classID ?? "mage")
+        _nearest = State(initialValue: bot.map { $0.joinCode == nil } ?? true)
+        _code = State(initialValue: bot?.joinCode ?? client.code)
+    }
+
+    var body: some View {
+        ConfigScreen(status: status, onClose: close, onDismiss: apply) {
+            ConfigSection(title: "NETWORK") {
+                Text("Choose which radios this device uses to find other players. Turn some off to see how each one performs.")
+                    .font(.px(.footnote)).foregroundStyle(Palette.muted)
+                if client.transportsSetByHost {
+                    Text("The host switched the whole table to \(status.transportSet.label). Your choice applies when you close this.")
+                        .font(.px(.caption, .bold)).foregroundStyle(Palette.warn)
+                }
+                TransportToggles(status: status, choice: $choice)
+                if let peer { PeerCard(peer: peer, title: "\(peerRole) · \(peer.deviceName)") }
+            }
+            ConfigSection(title: "PLAYER") { player }
+            ConfigSection(title: "EVENT") {
+                Text("Optional. The event name goes on your Arena matches. At a table, the host's event is used.")
+                    .font(.px(.caption2)).foregroundStyle(Palette.muted)
+                EventFields(event: $event)
+                if let at = client.tableEventText {
+                    Text("At this table: \(at)").font(.px(.caption, .bold)).foregroundStyle(Palette.ok)
+                }
+            }
+            ConfigSection(title: "PRIZES") {
+                Text("Your prize codes from past runs and Arena matches, and the event leaderboard.")
+                    .font(.px(.caption2)).foregroundStyle(Palette.muted)
+                HStack(spacing: 10) {
+                    PixelButton("MY CODES", icon: "qrcode", compact: true, action: onOpenCodes)
+                    PixelButton("LEADERBOARD", icon: "trophy", compact: true, action: onOpenLeaderboard)
+                }
+            }
+            ConfigSection(title: "CLEAR PLAYERS") {
+                Text("For shared booth devices: removes every hero on this phone, the selected hero and its saved prize codes, leaves the table or Arena match and turns bot mode off. Network and event settings stay.")
+                    .font(.px(.caption2)).foregroundStyle(Palette.muted)
+                PixelButton("CLEAR PLAYERS FROM DEVICE", icon: "trash", compact: true, tint: Palette.warn) { confirmClear = true }
+                    .confirmationDialog("Clear every player from this device?", isPresented: $confirmClear, titleVisibility: .visible) {
+                        Button("Clear players", role: .destructive) { onClearPlayers() }
+                        Button("Cancel", role: .cancel) {}
+                    } message: {
+                        Text("Every hero on this device is removed and the next person starts fresh. Saved run records aren't touched.")
+                    }
+            }
+            ConfigSection(title: "EXTRAS") {
+                Text("THIS DEVICE · #\(DeviceCode.current) · \(status.mode.uppercased())").font(.px(.caption, .bold)).foregroundStyle(Palette.muted)
+                PixelButton("MESH GRAPH", icon: "point.3.connected.trianglepath.dotted", compact: true, action: onOpenMesh)
+            }
+        }
+    }
+
+    /// HUMAN or BOT; with BOT, the bot's skill, class and table (the old BOT MODE sheet).
+    @ViewBuilder
+    private var player: some View {
+        HStack(spacing: 8) {
+            ConfigPick(selected: !botOn, title: "HUMAN", hint: "a person plays") {
+                botOn = false
+                if client.bot != nil { client.stopBot() }
+            }
+            ConfigPick(selected: botOn, title: "BOT", hint: "plays by itself") { botOn = true }
+        }
+        if let bot = client.bot {
+            Text("BOT ON · \(bot.level.title) \((client.catalog?.heroClass(bot.classID)?.name ?? bot.classID).uppercased())")
+                .font(.px(.callout, .bold)).foregroundStyle(Palette.gold)
+        }
+        if botOn {
+            Text("This phone joins a table and plays by itself, for demos with one person. It's a real Ditto peer.")
+                .font(.px(.caption2)).foregroundStyle(Palette.muted)
+            ConfigLabel("SKILL")
+            HStack(spacing: 8) {
+                ForEach(BotLevel.allCases, id: \.self) { l in ConfigPick(selected: level == l, title: l.title, hint: l.hint) { level = l } }
+            }
+            ConfigLabel("CLASS")
+            HStack(spacing: 8) {
+                ForEach(client.catalog?.classes ?? [], id: \.id) { c in
+                    ConfigPick(selected: classID == c.id, title: c.name.uppercased(), hint: c.role) { classID = c.id }
+                }
+            }
+            ConfigLabel("JOIN")
+            HStack(spacing: 8) {
+                ConfigPick(selected: nearest, title: "NEAREST", hint: "table in its lobby") { nearest = true }
+                ConfigPick(selected: !nearest, title: "CODE", hint: "type it below") { nearest = false }
+            }
+            if !nearest {
+                TextField("CODE", text: $code)
+                    .font(.px(size: 26, .heavy)).foregroundStyle(Palette.gold)
+                    .autocorrectionDisabled()
+                    #if os(iOS)
+                    .textInputAutocapitalization(.characters)
+                    #endif
+                    .onChange(of: code) { _, v in
+                        let cleaned = String(v.uppercased().filter { $0.isLetter }.prefix(4))
+                        if cleaned != v { code = cleaned }
+                    }
+            }
+            Text("Its hero is \"Bot \(client.catalog?.heroClass(classID)?.name ?? classID)\". The phone keeps its screen on and stays a bot until you pick HUMAN.")
+                .font(.px(.caption2)).foregroundStyle(Palette.muted)
+            PixelButton(client.bot == nil ? "START BOT" : "RESTART BOT", icon: "play.fill", compact: true) {
+                onStartBot(BotSettings(level: level, classID: classID, joinCode: nearest ? nil : code))
+                close()
+            }
+            .disabled(!nearest && code.count != 4)
+        }
+    }
+
+    private func close() {
+        apply()
+        onClose()
+    }
+
+    /// CLOSE, or the sheet dragged away: the radios (if changed) and the event are saved and applied, once.
+    private func apply() {
+        guard !applied else { return }
+        applied = true
+        if choice != opened { client.setLocalTransports(choice) } // saves and updates the Ditto transport config
+        client.setEvent(event)
+    }
+}
+
+// MARK: Host
+
+/// The host's System Configuration: Network (this host's radios), Game (difficulty and host bots),
+/// Event (name and table label), and the extras (mesh graph, inspector with the logs and support bundle).
+struct HostConfigSheet: View {
+    let table: TableHost
+    let bootstrap: DittoBootstrap
+    let onOpenMesh: () -> Void
+    let onOpenInspector: () -> Void
+    let onOpenLeaderboard: () -> Void
+    let onOpenClaim: () -> Void
+    let onClose: () -> Void
+
+    @State private var choice: TransportSet
+    private let opened: TransportSet
+    @State private var event: EventSettings
+    @State private var applied = false
+
+    init(table: TableHost, bootstrap: DittoBootstrap, onOpenMesh: @escaping () -> Void, onOpenInspector: @escaping () -> Void,
+         onOpenLeaderboard: @escaping () -> Void, onOpenClaim: @escaping () -> Void, onClose: @escaping () -> Void) {
+        self.table = table; self.bootstrap = bootstrap
+        self.onOpenMesh = onOpenMesh; self.onOpenInspector = onOpenInspector
+        self.onOpenLeaderboard = onOpenLeaderboard; self.onOpenClaim = onOpenClaim; self.onClose = onClose
+        opened = bootstrap.status.transportSet
+        _choice = State(initialValue: bootstrap.status.transportSet)
+        _event = State(initialValue: table.settings.effective.event)
+    }
+
+    private var choiceNow: DifficultyChoice { table.settings.effective.difficulty }
+
+    var body: some View {
+        ConfigScreen(status: bootstrap.status, onClose: close, onDismiss: apply) {
+            ConfigSection(title: "NETWORK") {
+                Text("Choose which radios this host uses to find players. Turn some off to see how each one performs.")
+                    .font(.px(.footnote)).foregroundStyle(Palette.muted)
+                if table.touring {
+                    Text("The transport tour is running (the whole table changes every \(TableHost.secondsPerMode) s); closing with a change stops it.")
+                        .font(.px(.caption, .bold)).foregroundStyle(Palette.warn)
+                } else if let mode = table.tableTransports {
+                    Text("Whole table: \(mode.label)").font(.px(.caption, .bold)).foregroundStyle(Palette.muted)
+                }
+                TransportToggles(status: bootstrap.status, choice: $choice)
+            }
+            ConfigSection(title: "GAME") {
+                ConfigLabel("DIFFICULTY")
+                HStack(spacing: 8) {
+                    ForEach(DifficultyChoice.allCases, id: \.self) { c in
+                        ConfigPick(selected: choiceNow == c, title: c.title,
+                                   hint: c.raid.map { table.catalog.reviveText($0) } ?? "majority wins") { table.setDifficultyChoice(c) }
+                    }
+                }
+                Text(difficultyNote).font(.px(.caption, .bold))
+                    .foregroundStyle(table.pendingDifficulty != nil ? Palette.warn : Palette.muted)
+                if table.botFactory != nil {
+                    ConfigLabel("HOST BOTS")
+                    Text("Bots play empty seats, so a call with one phone still has a party. Lobby only.")
+                        .font(.px(.caption2)).foregroundStyle(Palette.muted)
+                    HostBotsSection(table: table)
+                }
+            }
+            ConfigSection(title: "EVENT") {
+                Text("Optional labels: phones show \"Table 4 · DevCon\" in the lobby, and later run records carry them. Tables find each other the same way either way.")
+                    .font(.px(.caption2)).foregroundStyle(Palette.muted)
+                EventFields(event: $event, host: true)
+                if table.rules.started && (TableEvent(event) != table.sharedEvent || table.eventPending) {
+                    Text("A raid is on: phones see the change when the table is back in the lobby.")
+                        .font(.px(.caption, .bold)).foregroundStyle(Palette.warn)
+                }
+            }
+            ConfigSection(title: "PRIZES") {
+                Text("The event leaderboard, and prize claims: scan or type a player's code, mark it claimed.")
+                    .font(.px(.caption2)).foregroundStyle(Palette.muted)
+                HStack(spacing: 10) {
+                    PixelButton("LEADERBOARD", icon: "trophy", compact: true, action: onOpenLeaderboard)
+                    PixelButton("CLAIM", icon: "qrcode.viewfinder", compact: true, action: onOpenClaim)
+                }
+            }
+            ConfigSection(title: "EXTRAS") {
+                Text("JOIN CODE \(table.joinCode) · table \(TableHost.eventID):\(table.tableNo) · #\(DeviceCode.current)")
+                    .font(.px(.caption, .bold)).foregroundStyle(Palette.muted)
+                HStack(spacing: 10) {
+                    PixelButton("MESH GRAPH", icon: "point.3.connected.trianglepath.dotted", compact: true, action: onOpenMesh)
+                    PixelButton("LOGS & SUPPORT", icon: "sidebar.right", compact: true, action: onOpenInspector)
+                        .accessibilityLabel("Open the inspector: app information, logs and the support bundle")
+                }
+            }
+        }
+    }
+
+    private var difficultyNote: String {
+        if let pending = table.pendingDifficulty {
+            return "From the next run: \(DifficultyChoice(pending).title). This run stays \(table.difficulty.title)."
+        }
+        if let locked = table.lockedDifficulty {
+            return "Fixed at \(locked.title): the phones' votes don't count until you pick PLAYERS VOTE."
+        }
+        return "Players vote on their phones; the majority wins, a tie goes to the easier. Now: \(table.difficulty.title)."
+    }
+
+    private func close() {
+        apply()
+        onClose()
+    }
+
+    /// CLOSE, or the sheet dismissed another way (a tap outside it on iPad): the radios (if changed) and the
+    /// event are saved and applied, once.
+    private func apply() {
+        guard !applied else { return }
+        applied = true
+        if choice != opened {
+            table.setTour(false, bootstrap: bootstrap)
+            choice.save()
+            Task { await bootstrap.setTransports(choice) }
+        }
+        table.setEvent(event)
+    }
+}

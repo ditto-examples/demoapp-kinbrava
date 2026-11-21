@@ -1,6 +1,7 @@
 @_spi(PreviewDataStreams) import DittoSwift
 import Foundation
 import Observation
+import RRFormat
 import RRProto
 
 // StreamHub: the one place that touches the Data Streams preview API on Apple platforms
@@ -13,7 +14,12 @@ import RRProto
 // - The connecting side sends Hello first on each stream.
 // - Receive callbacks only copy bytes into a queue; decoding happens on a separate task.
 // - Drop stale/duplicate seq per (peer, topic), wraparound-aware.
-// - Ping every 1 s on rr_ctrl (both directions); a peer silent for 3 s has its streams closed.
+// - Ping every 1 s on every open stream (both directions, Pong on the same topic; RTT from rr_ctrl).
+//   A peer silent on every topic for 3 s has all its streams closed. One stream is closed alone after
+//   5 s if the peer pings on that topic and it went quiet, or if we accepted it and never heard its
+//   Hello (StreamLiveness). Ditto refuses a second stream on a (peer, topic) that still has one open
+//   (SF-016), and a connect that timed out can leave our accepted end open (SF-017), so a half-open
+//   rr_live must be closed here or the phone's reconnects fail with Rejected(ConnectionRejected) forever.
 // - Strong references to every acceptor and stream.
 
 public enum StreamTopic: String, CaseIterable, Sendable, Hashable {
@@ -93,8 +99,13 @@ public final class StreamHub: @unchecked Sendable {
     private var received: [Key: Int] = [:]
     private var receivedPerSec: [Key: Int] = [:]
     private var lastSeen: [String: Date] = [:]
+    private var liveness = StreamLiveness<StreamTopic>(peerLimitMs: Int64(StreamHub.silenceLimit * 1000),
+                                                       streamLimitMs: Int64(StreamHub.streamSilenceLimit * 1000))
+    private var maxGapMs: [Key: Int64] = [:] // longest gap between messages per stream since the last stats line
     private var rtts: [String: [Int]] = [:]
     private var names: [String: String] = [:]
+    /// Each peer's device code (presence metadata `code`), for the stats records.
+    private var codes: [String: String] = [:]
     private var transports: [String: [String]] = [:]
     private var mesh: [MeshLink] = []
     private var events: [String] = []
@@ -107,8 +118,14 @@ public final class StreamHub: @unchecked Sendable {
     private var workers: [Task<Void, Never>] = []
     private var presenceObserver: DittoObserver?
 
-    public static let protocolVersion: UInt32 = 1
+    /// 4: themed runs (castle Wing values, castle monster and Blood Tithe wire ids old builds don't know).
+    /// 5: room results (RoomResults / ContinueRoom): an older phone never continues, so every room would wait out the timeout for it.
+    /// 6: the Greenmaw jungle (Normal): jungle Wing values, jungle monster and Thunder Rush wire ids old builds don't know.
+    public static let protocolVersion: UInt32 = 6
     static let silenceLimit: TimeInterval = 3
+    /// One stream quiet while its peer still talks on the other topic (StreamLiveness). 5 s = 4 lost Pings in a
+    /// row; the longest gap measured on any stream in a Bluetooth-only Normal raid was 1.1 s (2026-11-20).
+    static let streamSilenceLimit: TimeInterval = 5
 
     @MainActor
     public init(ditto: Ditto, role: HubRole) {
@@ -154,12 +171,15 @@ public final class StreamHub: @unchecked Sendable {
                 guard let self else { return }
                 do {
                     let peer = try candidate.peerKey
+                    // Logged before open, so "callback never ran" can be told from "opened, then closed".
+                    self.note("accept \(topic.rawValue) from \(self.shortName(peer)): candidate")
                     let sink = self.inbound
                     // Open inside the callback (the candidate dies when it returns).
                     let stream = try candidate.open { inbound in
                         if let data = try? inbound.payload { sink.yield(Inbound(peer: peer, topic: topic, data: data)) }
                     }
-                    self.register(stream, peer: peer, topic: topic)
+                    let replaced = self.register(stream, peer: peer, topic: topic, accepted: true)
+                    self.note("accept \(topic.rawValue) from \(self.shortName(peer)): opened\(replaced ? ", closed the older one" : "")")
                     self.watchClose(stream, peer: peer, topic: topic)
                 } catch {
                     self.note("accept on \(topic.rawValue) failed: \(error)")
@@ -185,7 +205,7 @@ public final class StreamHub: @unchecked Sendable {
             return old
         }
         previous.forEach { $0.cancel() }
-        closeStreams { $0.peer != peerKey }
+        closeStreams(why: "connecting to another host") { $0.peer != peerKey }
     }
 
     public func disconnect() {
@@ -195,35 +215,49 @@ public final class StreamHub: @unchecked Sendable {
             return Array(connectTasks.values)
         }
         old.forEach { $0.cancel() }
-        closeStreams { _ in true }
+        closeStreams(why: "disconnect") { _ in true }
     }
 
     private func connectLoop(_ peer: String, _ topic: StreamTopic) async {
         var backoffMs: UInt64 = 250
+        var attempt = 0
         while !Task.isCancelled {
+            attempt += 1
             do {
+                note("connect \(topic.rawValue) to \(shortName(peer)): attempt \(attempt)")
                 let sink = inbound
+                let gate = TestGate() // RR_DROP_LIVE=…:abandon mutes a stream without closing it
                 // Run from our own task, never from a presence callback (data-streams skill).
+                let timeoutMs = takeTestTimeout(topic) ?? 4_000
+                if timeoutMs != 4_000 { note("TEST RR_DROP_LIVE: connect \(topic.rawValue) with a \(timeoutMs) ms handshake timeout") }
                 let stream = try await ditto.dataStreams.connect(
-                    peerKey: peer, topic: topic.rawValue, reliability: topic.reliability, timeoutMs: 4_000
+                    peerKey: peer, topic: topic.rawValue, reliability: topic.reliability, timeoutMs: timeoutMs
                 ) { candidate in
                     try candidate.open { inbound in
+                        guard !gate.abandoned else { return }
                         if let data = try? inbound.payload { sink.yield(Inbound(peer: peer, topic: topic, data: data)) }
                     }
                 }
                 if Task.isCancelled { stream.close(); return }
-                register(stream, peer: peer, topic: topic)
+                register(stream, peer: peer, topic: topic, accepted: false)
                 if let hello = helloProvider?(topic) { send(hello, to: peer, on: topic) }
-                note("connected \(topic.rawValue) to \(shortName(peer))")
+                note("connected \(topic.rawValue) to \(shortName(peer)) (attempt \(attempt))")
                 backoffMs = 250
-                _ = try? await stream.waitUntilClosed()
+                attempt = 0
+                let drop = scheduleTestDrop(stream, peer: peer, topic: topic, gate: gate)
+                let status = await closeStatus(stream)
+                if let drop, !gate.fired { drop.cancel(); Self.testDropLock.withLock { Self.testDropDone = false } } // re-arm on the next stream
+                if gate.abandoned { note("abandoned \(topic.rawValue) to \(shortName(peer)) closed: \(status)"); return }
                 unregister(stream, peer: peer, topic: topic)
-                note("\(topic.rawValue) to \(shortName(peer)) closed")
+                note("\(topic.rawValue) to \(shortName(peer)) closed: \(status)")
             } catch is CancellationError {
                 return
             } catch {
                 if Task.isCancelled { return }
-                note("connect \(topic.rawValue) failed (retry in \(backoffMs) ms): \(error)")
+                // `Rejected(InvalidTarget)`: Ditto has no route to that peer key (SF-019). Say whether presence has it, so
+                // "the host is gone / a stale table" can be told from "the host is here but the stream won't open".
+                let presenceNote = lock.withLock { names[peer] } == nil ? " [not in presence]" : ""
+                note("connect \(topic.rawValue) failed (retry in \(backoffMs) ms): \(error)\(presenceNote)")
             }
             if Task.isCancelled { return }
             let jitter = UInt64.random(in: 0...(backoffMs / 4))
@@ -267,8 +301,8 @@ public final class StreamHub: @unchecked Sendable {
     public func close() {
         let (tasks, accs, open): ([Task<Void, Never>], [DittoAcceptor], [DittoStream]) = lock.withLock {
             closed = true
-            defer { connectTasks = [:]; acceptors = []; streams = [:] }
-            return (Array(connectTasks.values), acceptors, Array(streams.values))
+            defer { connectTasks = [:]; acceptors = []; streams = [:]; testAbandoned = [] }
+            return (Array(connectTasks.values), acceptors, Array(streams.values) + testAbandoned)
         }
         // Order (swift-sdk data-streams.md, "Closing"): cancel tasks → streams → acceptors.
         tasks.forEach { $0.cancel() }
@@ -284,40 +318,141 @@ public final class StreamHub: @unchecked Sendable {
 
     // MARK: Stream bookkeeping
 
-    private func register(_ stream: DittoStream, peer: String, topic: StreamTopic) {
+    /// Returns true when it replaced (and closed) an older stream for the same peer and topic.
+    @discardableResult
+    private func register(_ stream: DittoStream, peer: String, topic: StreamTopic, accepted: Bool) -> Bool {
         let key = Key(peer: peer, topic: topic)
         let limit = (try? stream.maxSendSize) ?? 1024
         let previous: DittoStream? = lock.withLock {
             if closed { return stream }
             let old = streams.updateValue(stream, forKey: key)
+            liveness.opened(peer: peer, topic: topic, accepted: accepted, atMs: Self.nowMs())
             maxSize[key] = limit
             lastSeq[key] = nil // a new stream may come from a restarted app with seq starting at 1
             lastSeen[peer] = Date()
             return old
         }
-        if let previous, previous !== stream { previous.close() }
+        if let previous, previous !== stream { previous.close(); return true }
+        return false
     }
 
     private func unregister(_ stream: DittoStream, peer: String, topic: StreamTopic) {
         let key = Key(peer: peer, topic: topic)
-        lock.withLock { if streams[key] === stream { streams[key] = nil } }
+        lock.withLock {
+            if streams[key] === stream { streams[key] = nil; liveness.closed(peer: peer, topic: topic) }
+        }
     }
 
     private func watchClose(_ stream: DittoStream, peer: String, topic: StreamTopic) {
         Task.detached { [weak self] in
-            _ = try? await stream.waitUntilClosed()
+            let status = await Self.closeStatus(stream)
             self?.unregister(stream, peer: peer, topic: topic)
-            self?.note("\(topic.rawValue) from \(self?.shortName(peer) ?? peer) closed")
+            self?.note("\(topic.rawValue) from \(self?.shortName(peer) ?? peer) closed: \(status)")
         }
     }
 
-    private func closeStreams(where match: (Key) -> Bool) {
-        let doomed: [DittoStream] = lock.withLock {
+    /// How a stream ended, for the log: `closedByRemote`, `closedByLocal`, or the error.
+    private func closeStatus(_ stream: DittoStream) async -> String { await Self.closeStatus(stream) }
+    private static func closeStatus(_ stream: DittoStream) async -> String {
+        do { return "\(try await stream.waitUntilClosed())" } catch { return "error \(error)" }
+    }
+
+    private func closeStreams(why: String, where match: (Key) -> Bool) {
+        let doomed: [(Key, DittoStream)] = lock.withLock {
             let keys = streams.keys.filter(match)
-            defer { keys.forEach { streams[$0] = nil } }
-            return keys.compactMap { streams[$0] }
+            defer { keys.forEach { streams[$0] = nil; liveness.closed(peer: $0.peer, topic: $0.topic) } }
+            return keys.compactMap { key in streams[key].map { (key, $0) } }
         }
-        doomed.forEach { $0.close() }
+        for (key, stream) in doomed {
+            note("closing \(key.topic.rawValue) with \(shortName(key.peer)): \(why)")
+            stream.close()
+        }
+    }
+
+    // MARK: Test switch: drop one stream (RR_DROP_LIVE)
+
+    /// `RR_DROP_LIVE=<s>:close|abandon|dup` (player only, test runs), once per launch, `<s>` seconds after
+    /// rr_live connects; rr_ctrl is never touched:
+    /// - `close` closes this phone's rr_live (a clean close the host sees);
+    /// - `abandon` makes this phone forget its rr_live without closing it (it ignores what arrives on it and
+    ///   reconnects), which leaves the host holding a stream the phone no longer uses: a half-open stream,
+    ///   like a close the host never hears about;
+    /// - `dup` opens a second rr_live to the same host while the first is open, logs the result, closes it;
+    /// - `orphan` closes this phone's rr_live and gives the next 3 rr_live connects a 25 ms handshake timeout, so the
+    ///   phone gives up after the host may already have opened the stream (the half-open end of SF-017).
+    static let testDrop: (seconds: Double, mode: String)? = {
+        guard let spec = ProcessInfo.processInfo.environment["RR_DROP_LIVE"] else { return nil }
+        let parts = spec.split(separator: ":")
+        guard parts.count == 2, let s = Double(parts[0]), ["close", "abandon", "dup", "orphan"].contains(String(parts[1])) else { return nil }
+        return (s, String(parts[1]))
+    }()
+    nonisolated(unsafe) private static var testDropDone = false // guarded by testDropLock
+    private static let testDropLock = NSLock()
+    private var testAbandoned: [DittoStream] = [] // guarded by `lock`; closed by close()
+    private var testShortConnects = 0 // guarded by `lock`; RR_DROP_LIVE=…:orphan
+
+    /// `orphan`: the next few rr_live connects use a handshake timeout far below the round trip.
+    private func takeTestTimeout(_ topic: StreamTopic) -> UInt32? {
+        lock.withLock {
+            guard topic == .live, testShortConnects > 0 else { return nil }
+            testShortConnects -= 1
+            return 25
+        }
+    }
+
+    /// Test switch state for one connected stream (RR_DROP_LIVE=…:abandon).
+    final class TestGate: @unchecked Sendable {
+        private let lock = NSLock()
+        private var _abandoned = false
+        private var _fired = false
+        var abandoned: Bool {
+            get { lock.withLock { _abandoned } }
+            set { lock.withLock { _abandoned = newValue } }
+        }
+        var fired: Bool {
+            get { lock.withLock { _fired } }
+            set { lock.withLock { _fired = newValue } }
+        }
+    }
+
+    private func scheduleTestDrop(_ stream: DittoStream, peer: String, topic: StreamTopic, gate: TestGate) -> Task<Void, Never>? {
+        guard role == .player, topic == .live, let drop = Self.testDrop else { return nil }
+        let go: Bool = Self.testDropLock.withLock { defer { Self.testDropDone = true }; return !Self.testDropDone }
+        guard go else { return nil }
+        return Task.detached { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(drop.seconds * 1_000_000_000))
+            guard let self, !Task.isCancelled else { return }
+            gate.fired = true
+            if drop.mode == "close" {
+                self.note("TEST RR_DROP_LIVE: closing this phone's rr_live (rr_ctrl stays up)")
+                stream.close()
+            } else if drop.mode == "orphan" {
+                self.note("TEST RR_DROP_LIVE: closing this phone's rr_live; the next rr_live connects time out after 25 ms")
+                self.lock.withLock { self.testShortConnects = 3 }
+                stream.close()
+            } else if drop.mode == "abandon" {
+                self.note("TEST RR_DROP_LIVE: abandoning this phone's rr_live without closing it (rr_ctrl stays up)")
+                gate.abandoned = true
+                self.unregister(stream, peer: peer, topic: topic)
+                self.lock.withLock {
+                    self.testAbandoned.append(stream)
+                    guard self.connectTarget == peer else { return }
+                    self.connectTasks[topic] = Task.detached { [weak self] in await self?.connectLoop(peer, topic) }
+                }
+            } else {
+                self.note("TEST RR_DROP_LIVE: second rr_live connect while the first is open")
+                do {
+                    let extra = try await self.ditto.dataStreams.connect(
+                        peerKey: peer, topic: topic.rawValue, reliability: topic.reliability, timeoutMs: 4_000
+                    ) { candidate in try candidate.open() }
+                    self.note("TEST RR_DROP_LIVE: second rr_live opened")
+                    try? await Task.sleep(nanoseconds: 2_000_000_000)
+                    extra.close()
+                } catch {
+                    self.note("TEST RR_DROP_LIVE: second rr_live failed: \(error)")
+                }
+            }
+        }
     }
 
     // MARK: Receiving
@@ -328,8 +463,12 @@ public final class StreamHub: @unchecked Sendable {
             return
         }
         let key = Key(peer: item.peer, topic: item.topic)
+        let isPing: Bool = { if case .ping = envelope.body { return true }; return false }()
         let fresh: Bool = lock.withLock {
             lastSeen[item.peer] = Date()
+            let now = Self.nowMs()
+            if let gap = liveness.quietMs(peer: item.peer, topic: item.topic, atMs: now) { maxGapMs[key] = max(maxGapMs[key] ?? 0, gap) }
+            liveness.heard(peer: item.peer, topic: item.topic, ping: isPing, atMs: now)
             if let last = lastSeq[key] {
                 let ahead = envelope.seq &- last // wraparound-aware: 1 ..< 2^31 counts as newer
                 if ahead == 0 || ahead >= 0x8000_0000 { return false }
@@ -344,8 +483,9 @@ public final class StreamHub: @unchecked Sendable {
         case .ping(let ping):
             var pong = RREnvelope()
             pong.pong.clientTimeMs = ping.clientTimeMs
-            send(pong, to: item.peer, on: .ctrl)
+            send(pong, to: item.peer, on: item.topic) // same topic: keeps that stream's liveness fresh both ways
         case .pong(let pong):
+            guard item.topic == .ctrl else { return } // RTT (graph, CSV) is measured on rr_ctrl only
             let rtt = Int(Self.nowMs32() &- pong.clientTimeMs)
             let transports: [String] = lock.withLock {
                 rtts[item.peer, default: []].append(rtt)
@@ -361,21 +501,27 @@ public final class StreamHub: @unchecked Sendable {
     // MARK: Liveness, pings, metrics
 
     private func everySecond() {
-        let now = Date()
-        let (ctrlPeers, silent): ([String], [String]) = lock.withLock {
+        let (open, verdict): ([Key], StreamLiveness<StreamTopic>.Verdict) = lock.withLock {
             receivedPerSec = received
             received = [:]
-            let connected = Set(streams.keys.map(\.peer))
-            let silent = connected.filter { now.timeIntervalSince(lastSeen[$0] ?? now) > Self.silenceLimit }
-            return (streams.keys.filter { $0.topic == .ctrl }.map(\.peer), Array(silent))
+            let open = Array(streams.keys)
+            return (open, liveness.check(open: open.map { .init(peer: $0.peer, topic: $0.topic) }, atMs: Self.nowMs()))
         }
-        for peer in silent {
+        for peer in verdict.peers {
             note("\(shortName(peer)) silent for 3 s, closing its streams")
-            closeStreams { $0.peer == peer } // a player's connect loop then reconnects
+            closeStreams(why: "peer silent for 3 s") { $0.peer == peer } // a player's connect loop then reconnects
+        }
+        // SKILL-FINDING SF-016: Ditto refuses a new stream while a half-open one stays open; close quiet streams ourselves.
+        // SKILL-FINDING SF-017: a connect that timed out (HandshakeTimedOut) can leave our accepted end open; StreamLiveness closes an accepted stream that never hears its Hello.
+        for quiet in verdict.streams {
+            // Half-open: the other side's end of this stream is gone, but the peer still talks on the other topic.
+            note("\(quiet.topic.rawValue) from \(shortName(quiet.peer)) silent for \(Int(Self.streamSilenceLimit)) s while the peer is still up, closing it")
+            closeStreams(why: "stream silent for \(Int(Self.streamSilenceLimit)) s") { $0.peer == quiet.peer && $0.topic == quiet.topic }
         }
         var ping = RREnvelope()
         ping.ping.clientTimeMs = Self.nowMs32()
-        for peer in ctrlPeers where !silent.contains(peer) { send(ping, to: peer, on: .ctrl) }
+        let closed = Set(verdict.streams.map { Key(peer: $0.peer, topic: $0.topic) })
+        for key in open where !verdict.peers.contains(key.peer) && !closed.contains(key) { send(ping, to: key.peer, on: key.topic) }
 
         secondsRunning += 1
         if secondsRunning % 5 == 0 { printSummary() }
@@ -392,9 +538,19 @@ public final class StreamHub: @unchecked Sendable {
                 let ctrl = receivedPerSec[Key(peer: peer, topic: .ctrl)] ?? 0
                 let live = receivedPerSec[Key(peer: peer, topic: .live)] ?? 0
                 let route = (transports[peer] ?? []).joined(separator: "+")
-                return "stats \(names[peer] ?? String(peer.prefix(8))): rtt last \(samples.last.map(String.init) ?? "—") ms, median \(median) ms (n=\(samples.count)), recv ctrl \(ctrl)/s live \(live)/s, via \(route.isEmpty ? "routed" : route)"
+                let open = StreamTopic.allCases.filter { streams[Key(peer: peer, topic: $0)] != nil }.map(\.rawValue).joined(separator: "+")
+                let now = Self.nowMs()
+                // Longest gap between two messages (or since the last one) per stream in these 5 s: picks the silence limits.
+                let gaps = StreamTopic.allCases.compactMap { topic -> String? in
+                    let key = Key(peer: peer, topic: topic)
+                    guard streams[key] != nil else { return nil }
+                    let gap = max(maxGapMs[key] ?? 0, liveness.quietMs(peer: peer, topic: topic, atMs: now) ?? 0)
+                    return "\(topic == .ctrl ? "ctrl" : "live") \(gap)"
+                }.joined(separator: " ")
+                return "stats \(names[peer] ?? Self.shortKey(peer)) [\(Self.shortKey(peer))] streams \(open): rtt last \(samples.last.map(String.init) ?? "—") ms, median \(median) ms (n=\(samples.count)), recv ctrl \(ctrl)/s live \(live)/s, max gap ms \(gaps), via \(route.isEmpty ? "routed" : route)"
             }
         }
+        lock.withLock { maxGapMs = [:] }
         lines.forEach { AppLog.log("hub(\(role.rawValue)): \($0)") }
     }
 
@@ -403,6 +559,8 @@ public final class StreamHub: @unchecked Sendable {
         // The player's hero name from presence metadata (DittoBootstrap.setPlayer), else the device name.
         var names: [String: String] = [local.peerKey: PlayerMetadata.name(local.peerMetadata) ?? local.deviceName]
         for peer in graph.remotePeers { names[peer.peerKey] = PlayerMetadata.name(peer.peerMetadata) ?? peer.deviceName }
+        var codes: [String: String] = [:]
+        for peer in graph.remotePeers { if let code = (peer.peerMetadata["code"] ?? nil) as? String { codes[peer.peerKey] = code } }
         var direct: [String: [String]] = [:]
         for connection in local.connections {
             let other = connection.peer1 == local.peerKey ? connection.peer2 : connection.peer1
@@ -417,6 +575,7 @@ public final class StreamHub: @unchecked Sendable {
         links.sort { ($0.a, $0.b, $0.type) < ($1.a, $1.b, $1.type) }
         lock.withLock {
             self.names = names
+            self.codes = codes
             self.transports = direct.mapValues { Array(Set($0)).sorted() }
             self.mesh = links
         }
@@ -452,9 +611,18 @@ public final class StreamHub: @unchecked Sendable {
 
     // MARK: Helpers
 
-    func shortName(_ peer: String) -> String {
-        lock.withLock { names[peer] } ?? String(peer.prefix(8))
+    /// The peer's device code from its presence metadata (`code`), if it sent one.
+    func deviceCode(_ peer: String) -> String? {
+        lock.withLock { codes[peer] }
     }
+
+    func shortName(_ peer: String) -> String {
+        lock.withLock { names[peer] } ?? Self.shortKey(peer)
+    }
+
+    /// A peer key for the log: its first 17 characters, as Ditto logs it (`ditto.peer.key.prefix`). The first 8
+    /// (`pkAocCgk`) are the same for every peer, so they can't tell the iPad from a gone host.
+    static func shortKey(_ key: String) -> String { String(key.prefix(17)) }
 
     private func note(_ text: String) {
         AppLog.log("hub(\(role.rawValue)): \(text)")
@@ -470,6 +638,9 @@ public final class StreamHub: @unchecked Sendable {
         f.dateFormat = "HH:mm:ss"
         return f
     }()
+
+    /// Monotonic milliseconds (liveness).
+    static func nowMs() -> Int64 { Int64(DispatchTime.now().uptimeNanoseconds / 1_000_000) }
 
     /// Monotonic milliseconds, truncated to 32 bits (Ping/Pong client_time_ms).
     static func nowMs32() -> UInt32 {

@@ -1,0 +1,20 @@
+{
+  "model": "pixen",
+  "size": 256,
+  "seed": 7,
+  "outline": "single color black outline",
+  "detail": "highly detailed",
+  "no_background": true,
+  "style": "fantasy dungeon monster, full body, front facing toward the viewer, menacing but readable silhouette, game enemy sprite, transparent background, ",
+  "note": "Hard mode (dungeon) boss art for the Iron Tyrant (replaces the forge_warden placeholder). Generated 2026-11-19. Approved by the user 2026-11-19; installed with the Hard content.",
+  "items": [
+    {
+      "id": "iron_tyrant",
+      "name": "The Iron Tyrant",
+      "wing": "lava_forge",
+      "tier": "boss",
+      "subject": "a towering colossal tyrant made of black and dark iron armor plates with molten metal glowing orange and yellow through every seam, an open furnace in the center of its chest blazing with fire, a tall spiked iron crown fused to a faceless helm with two burning slit eyes, huge broad shoulders with jagged spikes, enormous clawed iron gauntlets dripping molten metal, no hammer, no weapon, a ragged cloak of chainmail",
+      "approved": "2026-11-19"
+    }
+  ]
+}

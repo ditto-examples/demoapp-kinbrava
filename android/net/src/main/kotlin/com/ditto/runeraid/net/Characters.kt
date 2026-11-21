@@ -105,6 +105,19 @@ class CharacterRoster(context: Context) {
         _state.value.selected?.let { onSelect?.invoke(it) }
     }
 
+    /** Called after [removeAll] (wired by the app: presence metadata goes back to the device code only). */
+    var onClear: (() -> Unit)? = null
+
+    /**
+     * CLEAR PLAYERS FROM DEVICE: every hero and the selection go (memory and SharedPreferences, with bot mode
+     * and the past claim codes: [PlayerReset]).
+     */
+    fun removeAll() {
+        _state.value = State()
+        PlayerReset.clearSaved(PrefsStore(prefs))
+        onClear?.invoke()
+    }
+
     /** Re-announce the selected hero (at launch). Debug: [hero] creates/selects a hero with that name. */
     fun announce(hero: String? = null, classId: String = "warrior", portraitId: Int = 1) {
         if (hero != null && _state.value.characters.none { it.name == hero }) save(HeroCharacter(name = hero, classId = classId, portraitId = portraitId))

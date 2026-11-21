@@ -4,18 +4,29 @@ How to drive the apps in test runs, read their logs, measure latency, make and i
 
 ## Test-run switches
 
-Apple switches are environment variables (Xcode scheme environment, `SIMCTL_CHILD_<NAME>` for `xcrun simctl launch`, `devicectl device process launch -e '{"RR_…":"…"}'` or `DEVICECTL_CHILD_<NAME>` for devices, or plain env when you run a Mac app's binary). The shared schemes set none. Android switches are intent extras on `adb shell am start -n com.ditto.runeraid/com.ditto.runeraid.android.MainActivity …`, read in `MainActivity.onCreate`.
+Apple switches are environment variables (Xcode scheme environment, `SIMCTL_CHILD_<NAME>` for `xcrun simctl launch`, `devicectl device process launch -e '{"RR_…":"…"}'` or `DEVICECTL_CHILD_<NAME>` for devices, or plain env when you run a Mac app's binary). The shared schemes set none. Android switches are intent extras on `adb shell am start -n com.ditto.runeraid/com.ditto.runeraid.android.MainActivity …`, read in `MainActivity.onCreate`. They are also read in `onNewIntent` when the app is already running (the activity is `singleTop`; `am start` prints "intent has been delivered to currently running top-most instance"). Before that change, a running app dropped them and kept its saved bot mode's table. A `joinCode` equal to the table the phone is already at is ignored.
 
 ### Apple (environment)
 
 All paths are under `apple/Packages/RRNet/Sources/RRNet/` unless shown.
 
+**Switches and System Configuration.** The cog's System Configuration screen saves demo choices on the device (difficulty, event, bot mode, radios), so a presenter no longer needs `RR_DIFFICULTY`, `RR_AUTOPLAY`, `RR_EVENT` or `RR_TABLE_LABEL` for demos. The switches still work and win for that launch only: they are never saved, so the next plain launch is back to the saved settings (`SettingsStore` in RRFormat's `DeviceSettings.swift`, `PhoneSettingsStore` / `BotModeStore` in `android/net/.../DeviceSettings.kt`; tests: `DeviceSettingsTests`, `DeviceSettingsTest`).
+
 | Variable | Effect | Read in |
 | --- | --- | --- |
 | `RR_JOIN_CODE=ABCD` | Player: use this join code instead of the remembered one | `TableClient.swift` |
 | `RR_HOST_CODE=ABCD` | Host: fix the 4-letter join code (first 4 chars, uppercased) so players can use `RR_JOIN_CODE` | `TableHost.swift` |
-| `RR_AUTOSTART=1` | Host: start the room when the first player joins | `TableHost.swift` |
-| `RR_AUTOPLAY=1` | Player: play cards by itself, in Raid and in Arena | `TableClient.swift`, `ArenaClient.swift` |
+| `RR_AUTOSTART=1` | Host: start the room when the first player joins; `RR_AUTOSTART=3`: once three seats are filled (bots count), so several phones can join first | `TableHost.swift` (`autoStartSeats`) |
+| `RR_AUTOPLAY=1` | Player: Raid = bot mode on for this launch, not saved (Good, class from `RR_CLASS`, table from `RR_JOIN_CODE` or the nearest one, hero "Bot <Class>"); Arena = auto-play | `apple/RuneRaidPlayer/RuneRaidPlayerApp.swift`, `TableClient.startBot`, `ArenaClient.swift` |
+| `RR_HOST_BOTS=warrior:good,cleric:expert` | Host: seat these host bots at launch (`class:casual\|good\|expert`, comma-separated) | `apple/RuneRaidHost/RuneRaidHostApp.swift` |
+| `RR_DIFFICULTY=easy\|normal\|hard\|vote` | Host: System Configuration's difficulty for this launch, not saved. A fixed pick ignores phone votes, leavers and resets to the lobby; `vote` = the players' vote | `TableHost.init` (`HostSettings.applyLaunchSwitches`), `RaidRoom.setHostDifficulty` |
+| `RR_EVENT=Name`, `RR_TABLE_LABEL=Table 4` | Event mode on with this event name (host and player) / table label (host), for this launch, not saved | `TableHost.init`, `TableClient.settings` |
+| `RR_CONFIG=1` | Open System Configuration at launch (screenshots; the iPhone Duo simulator can't be tapped) | `HostLobbyView.swift`, `PlayerView.swift` |
+| `RR_STATS=leaderboard\|claim` | Host: open the LEADERBOARD or the CLAIM screen at launch (the physical iPad can't be tapped from the Mac). Player: `RR_STATS=codes\|leaderboard` opens MY CODES or the LEADERBOARD | `HostLobbyView.swift`, `PlayerView.swift` |
+| `RR_CLAIM_MODE=SCAN\|ENTER CODE\|SEARCH` | Host: pick the CLAIM tab | `ClaimViews.swift` |
+| `RR_CLAIM_CODE=RR-…` | Host: prefill ENTER CODE (the code is hashed and looked up) | `ClaimViews.swift` |
+| `RR_CLAIM_QUERY=name`, `RR_CLAIM_WINDOW=1 HOUR\|TODAY\|7 DAYS\|ALL` | Host: fill SEARCH | `ClaimViews.swift` |
+| `RR_CLAIM_MARK=1` | Host: mark the first unclaimed hit claimed once, after waiting up to 20 s for the record to sync. Test launches only | `ClaimViews.swift` |
 | `RR_AUTOAIM=1` | Player: move the aim dot in a circle (latency runs, no finger needed) | `TableClient.swift` |
 | `RR_CLASS=warrior\|mage\|cleric\|rogue` | Player class (default `warrior`); also the class for `RR_HERO` | `TableClient.swift`, `Characters.swift` |
 | `RR_HERO=Name` | Create (if missing) and select a hero with this name | `Characters.swift` |
@@ -25,6 +36,7 @@ All paths are under `apple/Packages/RRNet/Sources/RRNet/` unless shown.
 | `RR_TOUR=1` | Host: start the transport tour at launch (all four modes, 20 s each) | `apple/RuneRaidHost/RuneRaidHostApp.swift` |
 | `RR_TCP_LISTEN=4040` | Host or player: open a Ditto TCP listener on `0.0.0.0:<port>` (Android emulator access) | `DittoBootstrap.swift` |
 | `RR_MESH=1` | Open the mesh graph at launch (host lobby and player) | `HostLobbyView.swift`, `PlayerView.swift` |
+| `RR_DROP_LIVE=20:close\|abandon\|dup\|orphan` | Player: once, 20 s after `rr_live` connects, drop only `rr_live` (`rr_ctrl` untouched): `close` closes it, `abandon` forgets it without closing (half-open, the host keeps its end), `dup` tries a second `rr_live` while the first is open, `orphan` closes it and gives the next 3 `rr_live` connects a 25 ms handshake timeout (the host opens, the phone times out). Reconnect tests ([03 §Silence](03-networking.md)) | `StreamHub.swift` (`testDrop`) |
 | `RR_SNAPSHOT=1` | iOS only: save the key window to `Documents/snapshots/NNN.png` every 10 s (no-op on macOS) | `DebugSnapshots.swift` |
 | `RR_USE_SERVER=1` | Use the Ditto server (connect URL + token) even when an offline license is set. Data Streams then fail (SF-011) | `DittoSettings.swift` |
 
@@ -35,13 +47,19 @@ All paths are under `apple/Packages/RRNet/Sources/RRNet/` unless shown.
 | `--es joinCode ABCD` | Set the join code and join | `MainActivity.kt` |
 | `--es classId mage` | Player class; also the class for `hero` | `MainActivity.kt` |
 | `--es hero Name` | Create/select a hero with a random portrait | `MainActivity.kt` |
-| `--ez autoPlay true` | Auto-play in Raid and Arena | `MainActivity.kt` |
+| `--ez autoPlay true` | Raid: bot mode on for this launch, not saved (Good; class from `classId`, table from `joinCode` or the nearest one). Arena: auto-play | `MainActivity.kt` (`startBot`) |
+| `--es event Name` | Event mode on with this name, for this launch (not saved) | `MainActivity.kt`, `TableClient.launchEvent` |
+| `--ez config true` | Open System Configuration at launch | `MainActivity.kt` |
+| `--es stats codes\|leaderboard` | Open MY CODES or the LEADERBOARD at launch | `MainActivity.kt` |
 | `--ez autoAim true` | Circle the aim dot | `MainActivity.kt` |
 | `--es arena create\|join` | Arena mode; create, or join the first open match | `MainActivity.kt` |
 | `--es transports ble\|lan\|p2p\|all` | Start with only these transports (`TransportMode.fromArg`) | `MainActivity.kt`, `android/net/.../TransportMode.kt` |
 | `--es tcpConnect 10.0.2.2:4040` | Force a TCP peer (`TRANSPORTS_DISCOVERED_PEERS`, type `force`) | `MainActivity.kt`, `DittoService.connectTcp` |
+| `--es dropLive 20:close\|abandon\|dup\|orphan` | Same as `RR_DROP_LIVE` | `MainActivity.kt`, `StreamHub.setTestDrop` |
 
 Android has no extras for `RR_MESH`, `RR_RENAME_AFTER`, `RR_SNAPSHOT` or `RR_USE_SERVER`. Server mode on Android is a build-time setting: `dittoUseServer=true` in `ditto.properties` (or `DITTO_USE_SERVER`), read by `android/app/build.gradle.kts`.
+
+**Restoring a phone's prefs backup.** If you back up a phone's prefs file (or plist) before a test and put it back afterwards, drop the `claimCodeNext` key (and `claimCodeNextRun`) from the restored file. Otherwise the phone gets back a claim code that a run already used and spends it again: two runs then share one hash, and a lookup finds both (seen on the Fold5 in the event-stats work). The app makes a fresh code when the key is missing. On iOS, restore prefs with the app's own code or reinstall, not by copying the plist (see STATUS). Test runs also leave `runs`, `arenaResults` and `claims` records in the mesh; see `09-known-gaps.md`.
 
 ## Multi-device local test (one Mac)
 
@@ -66,6 +84,44 @@ adb shell am start -n com.ditto.runeraid/com.ditto.runeraid.android.MainActivity
 ```
 
 A Mac player works the same way as the Mac host (`RuneRaidPlayer.app/Contents/MacOS/RuneRaidPlayer` with `RR_JOIN_CODE`). `docs/STATUS.md` records this kind of setup verified with a Mac host, a Mac player, iPhone 18 Pro / iPhone 17e simulators and the Android emulator. Simulators and emulators have no Bluetooth; Bluetooth runs need real devices.
+
+## Demo bots and the balance simulator
+
+Design: `docs/superpowers/specs/2026-11-18-demo-bots-design.md`. One bot brain in `shared/.../bot/` plays for three things:
+
+- **Phone bot mode** (Android and iPhone): the cog (or 5 taps on the RUNE RAID title within 3 s) → System Configuration → PLAYER → BOT: skill (Casual / Good / Expert), class, join the nearest table or a code → START BOT. The phone makes or reuses hero "Bot <Class>", joins, shows a BOT badge in the header (tap it to change or stop: PLAYER → HUMAN), and plays: a touch dot drags each card to its target, the card lifts and follows, the cast goes out through the normal client path (same pops and feedback). Remembered until stopped. Turned away mid-raid ("This raid has already started") it stays on and retries every 6 s. Switches: `RR_AUTOPLAY=1` / `--ez autoPlay true`.
+- **Host bots**: in the host's main view, under PLAYERS, "+ ADD BOT" (class and skill pickers) before the start, × to remove. Players see them with a BOT tag. Switch: `RR_HOST_BOTS`.
+- **Balance simulator**: `./gradlew :shared:simulate` plays 200 whole headless runs (rooms then the boss) per party size (1–4) × difficulty × skill (Masher, Casual, Good, Expert) and writes `docs/balance-sim.md` (about 20 s on the Mac): win rates, run times, counter rates per ability, room lengths, quiet gaps between telegraphs, damage by source, and the slice-1 gate table (parties 2–4). `--balance <json>` simulates another balance file, `--runs <n>` changes the runs per setup and `--seed-offset <n>` plays other seeds (tuning; pass them with `--args="<report path> --balance … --runs …"`). `BalanceGatesTest` in `:shared:jvmTest` checks the same gates on an independent 60-run sample. Gates and numbers: [05 §Balance simulator](05-game-rules.md#balance-simulator-and-the-gates).
+
+Lab recipe without touching the iPad (it can't be tapped from the Mac): `devicectl device process launch -e '{"RR_HOST_CODE":"LABX","RR_AUTOSTART":"1","RR_HOST_BOTS":"warrior:good,cleric:expert"}' com.ditto.runeraid.host`, then a phone joins LABX (autostart begins the raid on its Hello). Stop other players first, or one of them may win the race; with several phones use `RR_AUTOSTART=<seats>` so it waits for all of them. The iPad's System Configuration can't be tapped from the Mac either: its difficulty and event come from the same code path through `RR_DIFFICULTY` / `RR_EVENT` / `RR_TABLE_LABEL` (not saved), and the screen itself is checked on the iPad simulator. Android can be tapped (`adb shell input tap`, coordinates from `uiautomator dump`). Host screenshots: a host on an iPad simulator (`simctl io … screenshot`); `RR_SNAPSHOT=1` writes nothing on a device whose screen is off. On the iPhone Duo simulator `axe tap` fails ("Motion sample reports invalid angle or velocity"), so use `RR_AUTOPLAY=1` there; to see the drag, `simctl io <udid> recordVideo --display=3` and pull frames with ffmpeg.
+
+## Foldables and landscape
+
+How the screens adapt is in [06-game-flow-and-screens.md](06-game-flow-and-screens.md) §Screen sizes, rotation and foldables. To look at them:
+
+**iPhone Duo (simulator, Xcode 27).** Xcode 27 replaced Simulator.app with **DeviceHub** (`/Applications/Xcode.app/Contents/Applications/DeviceHub.app`). Select the iPhone Duo in its sidebar; its window has **Closed / Partially Open / Open** buttons. From a script: `osascript -l JavaScript tools/foldables/duo_fold.js Open` (or `Closed`). The Duo has two internal screens, so screenshots need `--display`: `1` is the cover screen (1398 × 2034 px, closed), `3` the inner screen (2007 × 2853 px, open; the app runs in landscape on it):
+
+```bash
+xcrun simctl io <UDID> screenshot --display=1 closed.png
+xcrun simctl io <UDID> screenshot --display=3 open.png
+```
+
+The screen being switched away from shows black for a second or two. Don't power displays off with `simctl io … screenConfig power off`: it doesn't fold the device and left the simulator black until a reboot.
+
+**Android foldable (emulator).** Create a Pixel 9 Pro Fold AVD and fold it from adb:
+
+```bash
+avdmanager create avd -n RR_Pixel9ProFold -k "system-images;android-36.1;google_apis_playstore;arm64-v8a" -d pixel_9_pro_fold
+emulator -avd RR_Pixel9ProFold &
+adb emu fold      # cover screen;   adb emu unfold   # inner screen
+adb shell cmd device_state state                   # CLOSED / HALF_OPENED / OPENED
+adb shell dumpsys SurfaceFlinger --display-id      # display ids for screenshots
+adb exec-out screencap -p -d <display id> > shot.png
+```
+
+By default Android shows "swipe up to continue" when you fold, and the app is paused behind it long enough for the host to drop the streams. For testing, keep apps running on fold: `adb shell settings put system fold_lock_behavior_setting stay_awake_on_fold_key` (Settings › Display › Continue using apps on fold).
+
+**Landscape.** iPhone simulator: Device › Orientation in DeviceHub. Android: `adb shell settings put system accelerometer_rotation 0; adb shell settings put system user_rotation 1`.
 
 ## Screenshots and UI automation
 
@@ -119,6 +175,12 @@ Each set lives in `art/<set>/<set>.json`: shared `style`, `model`, size, `seed`,
 | `portraits` | 24 | 320×320 | `portrait_NN.png` | `make_art.py` (pixen) |
 | `monsters` | 16 (4 wings × 4) | 256×256, transparent | `<id>.png` | `make_art.py` |
 | `backgrounds` | 4 (one per wing) | 576×432 | `<id>.png` | `make_art.py` |
+| `castle_monsters` | 9 (approved 2026-11-18) | 256×256, transparent | `<id>.png` = the balance monster id | `make_art.py` |
+| `castle_rooms` | 3 (approved) | 576×432 | `<wing id>.png` | `make_art.py` |
+| `dungeon_extra_monsters` | 1: `iron_tyrant` (approved 2026-11-19) | 256×256 | `<id>.png` | `make_art.py` |
+| `dungeon_extra_rooms` | 1: `lava_throne` (approved) | 576×432 | `<id>.png` | `make_art.py` |
+| `jungle_monsters` | 11 (approved 2026-11-19): 8 grunts, 2 elites, Gorrax the Thunderjaw | 256×256, transparent | `<id>.png` = the balance monster id | `make_art.py` |
+| `jungle_rooms` | 4 (approved 2026-11-19/20): `jungle_trail`, `jungle_ruin_crossing`, `jungle_temple_courtyard`, `jungle_boss_crater` | 576×432 | `<wing id>.png` | `make_art.py` |
 | `icons` | 11 (modes, classes, cog, net_*, presence) | 128×128, transparent | `<id>.png` | `make_art.py` |
 | `ui` | 3: `hero_card_frame`, `button_frame`, `spellbook_page` | varies; `nineSlice` per item | `<id>.png` | `make_ui.py` (create_ui_asset) |
 | `fonts` | Pixelify Sans Regular/Medium/SemiBold/Bold + `OFL.txt` | — | `.ttf` | Downloaded, not generated |
@@ -133,7 +195,7 @@ Each set lives in `art/<set>/<set>.json`: shared `style`, `model`, size, `seed`,
 | `clean_page.py <in> <out>` | Erases the ink inside the spellbook frame (`spellbook_page_original.png` → `spellbook_page.png`) |
 | `gallery.py <set> [--open]` | Review page `build/art/<set>.html` (opens in Chrome) |
 | `contact.py <set> [tile]` | Contact sheet `build/art/<set>_contact.png` |
-| `install_art.py` | Copies every set into both apps (below) |
+| `install_art.py` | Copies the game's sets into both apps (below). Installs only the sets listed in `MONSTER_SETS` (`monsters`, `castle_monsters`, `dungeon_extra_monsters`, `jungle_monsters`) and `BACKGROUND_SETS` (`backgrounds`, `castle_rooms`, `dungeon_extra_rooms`, `jungle_rooms`). A set whose items carry an `approved` field installs only approved items (`skip <set>/<id> (not approved)`); the two original sets predate the field and install everything. Every monster item id must be a balance monster id (an unknown id is skipped; two sets writing the same file is an error); a background id with no balance wing is reported but installed |
 
 ### Recipe
 
@@ -141,7 +203,7 @@ Each set lives in `art/<set>/<set>.json`: shared `style`, `model`, size, `seed`,
 2. **Ask the user before any batch.** Each portrait/monster/icon/background costs 1 generation; each UI panel 10–25.
 3. `tools/art/make_art.py <set> <id …>` (or `tools/art/make_ui.py <id>`).
 4. `tools/art/gallery.py <set> --open` and review.
-5. `tools/art/install_art.py`, then rebuild both apps.
+5. Add the set to `MONSTER_SETS` / `BACKGROUND_SETS` in `install_art.py` if it is new, mark approved items `approved` in its json, then `tools/art/install_art.py`, then rebuild both apps.
 
 ### Where `install_art.py` puts things
 
@@ -150,8 +212,8 @@ It deletes old PNGs in each target folder before copying.
 | Set | Apple (`apple/Packages/RRNet/Sources/RRNet/Resources/`) | Android (`android/app/src/main/`) |
 | --- | --- | --- |
 | portraits | `Portraits/portrait_NN.png` + `portraits.json` (id, name) | `assets/portraits/` same |
-| monsters | `Monsters/monster_<wireId>.png` (wire ids from `balance/balance.json`, e.g. 301) | `assets/monsters/` same |
-| backgrounds | `Backgrounds/background_<wing>.png` | not installed (host is Apple only) |
+| monsters (all `MONSTER_SETS`) | `Monsters/monster_<wireId>.png` (wire ids from `balance/balance.json`, e.g. 301, 335, 341–349, 351–361; 37 files) | `assets/monsters/` same |
+| backgrounds (all `BACKGROUND_SETS`) | `Backgrounds/background_<id>.png` (12 files) | not installed (host is Apple only) |
 | icons | `Icons/<id>.png` | `assets/icons/` |
 | ui | `UI/<id>.png` + `ui.json` (id, width, height, nineSlice) | `assets/ui/` same |
 | fonts | `Fonts/PixelifySans-*.ttf` + `OFL.txt` | `res/font/pixelify_sans_*.ttf`, `assets/fonts/OFL.txt` |

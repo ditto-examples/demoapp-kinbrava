@@ -20,6 +20,8 @@ wire = "7.2.2"
 gson = "2.15.0"
 # Balance JSON loading in shared/. 1.13.0 is newer than two weeks; stay on 1.12.0 for now.
 kotlinx-serialization = "1.12.0"
+# Prize code QR on Android (io.nayuki qrcodegen: one small pure-Java class, no reflection, R8-safe; Apple uses CoreImage).
+qrcodegen = "1.8.0"
 
 [libraries]
 ditto-kotlin = { module = "com.ditto:ditto-kotlin", version.ref = "ditto" }
@@ -39,6 +41,7 @@ wire-runtime = { module = "com.squareup.wire:wire-runtime", version.ref = "wire"
 # Tests only: read the proto3 JSON in proto/fixtures/*.expected.json.
 wire-gson-support = { module = "com.squareup.wire:wire-gson-support", version.ref = "wire" }
 gson = { module = "com.google.code.gson:gson", version.ref = "gson" }
+qrcodegen = { module = "io.nayuki:qrcodegen", version.ref = "qrcodegen" }
 kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "kotlinx-serialization" }
 
 [plugins]

@@ -1,7 +1,9 @@
 {
   "arenaHello" : {
+    "botMode" : true,
     "format" : "ARENA_FORMAT_1V1",
     "heroClass" : "HERO_CLASS_ROGUE",
+    "heroId" : "hero-ß-42",
     "matchId" : "arena-⚔️-01",
     "playerId" : "8O/u7ezr6uno5+bl5OPi4Q==",
     "portraitId" : 2,

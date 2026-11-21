@@ -21,9 +21,29 @@ Files in `rules/`:
 
 - `Balance.kt`: `Balance` + `CardDef`/`MonsterDef`/…, `validate()`, `Balance.default`, `CardText`.
 - `Raid.kt`: `Hand`, `CastStatus`, `CastOutcome`, `RaidEvent`, views, `RaidRoom` (host only).
-- `Combat.kt`: `MonsterState`, `Combo`, `Combat.resolveHit` / `tickPoison`.
+  Hero life (`HeroLife` up / unconscious / dead, revive window per `Difficulty`), the 2-slot potion
+  belt (potions are used through `cast` with their loot wire id), `setAway` (protected, clock paused,
+  room rescaled), the lost raid, `reset()`, and the locked table (`addPlayer` refuses new ids once
+  started). Design: `docs/superpowers/specs/2026-11-18-hero-death-design.md`; tests in `DeathTest.kt`.
+  Challenge engine (design `docs/superpowers/specs/2026-11-18-challenge-engine-design.md`; tests
+  `RunTest.kt`, `AbilityTest.kt`): the run, boss and VICTORY, room clock + enrage, telegraphed
+  abilities and Interrupt (summary below).
+- `Abilities.kt`: `Telegraph`, `AbilityText.counters`, internal `Abilities` (pick, interval, damage).
+- `Combat.kt`: `MonsterState`, `Combo`, `Combat.resolveHit` (weakness ×3 or `resistPct` 50 %, ≥ 1 per damaging hit) / `tickPoison`.
 - `Arena.kt`: `ArenaHero` (each phone's own hero), `ArenaRules` (`result`, `iConnect`).
+- `stats/` (own folder, `com.ditto.runeraid.stats`): `ClaimCode` (RR-XXXX-XXXX-XXX, 10 random + 1 check character, alphabet without 0 O 1 I L, 50,000-round SHA-256 hash), `Records`/`RecordDocs` (the `runs`, `arenaResults`, `claims` documents), `RunRecords.fromRoom`, `Leaderboard` (TOP TEAMS by difficulty, TOP DAMAGE, TOP HEALING, ARENA most wins; bots never ranked), `Claims`/`RecordLookup`, `PhoneCodes`, `LocalClaim`. Tests in `commonTest/.../stats/`. Swift twins live in `RRFormat` (same vectors). `RaidRoom.runStats()` and `roomsCleared` feed the run record. See `docs/guide/10-records-leaderboard-claims.md`.
 - `Power.kt` (`PowerBar`), `Weakness.kt`, `Scaling.kt`, `SeededRng.kt`, `PlayerNames.kt`, `RuneRaidRules.kt`.
+
+## The Raid run (challenge engine, slice 1)
+
+- **Runs are data per difficulty** (`balance.json` → `difficulties`, `DifficultyProfile`): `rooms` (wing + kind), `group` (`dungeon`, `castle` or `jungle`), `boss` (a boss monster of that group) and optional `bossWing` (the boss room's background; else the last room's wing). Easy = Morrowgrave castle: Great Hall → Chapel Crypt (elite) → Throne Room, Count Vharos (castle group, own art, signature Blood Tithe). Normal = Greenmaw jungle: Overgrown Trail → Ruin Crossing (treasure) → Temple Courtyard (elite) → Thunderjaw's Crater (`bossWing`), Gorrax the Thunderjaw (jungle group: 8 grunts, Crownhorn Trihorn + Bramblehide Clubtail elites; own art, signature Thunder Rush, a charge, not lethal; wings 9–12). Hard 4 rooms + Iron Tyrant (own art) in `lava_throne` (wing 8). Monsters are **drawn from the group, not the wing** (`rules/RunDraw.kt`): at run start a seeded Fisher–Yates grunt deck and elite deck, minus the boss and anything sharing the boss's art; each room takes the next cards, so no monster repeats in a run and the same seed gives the same run. Weaknesses come from `Balance.weaknessesOf` (own `weaknesses`, else the wing's; castle and jungle monsters have their own, none physical). Also per profile: `hpPct`, `damagePct`, `playerDamagePct`, `abilityEveryMs`, `firstAbilityMs`, `windupMs`, `roomClockMs`, `bossClockMs`, `enrageDamagePct`, `enrageAttackPct`, `lethalSignature`. `raid.roomCycle` / `startWing` no longer exist. Difficulty = lobby vote (majority, ties easier, none = Normal), fixed at the start.
+- **Abilities** (`abilities`: charge, slam, signatures): elites and bosses roll one from `abilities` `abilityEveryMs × bracket.abilityEveryPct` after their last one **ended** (landed, fizzled, interrupted or cancelled); a boss opens with its signature, then alternates. **At most one telegraph per room**, and after one ends the room stays quiet for at least the profile's `minQuietMs` (Easy 5 s, Normal 3.5 s, Hard 4 s; Hard `abilityEveryMs` 4.5 s; `AbilityTest.everyTelegraphIsFollowedBySeveralSecondsOfQuiet`); freeze pauses the wind-up. Charge: one named hero; taunter takes it; fizzles if the hero is no longer in the fight; block/dodge/guard (50 %) counter. Slam: every hero, own block/dodge only. Signature damage ≥ max HP only on Hard (`lethalSignature`); `AbilityTest.onlyAHardSignatureKnocksOutAFullHpHero` guards every other hit (largest: 198, Normal enraged Bone Storm and Hard enraged Charge, vs the 200-HP minimum). Ordinary attacks (`Combat.attackDamage`) stay ≤ 80 % of the smallest hero's HP for every monster × difficulty, enraged (`AbilityTest.noOrdinaryAttackComesCloseToKnockingOutAFullHpHero`; largest 160, the Glacial Scholar on Hard). The host's difficulty choice (System Configuration, or `RR_DIFFICULTY`) goes through `RaidRoom.setHostDifficulty(pick or null)`: a pick ignores votes and leavers, null is the players' vote; during a run it waits in `pendingHostDifficulty` and `reset()` applies it, so a run is never changed mid-way.
+- **Interrupt**: one per hero per run (`raid.interruptsPerRun`), a Cast with `raid.interruptWireId` 900; INVALID if used, KNOCKED_DOWN while down, NO_TARGET with no telegraph (the last two don't use it up).
+- **Room clock**: past `roomClockMs` (`bossClockMs`) the monsters enrage (×`enrageDamagePct`, attacks ×`enrageAttackPct`) until the clear; it keeps running while every hero is away.
+- **Ordinary attacks** go around a charge's hero while it winds up (unless nobody else is standing). Party scaling: HP × (0.1 + 0.65 × players); brackets set monsters (1 / 2 / 2 / 2), attack intervals and `abilityEveryPct`. Between rooms the **results phase** runs: per-hero damage / healing / saves are counted for the room and the run; the next room starts when every seated non-away player has continued, after `resultsTimeoutMs` (10 s), or when the host continues; all actions are refused meanwhile, power and revive windows stand still, and the next room adds `betweenRoomPower` (6) (`docs/guide/05-game-rules.md`, "Results phase").
+- **Scoring**: boss 1,000 − 10/s from the boss room's start (floor 200); full clear +500 = won with no hero dead. `RaidEvent.RaidWon` / `Enraged` / `AbilityTelegraph` / `AbilityLanded` / `AbilityInterrupted`; `RoomView.won`, `roomMsLeft`, `enraged`, `roomCount`; `MonsterView.boss`, `telegraph`; `PlayerView.interruptReady`. `RaidRoom.abilityDamage` is the host's `Targeted.damage`.
+
+Demo bots (`shared/.../bot/`): `BotBrain` (decisions by priority, skill levels from the `bots` block of balance.json), `BotPlayer` (envelope bytes in/out + gestures; used by phones, host bots and the simulator). `BotBrain.counter` answers telegraphs from the same State fields phones get: a charge on me → own block/dodge, else Interrupt (signature or knockout), else freeze; on a teammate → Guard Ally, ally Divine Shield, Taunt (never into a knockout of the bot itself: the hit as it lands on the taunter, so never a Hard lethal signature), else Interrupt (knockout), else freeze; a slam → block/dodge, else Interrupt a signature, else freeze. Good and Expert `Wait` to save power for a counter they can afford in time (Casual doesn't; Masher never counters), Guard the same low ally at most once per 12 s, and a Cleric opens with Holy Nova after a slam. Messages come from `:shared:proto` (Wire, `implementation` so they stay out of the RRShared header). `jvmMain/…/bot/SimHost` + `Simulate.kt` = `./gradlew :shared:simulate` → `docs/balance-sim.md` (whole runs, gate table: Easy ≤ 180 s, Good ≥ 90 %, Masher ≤ 50 %; Normal 240–360 s, Good ≥ 85 %, Masher ≤ 25 %; Hard 420–480 s, Expert ≥ 80 %, Good ≥ 60 %, Masher ≤ 5 %; parties 2–4). Tests: `bot/BotBrainTest`, `bot/BotPlayerTest`, `jvmTest/…/SimHostTest`, `jvmTest/…/BalanceGatesTest` (the gates on an independent 60-run sample; a balance change that breaks a gate fails `:shared:jvmTest`). Change a bot number in balance.json; change bot behaviour in `BotBrain`/`BotPlayer` only (both platforms get it).
 
 `balance.json` is embedded at build time by `generateBalance` in `shared/build.gradle.kts`
 (→ `shared/build/generated/balance/.../EmbeddedBalance.kt`, never edit it). Unknown keys fail to
@@ -59,8 +79,12 @@ parse; `Balance.validate()` rejects bad ids and ranges. **Rebuild after editing 
    power, results, name checks and card text all come from `shared/`.
 2. No Ditto, UI or platform APIs in `shared/` (only `kotlinx-serialization-json`).
 3. No game numbers in code. Exceptions to keep in sync by hand: `CardText` fixed strings
-   (`heal 15–45%`, `take their hit at half`, `×2 from behind`), the catch overlay label and its
-   0.6 sweet spot (`CatchOverlay` in `RRNet/PlayerView.swift` and `MainActivity.kt`).
+   (`take their hit at half`, `×2 from behind`) and the catch overlay's 0.6 sweet spot (`CatchOverlay`
+   in `RRNet/PlayerView.swift` and `MainActivity.kt`). The heal numbers are read from `balance.heal`:
+   `CardText.summary(card, heal)` and `CardText.healCatch(heal)` (the overlay label; Swift via
+   `RaidCatalog.healCatchText`), locked by `BalanceTest.theHealTextComesFromTheBalance`.
+   Numbers players see (scores, HP, damage, heals) go through `NumberText.grouped` ("8,202", any
+   locale): shared Kotlin `NumberText` on Android, RRNet's Swift twin (`Sources/RRFormat`) on Apple.
 4. Wire ids (`wireId` on cards, monsters, loot) are protocol: unique, positive, never reused.
 5. Never name a Kotlin member Swift sees `self`, `description`, `hash` or `class` (Kotlin/Native
    export crashes the Apple apps; see `CardTarget.CASTER`).
@@ -73,6 +97,9 @@ parse; `Balance.validate()` rejects bad ids and ranges. **Rebuild after editing 
 ### Change a number
 1. Edit `balance/balance.json`.
 2. `./gradlew :shared:jvmTest`; fix tests that pin the old value (`BalanceTest`, `FullCombatTest`, …).
+   `BalanceGatesTest` and `AbilityTest.onlyAHardSignatureKnocksOutAFullHpHero` fail if the change
+   breaks a simulator gate or makes a non-signature hit lethal. Run `./gradlew :shared:simulate`
+   (`--balance <file>` to try a copy first) and read `docs/balance-sim.md`.
 3. Rebuild apps (`tools/build-all.sh`). Check the hand-synced strings in invariant 3.
 
 ### Add a card
@@ -89,13 +116,16 @@ parse; `Balance.validate()` rejects bad ids and ranges. **Rebuild after editing 
 4. Tests in `FullCombatTest.kt`. Update `BalanceTest` card counts (24 Raid + 3 Arena-only now).
 
 ### Add a monster
-1. `balance.json` → `monsters`: `id`, new `wireId` (3xx), `wing`, `tier` (`grunt`/`elite`),
-   `hp`, `damage`. Only the first elite per wing is used; each wing needs a grunt.
+1. `balance.json` → `monsters`: `id`, new `wireId` (3xx), `group` (`dungeon`/`castle`/`jungle`), `tier`
+   (`grunt`/`elite`/`boss`), `hp`, `damage`, optional `abilities`; a boss also `signature`. A
+   dungeon monster has a `wing` (its weaknesses); a castle or jungle monster has its own `weaknesses`. `art`
+   only to borrow another monster's sprite (a monster whose art equals the boss's art is left out
+   of that run's draw). The monster appears in any room of a difficulty that uses its `group`
+   (the draw); a difficulty's `boss` names its boss. Validation needs enough grunts and one elite per elite room.
 2. Art: prompt in `art/monsters/monsters.json`, `tools/art/make_art.py monsters <id>` (costs a
    PixelLab generation: ask first), `tools/art/install_art.py` → `monster_<wireId>.png` on both
    platforms. No art = gray box.
 3. `BalanceTest` expects 3 grunts + 1 elite per wing.
-4. Rooms only use `raid.startWing` today; other wings don't appear yet.
 
 ### Add a class
 1. `balance.json`: class (`id`, `name`, `role`, `raidHp`, `arenaHp`, `powerName`,
@@ -127,14 +157,16 @@ parse; `Balance.validate()` rejects bad ids and ranges. **Rebuild after editing 
 
 ## Tests
 
-- `./gradlew :shared:jvmTest`: 94 tests, JVM only, fast. Run after any rules or balance change.
+- `./gradlew :shared:jvmTest`: 348 tests (BalanceGatesTest included, under a minute), JVM only. Run after any rules or balance change.
 - Then `tools/build-all.sh` (Android + both Apple apps) to catch Swift adapter breaks; Kotlin API
   changes surface as Swift compile errors in the two `*App.swift` files.
-- Play check: `RR_AUTOPLAY=1` / `--ez autoPlay true` (see `rune-raid-build-and-test`).
+- Play check: `RR_AUTOPLAY=1` / `--ez autoPlay true` (bot mode) or host bots; balance check: `./gradlew :shared:simulate` (see `rune-raid-build-and-test`).
 
 ## Known gaps (don't "fix" silently; they're open work)
 
-- No doors, boss, telegraphs, Interrupt, Ready/countdown, results, fail state; rooms loop
-  `raid.roomCycle`; wing never changes.
+- No doors or Ready/countdown; the run is fixed per difficulty. Bosses use placeholder art; the
+  rest of the ability pool, elite affixes and two-phase bosses are slice 2.
+- Thin gate margins (Hard Expert×3 +1–3 points, Easy Good gate test +2, Hard Masher×3 1 % (test 2 %, limit 5)); no human playtest; the Lich Queen is unused by any difficulty
+  of the slice-1 balance yet.
 - Arena: 1v1 only, no items/stuns; freeze, Backstab ×2 and combos do nothing 1v1.
 - `PlayerNames.problem` strips digits before its leetspeak replacements, so `sh1t` passes.

@@ -1,13 +1,20 @@
 {
   "phase" : {
+    "difficulty" : "DIFFICULTY_HARD",
+    "difficultySetByHost" : true,
     "doors" : [
       "DOOR_TYPE_ELITE",
       "DOOR_TYPE_TREASURE",
       "DOOR_TYPE_MYSTERY"
     ],
+    "outcome" : "RAID_OUTCOME_VICTORY",
     "phase" : "PHASE_DOORS",
+    "roomCount" : 5,
     "roomIndex" : 4,
-    "roomKind" : "ROOM_KIND_TREASURE",
+    "roomKind" : "ROOM_KIND_BOSS",
+    "roomsCleared" : 3,
+    "runId" : "run-7f3a-0001",
+    "score" : 2150,
     "wing" : "WING_FROZEN_LIBRARY"
   },
   "seq" : 45

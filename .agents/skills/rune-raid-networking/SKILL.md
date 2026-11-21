@@ -30,9 +30,10 @@ This repo is also a test of the Ditto agent skills.
 | Arena | `ArenaClient.swift` | `ArenaClient.kt` |
 | Transports | `Transports.swift` | `TransportMode.kt` |
 | Metadata / heroes | `Characters.swift` | `Characters.kt` |
+| Event stats (`runs`, `arenaResults`, `claims`) | `StatsSync.swift` | `StatsSync.kt` |
 | RTT CSV | `RttLog.swift` | `RttLog.kt` |
 | Schema | `proto/runeraid/v1/messages.proto` (only source) | same |
-| Codegen | `apple/Packages/RRProto` (swift-protobuf plugin, symlinked .proto) | `android/proto` (Wire) |
+| Codegen | `apple/Packages/RRProto` (swift-protobuf plugin, symlinked .proto) | `shared/proto` (Wire, KMP; re-exported by `android/proto`) |
 | Fixtures | `tools/fixturegen` → `proto/fixtures` | same |
 | Credentials | `apple/Config/Secrets.xcconfig` (git-ignored) | `ditto.properties` (git-ignored) |
 
@@ -47,10 +48,18 @@ This repo is also a test of the Ditto agent skills.
    - a player with no hero sends `{code, at}`;
    - hosts send `{role: "host", code, table}`.
    Set the metadata before `sync.start()`. Keep it small, because it goes out in every handshake.
-6. **Topics:** `rr_ctrl` is reliable (events) and `rr_live` is unreliable (state at 10–15 Hz). Hub constants: backoff 250 ms → 4 s, Ping every 1 s, streams closed after 3 s of silence, and the 5 s seat-free applies before the room starts.
+6. **Topics:** `rr_ctrl` is reliable (events) and `rr_live` is unreliable (state at 10–15 Hz). Hub constants: backoff 250 ms → 4 s, Ping every 1 s on **every open stream** (Pong on the same topic; RTT from `rr_ctrl` only), and the 5 s seat-free applies before the room starts. Silence (`StreamLiveness`, both platforms, unit tested): a peer quiet on every topic for 3 s loses all its streams; one stream is closed alone after 5 s if the peer pings on that topic (remembered across reopens) and it went quiet, or if this side accepted it and never heard its Hello. Keep the per-stream rules: Ditto refuses a new stream on a (peer, topic) that still has one open (`Rejected(ConnectionRejected)`, SF-016), and a phone connect that timed out (`HandshakeTimedOut`) can leave the host's accepted `rr_live` open (SF-017), so a half-open `rr_live` on the host blocks every phone reconnect. 5 s comes from a Bluetooth-only raid (longest gap 1.1 s); the `stats` line's `max gap ms` re-measures it.
 7. **Transports:** change them only through read-modify-write `updateTransportConfig` (`TransportDefaults.apply`, `DittoService.setTransports`). Never apply a fresh config.
-8. **Documents:** use `_id` `{eventId: "dev", …}`. `tables` has a single writer (the host). In `arenaMatches`, each phone upserts only its own `players.<id>` / `results.<id>` key with `INSERT … ON ID CONFLICT DO UPDATE`.
+8. **Documents:** use `_id` `{eventId: "dev", …}` (System Configuration's event name is a label, never a partition). `tables` has a single writer (the host); besides `hostPeerKey`, `joinCode`, `status`, `updatedAt` it carries `eventName` and `tableLabel` (`""` = none), which phones read from the join observer (`TableClient.hostEvent`) for "Table 4 · DevCon". A label change is republished only in the lobby. In `arenaMatches`, each phone upserts only its own `players.<id>` / `results.<id>` key with `INSERT … ON ID CONFLICT DO UPDATE`.
 9. Keep the Ditto version the same in `gradle/libs.versions.toml` and `apple/project.yml`.
+
+## Event stats collections
+
+- Three collections sync next to `tables` and `arenaMatches`: `runs` (host writes one per run: `_id {hostCode, runId}`), `arenaResults` (each phone writes its own: `_id {matchId, heroId}`) and `claims` (a host's MARK CLAIMED: `_id {codeHash, hostCode}`). `StatsSync` runs on every device and registers `SELECT * FROM <collection>` for each; the event is a label filtered locally, never a subscription.
+- Writes: `INSERT … ON ID CONFLICT DO UPDATE` for final records; `DO NOTHING` for the host's early-leave partial run and for `claims`. Always write the full shape with optional fields as null, so an update never keeps an old value.
+- Only a hash of a claim code is written (SHA-256 of `runeraid-claim-v1:` + body, 50,000 rounds). Hash off the main thread. Stats observers parse off the main thread too (Swift `deliverOn:` serial queue + one main-actor consumer; Kotlin `withContext(Dispatchers.Default)` inside the handler). MY CODES lists only the selected hero's codes (`LocalClaims.forHero` / `ClaimCodeHistory.forHero`).
+- `Hello` carries `hero_id`, `code_hash`, `bot_mode`; `PhaseChange` carries `run_id`; `ArenaHello` carries `hero_id`, `bot_mode`. Protocol stays 6. Any run or match with a bot is saved but never ranked.
+- Big Peer sync is not done (SF-011). Details: `docs/guide/10-records-leaderboard-claims.md`.
 
 ## Recipe: add a stream message
 
@@ -63,6 +72,7 @@ This repo is also a test of the Ditto agent skills.
    - Kotlin: `e.<field>?.let` in `TableClient.attach` or `ArenaClient.handle`.
 6. Pick the topic by kind: actions and events go on `ctrl` (dedupe them by id), repeated state goes on `live`.
 7. Update `docs/guide/04-messages.md`.
+8. A breaking change (old phones would misread it) bumps the protocol version in **both** StreamHubs: Swift `StreamHub.protocolVersion`, Kotlin `PROTOCOL_VERSION` (6 today: 3 was the challenge engine's State / MonsterState / PhaseChange / Hurt fields and `Targeted`; 4 the castle monsters 341–349, ability 706 and `Wing` 5–8; 5 the room results, `RoomResults` (41, host to phones) and `ContinueRoom` (18, phone to host); 6 Normal's jungle: monsters 351–361, ability 707 and `Wing` 9–12). Appending a field old phones can ignore is not breaking (e.g. `PhaseChange.difficulty_set_by_host`, field 11: no bump). Protocol 6 means builds from before the jungle can neither share a table nor an Arena match with new ones. Every device at a table then needs the new build.
 
 ## Recipe: add a presence metadata key
 
@@ -94,10 +104,10 @@ This repo is also a test of the Ditto agent skills.
    - Apple: Local Network and Bluetooth permissions; `NSBonjourServices` must include `_http-alt._udp.` (SF-010).
    - Android: runtime permissions (`DittoSyncPermissions`), and keep the screen on.
    - Emulator: `RR_TCP_LISTEN=4040` on the Mac host plus `--es tcpConnect 10.0.2.2:4040`.
-3. **Did the player find the host?** It needs a `tables` document with that `joinCode` and `status = 'open'`. The phase stays `lookingUp` until the document syncs. Check that the host logged `table dev:<n> published`.
-4. **Are the streams failing?** Read the hub events (`HubState.events`) and the `[RuneRaid] hub(...)` log lines. Look for `connect rr_ctrl failed (retry in … ms): …`, `accept on … failed`, `silent for 3 s`, `exceeds maxSendSize`. `Rejected(HandshakeTimedOut)` / `InvalidTopic` → data-streams skill.
+3. **Did the player find the host?** It needs a `tables` document with that `joinCode` and `status = 'open'`. The phase stays `lookingUp` until the document syncs. Check that the host logged `table dev:<n> published`. The phone logs its choice as `table <code>: n open document(s); … → <host> [17-char key] in presence|not in presence`. Documents outlive their host apps, so a code can name a gone host. `TableChoice` keeps the current host while its `rr_ctrl` is open, or for 10 s after it closed; after that, another host in presence wins. A phone still joining prefers a host in presence (03-networking.md, Tables).
+4. **Are the streams failing?** Read the hub events (`HubState.events`) and the `[RuneRaid] hub(...)` log lines: `connect <topic> to X: attempt n` / `connected …` / `connect … failed (retry in … ms): …`, `accept <topic> from X: candidate` / `opened`, `closing <topic> with X: <why>`, `<topic> from|to X closed: closedByRemote|closedByLocal`, `silent for 3 s`, `exceeds maxSendSize`; each `stats` line lists the peer's open streams. `Rejected(ConnectionRejected)` with no `accept … candidate` on the host while the host still lists that stream = the host holds a stale end (SF-016; often after a `HandshakeTimedOut`, SF-017; a new host closes it within 5 s). Force a drop: `RR_DROP_LIVE=<s>:close|abandon|dup|orphan`. `Rejected(InvalidTarget)` = no route to that peer key (SF-019). It is normal for a second after start; if it persists (`[not in presence]` on the line), the phone is aimed at a host that's gone, usually from a stale `tables` document. Compare the 17-character key with the host's `peerKey=` line; the first 8 characters (`pkAocCgk`) are the same for every peer. Ditto's DEBUG log (`files/ditto/ditto_logs/` on Android) names the full key: "Failed to find next hop … NoRoute". `Rejected(HandshakeTimedOut)` / `InvalidTopic` → data-streams skill. (`--es dropLive …` on Android; see 03-networking.md, Reconnect.)
 5. **Connected but no Welcome?**
-   - Is `protocol_version` 1?
+   - Is `protocol_version` 6 (`StreamHub.protocolVersion` / `PROTOCOL_VERSION`)? An older build is ignored (`ignoring Hello with protocol N` in the host log).
    - Is the class known?
    - Is a slot free (at most 4)?
    - A Welcome is sent only for a Hello on `rr_ctrl`.

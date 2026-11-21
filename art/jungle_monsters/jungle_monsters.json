@@ -1,0 +1,105 @@
+{
+  "model": "pixen",
+  "size": 256,
+  "seed": 7,
+  "outline": "single color black outline",
+  "detail": "highly detailed",
+  "no_background": true,
+  "style": "fantasy jungle monster, full body, front facing toward the viewer, menacing but readable silhouette, game enemy sprite, transparent background, ",
+  "note": "Normal mode (the Greenmaw jungle) monsters, generated 2026-11-19. Approved by the user 2026-11-19 (all items); installed with the jungle content.",
+  "items": [
+    {
+      "id": "jungle_raptor",
+      "name": "Razorclaw Raptor",
+      "wing": "jungle_greenmaw",
+      "tier": "grunt",
+      "subject": "lean agile raptor dinosaur standing on two legs, lime green scales with dark green stripes, a short red feather crest, huge sickle claws on its feet, jaws open showing rows of teeth, glowing yellow eyes",
+      "approved": "2026-11-19"
+    },
+    {
+      "id": "jungle_jaguar",
+      "name": "Goldfang Jaguar",
+      "wing": "jungle_greenmaw",
+      "tier": "grunt",
+      "subject": "muscular jungle jaguar crouched to pounce, golden orange fur with black rosette spots, long sabre fangs bared, snarling, glowing green eyes, claws out",
+      "approved": "2026-11-19"
+    },
+    {
+      "id": "jungle_constrictor",
+      "name": "Vine Constrictor",
+      "wing": "jungle_greenmaw",
+      "tier": "grunt",
+      "subject": "a giant constrictor snake coiled in a tall spiral with its head reared up high, emerald green scales with a yellow diamond pattern, hood flared, jaws wide open with long fangs, forked tongue, glowing amber eyes",
+      "approved": "2026-11-19"
+    },
+    {
+      "id": "jungle_crocodile",
+      "name": "Mudjaw Crocodile",
+      "wing": "jungle_greenmaw",
+      "tier": "grunt",
+      "subject": "a huge swamp crocodile reared up on its hind legs, brown and olive armored scales with bony ridges, muddy belly, enormous jaws wide open full of jagged teeth, small glowing orange eyes",
+      "approved": "2026-11-19"
+    },
+    {
+      "id": "jungle_frog",
+      "name": "Venomhop Frog",
+      "wing": "jungle_greenmaw",
+      "tier": "grunt",
+      "subject": "a giant venomous poison dart frog sitting front facing, bright cobalt blue smooth wet skin covered in black spots and bright orange spots, a wide mouth open with a long pink tongue, thick toxic green venom dripping from its mouth, bulging angry yellow eyes, no fire, no flames",
+      "approved": "2026-11-19",
+      "seed": 103
+    },
+    {
+      "id": "jungle_pterosaur",
+      "name": "Skyshriek Pterosaur",
+      "wing": "jungle_greenmaw",
+      "tier": "grunt",
+      "subject": "one flying pterosaur reptile seen from the front with its leathery wings spread wide, slim reptile body, not humanoid, rust red and tan skin, a tall bright crimson head crest, long toothed beak open shrieking, small clawed feet tucked below, the whole creature including both wingtips fits inside the frame with empty space around it, it is the only creature in the image",
+      "approved": "2026-11-19",
+      "seed": 104,
+      "style_override": "game enemy sprite, transparent background, pixel art, single subject centered, "
+    },
+    {
+      "id": "jungle_spider",
+      "name": "Canopy Widow",
+      "wing": "jungle_greenmaw",
+      "tier": "grunt",
+      "subject": "a giant hairy jungle spider facing forward, dark purple and black body with glowing lime green stripe markings, eight long legs spread wide, big curved fangs dripping venom, a cluster of glowing green eyes",
+      "approved": "2026-11-19"
+    },
+    {
+      "id": "jungle_ape",
+      "name": "Ironback Ape",
+      "wing": "jungle_greenmaw",
+      "tier": "grunt",
+      "subject": "an enraged giant jungle ape standing upright, dark charcoal fur with a silver grey back, huge muscular arms raised with fists clenched, roaring with big fangs, tribal red mud stripes on its chest, glowing red eyes",
+      "approved": "2026-11-19"
+    },
+    {
+      "id": "jungle_trihorn",
+      "name": "Crownhorn Trihorn",
+      "wing": "jungle_greenmaw",
+      "tier": "elite",
+      "subject": "a massive armored three horned dinosaur charging head on, huge bony frill rimmed with spikes, two long brow horns and a nose horn, heavy slate blue and ochre plated hide with moss and vines on its back, angry glowing yellow eyes",
+      "approved": "2026-11-19"
+    },
+    {
+      "id": "jungle_clubtail",
+      "name": "Bramblehide Clubtail",
+      "wing": "jungle_greenmaw",
+      "tier": "elite",
+      "subject": "a huge armored club tailed dinosaur, low broad body covered in thick olive and bronze bony plates and rows of sharp spikes along its sides, a heavy spiked bone club at the end of its tail raised high, horned beaked head facing forward, glowing orange eyes",
+      "approved": "2026-11-19",
+      "review_note": "first generation kept (seed 7); two front-facing retries (seed 106) came out with tank treads, then without the tail club"
+    },
+    {
+      "id": "jungle_thunderjaw",
+      "name": "Gorrax the Thunderjaw",
+      "wing": "jungle_greenmaw",
+      "tier": "boss",
+      "subject": "the jungle tyrant king, a colossal tyrant lizard dinosaur facing straight toward the viewer, towering and massive, huge head lowered and roaring with gigantic jaws full of huge teeth, charcoal black scales with a deep blood red underbelly and battle scars, a jagged crown of bone spikes and hanging jungle vines on its head and back, glowing molten amber eyes and amber glowing cracks across its chest, small clawed arms, enormous legs, thick tail behind it, the biggest most menacing beast",
+      "approved": "2026-11-19",
+      "seed": 105
+    }
+  ]
+}

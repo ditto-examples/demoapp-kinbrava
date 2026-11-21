@@ -2,6 +2,7 @@
 import Foundation
 import Observation
 import RRProto
+import RRFormat
 
 // 1v1 Arena (docs/07-prototype-plan.md, Phase 5): no host. Each phone owns its hero.
 // - Lobby: `arenaMatches` documents (docs/02, "Documents"), `_id` {eventId, matchId}; `players` and
@@ -45,7 +46,7 @@ public struct ArenaHitResult: Sendable {
     }
 }
 
-public enum ArenaOutcome: String, Sendable { case win, lose, draw }
+// ArenaOutcome (win / lose / draw) lives in RRFormat (StatsRecords.swift), shared with the Arena record.
 
 /// One phone's hero; implemented by the app over the shared Kotlin `ArenaHero`.
 public protocol ArenaHeroRules: AnyObject {
@@ -120,6 +121,12 @@ public final class ArenaClient {
     public private(set) var liveSince: Date?
     /// The selected hero's name (CharacterRoster), shown to opponents in the lobby.
     public var playerName: String?
+    /// The selected hero's id (`HeroCharacter.id`): sent in ArenaHello, and the key of this phone's `arenaResults` record.
+    public var heroID: String = ""
+    /// This phone's own event name (System Configuration): in the Arena each phone stamps its record with its own.
+    public var eventNameProvider: () -> String? = { nil }
+    /// This phone's claim code for the last match (shown by the result screen; the code never leaves the phone).
+    public private(set) var lastClaim: LocalClaim?
 
     public static let eventID = TableHost.eventID
 
@@ -145,6 +152,9 @@ public final class ArenaClient {
     private let startUptime = DispatchTime.now().uptimeNanoseconds
     private let autoPlay = ProcessInfo.processInfo.environment["RR_AUTOPLAY"] == "1"
     private var lastAutoCast = Date.distantPast
+    /// The opponent's hero id and bot mode, from their ArenaHello.
+    private var opponentHeroID = ""
+    private var opponentBot = false
 
     public init() {}
 
@@ -238,6 +248,11 @@ public final class ArenaClient {
         }
     }
 
+    /// CLEAR PLAYERS FROM DEVICE: the phone's fresh player id (the `arenaMatches` key and ArenaHello) from now on.
+    public func setPlayerID(_ id: Data) {
+        playerID = id.map { String(format: "%02x", $0) }.joined()
+    }
+
     public func leave() {
         matchObserver?.cancel(); matchObserver = nil
         loop?.cancel(); loop = nil
@@ -246,6 +261,7 @@ public final class ArenaClient {
         if case .waiting(let id) = phase { write(["_id": ["eventId": Self.eventID, "matchId": id], "status": "cancelled"]) }
         opponent = nil; me = nil; hero = nil; matchID = nil; liveSince = nil
         lastResult = nil; lastHitTaken = nil; resultsWritten = false; pending = [:]; seenCasts = []
+        opponentHeroID = ""; opponentBot = false; lastClaim = nil
         phase = .lobby
     }
 
@@ -318,6 +334,8 @@ public final class ArenaClient {
         e.arenaHello.protocolVersion = StreamHub.protocolVersion
         e.arenaHello.portraitID = UInt32(portraitID)
         e.arenaHello.format = .arenaFormat1V1
+        e.arenaHello.heroID = heroID
+        e.arenaHello.botMode = autoPlay
         return e
     }
 
@@ -386,6 +404,42 @@ public final class ArenaClient {
                    "results": [playerID: ["placed": outcome == .win ? 1 : 2, "kos": opponent.knockedOut ? 1 : 0,
                                           "damage": hero.damageDealt, "weaknessHits": hero.weaknessHits]]])
             AppLog.log("arena \(matchID) finished: \(outcome.rawValue), dealt \(hero.damageDealt), weakness hits \(hero.weaknessHits)")
+            saveRecord(matchID: matchID, outcome: outcome, hpLeft: mine.hp, damage: hero.damageDealt, opponent: opponent)
+        }
+    }
+
+    /// This phone's `arenaResults` record (one per match per side; the leaderboard joins the pair by match id) and its
+    /// claim code: a fresh code per match, kept on this phone (`ClaimBook`); only its hash goes in the record. A bot
+    /// (RR_AUTOPLAY) gets no code. Hashing and the write run off the main actor and never hold up the result screen.
+    private func saveRecord(matchID: String, outcome: ArenaOutcome, hpLeft: Int, damage: Int, opponent: ArenaOpponent) {
+        guard let ditto else { return }
+        let now = Int64(Date().timeIntervalSince1970 * 1000)
+        let event = eventNameProvider()
+        let mySide = Stats.ArenaSide(heroId: heroID.isEmpty ? playerID : heroID, deviceCode: DeviceCode.current,
+                                     characterName: playerName ?? "?", classId: classID, portraitId: portraitID)
+        let theirSide = Stats.ArenaSide(heroId: opponentHeroID.isEmpty ? opponent.playerID : opponentHeroID,
+                                        deviceCode: hub?.deviceCode(opponent.peerKey) ?? "", characterName: opponent.name,
+                                        classId: opponent.classID, portraitId: opponent.portraitID)
+        let bots = autoPlay || opponentBot
+        var claim: LocalClaim?
+        if !autoPlay {
+            claim = ClaimBook().addArena(matchId: matchID, heroId: mySide.heroId, characterName: mySide.characterName,
+                                         classId: classID, portraitId: portraitID, eventName: event, outcome: outcome.rawValue,
+                                         hpLeft: hpLeft, damage: damage, opponentName: opponent.name, atMs: now)
+            lastClaim = claim
+        }
+        let code = claim?.code
+        Task.detached {
+            let start = DispatchTime.now().uptimeNanoseconds
+            let hash = code.flatMap { Stats.ClaimCode.digest(of: $0) }
+            if let code, let hash { ClaimHashes.shared.put(code, hash) } // the result screen shows the code once the record holds it
+            if code != nil {
+                AppLog.log("stats: claim code hashed in \(String(format: "%.1f", Double(DispatchTime.now().uptimeNanoseconds - start) / 1_000_000)) ms")
+            }
+            let record = Stats.ArenaRecord(matchId: matchID, playedAtMs: now, eventName: event, me: mySide, opponent: theirSide,
+                                           outcome: outcome, hpLeft: hpLeft, damageDealt: damage, hasBots: bots, codeHash: hash)
+            StatsSync.write(record.writeDocument, into: Stats.Collections.arenaResults, ditto: ditto,
+                            label: "\(matchID)/\(mySide.heroId) (\(outcome.rawValue)\(bots ? ", bots" : "")\(hash == nil ? ", no code" : ""))")
         }
     }
 
@@ -394,6 +448,8 @@ public final class ArenaClient {
         switch message.envelope.body {
         case .arenaHello(let hello):
             guard hello.matchID == matchID, hello.protocolVersion == StreamHub.protocolVersion else { return }
+            if !hello.heroID.isEmpty { opponentHeroID = hello.heroID }
+            opponentBot = hello.botMode
             // Accepting side answers on the same topic so both know the pair is up.
             if message.topic == .ctrl, let provider, let ditto,
                !provider.iConnect(myPeerKey: ditto.presence.graph.localPeer.peerKey, theirPeerKey: opponent.peerKey) {
@@ -428,7 +484,7 @@ public final class ArenaClient {
             hub.send(e, to: opponent.peerKey, on: .ctrl)
             let name = catalog?.card(cast.cardID)?.name ?? "a card"
             let text = hit.blocked ? "Blocked \(opponent.name)'s \(name)!"
-                : "\(opponent.name) hit you with \(name): \(hit.damage)\(hit.weakness ? " · WEAKNESS" : "")\(hit.reflected > 0 ? " · reflected \(hit.reflected)" : "")"
+                : "\(opponent.name) hit you with \(name): \(NumberText.grouped(hit.damage))\(hit.weakness ? " · WEAKNESS" : "")\(hit.reflected > 0 ? " · reflected \(hit.reflected)" : "")"
             lastHitTaken = CastFeedback(id: cast.castID, text: text, good: hit.blocked, combo: hit.weakness)
             Haptics.hit(heavy: hit.weakness)
             if hit.knockedOut {
@@ -444,7 +500,7 @@ public final class ArenaClient {
             hero.recordHit(cardWireID: card?.wireID ?? 0, damage: damage, weakness: hit.weakness, reflected: Int(hit.reflected), nowMs: nowMs)
             me = hero.snapshot(nowMs: nowMs)
             let text = hit.blocked ? "\(card?.name ?? "Cast"): blocked!"
-                : "\(card?.name ?? "Cast") \(damage)\(hit.weakness ? " · WEAKNESS ×3" : "")\(hit.reflected > 0 ? " · \(hit.reflected) reflected back" : "")\(hit.knockedOut ? " · KO!" : "")"
+                : "\(card?.name ?? "Cast") \(NumberText.grouped(damage))\(hit.weakness ? " · WEAKNESS ×3" : "")\(hit.reflected > 0 ? " · \(hit.reflected) reflected back" : "")\(hit.knockedOut ? " · KO!" : "")"
             lastResult = CastFeedback(id: hit.castID, text: text, good: !hit.blocked, combo: hit.weakness)
             if hit.knockedOut { opponent.knockedOut = true; self.opponent = opponent; finish() }
         case .arenaKo:

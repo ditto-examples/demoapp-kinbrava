@@ -7,20 +7,21 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
- * Spore Toad, solo (60 HP), weaknesses Fire then Ice:
+ * Spore Toad pinned at 60 HP (the numbers below don't depend on the tuned monster HP), weaknesses Fire then Ice:
  * Fire glows 0–2000, dark to 3500; Ice glows 3500–5500, dark to 7000.
+ * A hit that isn't a weakness hit is resisted: `weakness.resistPct` (50 %) of its damage.
  */
 class CombatTest {
     private val b = Balance.default
-    private fun toad(players: Int = 1) = MonsterState.spawn(b.monster("spore_toad"), players, 0, b)
+    private fun toad() = MonsterState.spawn(b.monster("spore_toad"), 1, 0, b).copy(maxHp = 60, hp = 60)
     private fun hit(m: MonsterState, player: String, card: String, at: Long) = Combat.resolveHit(m, Hit(player, card, at), b)
 
     @Test
     fun normalHitDoesCardDamage() {
         val r = hit(toad(), "a", "cleave", 100)
-        assertEquals(12, r.damage)
+        assertEquals(6, r.damage) // 12, resisted
         assertFalse(r.weaknessHit)
-        assertEquals(48, r.monster.hp)
+        assertEquals(54, r.monster.hp)
     }
 
     @Test
@@ -32,8 +33,8 @@ class CombatTest {
 
     @Test
     fun rightElementOutsideTheGlowIsNormal() {
-        assertEquals(14, hit(toad(), "a", "firebolt", 2500).damage)
-        assertEquals(14, hit(toad(), "a", "firebolt", 4000).damage) // Ice is glowing
+        assertEquals(7, hit(toad(), "a", "firebolt", 2500).damage) // 14, resisted
+        assertEquals(7, hit(toad(), "a", "firebolt", 4000).damage) // Ice is glowing
     }
 
     @Test
@@ -51,7 +52,7 @@ class CombatTest {
     fun shatterComboByAnotherPlayerWithinTheWindow() {
         val frozen = hit(toad(), "mage", "frost_lance", 2500).monster
         val r = hit(frozen, "warrior", "cleave", 3500)
-        assertEquals(24, r.damage)
+        assertEquals(12, r.damage) // 12 resisted to 6, × 2
         assertEquals(Combo.SHATTER, r.combo)
         assertTrue(r.shattered)
         assertFalse(r.monster.isFrozen(3501))
@@ -62,7 +63,7 @@ class CombatTest {
     fun noComboForTheSamePlayer() {
         val frozen = hit(toad(), "mage", "frost_lance", 2500).monster
         val r = hit(frozen, "mage", "arcane_spark", 2600)
-        assertEquals(6, r.damage)
+        assertEquals(3, r.damage) // 6, resisted, no shatter
         assertNull(r.combo)
         assertTrue(r.monster.isFrozen(2601)) // still frozen
     }
@@ -71,7 +72,7 @@ class CombatTest {
     fun noComboAfterTheWindowEvenWhileStillFrozen() {
         val frozen = hit(toad(), "mage", "frost_lance", 2500).monster
         val r = hit(frozen, "warrior", "cleave", 3501)
-        assertEquals(12, r.damage)
+        assertEquals(6, r.damage) // resisted, no shatter
         assertNull(r.combo)
         assertTrue(r.monster.isFrozen(3502))
     }
@@ -80,7 +81,7 @@ class CombatTest {
     fun nonPhysicalHitDoesNotShatter() {
         val frozen = hit(toad(), "mage", "frost_lance", 2500).monster
         val r = hit(frozen, "warrior", "flame_brand", 2700)
-        assertEquals(20, r.damage)
+        assertEquals(10, r.damage) // 20, resisted (Fire is dark), no shatter
         assertFalse(r.shattered)
         assertEquals(listOf(Combo.STEAM_BURST), r.combos) // fire after ice is its own combo
         assertTrue(r.monster.isFrozen(2701))
@@ -88,22 +89,22 @@ class CombatTest {
 
     @Test
     fun shatterStrikeShattersLateOrSamePlayerButOnlyScoresAsComboByTheRules() {
-        val frozen = hit(toad(players = 4), "mage", "frost_lance", 2500).monster
+        val frozen = hit(toad(), "mage", "frost_lance", 2500).monster
         val late = hit(frozen, "warrior", "shatter_strike", 4000)
-        assertEquals(30, late.damage)
+        assertEquals(15, late.damage) // 15 × 50 % (resisted) × 2
         assertTrue(late.shattered)
         assertNull(late.combo)
         assertFalse(late.monster.isFrozen(4001))
 
         val inWindow = hit(frozen, "warrior", "shatter_strike", 3000)
         assertEquals(Combo.SHATTER, inWindow.combo)
-        assertEquals(30, inWindow.damage) // ×2 once, not twice
+        assertEquals(15, inWindow.damage) // ×2 once, not twice
     }
 
     @Test
     fun shatterStrikeOnAnUnfrozenTargetIsANormalHit() {
         val r = hit(toad(), "warrior", "shatter_strike", 100)
-        assertEquals(15, r.damage)
+        assertEquals(7, r.damage) // 15, resisted (rounded down)
         assertFalse(r.shattered)
     }
 
@@ -119,7 +120,7 @@ class CombatTest {
 
     @Test
     fun refreezeExtendsAndResetsTheComboSetup() {
-        val first = hit(toad(players = 4), "mage", "frost_lance", 2500).monster // until 4500
+        val first = hit(toad(), "mage", "frost_lance", 2500).monster // until 4500
         val second = hit(first, "mage2", "frost_lance", 3000).monster           // until 5000
         assertEquals(5000, second.frozenUntilMs)
         assertEquals("mage2", second.frozenBy)
@@ -130,7 +131,7 @@ class CombatTest {
     @Test
     fun killingBlowClampsHpAndReportsTheKill() {
         val r = hit(toad(), "a", "firebolt", 0) // 42
-        val k = hit(r.monster, "a", "flame_brand", 2500) // 20 ≥ 18 left
+        val k = hit(r.monster, "a", "flame_brand", 1000) // 60 (Fire glowing) ≥ 18 left
         assertEquals(0, k.monster.hp)
         assertTrue(k.killed)
         assertFalse(k.froze)
@@ -153,6 +154,6 @@ class CombatTest {
         val a = SeededRng(3).let { r -> List(50) { Combat.nextAttackDelayMs(bracket, r) } }
         val again = SeededRng(3).let { r -> List(50) { Combat.nextAttackDelayMs(bracket, r) } }
         assertEquals(a, again)
-        assertTrue(a.all { it in 4000..6000 })
+        assertTrue(a.all { it in bracket.attackEveryMinMs..bracket.attackEveryMaxMs })
     }
 }

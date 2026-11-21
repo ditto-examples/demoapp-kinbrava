@@ -20,7 +20,7 @@ Rune Raid is a pixel-art co-op card battler that exists to show off **Ditto Data
 │ RRNet: DittoBootstrap, StreamHub,            │   android/net: DittoService, StreamHub,
 │ TableHost, TableClient, ArenaClient          │   TableClient, ArenaClient, MeshPresence
 ├──────────── Messages (generated) ───────────┤
-│ RRProto (swift-protobuf)  ← proto/runeraid/v1/messages.proto →  android/proto (Wire)
+│ RRProto (swift-protobuf)  ← proto/runeraid/v1/messages.proto →  shared/proto (Wire, KMP)
 ├──────────── Rules (shared Kotlin) ──────────┤
 │ shared/ (KMP): RaidRoom, ArenaHero, Balance (from balance/balance.json), PlayerNames
 │   → RRShared.framework for Apple apps, plain Kotlin dependency for Android

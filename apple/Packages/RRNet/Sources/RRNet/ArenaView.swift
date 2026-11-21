@@ -5,17 +5,36 @@ struct ArenaView<Shelf: View>: View {
     let arena: ArenaClient
     @Bindable var table: TableClient   // class + portrait choice (from the selected hero)
     let size: CGSize
+    let layout: PlayerLayout
     /// A hero is selected (you can't create or join a match without one).
     let hasHero: Bool
+    /// For the prize code card on the result (the synced records).
+    var status: DittoStatus?
     /// The "YOUR HEROES" shelf from PlayerView.
     @ViewBuilder let shelf: () -> Shelf
     @State private var selected: UInt32?
     @State private var dragging: UInt32?
     @State private var dragOffset: CGSize = .zero
+    /// The opponent card on screen (global): a card dropped on it is cast.
+    @State private var opponentFrame: CGRect = .zero
 
     var body: some View {
+        phaseView
+            // A fold or rotation mid-drag rebuilds the hand without an `onEnded`: reset the drag.
+            .onChange(of: layout) {
+                guard dragging != nil else { return }
+                dragging = nil
+                dragOffset = .zero
+                arena.endAim()
+            }
+    }
+
+    @ViewBuilder
+    private var phaseView: some View {
         switch arena.phase {
-        case .lobby: lobby
+        case .lobby:
+            // Scrolls when the screen is short (closed foldable, phone in landscape).
+            ScrollView { lobby.padding(.bottom, 12) }.scrollBounceBehavior(.basedOnSize)
         case .waiting(let id):
             waitingCard("Match \(id)", "Waiting for an opponent to join…")
         case .connecting:
@@ -82,27 +101,65 @@ struct ArenaView<Shelf: View>: View {
 
     // MARK: Duel
 
+    /// One column on a phone. When wide, the opponent with your hand under it on the left (drag a
+    /// card up at them, as on a phone), and you (panel, last hit and cast) on the right.
     private var duel: some View {
         TimelineView(.periodic(from: .now, by: 0.1)) { context in
-            VStack(alignment: .leading, spacing: 10) {
-                opponentCard(context.date)
-                    .onTapGesture {
-                        if let id = selected, let card = arena.catalogCards?.card(id) { arena.cast(card); selected = nil }
+            if layout.wide {
+                HStack(alignment: .top, spacing: 16) {
+                    VStack(alignment: .leading, spacing: 10) {
+                        target(context.date)
+                        Spacer(minLength: 0)
+                        hintText
+                        hand(context.date)
                     }
-                    .accessibilityAddTraits(.isButton)
-                    .accessibilityHint(selected != nil ? "Casts the selected card" : "Select a card first")
-                if let hit = arena.lastHitTaken {
-                    Text(hit.text).font(.px(.callout, .bold)).foregroundStyle(Palette.warn).id(hit.id)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    .zIndex(1) // a dragged card passes over the right column, not under
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 10) {
+                            if let me = arena.me { myPanel(me) }
+                            feedback
+                        }
+                    }
+                    .scrollBounceBehavior(.basedOnSize)
+                    .frame(width: layout.sideWidth(size))
                 }
-                if let r = arena.lastResult {
-                    Text(r.text).font(r.combo ? .px(.title3, .bold) : .px(.callout, .bold)).foregroundStyle(r.good ? Palette.gold : Palette.warn)
+            } else {
+                VStack(alignment: .leading, spacing: 10) {
+                    target(context.date)
+                    feedback
+                    if let me = arena.me { myPanel(me) }
+                    hintText
+                    hand(context.date)
                 }
-                if let me = arena.me { myPanel(me) }
-                Text(selected == nil ? "Drag a card up at your opponent · or tap a card, then them" : "Now tap your opponent")
-                    .font(.px(.caption)).foregroundStyle(Palette.muted)
-                hand(context.date)
             }
         }
+    }
+
+    /// The opponent card as the target: tap it to cast the selected card; drop a card on it.
+    private func target(_ now: Date) -> some View {
+        opponentCard(now)
+            .onTapGesture {
+                if let id = selected, let card = arena.catalogCards?.card(id) { arena.cast(card); selected = nil }
+            }
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { opponentFrame = $0 }
+            .accessibilityAddTraits(.isButton)
+            .accessibilityHint(selected != nil ? "Casts the selected card" : "Select a card first")
+    }
+
+    @ViewBuilder
+    private var feedback: some View {
+        if let hit = arena.lastHitTaken {
+            Text(hit.text).font(.px(.callout, .bold)).foregroundStyle(Palette.warn).id(hit.id)
+        }
+        if let r = arena.lastResult {
+            Text(r.text).font(r.combo ? .px(.title3, .bold) : .px(.callout, .bold)).foregroundStyle(r.good ? Palette.gold : Palette.warn)
+        }
+    }
+
+    private var hintText: some View {
+        Text(selected == nil ? "Drag a card up at your opponent · or tap a card, then them" : "Now tap your opponent")
+            .font(.px(.caption)).foregroundStyle(Palette.muted)
     }
 
     private func opponentCard(_ now: Date) -> some View {
@@ -175,11 +232,11 @@ struct ArenaView<Shelf: View>: View {
         let me = arena.me
         let power = Double(me?.powerMilli ?? 0) / 1000
         let glow = arena.opponent?.glow
-        return HStack(spacing: 8) {
-            ForEach(me?.hand ?? [], id: \.self) { id in
+        let cards = ForEach(me?.hand ?? [], id: \.self) { id in
                 if let card = arena.catalogCards?.card(id) {
                     CardView(card: card, affordable: Double(card.cost) <= power + 0.001, lifted: selected == id,
-                             glowMatch: card.element != nil && glow == card.element, comboHint: false)
+                             glowMatch: card.element != nil && glow == card.element, comboHint: false,
+                             minHeight: layout.cardMinHeight, maxHeight: layout.cardMaxHeight)
                         .offset(dragging == id ? dragOffset : .zero)
                         .zIndex(dragging == id ? 1 : 0)
                         .onTapGesture { selected = selected == id ? nil : id }
@@ -191,7 +248,10 @@ struct ArenaView<Shelf: View>: View {
                                     arena.aim(card: id, progress: -v.translation.height / 150)
                                 }
                                 .onEnded { v in
-                                    if v.translation.height < -90 || v.predictedEndTranslation.height < -260 { arena.cast(card) }
+                                    // Dropped on the opponent, dragged up past the line, or flicked up.
+                                    if opponentFrame.contains(v.location) || v.translation.height < -90 || v.predictedEndTranslation.height < -260 {
+                                        arena.cast(card)
+                                    }
                                     arena.endAim()
                                     withAnimation(.spring(duration: 0.2)) { dragOffset = .zero; dragging = nil }
                                 }
@@ -200,21 +260,25 @@ struct ArenaView<Shelf: View>: View {
                         .accessibilityAction(named: "Cast") { arena.cast(card) }
                 }
             }
-        }
+        return HStack(spacing: 8) { cards }
     }
 
     private func result(_ outcome: ArenaOutcome) -> some View {
+        ScrollView {
         VStack(spacing: 12) {
             Text(outcome == .win ? "VICTORY" : outcome == .lose ? "DEFEAT" : "DRAW")
-                .font(.px(size: 48, .heavy))
+                .font(.px(size: layout.tight ? 36 : 48, .heavy))
                 .foregroundStyle(outcome == .win ? Palette.gold : outcome == .lose ? Palette.warn : Palette.text)
             if let me = arena.me, let o = arena.opponent {
-                Text("You \(me.hp)/\(me.maxHp) HP · \(o.name) \(o.hp)/\(o.maxHp) HP").foregroundStyle(Palette.text)
+                Text("You \(NumberText.grouped(me.hp))/\(NumberText.grouped(me.maxHp)) HP · \(o.name) \(NumberText.grouped(o.hp))/\(NumberText.grouped(o.maxHp)) HP").foregroundStyle(Palette.text)
             }
+            if let claim = arena.lastClaim, let status { ClaimCodeCard(claim: claim, status: status, compact: layout.tight) }
             Button("Back to the lobby") { arena.leave() }.buttonStyle(.borderedProminent)
         }
         .frame(maxWidth: .infinity)
-        .padding(.top, 40)
+        .padding(.top, layout.tight ? 12 : 40)
+        }
+        .scrollBounceBehavior(.basedOnSize)
     }
 }
 
@@ -294,10 +358,10 @@ struct HPBar: View {
             }
             .frame(height: 10)
             .animation(.easeOut(duration: 0.2), value: hp)
-            Text("\(hp) / \(maxHp) HP").font(.px(.caption2)).foregroundStyle(Palette.muted)
+            Text("\(NumberText.grouped(hp)) / \(NumberText.grouped(maxHp)) HP").font(.px(.caption2)).foregroundStyle(Palette.muted)
         }
         .accessibilityElement()
-        .accessibilityLabel("\(hp) of \(maxHp) HP")
+        .accessibilityLabel("\(NumberText.grouped(hp)) of \(NumberText.grouped(maxHp)) HP")
     }
 }
 

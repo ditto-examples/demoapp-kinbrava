@@ -44,13 +44,13 @@ private val Ok = Color(0xFF73D98C)
 private val Warn = Color(0xFFFF7A45)
 private val PanelColor = Color(0xFF21192E)
 
-/** Pixel-art cog (PixelLab cog icon) that opens the network sheet. */
+/** Pixel-art cog (PixelLab cog icon) that opens System Configuration. */
 @Composable
 fun CogButton(onClick: () -> Unit) {
     val image = remember { Portraits.icon("cog") }
     Box(
-        Modifier.size(44.dp).clickable(onClickLabel = "Network settings", role = Role.Button, onClick = onClick)
-            .semantics { contentDescription = "Network settings" },
+        Modifier.size(44.dp).clickable(onClickLabel = "System configuration", role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = "System configuration" },
         contentAlignment = Alignment.Center,
     ) {
         if (image != null) Image(image, null, filterQuality = FilterQuality.None, modifier = Modifier.size(40.dp))
@@ -73,30 +73,20 @@ fun PresenceButton(onClick: () -> Unit) {
 }
 
 /**
- * The player's network sheet: turn Wi-Fi, peer-to-peer Wi-Fi (Wi-Fi Aware) and Bluetooth on or off
- * (any mix, at least one on). Close saves the choice and applies it to Ditto's transport config.
+ * The three radio toggles (Wi-Fi, P2P Wi-Fi / Wi-Fi Aware, Bluetooth; any mix, at least one on): System
+ * Configuration's Network section. The screen applies [choice] when it closes.
  */
 @Composable
-fun NetworkSheetContent(status: DittoStatus, setByHost: Boolean, peerCard: @Composable () -> Unit, onClose: (TransportSet) -> Unit) {
-    var choice by remember { mutableStateOf(status.transportSet) }
+fun TransportToggles(status: DittoStatus, choice: TransportSet, onChoice: (TransportSet) -> Unit) {
     var hint by remember { mutableStateOf<String?>(null) }
     val available = status.transportsAvailable
     fun flip(isOn: Boolean, canUse: Boolean, next: TransportSet) {
         if (!canUse) return
         if (isOn && choice.count == 1) { hint = "Keep at least one on, or this device can't reach anyone."; return }
         hint = null
-        choice = next
+        onChoice(next)
     }
-    Column(
-        Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 16.dp).navigationBarsPadding(),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("NETWORK", color = GoldPublic, fontWeight = FontWeight.Bold, fontSize = 22.sp, modifier = Modifier.weight(1f))
-            Text("Ditto ${status.sdkVersion}", color = MutedPublic, fontSize = 11.sp)
-        }
-        Text("Choose which radios this device uses to find other players. Turn some off to see how each one performs.", color = MutedPublic, fontSize = 13.sp)
-        if (setByHost) Text("The host switched the whole table to ${status.transportSet.label}. Your choice applies when you close this.", color = Warn, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         RadioToggle("Wi-Fi", "Shared Wi-Fi network. Fastest when everyone is on the same access point.", "net_wifi", choice.wifi, available.wifi) {
             flip(choice.wifi, available.wifi, choice.copy(wifi = !choice.wifi))
         }
@@ -107,8 +97,6 @@ fun NetworkSheetContent(status: DittoStatus, setByHost: Boolean, peerCard: @Comp
             flip(choice.bluetooth, available.bluetooth, choice.copy(bluetooth = !choice.bluetooth))
         }
         hint?.let { Text(it, color = Warn, fontWeight = FontWeight.Bold, fontSize = 12.sp) }
-        peerCard()
-        PixelButton("CLOSE", Modifier.fillMaxWidth().padding(top = 4.dp)) { onClose(choice) }
     }
 }
 
@@ -147,3 +135,8 @@ private fun RadioToggle(name: String, detail: String, icon: String, isOn: Boolea
         }
     }
 }
+
+val TransportSetSaver = androidx.compose.runtime.saveable.Saver<TransportSet, BooleanArray>(
+    save = { booleanArrayOf(it.wifi, it.p2pWifi, it.bluetooth) },
+    restore = { TransportSet(wifi = it[0], p2pWifi = it[1], bluetooth = it[2]) },
+)

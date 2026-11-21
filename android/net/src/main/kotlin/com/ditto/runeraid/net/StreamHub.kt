@@ -47,7 +47,12 @@ import kotlin.random.Random
 // - The connecting side sends Hello first on each stream.
 // - Receive callbacks only copy bytes into a channel; decoding happens on a coroutine.
 // - Drop stale/duplicate seq per (peer, topic), wraparound-aware.
-// - Ping every 1 s on rr_ctrl; a peer silent for 3 s has its streams closed.
+// - Ping every 1 s on every open stream (Pong on the same topic; RTT from rr_ctrl). A peer silent on every
+//   topic for 3 s has all its streams closed. One stream is closed alone after 5 s if the peer pings on that
+//   topic and it went quiet, or if we accepted it and never heard its Hello ([StreamLiveness]). Ditto refuses a
+//   second stream on a (peer, topic) that still has one open (SF-016), and a connect that timed out can leave our
+//   accepted end open (SF-017), so a half-open rr_live must be closed here or the phone's reconnects fail with
+//   Rejected(ConnectionRejected) forever.
 
 enum class StreamTopic(val wire: String, val reliability: DittoReliability) {
     CTRL("rr_ctrl", DittoReliability.Reliable),
@@ -105,8 +110,12 @@ class StreamHub(
     private val received = HashMap<Key, Int>()
     private var receivedPerSec = HashMap<Key, Int>()
     private val lastSeen = HashMap<String, Long>()
+    private val liveness = StreamLiveness<StreamTopic>(SILENCE_LIMIT_MS, STREAM_SILENCE_LIMIT_MS)
+    private val maxGapMs = HashMap<Key, Long>() // longest gap between messages per stream since the last stats line
     private val rtts = HashMap<String, ArrayDeque<Int>>()
     private var names = mapOf<String, String>()
+    /** Each peer's device code (presence metadata `code`), for the stats records. */
+    private var codes = mapOf<String, String>()
     private var transports = mapOf<String, List<String>>()
     private var mesh = listOf<MeshLink>()
     private val events = ArrayDeque<String>()
@@ -150,12 +159,15 @@ class StreamHub(
                 // Nothing may throw out of here: an unopened candidate times the connector out.
                 try {
                     val peer = candidate.peerKeyString()
+                    // Logged before open, so "callback never ran" can be told from "opened, then closed".
+                    note("accept ${topic.wire} from ${shortName(peer)}: candidate")
                     val stream = candidate.open { msg -> inbound.trySend(Inbound(peer, topic, msg.payload())) }
-                    register(stream, peer, topic)
+                    val replaced = register(stream, peer, topic, accepted = true)
+                    note("accept ${topic.wire} from ${shortName(peer)}: opened${if (replaced) ", closed the older one" else ""}")
                     scope.launch {
-                        runCatching { stream.waitUntilClosed() }
+                        val status = closeStatus(stream)
                         unregister(stream, peer, topic)
-                        note("${topic.wire} from ${shortName(peer)} closed")
+                        note("${topic.wire} from ${shortName(peer)} closed: $status")
                     }
                 } catch (t: Throwable) {
                     note("accept on ${topic.wire} failed: $t")
@@ -179,7 +191,7 @@ class StreamHub(
             previous
         }
         old.forEach { it.cancel() }
-        closeStreams { it.peer != peerKey }
+        closeStreams("connecting to another host") { it.peer != peerKey }
     }
 
     fun disconnect() {
@@ -188,34 +200,47 @@ class StreamHub(
             connectJobs.values.toList().also { connectJobs.clear() }
         }
         old.forEach { it.cancel() }
-        closeStreams { true }
+        closeStreams("disconnect") { true }
     }
 
     private suspend fun connectLoop(peer: String, topic: StreamTopic) {
         var backoff = 250L
+        var attempt = 0
         while (currentCoroutineContext().isActive) {
+            attempt++
             try {
+                note("connect ${topic.wire} to ${shortName(peer)}: attempt $attempt")
+                val gate = TestGate() // --es dropLive …:abandon mutes a stream without closing it
                 // Launched from our own coroutine, never from a presence callback (data-streams skill).
+                val timeoutMs = takeTestTimeout(topic) ?: 4_000L
+                if (timeoutMs != 4_000L) note("TEST dropLive: connect ${topic.wire} with a $timeoutMs ms handshake timeout")
                 val stream = ditto.dataStreams.connect(
                     peer = peer,
                     topic = topic.wire,
                     reliability = topic.reliability,
-                    timeoutMs = 4_000,
+                    timeoutMs = timeoutMs,
                 ) { candidate ->
-                    candidate.open { msg -> inbound.trySend(Inbound(peer, topic, msg.payload())) }
+                    candidate.open { msg -> if (!gate.abandoned.get()) inbound.trySend(Inbound(peer, topic, msg.payload())) }
                 }
-                register(stream, peer, topic)
+                register(stream, peer, topic, accepted = false)
                 helloProvider?.invoke(topic)?.let { send(it, peer, topic) }
-                note("connected ${topic.wire} to ${shortName(peer)}")
+                note("connected ${topic.wire} to ${shortName(peer)} (attempt $attempt)")
                 backoff = 250
-                runCatching { stream.waitUntilClosed() }
+                attempt = 0
+                val drop = scheduleTestDrop(stream, peer, topic, gate)
+                val status = closeStatus(stream)
+                if (drop != null && !gate.fired.get()) { drop.cancel(); synchronized(testDropLock) { testDropDone = false } } // re-arm
+                if (gate.abandoned.get()) { note("abandoned ${topic.wire} to ${shortName(peer)} closed: $status"); return }
                 unregister(stream, peer, topic)
-                note("${topic.wire} to ${shortName(peer)} closed")
+                note("${topic.wire} to ${shortName(peer)} closed: $status")
             } catch (c: CancellationException) {
                 throw c
             } catch (e: Exception) {
                 currentCoroutineContext().ensureActive() // a cancellation can arrive wrapped (kotlin-sdk skill)
-                note("connect ${topic.wire} failed (retry in $backoff ms): ${e.message}")
+                // `Rejected(InvalidTarget)`: Ditto has no route to that peer key (SF-019). Say whether presence has it, so
+                // "the host is gone / a stale table" can be told from "the host is here but the stream won't open".
+                val presenceNote = if (synchronized(lock) { names[peer] } == null) " [not in presence]" else ""
+                note("connect ${topic.wire} failed (retry in $backoff ms): ${e.message}$presenceNote")
             }
             delay(backoff + Random.nextLong(0, backoff / 4 + 1))
             backoff = minOf(backoff * 2, 4_000)
@@ -256,8 +281,8 @@ class StreamHub(
     fun close() {
         val (jobs, accs, open) = synchronized(lock) {
             closed = true
-            Triple(connectJobs.values.toList(), acceptors.toList(), streams.values.toList()).also {
-                connectJobs.clear(); acceptors.clear(); streams.clear()
+            Triple(connectJobs.values.toList(), acceptors.toList(), streams.values.toList() + testAbandoned).also {
+                connectJobs.clear(); acceptors.clear(); streams.clear(); testAbandoned.clear()
             }
         }
         // Order (kotlin-sdk data-streams.md, "Closing"): cancel jobs → streams → acceptors.
@@ -270,31 +295,98 @@ class StreamHub(
 
     // ---- Stream bookkeeping ----
 
-    private fun register(stream: DittoStream, peer: String, topic: StreamTopic) {
+    /** Returns true when it replaced (and closed) an older stream for the same peer and topic. */
+    private fun register(stream: DittoStream, peer: String, topic: StreamTopic, accepted: Boolean): Boolean {
         val key = Key(peer, topic)
         val limit = runCatching { stream.maxSendSize() }.getOrDefault(1024L)
         val previous = synchronized(lock) {
-            if (closed) return stream.close()
+            if (closed) { stream.close(); return false }
             val old = streams.put(key, stream)
+            liveness.opened(peer, topic, accepted, SystemClock.elapsedRealtime())
             maxSize[key] = limit
             lastSeq.remove(key) // a new stream may come from a restarted app with seq starting at 1
             lastSeen[peer] = SystemClock.elapsedRealtime()
             old
         }
-        if (previous != null && previous !== stream) previous.close()
+        if (previous != null && previous !== stream) { previous.close(); return true }
+        return false
     }
 
     private fun unregister(stream: DittoStream, peer: String, topic: StreamTopic) {
         val key = Key(peer, topic)
-        synchronized(lock) { if (streams[key] === stream) streams.remove(key) }
+        synchronized(lock) {
+            if (streams[key] === stream) { streams.remove(key); liveness.closed(peer, topic) }
+        }
     }
 
-    private fun closeStreams(match: (Key) -> Boolean) {
+    /** How a stream ended, for the log: `ClosedByRemote`, `ClosedByLocal`, or the error. */
+    private suspend fun closeStatus(stream: DittoStream): String =
+        try { "${stream.waitUntilClosed()}" } catch (c: CancellationException) { throw c } catch (t: Throwable) { "error ${t.message}" }
+
+    private fun closeStreams(why: String, match: (Key) -> Boolean) {
         val doomed = synchronized(lock) {
             val keys = streams.keys.filter(match)
-            keys.mapNotNull { streams.remove(it) }
+            keys.mapNotNull { k -> streams.remove(k)?.let { liveness.closed(k.peer, k.topic); k to it } }
         }
-        doomed.forEach { it.close() }
+        for ((key, stream) in doomed) {
+            note("closing ${key.topic.wire} with ${shortName(key.peer)}: $why")
+            stream.close()
+        }
+    }
+
+    // ---- Test switch: drop one stream (--es dropLive <s>:close|abandon|dup|orphan) ----
+
+    /** Test switch state for one connected stream (--es dropLive). */
+    private class TestGate {
+        val abandoned = java.util.concurrent.atomic.AtomicBoolean(false)
+        val fired = java.util.concurrent.atomic.AtomicBoolean(false)
+    }
+
+    private var testShortConnects = 0 // guarded by `lock`; --es dropLive …:orphan
+
+    /** `orphan`: the next few rr_live connects use a handshake timeout far below the round trip. */
+    private fun takeTestTimeout(topic: StreamTopic): Long? = synchronized(lock) {
+        if (topic != StreamTopic.LIVE || testShortConnects <= 0) null else { testShortConnects--; 25L }
+    }
+
+    private val testAbandoned = mutableListOf<DittoStream>() // guarded by `lock`; closed by close()
+
+    private fun scheduleTestDrop(stream: DittoStream, peer: String, topic: StreamTopic, gate: TestGate): Job? {
+        if (role != HubRole.PLAYER || topic != StreamTopic.LIVE) return null
+        val drop = testDrop ?: return null
+        synchronized(testDropLock) { if (testDropDone) return null; testDropDone = true }
+        return scope.launch {
+            delay((drop.first * 1000).toLong())
+            gate.fired.set(true)
+            if (drop.second == "close") {
+                note("TEST dropLive: closing this phone's rr_live (rr_ctrl stays up)")
+                stream.close()
+            } else if (drop.second == "orphan") {
+                note("TEST dropLive: closing this phone's rr_live; the next rr_live connects time out after 25 ms")
+                synchronized(lock) { testShortConnects = 3 }
+                stream.close()
+            } else if (drop.second == "abandon") {
+                note("TEST dropLive: abandoning this phone's rr_live without closing it (rr_ctrl stays up)")
+                gate.abandoned.set(true)
+                unregister(stream, peer, topic)
+                synchronized(lock) {
+                    testAbandoned += stream
+                    if (connectTarget == peer) connectJobs[topic] = scope.launch { connectLoop(peer, topic) }
+                }
+            } else {
+                note("TEST dropLive: second rr_live connect while the first is open")
+                try {
+                    val extra = ditto.dataStreams.connect(peer = peer, topic = topic.wire, reliability = topic.reliability, timeoutMs = 4_000) { it.open() }
+                    note("TEST dropLive: second rr_live opened")
+                    delay(2_000)
+                    extra.close()
+                } catch (c: CancellationException) {
+                    throw c
+                } catch (e: Exception) {
+                    note("TEST dropLive: second rr_live failed: ${e.message}")
+                }
+            }
+        }
     }
 
     // ---- Receiving ----
@@ -309,6 +401,9 @@ class StreamHub(
         val key = Key(item.peer, item.topic)
         val fresh = synchronized(lock) {
             lastSeen[item.peer] = SystemClock.elapsedRealtime()
+            val now = SystemClock.elapsedRealtime()
+            liveness.quietMs(item.peer, item.topic, now)?.let { gap -> maxGapMs[key] = maxOf(maxGapMs[key] ?: 0L, gap) }
+            liveness.heard(item.peer, item.topic, ping = envelope.ping != null, atMs = now)
             val last = lastSeq[key]
             // Wraparound-aware: (seq - last) as uint32 in 1 until 2^31 counts as newer.
             if (last != null && (envelope.seq - last) <= 0) {
@@ -324,8 +419,10 @@ class StreamHub(
         val ping = envelope.ping
         val pong = envelope.pong
         when {
-            ping != null -> send(Envelope(pong = Pong(client_time_ms = ping.client_time_ms)), item.peer, StreamTopic.CTRL)
+            // Pong on the same topic: keeps that stream's liveness fresh both ways.
+            ping != null -> send(Envelope(pong = Pong(client_time_ms = ping.client_time_ms)), item.peer, item.topic)
             pong != null -> {
+                if (item.topic != StreamTopic.CTRL) return // RTT (graph, CSV) is measured on rr_ctrl only
                 val rtt = nowMs32() - pong.client_time_ms // Int wrap = uint32 difference
                 val route = synchronized(lock) {
                     val q = rtts.getOrPut(item.peer) { ArrayDeque() }
@@ -342,20 +439,26 @@ class StreamHub(
     // ---- Liveness, pings, metrics ----
 
     private fun everySecond() {
-        val now = SystemClock.elapsedRealtime()
-        val (ctrlPeers, silent) = synchronized(lock) {
+        val (open, verdict) = synchronized(lock) {
             receivedPerSec = HashMap(received)
             received.clear()
-            val connected = streams.keys.map { it.peer }.toSet()
-            val silent = connected.filter { now - (lastSeen[it] ?: now) > SILENCE_LIMIT_MS }
-            streams.keys.filter { it.topic == StreamTopic.CTRL }.map { it.peer } to silent
+            val open = streams.keys.toList()
+            open to liveness.check(open.map { StreamLiveness.Stream(it.peer, it.topic) }, SystemClock.elapsedRealtime())
         }
-        for (peer in silent) {
+        for (peer in verdict.peers) {
             note("${shortName(peer)} silent for 3 s, closing its streams")
-            closeStreams { it.peer == peer } // a player's connect loop then reconnects
+            closeStreams("peer silent for 3 s") { it.peer == peer } // a player's connect loop then reconnects
+        }
+        // SKILL-FINDING SF-016: Ditto refuses a new stream while a half-open one stays open; close quiet streams ourselves.
+        // SKILL-FINDING SF-017: a connect that timed out (HandshakeTimedOut) can leave our accepted end open; StreamLiveness closes an accepted stream that never hears its Hello.
+        for (quiet in verdict.streams) {
+            // Half-open: the other side's end of this stream is gone, but the peer still talks on the other topic.
+            note("${quiet.topic.wire} from ${shortName(quiet.peer)} silent for ${STREAM_SILENCE_LIMIT_MS / 1000} s while the peer is still up, closing it")
+            closeStreams("stream silent for ${STREAM_SILENCE_LIMIT_MS / 1000} s") { it.peer == quiet.peer && it.topic == quiet.topic }
         }
         val ping = Envelope(ping = Ping(client_time_ms = nowMs32()))
-        ctrlPeers.filter { it !in silent }.forEach { send(ping, it, StreamTopic.CTRL) }
+        val closed = verdict.streams.map { Key(it.peer, it.topic) }.toSet()
+        open.filter { it.peer !in verdict.peers && it !in closed }.forEach { send(ping, it.peer, it.topic) }
 
         secondsRunning++
         if (secondsRunning % 5 == 0) printSummary()
@@ -368,10 +471,18 @@ class StreamHub(
                 val samples = rtts[peer]?.toList().orEmpty().takeLast(20)
                 val median = samples.sorted().getOrNull(samples.size / 2)?.toString() ?: "—"
                 val route = transports[peer].orEmpty().joinToString("+").ifEmpty { "routed" }
-                "stats ${names[peer] ?: peer.take(8)}: rtt last ${samples.lastOrNull() ?: "—"} ms, median $median ms (n=${samples.size}), " +
-                    "recv ctrl ${receivedPerSec[Key(peer, StreamTopic.CTRL)] ?: 0}/s live ${receivedPerSec[Key(peer, StreamTopic.LIVE)] ?: 0}/s, via $route"
+                val open = StreamTopic.entries.filter { streams.containsKey(Key(peer, it)) }.joinToString("+") { it.wire }
+                val now = SystemClock.elapsedRealtime()
+                // Longest gap between two messages (or since the last one) per stream in these 5 s: picks the silence limits.
+                val gaps = StreamTopic.entries.filter { streams.containsKey(Key(peer, it)) }.joinToString(" ") { topic ->
+                    val gap = maxOf(maxGapMs[Key(peer, topic)] ?: 0L, liveness.quietMs(peer, topic, now) ?: 0L)
+                    "${if (topic == StreamTopic.CTRL) "ctrl" else "live"} $gap"
+                }
+                "stats ${names[peer] ?: shortKey(peer)} [${shortKey(peer)}] streams $open: rtt last ${samples.lastOrNull() ?: "—"} ms, median $median ms (n=${samples.size}), " +
+                    "recv ctrl ${receivedPerSec[Key(peer, StreamTopic.CTRL)] ?: 0}/s live ${receivedPerSec[Key(peer, StreamTopic.LIVE)] ?: 0}/s, max gap ms $gaps, via $route"
             }
         }
+        synchronized(lock) { maxGapMs.clear() }
         lines.forEach { Log.i(TAG, "hub(${role.name.lowercase()}): $it") }
     }
 
@@ -381,6 +492,9 @@ class StreamHub(
         // The player's hero name from presence metadata (DittoService.setPlayer), else the device name.
         names[local.peerKey] = PlayerMetadata.name(local.peerMetadata) ?: local.deviceName
         graph.remotePeers.forEach { names[it.peerKey] = PlayerMetadata.name(it.peerMetadata) ?: it.deviceName }
+        val codes = graph.remotePeers.mapNotNull { p ->
+            if ("code" in p.peerMetadata.keys) p.peerMetadata["code"].stringOrNull?.let { p.peerKey to it } else null
+        }.toMap()
         val direct = HashMap<String, MutableSet<String>>()
         for (c in local.connections) {
             val other = if (c.peer1 == local.peerKey) c.peer2 else c.peer1
@@ -393,6 +507,7 @@ class StreamHub(
             .sortedWith(compareBy({ it.a }, { it.b }, { it.type }))
         synchronized(lock) {
             this.names = names
+            this.codes = codes
             this.transports = direct.mapValues { it.value.toList() }
             this.mesh = links
         }
@@ -423,7 +538,16 @@ class StreamHub(
 
     // ---- Helpers ----
 
-    fun shortName(peer: String): String = synchronized(lock) { names[peer] } ?: peer.take(8)
+    /** The peer's device code from its presence metadata (`code`), if it sent one. */
+    fun deviceCode(peer: String): String? = synchronized(lock) { codes[peer] }
+
+    fun shortName(peer: String): String = synchronized(lock) { names[peer] } ?: shortKey(peer)
+
+    /**
+     * A peer key for the log: its first 17 characters, as Ditto logs it (`ditto.peer.key.prefix`). The first 8
+     * (`pkAocCgk`) are the same for every peer, so they can't tell the iPad from a gone host.
+     */
+    private fun shortKey(key: String): String = key.take(17)
 
     private fun note(text: String) {
         Log.i(TAG, "hub(${role.name.lowercase()}): $text")
@@ -436,8 +560,40 @@ class StreamHub(
 
     companion object {
         const val TAG = "RuneRaid"
-        const val PROTOCOL_VERSION = 1
+        /**
+         * 4: themed runs (castle Wing values, castle monster and Blood Tithe wire ids old builds don't know).
+         * 5: room results (RoomResults / ContinueRoom): an older phone never continues, so every room would wait out the timeout for it.
+         * 6: the Greenmaw jungle (Normal): jungle Wing values, jungle monster and Thunder Rush wire ids old builds don't know.
+         */
+        const val PROTOCOL_VERSION = 6
         private const val SILENCE_LIMIT_MS = 3_000L
+        /**
+         * One stream quiet while its peer still talks on the other topic ([StreamLiveness]). 5 s = 4 lost Pings in a
+         * row; the longest gap measured on any stream in a Bluetooth-only Normal raid was 1.1 s (2026-11-20).
+         */
+        private const val STREAM_SILENCE_LIMIT_MS = 5_000L
+
+        /**
+         * Test runs (`--es dropLive <s>:close|abandon|dup`, player only), once per launch, `<s>` seconds after rr_live
+         * connects; rr_ctrl is never touched. `close` closes this phone's rr_live (a clean close the host sees);
+         * `abandon` makes the phone forget its rr_live without closing it (it ignores what arrives and reconnects),
+         * leaving the host a half-open stream, like a close the host never hears about; `dup` opens a second rr_live
+         * to the same host while the first is open, logs the result and closes it; `orphan` closes the phone's rr_live
+         * and gives the next 3 rr_live connects a 25 ms handshake timeout (the phone gives up after the host may have
+         * opened: the half-open end of SF-017). Same as Swift `RR_DROP_LIVE`.
+         */
+        @Volatile var testDrop: Pair<Double, String>? = null
+            private set
+        private val testDropLock = Any()
+        private var testDropDone = false
+
+        fun setTestDrop(spec: String?) {
+            val parts = spec?.split(":") ?: run { testDrop = null; return }
+            val seconds = parts.getOrNull(0)?.toDoubleOrNull()
+            val mode = parts.getOrNull(1)
+            testDrop = if (parts.size == 2 && seconds != null && mode != null && mode in setOf("close", "abandon", "dup", "orphan")) seconds to mode else null
+            synchronized(testDropLock) { testDropDone = false }
+        }
 
         /** Monotonic milliseconds truncated to 32 bits (Ping/Pong client_time_ms). */
         fun nowMs32(): Int = SystemClock.elapsedRealtime().toInt()

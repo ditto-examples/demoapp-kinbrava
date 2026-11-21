@@ -2,6 +2,16 @@
 import Foundation
 import Observation
 
+/// Thread-safe holder for the stats rules (see `DittoStatus.rulesBox`).
+public final class StatsRulesBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value: StatsRules?
+    public var rules: StatsRules? {
+        get { lock.withLock { value } }
+        set { lock.withLock { value = newValue } }
+    }
+}
+
 /// What the Phase 0 diagnostics screen shows.
 @MainActor
 @Observable
@@ -21,6 +31,20 @@ public final class DittoStatus {
     public var error: String?
     /// Where Ditto keeps its store and its log files (`absolutePersistenceDirectory`).
     public var persistencePath = ""
+    /// Event stats documents held on this device, per collection (`runs`, `arenaResults`, `claims`; `StatsSync`).
+    public var statsCounts: [String: Int] = [:]
+    /// Every event stats document on this device, as JSON, live (`StatsSync`): the leaderboard, claims and MY CODES.
+    public var statsData = StatsData()
+    /// The shared Kotlin stats rules, set by the app at launch (`StatsRules`); nil until then.
+    public var statsRules: StatsRules? // observed: a screen opened before the app set it redraws once it is set
+    /// A locked mirror of `statsRules` that `StatsSync` reads off the main thread to parse each change before it is
+    /// published. Set both with `installStatsRules`.
+    @ObservationIgnored public nonisolated let rulesBox = StatsRulesBox()
+
+    public func installStatsRules(_ rules: StatsRules) {
+        statsRules = rules
+        rulesBox.rules = rules
+    }
 
     public init() {}
 }
@@ -48,6 +72,8 @@ public final class DittoBootstrap: @unchecked Sendable {
     public private(set) var ditto: Ditto?
     private var presenceObserver: DittoObserver?
     private var transportDefaults: TransportDefaults?
+    /// The event stats subscriptions (`runs`, `arenaResults`, `claims`), on every device from start.
+    public private(set) var stats: StatsSync?
 
     /// Pass a status object to share one; by default a new one is created.
     /// The default is built inside the initializer (which runs on the main actor),
@@ -138,6 +164,8 @@ public final class DittoBootstrap: @unchecked Sendable {
         // With NGN enabled, sync.start() needs a large stack in debug builds; start it on a
         // dedicated thread (swift-sdk skill, references/data-streams.md, "Stack caveat").
         try await startSyncOnLargeStack(ditto)
+        // Event stats records sync to every device, host and phone alike (StatsSync).
+        stats = StatsSync(ditto: ditto, status: status)
 
         // Touch the preview SPI so a missing import fails the build now, not in Phase 3.
         let streamsEndpoint = ditto.dataStreams
@@ -170,6 +198,12 @@ public final class DittoBootstrap: @unchecked Sendable {
         metadataLock.withLock {
             pendingPlayer = PlayerMetadata(name: name, classID: classID, portraitID: portraitID, place: place)
         }
+        applyPlayerMetadata()
+    }
+
+    /// No hero any more (CLEAR PLAYERS FROM DEVICE): presence metadata goes back to `{code, at}`.
+    public func clearPlayer() {
+        metadataLock.withLock { pendingPlayer = nil }
         applyPlayerMetadata()
     }
 

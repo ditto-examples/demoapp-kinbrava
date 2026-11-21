@@ -11,6 +11,7 @@ Rules live in one place: `shared/` (Kotlin Multiplatform). Game numbers live in 
 | `shared/build.gradle.kts` | KMP targets: Android, JVM (for tests), `iosArm64`, `iosSimulatorArm64`, `macosArm64`. Apple targets build a static framework named `RRShared`. Also the `generateBalance` task. |
 | `shared/src/commonMain/kotlin/com/ditto/runeraid/rules/Balance.kt` | `Balance` and its parts (`PowerBalance`, `CardDef`, `MonsterDef`, …), enums (`Element`, `MonsterTier`, `CardTarget`, `RoomKind`), `Balance.validate()`, `Balance.default`, and `CardText` |
 | `…/rules/Raid.kt` | `Hand`, `CastStatus`, `CatchQuality`, `CastOutcome`, `RaidEvent`, the view types (`MonsterView`, `PlayerView`, `LootView`, `RoomView`) and `RaidRoom` |
+| `…/rules/Abilities.kt` | `Telegraph` (a winding-up ability: monster, ability wire id, target, start, lands-at), `AbilityText.counters` (the counter list phones show), and the internal `Abilities` (pick, interval, damage, freeze pause) |
 | `…/rules/Combat.kt` | `MonsterState`, `Setup`, `Poison`, `Combo`, `Hit`, `HitResult` and `Combat` (damage, combos, poison ticks, attack delay) |
 | `…/rules/Arena.kt` | `ArenaHero`, `ArenaHitOutcome`, `ArenaHeroView`, `ArenaResult`, `ArenaRules` |
 | `…/rules/Power.kt` | `PowerBar` (power as a value at an anchor time plus a refill rate) |
@@ -19,9 +20,14 @@ Rules live in one place: `shared/` (Kotlin Multiplatform). Game numbers live in 
 | `…/rules/SeededRng.kt` | `SeededRng` (SplitMix64, same sequence on every platform) |
 | `…/rules/PlayerNames.kt` | `PlayerNames` (hero name rules) |
 | `…/rules/RuneRaidRules.kt` | `RuneRaidRules.VERSION` (`"0.2.0-full-combat"`) and `banner()`, the line both Apple apps print at launch to prove the bridge works |
-| `shared/src/commonTest/kotlin/com/ditto/runeraid/rules/` | 94 tests in 11 files (see [Tests](#tests)) |
+| `shared/src/commonMain/kotlin/com/ditto/runeraid/stats/` | Event stats, all rules, no Ditto: `ClaimCode` (format, check character, typing, iterated SHA-256 hash; `Sha256`, `SecureRandom`), `RunRecord` / `ArenaRecord` / `ClaimRecord` and their document shapes (`Records`, `RecordDocs`), `RunRecords.fromRoom`, `Leaderboard`, `Claims` / `RecordLookup`, `PhoneCodes` (when a phone may show a code), `LocalClaim`. See [10-records-leaderboard-claims.md](10-records-leaderboard-claims.md) |
+| `…/bot/BotBrain.kt` | Demo bots: `BotSkill` (MASHER, CASUAL, GOOD, EXPERT), `BotView`, `BotMove`, `BotBrain.decide` (one decision from the bot's picture of the room) |
+| `…/bot/BotPlayer.kt` | `BotPlayer`: envelope bytes in (`onMessage`), envelope bytes out (`tick` → `BotOutput` on CTRL or LIVE) plus `BotGesture`s for the screen |
+| `shared/src/jvmMain/kotlin/com/ditto/runeraid/bot/` | `SimHost` (a headless table: `RaidRoom` + the envelopes `TableHost` sends, Targeted included) and `Simulate.kt` (`./gradlew :shared:simulate` → `docs/balance-sim.md`, with the gate table; `--balance <json>` simulates another balance file) |
+| `shared/proto/` | `:shared:proto`: Wire-generated Kotlin for `proto/runeraid/v1/messages.proto` on every Kotlin target. `:shared` uses it as `implementation` (so the messages never reach the `RRShared` header, where names like `Difficulty` would clash with the rules' own); `:android:proto` re-exports it |
+| `shared/src/commonTest/kotlin/com/ditto/runeraid/` | 340 common tests (rules, `bot/BotBrainTest`, `bot/BotPlayerTest`, `stats/`) plus `jvmTest/…/bot/SimHostTest` and `BalanceGatesTest`: 348 in all (see [Tests](#tests)) |
 
-`shared/` has no Ditto and no UI. Its only dependency is `kotlinx-serialization-json`.
+`shared/` has no Ditto and no UI. Its dependencies are `kotlinx-serialization-json` and `:shared:proto` (Wire runtime).
 
 ## How balance.json gets into the binary
 
@@ -44,22 +50,25 @@ Rules live in one place: `shared/` (Kotlin Multiplatform). Game numbers live in 
 | Block | Used by | Meaning |
 | --- | --- | --- |
 | `power` | `PowerBar` | max 10, start 5, refill 1 per second |
-| `weakness` | `Weakness`, `Combat` | glow 2000 ms, dark 1500 ms, ×3 |
+| `weakness` | `Weakness`, `Combat` | glow 2000 ms, dark 1500 ms, ×3; `resistPct` 50 (a hit that isn't a weakness hit does 50 %) |
 | `combo` | `Combat`, `RaidRoom` | window 1000 ms, Shatter ×2, Steam Burst 25, Judgment +100 % |
 | `effects` | `RaidRoom`, `ArenaHero`, `Combat` | guard takes 50 %, Arena Taunt reflects 50 %, Backstab window 3000 ms, poison tick 1000 ms |
-| `heal` | `RaidRoom.catchResult` | catch window 1500 ms, grace 1000 ms, perfect at accuracy ≥ 0.8; 45 / 30 / 15 % |
-| `raid` | `RaidRoom` | hand 4, 3000 ms between rooms, knockdown 8000 ms, back up at 25 %, Revive 25 %, start wing `fungal_cavern`, room cycle `normal, treasure, elite` |
-| `treasure` | `RaidRoom.startRoom` | monsters at 60 % HP, party heal 30 %, 1–2 loot drops |
+| `heal` | `RaidRoom.catchResult` | catch window 1500 ms, grace 1000 ms, perfect at accuracy ≥ 0.8; 100 / 70 / 30 % |
+| `raid` | `RaidRoom` | hand 4, `resultsTimeoutMs` 10000 (the results screen between rooms), `betweenRoomPower` 6, Revive 100 %, revive window per difficulty (`reviveWindowMs`: easy 30000, normal 25000, hard 15000), `beltSlots` 4, `awayShieldMs` 60000, `interruptWireId` 900, `interruptsPerRun` 1 |
+| `treasure` | `RaidRoom.startRoom` | monsters at 100 % HP (`hpPct`), party heal 50 %, 10–12 loot drops |
 | `arena` | `ArenaHero`, `ArenaClient` | match 180000 ms, countdown 3000 ms, hero glow 2000 / dark 2000 ms |
-| `scaling` | `Scaling`, `RaidRoom` | HP × (0.6 + 0.4 × players); `brackets` per party size: monsters per room and attack interval. `bossTelegraphEveryMs` is parsed but unused (no bosses yet). |
-| `scoring` | `RaidRoom.addPoints` | kill 100, elite kill 300, weakness hit 25, combo 150, clean room 200, loot 50, elite room ×150 % |
-| `classes` | everywhere | 4 classes: HP for Raid and Arena, power bar name, Arena weaknesses, 6-card Raid deck, optional `arenaCard` |
+| `scaling` | `Scaling`, `RaidRoom`, `Abilities` | HP × (0.1 + 0.65 × players); `brackets` per party size: monsters per room, ordinary attack interval, and `abilityEveryPct` (scales the difficulty's ability interval). See [Party size](#party-size) |
+| `scoring` | `RaidRoom.addPoints`, `killPoints`, `checkCleared` | kill 100, elite kill 300, weakness hit 25, combo 150, clean room 200, loot 50, elite room ×150 %; boss 1000 − 10/s, floor 200; full clear 500 |
+| `bots` | `BotBrain`, `BotPlayer` | drag time, Aim rate, in-flight timeout, thresholds, host bot names, per-skill numbers (see [Demo bots](#demo-bots-botbrain-and-botplayer)) |
+| `classes` | everywhere | 4 classes: HP for Raid (warrior 360, mage 200, cleric 210, rogue 200) and Arena, power bar name, Arena weaknesses, 6-card Raid deck, optional `arenaCard` |
 | `cards` | everywhere | 27 cards (24 Raid + 3 `arenaOnly`), each with a `wireId` and effect fields |
-| `loot` | `RaidRoom` | Health Potion (heal 25 %), Surge Potion (refill power) |
-| `wings` | `Weakness`, `RaidRoom` | 4 wings, each with 2 weakness elements |
-| `monsters` | `RaidRoom` | 16 monsters: 3 grunts (60 HP, 8 dmg) and 1 elite (150 HP, 14 dmg) per wing |
+| `loot` | `RaidRoom` | Health Potion (heal 100 %), Surge Potion (refill power) |
+| `abilities` | `Abilities`, `RaidRoom` | 7 telegraphed abilities (`kind` `charge` or `slam`, `damage`, `signature`): Charge 62, Slam 7, and the boss signatures Bone Storm (slam 66), Glacial Crush (charge 65), Molten Charge (charge 65), Blood Tithe (slam 66, Count Vharos), Thunder Rush (charge 65, Gorrax). Wire ids 701–707 |
+| `difficulties` | `RaidRoom`, `Abilities`, `BotPlayer` | one `DifficultyProfile` per difficulty: the run's rooms, monster HP and damage %, player damage %, ability timing, room clocks, enrage, lethal signatures. See [Difficulty profiles](#difficulty-profiles-and-runs) |
+| `wings` | `Weakness`, `RaidRoom`, apps | 12 wings. The 4 dungeon wings (Fungal Cavern, Crypt, Frozen Library, Lava Forge) have 2 weakness elements each; `lava_throne` (Obsidian Throne Hall, Hard's boss room), the three castle wings (`castle_great_hall`, `castle_chapel_crypt`, `castle_throne_room`) and the four jungle wings (`jungle_trail` Overgrown Trail, `jungle_ruin_crossing` Ruin Crossing, `jungle_temple_courtyard` Temple Courtyard, `jungle_boss_crater` Thunderjaw's Crater) are backgrounds only (no weaknesses). A wing id is also its background art id |
+| `monsters` | `RaidRoom`, `RunDraw` | 39 monsters in three **groups** (`group`: `dungeon`, `castle` or `jungle`). Dungeon (19): per wing 3 grunts (180 HP, 15 dmg, no abilities) and 1 elite (`abilities` charge + slam), plus three bosses (`tier` `boss`: The Lich Queen, The Glacial Scholar, The Iron Tyrant, each with `abilities` and a `signature`). Dungeon monsters keep `wing`, so they cycle that wing's weaknesses. Castle (9, wire ids 341–349): 7 grunts, the Vampire Knight (elite, charge) and Count Vharos (boss, charge + slam, signature Blood Tithe); castle monsters have no `wing` and their own `weaknesses` (none physical). Jungle (11, wire ids 351–361, the Greenmaw, Normal): 8 grunts (160–210 HP, 15–16 dmg, no abilities), the Crownhorn Trihorn (elite, 260 HP, 20 dmg, charge + slam) and the Bramblehide Clubtail (elite, 220 HP, 24 dmg, slam + charge), and Gorrax the Thunderjaw (boss, 240 HP, 34 dmg, charge + slam, signature Thunder Rush); like the castle, no `wing`, their own `weaknesses` (none physical, 6 different pairs). Optional `art` borrows another monster's sprite (`Balance.artOf` = `art ?: id`); now only the Lich Queen and the Glacial Scholar borrow, and neither is any run's boss (the Iron Tyrant, Count Vharos and Gorrax have their own art) |
 
-**Wire ids** are the numbers used in stream messages (`Cast.card_id`, `State.hand`, `MonsterState.id`, loot `item_id`). Ranges in use: Warrior 101–107, Mage 201–207, monsters 301–334, Cleric 401–406, Rogue 501–507, loot 601–602. Never reuse one: old phones would read it as the old card.
+**Wire ids** are the numbers used in stream messages (`Cast.card_id`, `State.hand`, `MonsterState.id`, loot `item_id`). Ranges in use: Warrior 101–107, Mage 201–207, monsters 301–335 (bosses 315, 325, 335) and 341–349 (castle; boss 349) and 351–361 (jungle; boss 361), abilities 701–707, Interrupt 900 (`raid.interruptWireId`, not a card), Cleric 401–406, Rogue 501–507, loot 601–602. Never reuse one: old phones would read it as the old card.
 
 ### Card effect fields (`CardDef`)
 
@@ -115,19 +124,60 @@ Time is host milliseconds. Phones never run `RaidRoom`.
 
 `PowerBar` stores thousandths of a point at an anchor time. `milliAt(now)` adds `elapsed ms × refillPerSecond` and caps at `max × 1000`. Nothing needs ticking. `spend()` returns null if there isn't enough. `gain()` adds points (Mana Gift, Surge Potion). Phones show a predicted bar from the last State (`TableClient.predictedPower`); the host's number wins at the next State.
 
+### Difficulty profiles and runs
+
+Design: `docs/superpowers/specs/2026-11-18-challenge-engine-design.md` (challenge engine, slice 1). A run is a fixed list of rooms, then a boss room; killing the boss wins the raid. Each difficulty's run is data in `balance.json` → `difficulties` (`DifficultyProfile`), which also names its monster `group`, its `boss` (a `tier: boss` monster of that group) and optionally a `bossWing` (the boss room's background; without it the boss room uses the last listed room's wing). Themed runs design: `docs/superpowers/specs/2026-11-19-themed-runs-design.md`. Easy is the Morrowgrave castle, Normal the Greenmaw jungle (2026-11-20), Hard the dungeon. `raid.roomCycle` and `raid.startWing` are gone.
+
+| | Easy | Normal | Hard |
+| --- | --- | --- | --- |
+| Rooms before the boss (`rooms`: wing + kind) | Great Hall normal → Chapel Crypt elite | Overgrown Trail normal → Ruin Crossing treasure → Temple Courtyard elite | Fungal Cavern normal → Crypt treasure → Frozen Library elite → Lava Forge elite |
+| Monster group | `castle` (Morrowgrave) | `jungle` (Greenmaw) | `dungeon` |
+| Boss and boss room | Count Vharos in the Throne Room (`bossWing`), signature Blood Tithe | Gorrax the Thunderjaw in Thunderjaw's Crater (`jungle_boss_crater`, `bossWing`), Thunder Rush (not lethal) | The Iron Tyrant in the Obsidian Throne Hall (`lava_throne`, `bossWing`), Molten Charge |
+| `roomCount` (rooms + boss) | 3 | 4 | 5 |
+| Monster HP / damage (`hpPct` / `damagePct`) | 67 % / 142 % | 128 % / 150 % | 172 % / 160 % |
+| Player damage (`playerDamagePct`, Raid only; the Arena reads the cards as they are) | 100 % | 100 % | 100 % |
+| Ability interval (`abilityEveryMs`, × the party size's `abilityEveryPct`, counted from when the last one ended) / first ability (`firstAbilityMs`) / wind-up (`windupMs`) | 7 s / 6 s / 3 s | 2.7 s / 5.5 s / 2.75 s | 4.5 s / 3.5 s / 3 s |
+| Minimum quiet between telegraphs (`minQuietMs`) | 5 s | 3.5 s | 4 s |
+| Room clock / boss room clock | 60 s / 90 s | 100 s / 140 s | 130 s / 180 s |
+| Enrage: damage / attack interval | ×200 % / ×50 % | ×200 % / ×50 % | ×200 % / ×50 % |
+| Lethal signatures (`lethalSignature`) | no | no | yes |
+| Revive window (`raid.reviveWindowMs`) | 30 s | 25 s | 15 s |
+
+`difficulties` is optional in the JSON (minimal test balances skip it), but `RaidRoom`'s `init` requires a profile for every difficulty. The difficulty is the lobby vote (below), fixed once the raid starts; `roomCount` follows it in the lobby. The simulator's typical lengths with Good bots (Expert on Hard), parties of 2–4: Easy ≈ 2.3 min, Normal ≈ 4.6 min, Hard ≈ 7.4 min ([balance-sim.md](../balance-sim.md)).
+
 ### Rooms
 
 `startRoom(nowMs, roomKind = null)`:
 
-- Kind: `raid.roomCycle[roomIndex % size]` (normal → treasure → elite, repeating) unless one is passed.
-- Bracket: `scaling.bracket(players)` for the seats right now (rescaled every room).
-- Monster count: random in `monstersMin..monstersMax` of the bracket (1 player: 1; 2: 1–2; 3–4: 2–3).
-- Monsters come from `wing` (always `raid.startWing` today; nothing changes it). An elite room puts the wing's first elite first, then grunts. Other rooms are random grunts.
-- Each monster's HP: `Scaling.monsterHp(base, players)` = base × (0.6 + 0.4 × players), rounded half up. Treasure rooms take `treasure.hpPct` (60 %) of that.
-- Each monster gets a random weakness cycle offset and a first attack time from the bracket.
-- Treasure rooms: every standing hero heals `treasure.partyHealPct` (30 %), and 1–2 random loot items drop (`LootDropped` events).
+- Room `roomIndex` of the profile's `rooms` gives the wing and the kind (`roomKind` overrides the kind; tests use it). After the last listed room comes a `RoomKind.BOSS` room in the profile's `bossWing` (else the last room's wing); past it the room stays the boss room.
+- `wing` (read-only) is the current room's wing; in the lobby, the difficulty's first room's wing. `TableHost` sends it in every `PhaseChange`, so each room has its wing's background, monsters and weaknesses.
+- Bracket: `scaling.bracket(players)` for the alive, connected heroes right now (rescaled every room).
+- Monster count: random in `monstersMin..monstersMax` of the bracket (1 player: 1; 2–4: 2).
+- **The draw (`rules/RunDraw.kt`):** monsters come from the difficulty's group, not the room's wing. At the first `startRoom` of a run (while `!started`; `reset()` clears it) `RunDraw.start` Fisher–Yates-shuffles a grunt deck and an elite deck from the room's own `SeededRng`. The decks hold the group's grunts and elites minus the run's boss and minus every monster whose art equals the boss's art (so the boss never appears twice on screen; today every run's boss has its own art, so nothing is excluded but the boss: Hard can draw every dungeon elite, because the Lich Queen and the Glacial Scholar, who borrow the Bone Knight's and the Frost Archivist's sprites, are no run's boss). Each room takes the next cards, so **no monster repeats within a run**:
+  - Boss room: the boss, then grunts up to the count. Elite room: the next elite, then grunts. Normal and treasure rooms: grunts only.
+  - Decks, not a fixed per-room list, because the count follows the party size, which can change between rooms.
+  - **Same seed, same run**: the deck order is fixed by (seed, difficulty) before gameplay uses the RNG, and `SimHost` uses the same `RaidRoom`, so host and simulator draw identically. A reset continues the same RNG, so the next run differs. A dry deck (impossible with shipped data) is reshuffled rather than leaving a room short.
+  - `Balance.validate` enforces: every monster resolves to at least one weakness; `boss` / `bossWing` resolve; each group has one elite per elite room and enough grunts for the largest bracket (`monstersMax` per normal or treasure room, `monstersMax − 1` per elite and boss room), not counting monsters that share the boss's art.
+- Weakness lookups (`Raid.kt` spawn offset and view, `Combat.resolveHit`) go through `Balance.weaknessesOf(def)`: the monster's own `weaknesses`, else its home wing's.
+- Each monster's HP: `Scaling.monsterHp(base, players)` × the profile's `hpPct` (× `treasure.hpPct`, now 100 %, in a treasure room), rounded half up.
+- Each monster gets a random weakness cycle offset and a first attack time from the bracket. A monster with abilities (elites and bosses; grunts have none) gets its first ability at `start + firstAbilityMs`.
+- Treasure rooms: every hero who isn't dead heals `treasure.partyHealPct` (50 %), and 10–12 random loot items drop (`LootDropped` events).
+- The room clock starts (see [Room clock](#room-clock-and-enrage)).
 
-`tick()` starts the next room by itself `raid.nextRoomDelayMs` (3 s) after a clear, and returns true when it did.
+`tick()` starts the next room only when the results phase allows it (see [Results phase](#results-phase-and-hero-stats)), and returns true when it did. There is no fixed pause between rooms any more (`raid.nextRoomDelayMs` is gone). After the boss room there is no next room: the raid is won.
+
+### Party size
+
+`Scaling.monsterHp` = base × (`hpBase` + `hpPerPlayer` × players) = base × (0.1 + 0.65 × players), rounded half up. Heroes now have almost the same HP each to chew through at every party size. Brackets (`scaling.brackets`):
+
+| Heroes | HP × | Monsters per room | Ordinary attack every | Ability interval × (`abilityEveryPct`) |
+| --- | --- | --- | --- | --- |
+| 1 | 0.75 | 1 | 20–26 s | 200 % |
+| 2 | 1.4 | 2 | 25–32 s | 130 % |
+| 3 | 2.05 | 2 | 7–11 s | 120 % |
+| 4 | 2.7 | 2 | 3.5–6 s | 75 % |
+
+So, for example, a Hard party of 2 gets 5 s × 130 % = 6.5 s of quiet after each telegraph ends, then a 3 s wind-up; a Normal party of 4 would get 2.7 s × 75 % ≈ 2 s, but the room's `minQuietMs` (3.5 s) holds it off (at most one telegraph at a time, below). The simulator reports the quiet gaps per difficulty and party size ([balance-sim.md](../balance-sim.md), "Quiet between telegraphs"). `bossTelegraphEveryMs` is gone (replaced by `abilityEveryPct`).
 
 ### Weakness
 
@@ -135,7 +185,7 @@ Time is host milliseconds. Phones never run `RaidRoom`.
 
 ### Damage and combos: `Combat.resolveHit`
 
-Damage = card damage × weakness (3) × shatter (2) × backstab (2) × (1 + mark %), plus Toxic Flare's remaining poison. Multipliers stack.
+Damage = card damage × `playerDamagePct` × (weakness ×3, or else `resistPct` 50 %) × shatter (2) × backstab (2) × (1 + mark %), plus Toxic Flare's remaining poison. Multipliers stack and are rounded once at the end (Shatter Strike off-weakness: 15 × 50 % × 2 = 15). **A damaging hit always does at least 1.** Exploit always counts as a weakness hit, so it's never resisted. Toxic Flare's poison and Steam Burst's splash aren't resisted (they aren't the hit).
 
 "By another player" below means: the setup was made by a **different** player, no more than `combo.windowMs` (1000 ms) before this hit, in host arrival order.
 
@@ -170,32 +220,95 @@ Other rules in `resolveHit`:
 - Attacks: `monsterIndex` picks the monster; -1 or a dead one means the first living monster. `targetsAll` hits every living monster.
 - Support: `ALLY` needs `targetPlayerId`; `ALLY_OR_SELF` falls back to the caster; `CASTER` is always the caster.
 - Heal (`healCatch`) doesn't heal yet. It makes a pending heal and a `CatchPrompt` event, and returns `catchId`.
+- `cardWireId == raid.interruptWireId` (900) is the Interrupt button, not a card: see [Interrupt](#interrupt). A belt potion's loot wire id (600s) uses that potion.
+- Once the raid is over (lost, ended or won) every cast is `INVALID`.
 
 ### Monster attacks, defenses, knockdown
 
-In `tick()`, each living monster attacks when `nextAttackAtMs` comes. The next delay is random in the bracket's `attackEveryMinMs..attackEveryMaxMs` (1–2 players 5–7 s, 3–4 players 4–6 s).
+In `tick()`, each living monster attacks when `nextAttackAtMs` comes. The next delay is random in the bracket's `attackEveryMinMs..attackEveryMaxMs` (see [Party size](#party-size)), × `enrageAttackPct` while enraged.
 
 - A frozen monster waits until the freeze ends.
-- Target: the first standing hero with an active Taunt (the taunt is used up), else a random standing hero.
+- Damage: the monster's `damage` × the profile's `damagePct` (× `enrageDamagePct` while enraged). A grunt hits 21 / 22 / 23 on Easy / Normal / Hard.
+- Target: the first standing hero with an active Taunt (the taunt is used up), else a random standing hero. **While a charge winds up on a hero** (an active taunter, else the named hero), ordinary attacks pick from the other standing heroes, so the block, dodge, guard or taunt raised for the charge is still there when it lands. Only when nobody else is standing is that hero hit (and the counter is used up as the card says).
 - Dodge on the target: no damage, dodge used up. Else block: no damage, block used up.
-- Else, if a standing guard covers the target, the guard takes `max(1, damage × 50 %)` and the guard ends. Otherwise the target takes the monster's `damage`.
-- 0 HP: knocked down for `knockdownMs` (8 s). Blocks, dodges, taunts and guards are cleared, and pending heals to that hero are dropped. `tick()` brings them back at `returnHpPct` (25 %). Revive brings them back at `reviveHpPct` (25 %) at once.
+- Else, if a standing guard covers the target, the guard takes `max(1, damage × 50 %)` and the guard ends. Otherwise the target takes the damage.
+- 0 HP: **unconscious** (D&D style; design `docs/superpowers/specs/2026-11-18-hero-death-design.md`). Blocks, dodges, taunts and guards are cleared, pending heals to that hero are dropped, and the revive window for `difficulty` starts (`raid.reviveWindowMs`). Saves: Revive (`reviveHpPct`, 100 %, only on the unconscious), **any heal** (a Heal card lands at once at `heal.catchPct`, no catch; Holy Nova and the Treasure party heal include the unconscious), or a Health Potion from a teammate's belt. Nobody in time: `tick()` makes them **dead** for the raid (`HeroDied`; belt lost). Unconscious and dead heroes can't cast, grab loot or use their belt, and monsters never target them.
+- **Away** (`setAway`, the host lost the phone): protected like a divine shield. Not targeted, an unconscious hero's clock pauses, and the room **rescales** now for the heroes counted (alive and connected), keeping each monster's HP share. `shieldMs` counts the 60 s bubble; after it the phones show AWAY; it lasts until the phone is back. Room size (`startRoom`, brackets) also counts only alive, connected heroes.
+- **Belt** (`beltSlots` 4): `claimLoot` puts the potion in the tapper's belt (false when full, taken, or the tapper is down). A belt potion is used through `cast` with its loot wire id (600s) and `targetPlayerId` (null = yourself), no power: Health Potion heals 100 % and saves the unconscious; Surge Potion refills power, only on a hero who is up (`ItemUsed`).
+- **Lost**: when at least one hero is connected and none of the connected heroes is up (`RaidLost`, `view().lost`); the room stops. **Won**: the boss room is cleared (see [Scoring](#scoring)). `reset()` brings everyone seated back alive (fresh hand, power, empty belt) and opens the table. Once started, `addPlayer` refuses new ids and returns a seated player their original hero whatever class they ask for. `difficulty` is the players' majority (`vote(id, d)`, `Difficulty.tally`: ties go to the easier, nobody voted = Normal) and is fixed at the start; votes carry over to the next lobby. A seat leaving the lobby recounts the votes too. The host can set it directly before the start (`difficulty` setter), until a vote or a recount replaces it. The host's System Configuration (and the `RR_DIFFICULTY` switch) calls `setHostDifficulty(d)` (`lockDifficulty(d)` is the same with a pick): with a pick, votes are still recorded but the difficulty stays `d` (votes, leavers, `reset`); with null (PLAYERS VOTE) it goes back to the tally. In the lobby it applies at once; once started it is held in `pendingHostDifficulty` and applied by `reset()` (Back to lobby), so it never changes a run in progress (`RunTest.aHostPickDuringARunAppliesFromTheNextRun`, `playersVoteHandsTheDifficultyBack`). `lockedDifficulty` is null while the players vote.
 - Knocked-down heroes can't cast or grab loot. A heal that resolves on them heals 0.
 - The attack is recorded as `lastAttack` (for Backstab) even if dodged or blocked.
-- There is no "run failed" state. The host screen shows "PARTY DOWN…" when every hero is down; monsters keep attacking and heroes get back up.
+
+### Abilities and telegraphs
+
+Big monster moves are telegraphed: they wind up for `windupMs` (shown on the host and the phones), then land. Code: `RaidRoom.runAbilities`, `startTelegraph`, `land` (`Raid.kt`); `Abilities` (`Abilities.kt`).
+
+| Kind | Wind-up names | When it lands | Counters (`AbilityText.counters`) |
+| --- | --- | --- | --- |
+| **Charge** (`charge`, Glacial Crush, Molten Charge, Thunder Rush) | one standing hero, picked at random | An active taunter takes it instead (the taunt is used up). If the named hero is no longer in the fight (down, away, gone) it **fizzles** (no hits). Otherwise the target's block or dodge absorbs it (used up); Guard Ally makes the guard take `guardDamagePct` (50 %) | SHIELD · DODGE · GUARD · TAUNT · FREEZE · INTERRUPT |
+| **Slam** (`slam`, Bone Storm) | ALL | Every hero in the fight is hit, each stopped only by their own block or dodge (no guard) | SHIELD · DODGE · FREEZE · INTERRUPT |
+
+- **Pools and signatures.** Elites and bosses list `abilities` (`charge`, `slam`); each time one comes due it rolls one with the seeded RNG. A boss opens with its `signature`, then alternates signature / pool roll. Grunts have none, so normal and treasure rooms have no telegraphs (Easy's room 1 teaches the basics).
+- **Timer.** A monster's first ability is due `firstAbilityMs` after the room starts. Its next one is due `abilityEveryMs × bracket.abilityEveryPct / 100` after the previous one **ended**: landed (a freeze's delay included), fizzled, was interrupted, or was cancelled by its monster's death. Enrage doesn't shorten it. If nobody is in the fight when one comes due, it's skipped until the next interval.
+- **Quiet gap.** After any telegraph ends, no telegraph starts in the room for at least the difficulty's `minQuietMs` (Easy 5 s, Normal 3.5 s, Hard 4 s), whatever the monsters' timers say, so big moves come on a readable beat instead of back to back (`AbilityTest.everyTelegraphIsFollowedBySeveralSecondsOfQuiet`, every difficulty × party size on the shipped balance).
+- **One telegraph per room.** The room has a single active telegraph. A monster that comes due meanwhile waits until the active one has ended and the quiet gap is over.
+- **Freeze pauses the wind-up.** While the monster is frozen the landing time moves later by the frozen time; a due monster that is frozen waits until the freeze ends.
+- **Damage** (`Abilities.damage`): ability `damage` × `damagePct` (× `enrageDamagePct` once enraged). On a difficulty with `lethalSignature` (Hard) a **signature** does at least the target's max HP, so only a counter saves them (then the normal knockdown and revive window apply; nobody dies outright). Pool abilities and every ability on Easy and Normal are never lethal to a full-HP hero, even enraged (`AbilityTest.onlyAHardSignatureKnocksOutAFullHpHero`; the largest such hits are Normal enraged Bone Storm, 66 × 150 % × 200 % = 198, and Hard enraged Charge, 62 × 160 % × 200 % = 198, against the 200-HP minimum). Ordinary (unwarned) attacks are held lower still: `Combat.attackDamage(def, profile, enraged)` (monster `damage` × `damagePct`, × `enrageDamagePct` once enraged) stays at or under 80 % of the smallest hero's HP for every monster on every difficulty (`AbilityTest.noOrdinaryAttackComesCloseToKnockingOutAFullHpHero`; the largest is the Glacial Scholar, 50 × 160 % × 200 % = 160 on Hard and 150 on Normal, its own difficulty). A guard takes 50 % of the lethal amount; a taunter's lethal amount uses the taunter's own max HP. `RaidRoom.abilityDamage(wireId, maxHp)` exposes this for the host's `Targeted.damage`.
+- **A telegraph ends** with its monster's death, the room clear, a loss, End raid, a win and `reset`; `view` never shows a stale one.
+- Events: `AbilityTelegraph(telegraph)` at the start, `AbilityLanded(monsterIndex, abilityWireId, hits)` (each hit a `MonsterAttack`, empty when a charge fizzled), `AbilityInterrupted(monsterIndex, abilityWireId, byId)`. `MonsterView.telegraph` carries the freeze-adjusted `landsAtMs`.
+
+### Interrupt
+
+One per hero per run (`raid.interruptsPerRun` 1). It's a button on the phone, sent as a Cast with `card_id` = `raid.interruptWireId` (900); `RaidRoom.cast` routes it to `interrupt()`. It cancels the room's telegraph, whichever monster `monsterIndex` names (the outcome's `monsterIndex` is the interrupted monster).
+
+| Status | When | Interrupt used up? |
+| --- | --- | --- |
+| `INVALID` | Already used this run (checked first, so a downed hero who used it also gets INVALID) | — |
+| `KNOCKED_DOWN` | The hero is down | no |
+| `NO_TARGET` | No live telegraph (it landed, or none was up) | no |
+| `OK` | Telegraph cancelled, `AbilityInterrupted` event | yes |
+
+`PlayerView.interruptReady` (→ `State.interrupt_ready`) is true while it's unused. `reset()` gives everyone a fresh one.
+
+### Room clock and enrage
+
+Each room has a clock: `roomClockMs`, or `bossClockMs` in the boss room. When it runs out the monsters **enrage** until the room is cleared: `enraged = true`, one `Enraged(roomIndex)` event, ordinary and ability damage × `enrageDamagePct` (200 %), and every pending attack wait is cut to `enrageAttackPct` (50 %) of what was left, with later delays rolled × 50 %. The clock stops at the clear (`roomMsLeft` stays where it was) and `startRoom` resets it. **The clock keeps running while every hero is away** (the spec doesn't pause it; away heroes aren't hit, but the room can enrage). `RoomView.roomMsLeft` / `enraged` → `State.room_ms_left` / `enraged`.
 
 ### Heal catch
 
 1. The Cleric casts Heal on a teammate: `CatchPrompt(catchId, fromId, toId, windowMs)`.
 2. The recipient's phone shows the catch bar and sends `CatchResult` with `success` and `accuracy` 0…1.
-3. `catchResult()` grades it: not success → MISSED; accuracy ≥ `perfectAccuracy` (0.8) → PERFECT; else CAUGHT. Heals 45 / 30 / 15 % of max HP.
-4. No answer by `windowMs + graceMs` (2.5 s) → `tick()` counts a miss (15 %). Clearing the room also resolves pending heals as misses.
+3. `catchResult()` grades it: not success → MISSED; accuracy ≥ `perfectAccuracy` (0.8) → PERFECT; else CAUGHT. Heals 100 / 70 / 30 % of max HP.
+4. No answer by `windowMs + graceMs` (2.5 s) → `tick()` counts a miss (30 %). Clearing the boss room also resolves pending heals as misses; after any other clear they stay pending through the results (the window is paused) and can still be caught.
 
 The phone computes accuracy as `1 − |progress − 0.6| / 0.5` (`CatchOverlay` on Apple and Android), so the gold zone at 50–70 % of the bar is "perfect".
 
 ### Loot
 
-`claimLoot(playerId, lootId, nowMs)`: the first claim the host receives wins. Health Potion heals 25 %; Surge Potion fills the power bar. +`scoring.loot` (50).
+`claimLoot(playerId, lootId, nowMs)`: the first claim the host receives wins and the potion goes into the tapper's belt (false when the belt is full, the item is taken, or the tapper is down). +`scoring.loot` (50). Belt potions are used as described under [Monster attacks](#monster-attacks-defenses-knockdown).
+
+### Results phase and hero stats
+
+**Stats.** Each seat keeps `RaidStats(damage, healing, saves)` for the current room and for the whole run (`roomStats`, `runStats`, filled by `credit()`):
+
+- **Damage** is HP actually taken off monsters, never the overkill (`hpBefore − hpAfter` per hit). It goes to the caster of a card, the caster for each Steam Burst splash, the hero who applied a poison for each tick (`Poison.by`) and the Fire caster for Toxic Flare's lump. `CastOutcome.damage` / `CastResult.damage` are unchanged and still include overkill.
+- **Healing** is HP actually restored (capped at max HP; overheal does not count; a heal on yourself counts). It goes to the healer for heal catches, Holy Nova's party heal, Revive (the HP it brings back) and Health Potions. The treasure room's party heal has no healer and counts for nobody.
+- **Saves** are bringing an unconscious teammate back up (Revive, a heal including Holy Nova, a Health Potion). Never yourself; the treasure heal is nobody's save.
+- Credit to a player who is no longer seated is dropped.
+
+**The results phase.** When a room is cleared (`checkCleared`), `openResults` freezes that room's points, score, combos, time and every hero's room and run stats, emits `RaidEvent.ResultsUpdated`, and the next room's count starts at the clear: loot and casts are refused while the screen is up, so only a heal catch answered over the results can count (as healing, toward the next room, so the run total equals the sum of the rooms). `results(nowMs)` returns a `ResultsView` (null while a room is fought, in the lobby, after a loss or End raid).
+
+**For the run record.** `RaidRoom.runStats()` gives every seat's run totals and, unlike `results()`, is still there after a loss or End raid. `RaidRoom.roomsCleared` counts the rooms cleared so far. `RunRecords.fromRoom` turns a finished (or ended) room into the `runs` document: outcome `won` or `lost` from the room, otherwise `ended`; the score, rooms cleared and difficulty come from the room. Bot rows (host bots and phones in bot mode) get no code hash. Rankings (TOP TEAMS, TOP DAMAGE, TOP HEALING, ARENA · MOST WINS) are in `Leaderboard`: [10-records-leaderboard-claims.md](10-records-leaderboard-claims.md).
+
+- **The next room starts** (in `tick`) when **any** of these holds: the host continued (`hostContinue`), `resultsTimeoutMs` (10 s) has passed since the clear, or every seated, non-away player has continued (`continueRoom(id, roomIndex, nowMs)`) and there is at least one. Dead and unconscious heroes are waited for (they have phones; their screens show CONTINUE); away (disconnected) players are not. With everyone away the table waits for the timeout.
+
+- **No loss during the results.** `tick` skips the party-loss check while the results are open, so a teammate going away (the last standing hero, with the rest unconscious) can't turn the cleared room into DEFEAT. The check resumes on the next room's first tick: if nobody connected can fight then, the raid is lost as before; a hero who came back plays on.
+- **Readiness changes** (an accepted Continue, a player going away, a player coming back) each emit `ResultsUpdated`. A player who goes away and comes back keeps their Continue. `continueRoom` is ignored (returns false) for another room's index (a late tap), a repeat, an unseated player, no open results, or after a loss / End raid.
+- **Actions are refused during the results:** casts (cards, potions, loot claims and Interrupt) are rejected without spending anything. The screen covers the hand anyway, and it removes every timer edge case of acting between rooms.
+- **Power is frozen** at the clear (`heldClock`: casts, `view()` and the State read it at the clear's time). When the next room starts, each hero gets `raid.betweenRoomPower` (**6**) points on top of the frozen value, capped at the max (`leaveResults`). Reading fast or slow changes nothing. (5 left Hard Expert x 3 under its gate once actions were refused between rooms; 8 broke other Hard gates.)
+- **Timers stand still:** revive windows pause for every connected unconscious hero (`pausedLeftMs`, the same mechanism as going away) and restart in `leaveResults`; Block, Dodge, Guard and Taunt still up at the clear are pushed back by the length of the results; pending heal catches get the time they had left. The room clock, enrage, attacks, telegraphs and poison are already stopped (the room is empty). Only the away bubble's display countdown (`shieldMs`) still runs.
+- **The boss room:** event order is `RoomCleared`, `ResultsUpdated`, `RaidWon`. The results have `lastRoom = true`, `msLeft = 0`, `roomPoints` including the boss bonus and the full clear, and `run` = the whole run's totals. `continueRoom` and `hostContinue` return false and `tick` stays a no-op, so nothing deadlocks; `results()` stays available after VICTORY.
+- **Bots** tap CONTINUE once per room after a reading time (`bots.skills.<skill>.readMinMs` / `readMaxMs`: masher 1.5–2 s, casual 2.5–4 s, good 2–3.5 s, expert 1.5–3 s), even when down. The simulator (`SimHost`) answers `ResultsUpdated` / `ContinueRoom` like the host, so the gates include the reading time.
 
 ### Scoring
 
@@ -204,22 +317,28 @@ The phone computes accuracy as `1 − |progress − 0.6| / 0.5` (`CatchOverlay` 
 | Event | Points |
 | --- | --- |
 | Grunt kill / elite kill (any cause, poison and splash included) | 100 / 300 |
+| Boss kill | 1,000 − 10 × whole seconds since **the boss room** started, floor 200 (`bossKill`, `bossKillPerSecond`, `bossKillFloor`); not multiplied |
 | Weakness hit (per monster hit) | 25 |
 | Each combo | 150 |
 | Room cleared with no knockdowns in it | 200 |
 | Loot grabbed | 50 |
+| Full clear: the raid was **won with no hero dead** (knockdowns are fine) | 500 |
+
+**Victory** (`checkCleared`): when the boss room clears, `RoomCleared` fires first (clean-room bonus as usual), then the full clear is added if nobody died, `won = true`, pending heals are dropped and `RaidWon(score)` fires with the final score. Once won the room stops like a loss: `tick` returns false, no attacks or deaths, `cast` is INVALID, `claimLoot` false, until `reset`.
 
 ### Events
 
 `drainEvents()` returns everything since the last call, in order (`RaidEvent`):
 
-`MonsterAttack`, `PoisonTick`, `Splash`, `CatchPrompt`, `Healed`, `HeroDown`, `HeroUp`, `LootDropped`, `LootClaimed`, `RoomCleared`.
+`MonsterAttack`, `PoisonTick`, `Splash`, `CatchPrompt`, `Healed`, `HeroDown`, `HeroUp`, `HeroDied`, `ItemUsed`, `LootDropped`, `LootClaimed`, `RoomCleared`, `RaidLost`, `Enraged`, `RaidWon`, `AbilityTelegraph`, `AbilityLanded`, `AbilityInterrupted`, `ResultsUpdated`.
 
-The host turns them into messages (`Hurt`, `CatchPrompt`, `Healed`, …) and animations (`TableHost.handleRuleEvents`).
+The host turns them into messages (`Hurt`, with `ability` set for an `AbilityLanded` hit; `Targeted` for `AbilityTelegraph`; `CatchPrompt`, `Healed`, …) and animations (`TableHost.handleRuleEvents`).
 
 ### View
 
-`view(nowMs)` returns a `RoomView`: room index, kind, wing, monsters (`MonsterView`: HP, `hpPercent` rounded up so 1 HP never shows 0 %, current weakness element and glow, frozen / poisoned / marked), players (`PlayerView`: power in thousandths, hand wire ids, HP, `downMs`, blocking / dodging / guardedBy / taunting), loot, score, combos, knockdowns.
+`view(nowMs)` returns a `RoomView`: room index, kind, wing, monsters (`MonsterView`: HP, `hpPercent` rounded up so 1 HP never shows 0 %, current weakness element and glow, frozen / poisoned / marked, `boss`, `telegraph`), players (`PlayerView`: power in thousandths, hand wire ids, HP, `downMs`, blocking / dodging / guardedBy / taunting, life, belt, vote, `interruptReady`), loot, score, combos, knockdowns, `lost`, `difficulty`, `roomMsLeft`, `enraged`, `won`, `roomCount`.
+
+**End raid:** `RaidRoom.end()` (the host's End raid) stops the room like a loss: `cast` returns INVALID, `tick` does nothing, loot can't be claimed, pending heals are dropped; `reset` reopens it (`EndRaidTest`).
 
 ## The Arena: `ArenaHero` and `ArenaRules`
 
@@ -249,6 +368,35 @@ Rules:
 - `result(myHpPerMille, myKo, theirHpPerMille, theirKo)`: both KO → DRAW; their KO → WIN; my KO → LOSE; else the higher HP per mille wins; equal → DRAW. `ArenaHeroView.hpPerMille` is 0–1000 so ties are rare.
 - `iConnect(myPeerKey, theirPeerKey)`: the smaller peer key connects and says hello first.
 
+## Demo bots: `BotBrain` and `BotPlayer`
+
+Design: `docs/superpowers/specs/2026-11-18-demo-bots-design.md`. Numbers: the `bots` block of `balance.json` (`BotsBalance`: drag time, Aim rate, in-flight timeout, heal and low-HP thresholds, host bot names, and per skill `BotSkillDef`: reaction range, mistake %, combos, saves, Cleric power reserve, catch success and accuracy, loot).
+
+**`BotBrain.decide(view)`** returns one `BotMove` (CastCard, UseItem, Grab, Catch, Interrupt, Wait), by priority: nothing while unconscious or dead; answer a pending heal catch; **answer a telegraph** (`counter`, below); save an unconscious teammate (Revive, else a heal, else a Health Potion; Good and Expert only); heal (or shield / guard) a teammate under `healBelowPct` (Guard Ally on the same low teammate at most once per `GUARD_REPEAT_MS`, 12 s, outside a telegraph); after a slam it was answering has landed and someone is hurt, a Cleric opens with Holy Nova; a weakness hit on a glowing monster (or Exploit); a combo a teammate set up (physical on frozen = Shatter, fire on frozen = Steam Burst, fire on poisoned = Toxic Flare, any hit on marked = Judgment; Good and Expert); shield or dodge yourself under `lowHpPct` (or a potion); the best-value attack (damage × monsters hit, at the weakest monster), or a Surge Potion when out of power; grab loot with belt room. A mistake (the skill's `mistakePct`) passes over a save, heal, weakness or combo and tries the next priority. A Cleric keeps `reservePower` back when attacking, while a teammate is left to save. MASHER plays the first affordable attack at the first living monster and nothing else (simulator only).
+
+**`BotBrain.counter(view)`** (challenge engine) reads the telegraph from the same State fields phones get (`MonsterState.ability`, `ability_ms`, `ability_target`, `boss`, `State.interrupt_ready`) and answers by skill:
+
+- **A charge on me** (or any charge while I'm taunting): my own block or dodge (Shield Wall, Divine Shield, Shadowstep); else Interrupt if it's a signature or would knock me out (`BotMonster.abilityDamage` ≥ my HP, or a lethal signature on Hard); else freeze the monster (Frost Lance, Blizzard); else, if the block is in hand but not yet affordable and the refill pays for it in time, **Wait** (save power); else a Health Potion once it has landed.
+- **A charge on a teammate** (not already covered, nobody taunting): Guard Ally, then an ally Divine Shield, then Taunt, **skipping Guard Ally when the guard's 50 % share would knock me out, and Taunt when the hit as it would land on me would** (a lethal signature on Hard lands on a taunter at least at the taunter's own max HP, so a bot never taunts one); else Interrupt only if it would knock them out; else freeze; else Wait for one of those cards to become affordable.
+- **A slam**: my own block or dodge (a guard doesn't cover a slam); else Interrupt a signature; else freeze; else Wait for the block.
+- Timing: a drag counter needs the skill's slowest reaction + press + slowest drag + 200 ms left; an Interrupt (a tap) needs the reaction + tap + 200 ms. The mistake chance (`mistakePct`: Casual 25 %, Good 10 %, Expert 3 %) is rolled once per telegraph.
+- By skill: **Masher** never counters (the baseline). **Casual** needs at least 1 s left, reacts slowly (900–1500 ms) and never saves power for a counter. **Good** and **Expert** save power for a counter they can afford in time; Expert reacts fastest and errs least.
+- `BotPlayer` gets the difficulty from `PhaseChange.difficulty` (it turns into `lethalSignatures` via the profile, forgotten at LOBBY/RESULTS) and computes `abilityDamage` from Balance the way the host does (`Abilities.damage`, enrage included), so it covers teammates who don't receive its Targeted. A telegraph cuts in on a planned card, potion or loot move not yet released (not a catch or another counter); an Interrupt goes out as a tap, a Cast with `card_id` 900 and `Target(monster_index)`.
+
+**`BotPlayer`** keeps its picture of the room from Welcome, PhaseChange, State, CastResult and CatchPrompt; it plays only when seated (Welcome, or `seated(slot)`), not refused, not in LOBBY/RESULTS (both clear its state), and up. Each decision waits a reaction time (skill range), then a card or potion is pressed (90 ms) and dragged (`dragMinMs`–`dragMaxMs`, Aim on LIVE every `aimEveryMs` from the card toward the target, with a wobble) and cast on CTRL; loot and catches are taps. One cast in flight: no new move until its CastResult (or `inFlightTimeoutMs`) and then a State at least two ticks newer than any seen then (`State.tick`; States travel on rr_live and can arrive after the CastResult). A heal catch interrupts a move not yet cast and doesn't wait for one in flight. A Welcome resets the tick memory (a restarted host counts from 1). After a loot grab it also waits for a fresh State (so it never taps the same potion twice). `gestures` lists the recent moves (kind, wire id, target, start/press/release times, wobble seed, catch hit) for the touch dot. Clients that route the bot's Cast through their own `cast()` pass its `cast_id` so the CastResult matches.
+
+### Balance simulator and the gates
+
+`./gradlew :shared:simulate` (about 20 s) plays 200 full runs per setup (parties 1–4 × Easy / Normal / Hard × Masher / Casual / Good / Expert) through `SimHost` (the real `RaidRoom` and envelopes, 20 Hz, 20–80 ms delay each way) and rewrites `docs/balance-sim.md`: victory %, median run time of the wins, rooms, counter and fizzle rates, timeouts (15 min cap), falls / deaths / saves, a per-ability counter table, room lengths, damage taken by source, and the **gate table**. Parties of 2–4 are gated (solo is reported, not gated):
+
+| Difficulty | Run time (median won run) | Win rate |
+| --- | --- | --- |
+| Easy | ≤ 180 s (Good) | Good ≥ 90 %, Masher ≤ 50 % |
+| Normal | 240–360 s (Good) | Good ≥ 85 %, Masher ≤ 25 % |
+| Hard | 420–480 s (Expert) | Expert ≥ 80 %, Good ≥ 60 %, Masher ≤ 5 % |
+
+`jvmTest/…/bot/BalanceGatesTest` runs the same gate code (`evaluateGates`) on 60 runs per cell with a different seed offset (1 000 003), so it's an independent sample from the report; it fails `:shared:jvmTest` (and `tools/build-all.sh`) if a balance change breaks a gate. Today all 10 gates pass in both, but some cells are thin: Easy Good × 2 at 93 %, Hard Masher × 3 at 3 %, Hard Expert × 3 at 85 % ([balance-sim.md](../balance-sim.md)); the weak party is warrior + mage + rogue (no cleric). Tune with `--balance <file>` (plus `--runs` / `--seed-offset` to check other samples) before editing `balance.json`.
+
 ## Names: `PlayerNames`
 
 - `MAX_LENGTH` = 12.
@@ -258,7 +406,11 @@ Rules:
 
 ## Card text: `CardText`
 
-`CardText.summary(card)` builds the one-line effect on each card face from the card's fields, for example `12 dmg · freezes 2s` or `10 to all · heals party 10%`. `CardText.targetHint(card)` gives "a monster", "all monsters", "a teammate", "yourself" or "a teammate or yourself" for the hint under the hand. Every platform shows the same text. Some strings are fixed rather than read from balance: `heal 15–45%`, `take their hit at half`, `×2 from behind`. Change them if you change those numbers.
+`CardText.summary(card, heal)` builds the one-line effect on each card face from the card's fields, for example `12 dmg · freezes 2s` or `10 to all · heals party 10%`; the Heal card's percentages come from `balance.heal` (and `CardText.healCatch(heal)` gives the catch overlay's label). `CardText.targetHint(card)` gives "a monster", "all monsters", "a teammate", "yourself" or "a teammate or yourself" for the hint under the hand. Every platform shows the same text. Some strings are fixed rather than read from balance: `take their hit at half`, `×2 from behind`. Change them if you change those numbers.
+
+## Number text: `NumberText`
+
+Scores and other numbers players see (HP, damage, heals) go through `NumberText.grouped(n)`: a comma every three digits whatever the device's locale (`8,202`, never `8202` or `8.202`). Android uses the shared Kotlin `NumberText` (`shared/.../rules/NumberText.kt`, `NumberTextTest`); Apple uses RRNet's Swift twin (`apple/Packages/RRNet/Sources/RRFormat/NumberText.swift`, re-exported by RRNet, tested by `swift test --package-path apple/Packages/RRNet --filter RRFormatTests`). Don't interpolate a number straight into a SwiftUI `Text`: it would use the locale's separator.
 
 ## How Swift uses the rules
 
@@ -296,7 +448,7 @@ Android uses `:shared` directly (`android/net/build.gradle.kts`: `api(project(":
 2. `./gradlew :shared:jvmTest`. Some tests pin numbers (for example `BalanceTest`, `FullCombatTest`); update them if the change is on purpose.
 3. Rebuild the apps (`tools/build-all.sh`). Nothing else to touch.
 
-Exceptions: the fixed strings in `CardText` and the catch overlay label ("MISS 15% · CATCH 30% · PERFECT 45%" in `PlayerView.swift` `CatchOverlay` and the Android `CatchOverlay` in `MainActivity.kt`), and the gold zone at 0.6 (`CatchOverlay.sweet` on both).
+Exceptions: the fixed strings in `CardText`, the gold zone at 0.6 (`CatchOverlay.sweet` on both), and `AbilityText.counters` (follows the counter rules, not numbers). After a balance change run `./gradlew :shared:simulate` and check the gates (`BalanceGatesTest` runs in `:shared:jvmTest`).
 
 ### Add a card
 
@@ -312,12 +464,12 @@ Exceptions: the fixed strings in `CardText` and the catch overlay label ("MISS 1
 
 ### Add a monster
 
-1. Add it to `monsters` in `balance.json`: `id`, new `wireId`, `wing`, `tier` (`grunt` or `elite`), `hp`, `damage`.
-2. Only the first elite per wing is used. Grunts are picked at random.
+1. Add it to `monsters` in `balance.json`: `id`, new `wireId`, `group` (`dungeon`, `castle` or `jungle`), `tier` (`grunt`, `elite` or `boss`), `hp`, `damage`; a dungeon monster also a `wing` (its weaknesses), a castle or jungle monster its own `weaknesses`; optional `abilities` (ids from `abilities`), and for a boss a `signature` and optionally `art` (the monster whose sprite it borrows; omit it when the boss has its own art).
+2. A monster appears in any difficulty whose `group` it belongs to, via the no-repeat draw (see [Rooms](#rooms)); a boss is reached only if a difficulty's `boss` names it. Validation requires enough grunts and one elite per elite room in the group.
 3. Art: add a prompt to `art/monsters/monsters.json`, run `tools/art/make_art.py monsters <id>` (one PixelLab generation each; ask before batches), then `tools/art/install_art.py`, which installs `monster_<wireId>.png` into RRNet's `Monsters/` resources and Android's `assets/monsters/`. Without art, the host shows a gray box.
-4. `BalanceTest` expects 3 grunts and 1 elite per wing; update it if you change that.
+4. `BalanceTest` and `ThemedRunTest` pin the group contents (19 dungeon monsters, the castle set, the jungle set); update them if you change that.
 
-Note: rooms only use `raid.startWing` today, so monsters in other wings don't appear until wing selection exists.
+Note: a wing's monsters appear only in the rooms a difficulty's `rooms` list puts in that wing.
 
 ### Add a class
 
@@ -330,32 +482,42 @@ Note: rooms only use `raid.startWing` today, so monsters in other wings don't ap
 
 ## Tests
 
-Run `./gradlew :shared:jvmTest` (JVM target, no emulator). 94 tests, all passing on 2026-11-17:
+Run `./gradlew :shared:jvmTest` (JVM target, no emulator). 348 tests, all passing on 2026-11-20 (the table below lists the rules, bot and balance suites; the `stats/` suites are not listed):
 
 | File | Tests | Covers |
 | --- | --- | --- |
-| `FullCombatTest.kt` | 29 | All four classes' cards, the four combos, defenses, knockdown, heal catch, loot, scoring, Arena decks and hits |
-| `CombatTest.kt` | 15 | Damage, weakness, freeze, Shatter |
-| `RaidTest.kt` | 12 | `RaidRoom` seats, hand, casting, room cycle |
-| `BalanceTest.kt` | 10 | Parsing, validation, content counts |
+| `bot/BotBrainTest.kt` | 30 | Bot priorities, catches, saves, counters (shield, guard, freeze, Interrupt, save power, no guard into a knockout, no repeated guard, Holy Nova after a slam) |
+| `AbilityTest.kt` | 23 | Telegraphs, wind-up and freeze pause, charge/slam counters, fizzle, taunt, one telegraph per room, Interrupt, lethal Hard signatures and the non-lethal guard, attacks going around a charge's hero |
+| `BalanceTest.kt` | 18 | Parsing, validation, content counts |
+| `bot/BotPlayerTest.kt` | 16 | Envelopes in and out, one cast in flight, reading telegraphs, expected ability damage, forgetting the difficulty |
+| `RunTest.kt` | 16 | Run layouts per difficulty, the boss and victory, resistances, the room clock and enrage, difficulty scaling, boss bonus and full clear |
+| `CombatTest.kt` | 15 | Damage, weakness, resist, freeze, Shatter |
+| `RaidFullCombatTest` (`FullCombatTest.kt`) | 15 | All four classes' cards, defenses, knockdown, heal catch, loot, scoring |
+| `RaidDeathTest` (`DeathTest.kt`) | 14 | Unconscious, saves, death, belt, away, lost raid, locked table |
+| `RaidRoomTest` (`RaidTest.kt`) | 10 | Seats, casting, the run layout, the next-room pause |
 | `ArenaTest.kt` | 8 | `ArenaHero`, `ArenaRules` |
+| `ComboTest`, `ArenaEffectsTest` (`FullCombatTest.kt`) | 6 + 6 | The four combos; Arena decks and hits |
 | `PowerTest.kt` | 6 | `PowerBar` |
 | `SeededRngTest.kt` | 5 | Fixed SplitMix64 sequences |
+| `bot/SimHostTest.kt` (jvmTest) | 5 | Full runs end in victory or defeat, time cap, same seed same result, a Good party of 4 wins Easy |
 | `WeaknessTest.kt` | 4 | Glow timing |
-| `ScalingTest.kt` | 2 | HP formula |
-| `PlayerNamesTest.kt` | 2 | Name cleaning and problems |
+| `EndRaidTest.kt` | 3 | End raid |
+| `HandTest` (`RaidTest.kt`), `ScalingTest.kt`, `PlayerNamesTest.kt` | 2 each | Hand cycling; HP formula; names |
 | `RuneRaidRulesTest.kt` | 1 | The banner |
+| `bot/BalanceGatesTest.kt` (jvmTest) | 1 | Every simulator gate (60 runs per cell) |
 
 ## Where the code differs from 01-game-design.md
 
 | Design (01) | Code today |
 | --- | --- |
-| Run: lobby with Ready + 5 s countdown, 3 rooms with door votes, boss, results | The host presses "Start room"; rooms then loop forever, cycling `raid.roomCycle`. No doors, boss, results screen, team names or full-clear bonus. |
-| Each door leads into one of 4 wings | Every room uses `raid.startWing` (Fungal Cavern); `TableHost` sends `wing = .fungalCavern` in every `PhaseChange`. |
+| Run: lobby with Ready + 5 s countdown, 3 rooms with door votes, boss, results | The host presses "Start room"; the run is a fixed list of rooms per difficulty (Easy 2, Normal 3, Hard 4), then a boss; killing it is VICTORY, a wipe is DEFEAT. No doors, Ready, countdown or team names. |
+| Each door leads into one of 4 wings | Each difficulty walks its own fixed rooms: Easy the castle (Great Hall → Chapel Crypt → Throne Room), Normal the jungle (Overgrown Trail → Ruin Crossing → Temple Courtyard → Thunderjaw's Crater), Hard the dungeon (Fungal Cavern → Crypt → Frozen Library → Lava Forge → Obsidian Throne Hall). The boss is the difficulty's `boss`. The Lich Queen and the Glacial Scholar are in the data but no difficulty uses them. |
+| Boss: 600 HP, one special move (e.g. fire immunity), ~90 s | Placeholder bosses (an elite's art, drawn larger with a crown) with the charge/slam pool and one telegraphed signature; boss clocks 90 / 140 / 180 s. No immunities or two-phase bosses yet (slice 2). |
 | "A run stays in the bracket it started in" | `startRoom` and `attackIfDue` use the seats right now, so the bracket can change between rooms. |
-| Grunts hit every 4–6 s | Per bracket: 5–7 s for 1–2 players, 4–6 s for 3–4. |
-| Run fails when everyone is down | No fail state; heroes get back up after 8 s. |
-| Boss telegraphs, Interrupt, the dive-behind catch | Not built. Guard Ally redirects with no dive. `bossTelegraphEveryMs` is unused. |
+| Grunts hit every 4–6 s for 8 | Per bracket: 20–26 s (solo), 25–32 s (2), 8–12 s (3), 5–8 s (4), for 21–23; harder hits, rarer for small parties. |
+| A hero at 0 HP is down for 8 s, then returns at 25 %; the run fails only if everyone is down | D&D-style unconscious with a revive window (30 / 25 / 15 s); dead for the raid if nobody saves them; lost when no connected hero is up. |
+| Boss telegraphs only to the targeted phone; Interrupt only on a boss; the dive-behind catch | Elites and bosses telegraph charges and slams; the target's phone gets the full warning, a slam warns every phone, and teammates see a TARGET tag. Interrupt cancels any telegraph, once per hero per run. No dive: Guard Ally takes the hit at half. |
+| Player-count scaling HP × (0.6 + 0.4 × players) | HP × (0.1 + 0.65 × players), with per-party attack intervals and ability rates (see [Party size](#party-size)). |
 | Hand: deck order not stated | No shuffle: the hand is always the deck in order, cycling. |
 | Non-Clerics get a 7th card in the Arena | Only the Rogue has 7. Warrior and Mage lose a teammate card (Guard Ally, Mana Gift) and gain their Arena card: 6. Cleric 5. |
 | Arena: 1v1 or 2v2, items, stuns, Arena scoring and leaderboard | 1v1 only. No items, stuns, points or leaderboard. Results are written to the `arenaMatches` document. |

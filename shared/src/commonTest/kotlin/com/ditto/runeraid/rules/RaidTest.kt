@@ -36,8 +36,13 @@ class RaidRoomTest {
 
     @Test
     fun monsterIsScaledForThePlayersSeatedAtRoomStart() {
-        assertTrue(room("w" to "warrior", "m" to "mage").view(0).monsters.all { it.maxHp == 84 })
-        assertEquals(60, room("w" to "warrior").view(0).monster!!.maxHp)
+        // A grunt's HP × (hpBase + hpPerPlayer × players), × the default difficulty's (Normal) hpPct.
+        val pct = b.difficulties.getValue(Difficulty.NORMAL).hpPct
+        fun hpOf(wireId: Int, players: Int) = Scaling.monsterHp(b.monsters.first { it.wireId == wireId }.hp, players, b.scaling) * pct / 100
+        assertTrue(room("w" to "warrior", "m" to "mage").view(0).monsters.all { it.maxHp == hpOf(it.wireId, 2) })
+        val solo = room("w" to "warrior").view(0).monster!!
+        assertEquals(hpOf(solo.wireId, 1), solo.maxHp)
+        assertTrue(hpOf(solo.wireId, 2) > hpOf(solo.wireId, 1))
     }
 
     @Test
@@ -93,22 +98,29 @@ class RaidRoomTest {
         val r = room("m" to "mage")
         var now = 0L
         var killed = false
-        while (!killed && now < 120_000) {
+        while (!killed && now < 600_000) {
             now += 1_000
             val me = r.view(now).players.single()
-            val card = me.hand.first { b.cardByWireId(it)!!.cost * 1000 <= me.powerMilli }
+            val card = me.hand.firstOrNull { b.cardByWireId(it)!!.let { c -> c.isAttack && c.cost * 1000 <= me.powerMilli } } ?: continue
             killed = r.cast("m", card, now).killed
         }
         assertTrue(killed)
         assertTrue(r.view(now).cleared)
         assertEquals(CastStatus.NO_TARGET, r.cast("m", r.view(now).players.single().hand.first(), now + 1).status)
-        assertFalse(r.tick(now + 2_999))
-        assertTrue(r.tick(now + 3_000))
-        val v = r.view(now + 3_000)
+        val pause = b.raid.resultsTimeoutMs
+        assertFalse(r.tick(now + pause - 1))
+        assertTrue(r.tick(now + pause))
+        val v = r.view(now + pause)
         assertEquals(1, v.roomIndex)
         assertFalse(v.cleared)
+        // Normal's second room: the jungle's treasure room (Ruin Crossing).
         assertEquals(RoomKind.TREASURE, v.kind)
-        assertTrue(v.monsters.all { it.hp == it.maxHp && it.maxHp == 36 }) // 60 × 60 %
+        assertEquals("jungle_ruin_crossing", v.wing)
+        assertTrue(v.monsters.all { m ->
+            val def = b.monsters.first { it.wireId == m.wireId }
+            val treasureHp = Scaling.monsterHp(def.hp, 1, b.scaling) * (b.treasure.hpPct * b.difficulties.getValue(Difficulty.NORMAL).hpPct / 100) / 100
+            m.hp == m.maxHp && m.maxHp == treasureHp
+        }) // treasure hpPct on top of Normal's
     }
 
     @Test

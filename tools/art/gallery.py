@@ -16,6 +16,8 @@ args = [a for a in sys.argv[1:] if not a.startswith('--')]
 art_set = args[0] if args else 'portraits'
 folder = os.path.join(ROOT, 'art', art_set)
 spec = json.load(open(os.path.join(folder, f'{art_set}.json')))
+# Staging sets (castle_monsters, jungle_rooms, …) use the layout of their kind.
+kind = 'monsters' if art_set.endswith('monsters') else ('portraits' if art_set == 'portraits' else 'backgrounds')
 
 
 def file_name(item):
@@ -29,15 +31,15 @@ for item in spec['items']:
     extra = f" · {item['wing'].replace('_', ' ')}" if 'wing' in item else ''
     if os.path.exists(f):
         src = 'data:image/png;base64,' + base64.b64encode(open(f, 'rb').read()).decode()
-        if art_set == 'portraits':
+        if kind == 'portraits':
             img = f'<img class="portrait" src="{src}"><img class="chip" src="{src}">'
-        elif art_set == 'monsters':
+        elif kind == 'monsters':
             img = f'<div class="pair"><div class="dark"><img class="mon" src="{src}"></div><div class="checker"><img class="mon small" src="{src}"></div></div>'
         else:
             img = f'<img class="bg" src="{src}">'
     else:
         img = '<div class="missing">not generated</div>'
-    cards.append(f'''<div class="card {art_set}">{img}<div class="name">{label}{html.escape(item['name'])}{html.escape(extra)}</div>
+    cards.append(f'''<div class="card {kind}">{img}<div class="name">{label}{html.escape(item['name'])}{html.escape(extra)}</div>
 <div class="prompt">{html.escape(item['subject'])}</div></div>''')
 
 size = f"{spec.get('width', spec.get('size'))}×{spec.get('height', spec.get('size'))}"

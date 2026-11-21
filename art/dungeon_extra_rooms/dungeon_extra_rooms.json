@@ -1,0 +1,19 @@
+{
+  "model": "pixen",
+  "width": 576,
+  "height": 432,
+  "seed": 33,
+  "outline": "lineless",
+  "detail": "highly detailed",
+  "no_background": false,
+  "style": "pixel art game background, interior of a dungeon chamber seen straight on from the front, wide empty stone floor in the middle and lower half for monsters to stand on, no characters, no creatures, no text, atmospheric lighting, ",
+  "note": "Hard mode (dungeon) 5th room: the Lava Forge boss chamber. Generated 2026-11-19. Approved by the user 2026-11-19; installed with the Hard content.",
+  "items": [
+    {
+      "id": "lava_throne",
+      "name": "Obsidian Throne Hall",
+      "subject": "the boss chamber of a volcanic forge, a huge black obsidian throne on a raised dais at the back wall, a river of molten orange lava flowing across behind the dais, iron grey chains and giant iron pillars only along the left and right walls, molten orange and yellow glow on near-black basalt, the whole center of the floor is empty flat dark stone tiles with no lava, no statues, no figures, no objects, glowing embers in the air",
+      "approved": "2026-11-19"
+    }
+  ]
+}

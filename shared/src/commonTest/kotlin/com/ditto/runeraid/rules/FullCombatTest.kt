@@ -7,10 +7,11 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/** Combos and effects on one monster (Spore Toad: Fire glows 0–2000, Ice 3500–5500). */
+/** Combos and effects on one monster (Spore Toad: Fire glows 0–2000, Ice 3500–5500; other hits are resisted, 50 %). */
 class ComboTest {
     private val b = Balance.default
-    private fun toad(players: Int = 4) = MonsterState.spawn(b.monster("spore_toad"), players, 0, b) // 132 HP at 4
+    /** A Spore Toad pinned at 132 HP (the original 4-player size), so the combo maths below stays readable. */
+    private fun toad() = MonsterState.spawn(b.monster("spore_toad"), 4, 0, b).copy(maxHp = 132, hp = 132)
     private fun hit(m: MonsterState, player: String, card: String, at: Long) = Combat.resolveHit(m, Hit(player, card, at), b)
 
     @Test
@@ -23,23 +24,23 @@ class ComboTest {
 
     @Test
     fun poisonTicksEverySecondForItsDuration() {
-        val p = hit(toad(), "rogue", "poison_dagger", 2500) // 8 + 4/s × 3
+        val p = hit(toad(), "rogue", "poison_dagger", 2500) // 8 resisted to 4, + 4/s × 3 (ticks aren't resisted)
         assertTrue(p.poisoned)
-        assertEquals(132 - 8, p.monster.hp)
+        assertEquals(132 - 4, p.monster.hp)
         val (d1, m1) = Combat.tickPoison(p.monster, 3499, b)
         assertEquals(0, d1)
         val (d2, m2) = Combat.tickPoison(m1, 5500, b) // ticks at 3500, 4500, 5500
         assertEquals(12, d2)
         assertNull(m2.poison)
-        assertEquals(132 - 20, m2.hp)
+        assertEquals(132 - 16, m2.hp)
     }
 
     @Test
     fun toxicFlareLandsTheRestOfThePoisonAtOnce() {
         val p = hit(toad(), "rogue", "poison_dagger", 2500).monster
-        val flare = hit(p, "mage", "firebolt", 3000) // 14 + 3 ticks × 4
+        val flare = hit(p, "mage", "firebolt", 3000) // 14 resisted (Fire is dark) + 3 ticks × 4
         assertEquals(listOf(Combo.TOXIC_FLARE), flare.combos)
-        assertEquals(14 + 12, flare.damage)
+        assertEquals(7 + 12, flare.damage)
         assertNull(flare.monster.poison)
     }
 
@@ -50,11 +51,11 @@ class ComboTest {
         assertTrue(marked.monster.marked)
         val judged = hit(marked.monster, "warrior", "cleave", 3000)
         assertEquals(listOf(Combo.JUDGMENT), judged.combos)
-        assertEquals(24, judged.damage) // 12 × (1 + 100 %)
+        assertEquals(12, judged.damage) // 12 × 50 % (resisted) × (1 + 100 %)
         assertFalse(judged.monster.marked)
         val late = hit(marked.monster, "warrior", "cleave", 4000)
         assertTrue(late.combos.isEmpty())
-        assertEquals(18, late.damage) // 12 × 1.5
+        assertEquals(9, late.damage) // 12 × 50 % × 1.5
     }
 
     @Test
@@ -67,23 +68,33 @@ class ComboTest {
     @Test
     fun backstabDoublesWhenTheMonsterJustAttackedSomeoneElse() {
         val m = toad().copy(lastAttack = Setup("warrior", 2000))
-        assertEquals(28, hit(m, "rogue", "backstab", 2500).damage)
-        assertEquals(14, hit(m.copy(lastAttack = Setup("rogue", 2000)), "rogue", "backstab", 2500).damage)
-        assertEquals(14, hit(m, "rogue", "backstab", 5001).damage) // too long ago
+        // Backstab is physical: resisted to 7, then ×2.
+        assertEquals(14, hit(m, "rogue", "backstab", 2500).damage)
+        assertEquals(7, hit(m.copy(lastAttack = Setup("rogue", 2000)), "rogue", "backstab", 2500).damage)
+        assertEquals(7, hit(m, "rogue", "backstab", 5001).damage) // too long ago
     }
 }
 
+/** A Raid room on the default difficulty (Normal); expected numbers come from balance.json. */
 class RaidFullCombatTest {
     private val b = Balance.default
     private fun wire(id: String) = b.card(id).wireId
+    private val normal = b.difficulties.getValue(Difficulty.NORMAL)
 
-    private fun room(vararg players: Pair<String, String>, kind: RoomKind = RoomKind.NORMAL, seed: Long = 1): RaidRoom =
-        RaidRoom(b, seed).apply {
+    private fun room(vararg players: Pair<String, String>, kind: RoomKind = RoomKind.NORMAL, seed: Long = 1, balance: Balance = b): RaidRoom =
+        RaidRoom(balance, seed).apply {
             players.forEach { (id, cls) -> addPlayer(id, cls, 0) }
             startRoom(0, kind)
         }
 
     private fun RaidRoom.me(id: String, now: Long = 0) = view(now).players.first { it.id == id }
+    private fun hp(classId: String) = b.heroClass(classId).raidHp
+    /** The balance entry of a monster in the room (Normal draws its grunts from the jungle, whose numbers vary). */
+    private fun def(m: MonsterView) = b.monsters.first { it.wireId == m.wireId }
+    /** Monster [index]'s ordinary hit on Normal. */
+    private fun RaidRoom.hitOf(index: Int, now: Long = 0) = def(view(now).monsters[index]).damage * normal.damagePct / 100
+    /** A monster's full HP for [players] on Normal. */
+    private fun fullHp(m: MonsterView, players: Int) = Scaling.monsterHp(def(m).hp, players, b.scaling) * normal.hpPct / 100
 
     /** Runs ticks until a monster attack happens; returns it. */
     private fun RaidRoom.nextAttack(from: Long, until: Long = 30_000): Pair<Long, RaidEvent.MonsterAttack> {
@@ -101,17 +112,19 @@ class RaidFullCombatTest {
         for (seed in 1L..20L) {
             assertEquals(1, room("a" to "mage", seed = seed).view(0).monsters.size)
             val four = room("a" to "mage", "b" to "warrior", "c" to "cleric", "d" to "rogue", seed = seed).view(0).monsters
-            assertTrue(four.size in 2..3)
-            assertTrue(four.all { it.maxHp == 132 })
+            val bracket = b.scaling.bracket(4)
+            assertTrue(four.size in bracket.monstersMin..bracket.monstersMax)
+            assertTrue(four.all { it.maxHp == fullHp(it, 4) })
         }
     }
 
     @Test
-    fun monstersComeFromTheWingAndEliteRoomsHaveTheElite() {
-        val names = b.monsters.filter { it.wing == "fungal_cavern" }.map { it.wireId }.toSet()
+    fun monstersComeFromTheGroupAndEliteRoomsHaveAnElite() {
+        val names = b.monsters.filter { it.group == normal.group }.map { it.wireId }.toSet()
         val elite = room("a" to "mage", kind = RoomKind.ELITE).view(0)
         assertEquals(MonsterTier.ELITE, elite.monsters.first().tier)
-        assertEquals(150, elite.monsters.first().maxHp)
+        val def = b.monsters.first { it.wireId == elite.monsters.first().wireId }
+        assertEquals(Scaling.monsterHp(def.hp, 1, b.scaling) * normal.hpPct / 100, elite.monsters.first().maxHp)
         assertTrue(elite.monsters.all { it.wireId in names })
     }
 
@@ -122,7 +135,8 @@ class RaidFullCombatTest {
         assertTrue(n >= 2)
         val aimed = r.cast("b", wire("cleave"), 2_600, monsterIndex = 1)
         assertEquals(1, aimed.monsterIndex)
-        assertEquals(listOf(132, 120), r.view(2_600).monsters.take(2).map { it.hp })
+        val (m0, m1) = r.view(2_600).monsters
+        assertEquals(listOf(fullHp(m0, 4), fullHp(m1, 4) - 6), listOf(m0.hp, m1.hp)) // Cleave 12 resisted to 6
         val aoe = r.cast("d", wire("fan_of_knives"), 2_700) // rogue's 5th card isn't held yet
         assertEquals(CastStatus.INVALID, aoe.status)
         val blizzard = r.cast("a", wire("blizzard"), 6_000)
@@ -135,23 +149,26 @@ class RaidFullCombatTest {
         val r = room("m" to "mage")
         val (_, hit) = r.nextAttack(0)
         assertEquals("m", hit.targetId)
-        assertEquals(8, hit.damage)
-        assertEquals(72, r.me("m").hp)
+        val gruntHit = r.hitOf(hit.monsterIndex)
+        assertEquals(gruntHit, hit.damage) // grunt damage × Normal's damage %
+        assertEquals(hp("mage") - gruntHit, r.me("m").hp)
     }
 
     @Test
     fun shieldWallBlocksAndShadowstepDodgesTheNextHit() {
-        // A solo party's monster first attacks 5–7 s in; a 4 s shield cast at 3.5 s covers it.
+        // A 4 s shield cast 1 s before the monster's first attack (found with a dry run of the same seed) covers it.
+        val firstAt = room("w" to "warrior").nextAttack(0).first
         val w = room("w" to "warrior")
-        assertTrue(w.cast("w", wire("shield_wall"), 3_500).ok)
-        assertTrue(w.me("w", 3_500).blocking)
-        val (_, blocked) = w.nextAttack(3_500)
+        assertTrue(w.cast("w", wire("shield_wall"), firstAt - 1_000).ok)
+        assertTrue(w.me("w", firstAt - 1_000).blocking)
+        val (_, blocked) = w.nextAttack(firstAt - 1_000)
         assertTrue(blocked.blocked)
-        assertEquals(140, w.me("w").hp)
+        assertEquals(hp("warrior"), w.me("w").hp)
 
+        val rogueAt = room("r" to "rogue").nextAttack(0).first
         val r = room("r" to "rogue")
-        assertTrue(r.cast("r", wire("shadowstep"), 3_500).ok)
-        assertTrue(r.nextAttack(3_500).second.dodged)
+        assertTrue(r.cast("r", wire("shadowstep"), rogueAt - 1_000).ok)
+        assertTrue(r.nextAttack(rogueAt - 1_000).second.dodged)
     }
 
     @Test
@@ -173,26 +190,35 @@ class RaidFullCombatTest {
     @Test
     fun guardAllyTakesTheHitAtHalfDamage() {
         // Taunt on the mage isn't possible, so make the warrior guard the only possible target.
-        val r = room("w" to "warrior", "m" to "mage")
+        // A dry run of the same seed finds the first attack on the mage; the guard goes up 1 s before it.
+        fun fresh() = room("w" to "warrior", "m" to "mage", seed = 2)
+        val dry = fresh()
+        var at = 0L
+        while (at < 120_000) {
+            dry.tick(at)
+            if (dry.drainEvents().filterIsInstance<RaidEvent.MonsterAttack>().any { it.targetId == "m" }) break
+            at += 50
+        }
+        assertTrue(at < 120_000, "no attack on the mage")
+        val r = fresh()
         assertTrue(r.cast("w", wire("guard_ally"), 0, targetPlayerId = "m").ok.not()) // not in hand yet
         // Cycle the warrior's hand: cleave, shatter, shield wall, flame brand → guard ally comes in.
         r.cast("w", wire("cleave"), 0)
-        assertEquals(CastStatus.NO_TARGET, r.cast("w", wire("guard_ally"), 2_000).status) // no teammate picked
-        assertTrue(r.cast("w", wire("guard_ally"), 2_000, targetPlayerId = "m").ok)
-        assertEquals("w", r.me("m", 2_000).guardedBy)
-        // Find an attack on the mage while guarded.
-        var t = 2_000L
+        val castAt = at - 1_000
+        assertEquals(CastStatus.NO_TARGET, r.cast("w", wire("guard_ally"), castAt).status) // no teammate picked
+        assertTrue(r.cast("w", wire("guard_ally"), castAt, targetPlayerId = "m").ok)
+        assertEquals("w", r.me("m", castAt).guardedBy)
+        var t = castAt
         var guarded: RaidEvent.MonsterAttack? = null
-        while (t < 6_000 && guarded == null) {
+        while (t <= at && guarded == null) {
             r.tick(t)
             guarded = r.drainEvents().filterIsInstance<RaidEvent.MonsterAttack>().firstOrNull { it.targetId == "m" }
             t += 50
         }
-        if (guarded != null) {
-            assertEquals("w", guarded.guardId)
-            assertEquals(4, guarded.damage)
-            assertEquals(80, r.me("m", t).hp)
-        }
+        assertNotNull(guarded)
+        assertEquals("w", guarded.guardId)
+        assertEquals(maxOf(1, r.hitOf(guarded.monsterIndex, t) * b.effects.guardDamagePct / 100), guarded.damage) // the guard's share
+        assertEquals(hp("mage"), r.me("m", t).hp)
     }
 
     @Test
@@ -211,53 +237,10 @@ class RaidFullCombatTest {
     }
 
     @Test
-    fun knockedDownHeroesCantCastAndGetBackUpAt25Percent() {
-        val r = room("m" to "mage")
-        var t = 0L
-        var down = false
-        while (!down && t < 300_000) {
-            r.tick(t)
-            down = r.drainEvents().any { it is RaidEvent.HeroDown }
-            if (!down) t += 50
-        }
-        assertTrue(down)
-        assertTrue(r.me("m", t).down)
-        assertEquals(CastStatus.KNOCKED_DOWN, r.cast("m", wire("firebolt"), t).status)
-        assertEquals(1, r.view(t).knockdowns)
-        r.tick(t + 8_000)
-        val after = r.drainEvents()
-        assertTrue(after.any { it is RaidEvent.HeroUp })
-        val hitSameTick = after.filterIsInstance<RaidEvent.MonsterAttack>().sumOf { it.damage }
-        assertEquals(20, r.me("m", t + 8_000).hp + hitSameTick) // 25 % of 80
-    }
-
-    @Test
-    fun reviveGetsAKnockedDownTeammateUpRightAway() {
-        val r = room("c" to "cleric", "m" to "mage")
-        var t = 0L
-        while (!(r.me("m", t).down && !r.me("c", t).down) && t < 600_000) { r.tick(t); t += 50 }
-        assertTrue(r.me("m", t).down)
-        r.drainEvents()
-        // Cleric hand: smite, heal, radiant_mark, divine_shield. Revive is the 6th card.
-        assertEquals(CastStatus.INVALID, r.cast("c", wire("revive"), t).status)
-        assertTrue(r.cast("c", wire("smite"), t).ok || r.view(t).cleared)
-        r.cast("c", wire("holy_nova"), t)
-        val out = r.cast("c", wire("revive"), t, targetPlayerId = "m")
-        if (out.status == CastStatus.INVALID) return // the room cleared before Holy Nova cycled the hand
-        assertTrue(out.ok)
-        assertFalse(r.me("m", t).down)
-        assertEquals(20, r.me("m", t).hp) // 25 % of 80
-        assertTrue(r.drainEvents().any { it is RaidEvent.HeroUp && it.revivedBy == "c" })
-        assertEquals(CastStatus.NO_TARGET, RaidRoom(b, 1).run {
-            addPlayer("c", "cleric", 0); addPlayer("m", "mage", 0); startRoom(0)
-            cast("c", wire("smite"), 0); cast("c", wire("holy_nova"), 5_000)
-            cast("c", wire("revive"), 7_000, targetPlayerId = "m") // standing teammate
-        }.status)
-    }
-
-    @Test
     fun healIsCaughtOnTheRecipientsPhone() {
-        val r = room("c" to "cleric", "m" to "mage")
+        // The cleric never falls, so the wait below ends with the mage hurt, whoever the monsters pick.
+        val sturdyCleric = b.copy(classes = b.classes.map { if (it.id == "cleric") it.copy(raidHp = 100_000) else it })
+        val r = room("c" to "cleric", "m" to "mage", balance = sturdyCleric)
         var t = 0L
         while (!(r.me("m", t).hp in 1..44 && !r.me("c", t).down) && t < 600_000) { r.tick(t); t += 50 }
         val before = r.me("m", t).hp
@@ -270,8 +253,9 @@ class RaidFullCombatTest {
         assertEquals("m", prompt.toId)
         assertEquals(1_500, prompt.windowMs)
         assertNull(r.catchResult("c", prompt.catchId, true, 1f, t + 500)) // not the recipient
-        assertEquals(36, r.catchResult("m", prompt.catchId, true, 0.9f, t + 500)) // perfect: 45 % of 80
-        assertEquals(before + 36, r.me("m", t + 500).hp)
+        val perfect = minOf(hp("mage") * b.heal.perfectPct / 100, hp("mage") - before) // capped at max HP
+        assertEquals(perfect, r.catchResult("m", prompt.catchId, true, 0.9f, t + 500)) // perfect: perfectPct of max HP
+        assertEquals(before + perfect, r.me("m", t + 500).hp)
         assertNull(r.catchResult("m", prompt.catchId, true, 0.9f, t + 600)) // only once
     }
 
@@ -302,13 +286,13 @@ class RaidFullCombatTest {
     fun treasureRoomsHealThePartyAndDropLootForTheFirstTap() {
         val r = room("m" to "mage", "w" to "warrior", kind = RoomKind.TREASURE)
         val v = r.view(0)
-        assertTrue(v.loot.size in 1..2)
+        assertTrue(v.loot.size in b.treasure.lootMin..b.treasure.lootMax)
         val first = v.loot.first()
         assertTrue(r.drainEvents().any { it is RaidEvent.LootDropped })
         assertTrue(r.claimLoot("w", first.lootId, 100))
         assertFalse(r.claimLoot("m", first.lootId, 101))
         assertEquals("w", r.view(101).loot.first().claimedBy)
-        assertEquals(50, r.view(101).score)
+        assertEquals(b.scoring.loot, r.view(101).score)
     }
 
     @Test
@@ -343,7 +327,7 @@ class RaidFullCombatTest {
     }
 
     @Test
-    fun theNextRoomFollowsTheRoomCycle() {
+    fun theFirstRoomComesFromTheRunLayout() {
         val r = room("m" to "mage")
         assertEquals(RoomKind.NORMAL, r.view(0).kind)
     }

@@ -1,5 +1,5 @@
 {
-  "version": 2,
+  "version": 4,
   "power": {
     "max": 10,
     "start": 5,
@@ -8,7 +8,8 @@
   "weakness": {
     "glowMs": 2000,
     "darkMs": 1500,
-    "multiplier": 3
+    "multiplier": 3,
+    "resistPct": 50
   },
   "combo": {
     "windowMs": 1000,
@@ -26,24 +27,26 @@
     "windowMs": 1500,
     "graceMs": 1000,
     "perfectAccuracy": 0.8,
-    "perfectPct": 45,
-    "catchPct": 30,
-    "missPct": 15
+    "perfectPct": 100,
+    "catchPct": 70,
+    "missPct": 30
   },
   "raid": {
     "handSize": 4,
-    "nextRoomDelayMs": 3000,
-    "knockdownMs": 8000,
-    "returnHpPct": 25,
-    "reviveHpPct": 25,
-    "startWing": "fungal_cavern",
-    "roomCycle": ["normal", "treasure", "elite"]
+    "resultsTimeoutMs": 10000,
+    "betweenRoomPower": 6,
+    "reviveHpPct": 100,
+    "reviveWindowMs": { "easy": 30000, "normal": 25000, "hard": 15000 },
+    "beltSlots": 4,
+    "awayShieldMs": 60000,
+    "interruptWireId": 900,
+    "interruptsPerRun": 1
   },
   "treasure": {
-    "hpPct": 60,
-    "partyHealPct": 30,
-    "lootMin": 1,
-    "lootMax": 2
+    "hpPct": 100,
+    "partyHealPct": 50,
+    "lootMin": 10,
+    "lootMax": 12
   },
   "arena": {
     "matchMs": 180000,
@@ -52,13 +55,13 @@
     "darkMs": 2000
   },
   "scaling": {
-    "hpBase": 0.6,
-    "hpPerPlayer": 0.4,
+    "hpBase": 0.1,
+    "hpPerPlayer": 0.65,
     "brackets": [
-      { "players": 1, "monstersMin": 1, "monstersMax": 1, "attackEveryMinMs": 5000, "attackEveryMaxMs": 7000, "bossTelegraphEveryMs": 7000 },
-      { "players": 2, "monstersMin": 1, "monstersMax": 2, "attackEveryMinMs": 5000, "attackEveryMaxMs": 7000, "bossTelegraphEveryMs": 7000 },
-      { "players": 3, "monstersMin": 2, "monstersMax": 3, "attackEveryMinMs": 4000, "attackEveryMaxMs": 6000, "bossTelegraphEveryMs": 6000 },
-      { "players": 4, "monstersMin": 2, "monstersMax": 3, "attackEveryMinMs": 4000, "attackEveryMaxMs": 6000, "bossTelegraphEveryMs": 5000 }
+      { "players": 1, "monstersMin": 1, "monstersMax": 1, "attackEveryMinMs": 20000, "attackEveryMaxMs": 26000, "abilityEveryPct": 200 },
+      { "players": 2, "monstersMin": 2, "monstersMax": 2, "attackEveryMinMs": 25000, "attackEveryMaxMs": 32000, "abilityEveryPct": 130 },
+      { "players": 3, "monstersMin": 2, "monstersMax": 2, "attackEveryMinMs": 7000, "attackEveryMaxMs": 11000, "abilityEveryPct": 120 },
+      { "players": 4, "monstersMin": 2, "monstersMax": 2, "attackEveryMinMs": 3500, "attackEveryMaxMs": 6000, "abilityEveryPct": 75 }
     ]
   },
   "scoring": {
@@ -68,14 +71,33 @@
     "combo": 150,
     "cleanRoom": 200,
     "loot": 50,
-    "eliteRoomPct": 150
+    "eliteRoomPct": 150,
+    "bossKill": 1000,
+    "bossKillPerSecond": 10,
+    "bossKillFloor": 200,
+    "fullClear": 500
+  },
+  "bots": {
+    "dragMinMs": 300,
+    "dragMaxMs": 600,
+    "aimEveryMs": 66,
+    "inFlightTimeoutMs": 600,
+    "healBelowPct": 40,
+    "lowHpPct": 35,
+    "names": ["Mira", "Bran", "Tess", "Orrin", "Juno", "Kael", "Wren", "Pip"],
+    "skills": {
+      "masher": { "reactionMinMs": 300, "reactionMaxMs": 600,  "mistakePct": 0,  "combos": false, "saves": false, "reservePower": 0, "catchSuccessPct": 0,  "catchAccuracyMin": 0.0, "catchAccuracyMax": 0.0, "grabsLoot": false, "readMinMs": 1500, "readMaxMs": 2000 },
+      "casual": { "reactionMinMs": 900, "reactionMaxMs": 1500, "mistakePct": 25, "combos": false, "saves": false, "reservePower": 0, "catchSuccessPct": 75, "catchAccuracyMin": 0.3, "catchAccuracyMax": 0.85, "grabsLoot": true, "readMinMs": 2500, "readMaxMs": 4000 },
+      "good":   { "reactionMinMs": 500, "reactionMaxMs": 900,  "mistakePct": 10, "combos": true,  "saves": true,  "reservePower": 2, "catchSuccessPct": 92, "catchAccuracyMin": 0.55, "catchAccuracyMax": 1.0, "grabsLoot": true, "readMinMs": 2000, "readMaxMs": 3500 },
+      "expert": { "reactionMinMs": 300, "reactionMaxMs": 550,  "mistakePct": 3,  "combos": true,  "saves": true,  "reservePower": 3, "catchSuccessPct": 98, "catchAccuracyMin": 0.75, "catchAccuracyMax": 1.0, "grabsLoot": true, "readMinMs": 1500, "readMaxMs": 3000 }
+    }
   },
   "classes": [
     {
       "id": "warrior",
       "name": "Warrior",
       "role": "Tank",
-      "raidHp": 140,
+      "raidHp": 360,
       "arenaHp": 420,
       "powerName": "Action",
       "arenaWeaknesses": ["ice", "fire"],
@@ -86,7 +108,7 @@
       "id": "mage",
       "name": "Mage",
       "role": "Damage",
-      "raidHp": 80,
+      "raidHp": 200,
       "arenaHp": 240,
       "powerName": "Mana",
       "arenaWeaknesses": ["physical", "fire"],
@@ -97,7 +119,7 @@
       "id": "cleric",
       "name": "Cleric",
       "role": "Support",
-      "raidHp": 100,
+      "raidHp": 210,
       "arenaHp": 300,
       "powerName": "Holy Light",
       "arenaWeaknesses": ["poison", "fire"],
@@ -107,7 +129,7 @@
       "id": "rogue",
       "name": "Rogue",
       "role": "Damage",
-      "raidHp": 90,
+      "raidHp": 200,
       "arenaHp": 270,
       "powerName": "Action",
       "arenaWeaknesses": ["holy", "ice"],
@@ -148,34 +170,102 @@
     { "id": "bandage",        "wireId": 507, "name": "Bandage",        "cost": 2, "target": "self",  "selfHealPct": 15, "arenaOnly": true }
   ],
   "loot": [
-    { "id": "health_potion", "wireId": 601, "name": "Health Potion", "healPct": 25 },
+    { "id": "health_potion", "wireId": 601, "name": "Health Potion", "healPct": 100 },
     { "id": "surge_potion",  "wireId": 602, "name": "Surge Potion",  "refillPower": true }
   ],
+  "abilities": [
+    { "id": "charge",        "wireId": 701, "name": "Charge",        "kind": "charge", "damage": 62 },
+    { "id": "slam",          "wireId": 702, "name": "Slam",          "kind": "slam",   "damage": 7 },
+    { "id": "bone_storm",    "wireId": 703, "name": "Bone Storm",    "kind": "slam",   "damage": 66, "signature": true },
+    { "id": "glacial_crush", "wireId": 704, "name": "Glacial Crush", "kind": "charge", "damage": 65, "signature": true },
+    { "id": "molten_charge", "wireId": 705, "name": "Molten Charge", "kind": "charge", "damage": 65, "signature": true },
+    { "id": "blood_tithe",   "wireId": 706, "name": "Blood Tithe",   "kind": "slam",   "damage": 66, "signature": true },
+    { "id": "thunder_rush",  "wireId": 707, "name": "Thunder Rush",  "kind": "charge", "damage": 65, "signature": true }
+  ],
+  "difficulties": {
+    "easy": {
+      "rooms": [ { "wing": "castle_great_hall", "kind": "normal" }, { "wing": "castle_chapel_crypt", "kind": "elite" } ],
+      "group": "castle", "boss": "castle_count", "bossWing": "castle_throne_room",
+      "hpPct": 67, "damagePct": 142, "playerDamagePct": 100,
+      "abilityEveryMs": 7000, "firstAbilityMs": 6000, "windupMs": 3000, "minQuietMs": 5000,
+      "roomClockMs": 60000, "bossClockMs": 90000,
+      "enrageDamagePct": 200, "enrageAttackPct": 50, "lethalSignature": false
+    },
+    "normal": {
+      "rooms": [ { "wing": "jungle_trail", "kind": "normal" }, { "wing": "jungle_ruin_crossing", "kind": "treasure" }, { "wing": "jungle_temple_courtyard", "kind": "elite" } ],
+      "group": "jungle", "boss": "jungle_thunderjaw", "bossWing": "jungle_boss_crater",
+      "hpPct": 128, "damagePct": 150, "playerDamagePct": 100,
+      "abilityEveryMs": 2700, "firstAbilityMs": 5500, "windupMs": 2750, "minQuietMs": 3500,
+      "roomClockMs": 100000, "bossClockMs": 140000,
+      "enrageDamagePct": 200, "enrageAttackPct": 50, "lethalSignature": false
+    },
+    "hard": {
+      "rooms": [ { "wing": "fungal_cavern", "kind": "normal" }, { "wing": "crypt", "kind": "treasure" }, { "wing": "frozen_library", "kind": "elite" }, { "wing": "lava_forge", "kind": "elite" } ],
+      "group": "dungeon", "boss": "iron_tyrant", "bossWing": "lava_throne",
+      "hpPct": 172, "damagePct": 160, "playerDamagePct": 100,
+      "abilityEveryMs": 4500, "firstAbilityMs": 3500, "windupMs": 3000, "minQuietMs": 4000,
+      "roomClockMs": 130000, "bossClockMs": 180000,
+      "enrageDamagePct": 200, "enrageAttackPct": 50, "lethalSignature": true
+    }
+  },
   "wings": [
     { "id": "crypt",           "name": "Crypt",           "weaknesses": ["holy", "fire"] },
     { "id": "fungal_cavern",   "name": "Fungal Cavern",   "weaknesses": ["fire", "ice"] },
     { "id": "frozen_library",  "name": "Frozen Library",  "weaknesses": ["fire", "holy"] },
-    { "id": "lava_forge",      "name": "Lava Forge",      "weaknesses": ["ice", "poison"] }
+    { "id": "lava_forge",      "name": "Lava Forge",      "weaknesses": ["ice", "poison"] },
+    { "id": "lava_throne",     "name": "Obsidian Throne Hall" },
+    { "id": "castle_great_hall",   "name": "Great Hall" },
+    { "id": "castle_chapel_crypt", "name": "Chapel Crypt" },
+    { "id": "castle_throne_room",  "name": "Throne Room" },
+    { "id": "jungle_trail",            "name": "Overgrown Trail" },
+    { "id": "jungle_ruin_crossing",    "name": "Ruin Crossing" },
+    { "id": "jungle_temple_courtyard", "name": "Temple Courtyard" },
+    { "id": "jungle_boss_crater",      "name": "Thunderjaw's Crater" }
   ],
   "monsters": [
-    { "id": "skeleton_archer", "wireId": 311, "name": "Skeleton Archer", "wing": "crypt",          "tier": "grunt", "hp": 60,  "damage": 8 },
-    { "id": "ghoul",           "wireId": 312, "name": "Ghoul",           "wing": "crypt",          "tier": "grunt", "hp": 60,  "damage": 8 },
-    { "id": "wailing_spirit",  "wireId": 313, "name": "Wailing Spirit",  "wing": "crypt",          "tier": "grunt", "hp": 60,  "damage": 8 },
-    { "id": "bone_knight",     "wireId": 314, "name": "Bone Knight",     "wing": "crypt",          "tier": "elite", "hp": 150, "damage": 14 },
+    { "id": "skeleton_archer", "wireId": 311, "name": "Skeleton Archer",     "group": "dungeon", "wing": "crypt",          "tier": "grunt", "hp": 180,  "damage": 15 },
+    { "id": "ghoul",           "wireId": 312, "name": "Ghoul",               "group": "dungeon", "wing": "crypt",          "tier": "grunt", "hp": 180,  "damage": 15 },
+    { "id": "wailing_spirit",  "wireId": 313, "name": "Wailing Spirit",      "group": "dungeon", "wing": "crypt",          "tier": "grunt", "hp": 180,  "damage": 15 },
+    { "id": "bone_knight",     "wireId": 314, "name": "Bone Knight",         "group": "dungeon", "wing": "crypt",          "tier": "elite", "hp": 260, "damage": 20, "abilities": ["charge", "slam"] },
 
-    { "id": "spore_toad",      "wireId": 301, "name": "Spore Toad",      "wing": "fungal_cavern",  "tier": "grunt", "hp": 60,  "damage": 8 },
-    { "id": "mushroom_brute",  "wireId": 302, "name": "Mushroom Brute",  "wing": "fungal_cavern",  "tier": "grunt", "hp": 60,  "damage": 8 },
-    { "id": "cave_moth",       "wireId": 303, "name": "Cave Moth",       "wing": "fungal_cavern",  "tier": "grunt", "hp": 60,  "damage": 8 },
-    { "id": "mycelium_hulk",   "wireId": 304, "name": "Mycelium Hulk",   "wing": "fungal_cavern",  "tier": "elite", "hp": 150, "damage": 14 },
+    { "id": "spore_toad",      "wireId": 301, "name": "Spore Toad",          "group": "dungeon", "wing": "fungal_cavern",  "tier": "grunt", "hp": 180,  "damage": 15 },
+    { "id": "mushroom_brute",  "wireId": 302, "name": "Mushroom Brute",      "group": "dungeon", "wing": "fungal_cavern",  "tier": "grunt", "hp": 180,  "damage": 15 },
+    { "id": "cave_moth",       "wireId": 303, "name": "Cave Moth",           "group": "dungeon", "wing": "fungal_cavern",  "tier": "grunt", "hp": 180,  "damage": 15 },
+    { "id": "mycelium_hulk",   "wireId": 304, "name": "Mycelium Hulk",       "group": "dungeon", "wing": "fungal_cavern",  "tier": "elite", "hp": 260, "damage": 20, "abilities": ["charge", "slam"] },
 
-    { "id": "ink_wraith",      "wireId": 321, "name": "Ink Wraith",      "wing": "frozen_library", "tier": "grunt", "hp": 60,  "damage": 8 },
-    { "id": "ice_elemental",   "wireId": 322, "name": "Ice Elemental",   "wing": "frozen_library", "tier": "grunt", "hp": 60,  "damage": 8 },
-    { "id": "frost_golem",     "wireId": 323, "name": "Frost Golem",     "wing": "frozen_library", "tier": "grunt", "hp": 60,  "damage": 8 },
-    { "id": "frost_archivist", "wireId": 324, "name": "Frost Archivist", "wing": "frozen_library", "tier": "elite", "hp": 150, "damage": 14 },
+    { "id": "ink_wraith",      "wireId": 321, "name": "Ink Wraith",          "group": "dungeon", "wing": "frozen_library", "tier": "grunt", "hp": 180,  "damage": 15 },
+    { "id": "ice_elemental",   "wireId": 322, "name": "Ice Elemental",       "group": "dungeon", "wing": "frozen_library", "tier": "grunt", "hp": 180,  "damage": 15 },
+    { "id": "frost_golem",     "wireId": 323, "name": "Frost Golem",         "group": "dungeon", "wing": "frozen_library", "tier": "grunt", "hp": 180,  "damage": 15 },
+    { "id": "frost_archivist", "wireId": 324, "name": "Frost Archivist",     "group": "dungeon", "wing": "frozen_library", "tier": "elite", "hp": 180, "damage": 28, "abilities": ["charge", "slam"] },
 
-    { "id": "ember_imp",       "wireId": 331, "name": "Ember Imp",       "wing": "lava_forge",     "tier": "grunt", "hp": 60,  "damage": 8 },
-    { "id": "slag_hound",      "wireId": 332, "name": "Slag Hound",      "wing": "lava_forge",     "tier": "grunt", "hp": 60,  "damage": 8 },
-    { "id": "magma_golem",     "wireId": 333, "name": "Magma Golem",     "wing": "lava_forge",     "tier": "grunt", "hp": 60,  "damage": 8 },
-    { "id": "forge_warden",    "wireId": 334, "name": "Forge Warden",    "wing": "lava_forge",     "tier": "elite", "hp": 150, "damage": 14 }
+    { "id": "ember_imp",       "wireId": 331, "name": "Ember Imp",           "group": "dungeon", "wing": "lava_forge",     "tier": "grunt", "hp": 180,  "damage": 15 },
+    { "id": "slag_hound",      "wireId": 332, "name": "Slag Hound",          "group": "dungeon", "wing": "lava_forge",     "tier": "grunt", "hp": 180,  "damage": 15 },
+    { "id": "magma_golem",     "wireId": 333, "name": "Magma Golem",         "group": "dungeon", "wing": "lava_forge",     "tier": "grunt", "hp": 180,  "damage": 15 },
+    { "id": "forge_warden",    "wireId": 334, "name": "Forge Warden",        "group": "dungeon", "wing": "lava_forge",     "tier": "elite", "hp": 200, "damage": 25, "abilities": ["charge", "slam"] },
+
+    { "id": "lich_queen",      "wireId": 315, "name": "The Lich Queen",      "group": "dungeon", "wing": "crypt",          "tier": "boss",  "hp": 400, "damage": 18, "abilities": ["charge", "slam"], "signature": "bone_storm",    "art": "bone_knight" },
+    { "id": "glacial_scholar", "wireId": 325, "name": "The Glacial Scholar", "group": "dungeon", "wing": "frozen_library", "tier": "boss",  "hp": 260, "damage": 50, "abilities": ["charge", "slam"], "signature": "glacial_crush", "art": "frost_archivist" },
+    { "id": "iron_tyrant",     "wireId": 335, "name": "The Iron Tyrant",     "group": "dungeon", "wing": "lava_forge",     "tier": "boss",  "hp": 160, "damage": 32, "abilities": ["charge", "slam"], "signature": "molten_charge" },
+
+    { "id": "castle_vampire_spawn",  "wireId": 341, "name": "Vampire Spawn",   "group": "castle", "weaknesses": ["holy", "fire"],   "tier": "grunt", "hp": 170, "damage": 15 },
+    { "id": "castle_werewolf",       "wireId": 342, "name": "Werewolf",        "group": "castle", "weaknesses": ["fire", "poison"], "tier": "grunt", "hp": 210, "damage": 15 },
+    { "id": "castle_skeleton",       "wireId": 343, "name": "Skeleton Guard",  "group": "castle", "weaknesses": ["holy", "ice"],    "tier": "grunt", "hp": 180, "damage": 15 },
+    { "id": "castle_ghoul",          "wireId": 344, "name": "Ghoul",           "group": "castle", "weaknesses": ["poison", "holy"], "tier": "grunt", "hp": 190, "damage": 15 },
+    { "id": "castle_ghost",          "wireId": 345, "name": "Wailing Bride",   "group": "castle", "weaknesses": ["fire", "ice"],    "tier": "grunt", "hp": 160, "damage": 15 },
+    { "id": "castle_zombie",         "wireId": 346, "name": "Castle Zombie",   "group": "castle", "weaknesses": ["fire", "holy"],   "tier": "grunt", "hp": 200, "damage": 13 },
+    { "id": "castle_bats",           "wireId": 347, "name": "Blood Bat Swarm", "group": "castle", "weaknesses": ["ice", "poison"],  "tier": "grunt", "hp": 160, "damage": 15 },
+    { "id": "castle_vampire_knight", "wireId": 348, "name": "Vampire Knight",  "group": "castle", "weaknesses": ["fire", "holy"],   "tier": "elite", "hp": 260, "damage": 20, "abilities": ["charge"] },
+    { "id": "castle_count",          "wireId": 349, "name": "Count Vharos",    "group": "castle", "weaknesses": ["fire", "poison"], "tier": "boss",  "hp": 460, "damage": 12, "abilities": ["charge", "slam"], "signature": "blood_tithe" },
+    { "id": "jungle_raptor",      "wireId": 351, "name": "Razorclaw Raptor",      "group": "jungle", "weaknesses": ["ice", "poison"],  "tier": "grunt", "hp": 160, "damage": 16 },
+    { "id": "jungle_jaguar",      "wireId": 352, "name": "Goldfang Jaguar",       "group": "jungle", "weaknesses": ["fire", "holy"],   "tier": "grunt", "hp": 170, "damage": 16 },
+    { "id": "jungle_constrictor", "wireId": 353, "name": "Vine Constrictor",      "group": "jungle", "weaknesses": ["ice", "fire"],    "tier": "grunt", "hp": 200, "damage": 15 },
+    { "id": "jungle_crocodile",   "wireId": 354, "name": "Mudjaw Crocodile",      "group": "jungle", "weaknesses": ["poison", "ice"],  "tier": "grunt", "hp": 210, "damage": 15 },
+    { "id": "jungle_frog",        "wireId": 355, "name": "Venomhop Frog",         "group": "jungle", "weaknesses": ["fire", "holy"],   "tier": "grunt", "hp": 160, "damage": 15 },
+    { "id": "jungle_pterosaur",   "wireId": 356, "name": "Skyshriek Pterosaur",   "group": "jungle", "weaknesses": ["ice", "holy"],    "tier": "grunt", "hp": 160, "damage": 16 },
+    { "id": "jungle_spider",      "wireId": 357, "name": "Canopy Widow",          "group": "jungle", "weaknesses": ["fire", "ice"],    "tier": "grunt", "hp": 170, "damage": 16 },
+    { "id": "jungle_ape",         "wireId": 358, "name": "Ironback Ape",          "group": "jungle", "weaknesses": ["holy", "poison"], "tier": "grunt", "hp": 210, "damage": 16 },
+    { "id": "jungle_trihorn",     "wireId": 359, "name": "Crownhorn Trihorn",     "group": "jungle", "weaknesses": ["ice", "holy"],    "tier": "elite", "hp": 260, "damage": 20, "abilities": ["charge", "slam"] },
+    { "id": "jungle_clubtail",    "wireId": 360, "name": "Bramblehide Clubtail",  "group": "jungle", "weaknesses": ["poison", "fire"], "tier": "elite", "hp": 220, "damage": 24, "abilities": ["slam", "charge"] },
+    { "id": "jungle_thunderjaw",  "wireId": 361, "name": "Gorrax the Thunderjaw", "group": "jungle", "weaknesses": ["ice", "poison"],  "tier": "boss",  "hp": 240, "damage": 34, "abilities": ["charge", "slam"], "signature": "thunder_rush" }
   ]
 }

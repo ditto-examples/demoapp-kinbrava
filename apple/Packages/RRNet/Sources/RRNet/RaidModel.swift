@@ -151,15 +151,94 @@ public struct RaidCatalog: Sendable {
     public let refillPerSecond: Int
     /// Heal catch window on the recipient's phone.
     public let healWindowMs: Int
+    /// Potions a belt holds.
+    public let beltSlots: Int
+    /// The revive window per difficulty (balance `raid.reviveWindowMs`).
+    public let reviveWindowMs: [RaidDifficulty: Int]
+    /// Telegraphed monster abilities by wire id (balance `abilities`).
+    public let abilities: [UInt32: RaidAbility]
+    /// Placeholder art: a monster drawn with another monster's sprite (bosses use their wing's elite; balance `art`).
+    public let monsterArt: [UInt32: UInt32]
+    /// The Interrupt button's reserved Cast wire id (balance `raid.interruptWireId`).
+    public let interruptWireID: UInt32
+    /// The heal-catch overlay's hint, with balance `heal`'s numbers (shared `CardText.healCatch`).
+    public let healCatchText: String
+    /// Wing names by id (balance `wings`: "fungal_cavern" → "Fungal Cavern"), for the room results title.
+    public let wingNames: [String: String]
+    /// Power every hero gets when the next room starts after the results (balance `raid.betweenRoomPower`).
+    public let betweenRoomPower: Int
+
+    /// "Fungal Cavern" (the id itself if the balance has no such wing).
+    public func wingName(_ id: String) -> String { wingNames[id] ?? id.replacingOccurrences(of: "_", with: " ").capitalized }
+
+    /// "20 s to revive" for a difficulty.
+    public func reviveText(_ d: RaidDifficulty) -> String { "\((reviveWindowMs[d] ?? 0) / 1000) s to revive" }
 
     public init(cards: [RaidCard], classes: [RaidClass], monsterNames: [UInt32: String], lootNames: [UInt32: String] = [:],
-                powerMax: Int, refillPerSecond: Int, healWindowMs: Int = 1500) {
+                powerMax: Int, refillPerSecond: Int, healWindowMs: Int = 1500, beltSlots: Int = 2,
+                reviveWindowMs: [RaidDifficulty: Int] = [:], abilities: [UInt32: RaidAbility] = [:],
+                monsterArt: [UInt32: UInt32] = [:], interruptWireID: UInt32 = 0, healCatchText: String = "TAP OR SWIPE UP",
+                wingNames: [String: String] = [:], betweenRoomPower: Int = 0) {
         self.cards = cards; self.classes = classes; self.monsterNames = monsterNames; self.lootNames = lootNames
         self.powerMax = powerMax; self.refillPerSecond = refillPerSecond; self.healWindowMs = healWindowMs
+        self.beltSlots = beltSlots; self.reviveWindowMs = reviveWindowMs
+        self.abilities = abilities; self.monsterArt = monsterArt; self.interruptWireID = interruptWireID
+        self.healCatchText = healCatchText
+        self.wingNames = wingNames; self.betweenRoomPower = betweenRoomPower
     }
 
     public func card(_ wireID: UInt32) -> RaidCard? { cards.first { $0.wireID == wireID } }
     public func heroClass(_ id: String) -> RaidClass? { classes.first { $0.id == id } }
+}
+
+/// A telegraphed monster ability (balance `abilities`): a charge on one hero or a slam on everyone.
+public struct RaidAbility: Sendable, Equatable {
+    public enum Kind: Sendable { case charge, slam }
+    public let wireID: UInt32
+    public let name: String
+    public let kind: Kind
+    /// A boss's own move (lethal on Hard).
+    public let signature: Bool
+    /// The counters it accepts, as the targeted phone's warning lists them (shared `AbilityText.counters`).
+    public let counters: String
+
+    public init(wireID: UInt32, name: String, kind: Kind, signature: Bool, counters: String = "") {
+        self.wireID = wireID; self.name = name; self.kind = kind; self.signature = signature; self.counters = counters
+    }
+}
+
+/// The ability a monster is winding up (shared `Telegraph`). `landsAtMs` moves later while the monster is frozen.
+public struct RaidTelegraphSnapshot: Sendable, Equatable {
+    public let abilityWireID: UInt32
+    /// The hero a charge is aimed at (nil = everyone: a slam).
+    public let targetID: String?
+    public let startMs: Int64
+    public let landsAtMs: Int64
+
+    public init(abilityWireID: UInt32, targetID: String?, startMs: Int64, landsAtMs: Int64) {
+        self.abilityWireID = abilityWireID; self.targetID = targetID; self.startMs = startMs; self.landsAtMs = landsAtMs
+    }
+
+    /// Ms until it lands (0 once due).
+    public func msLeft(_ nowMs: Int64) -> Int64 { max(0, landsAtMs - nowMs) }
+    /// The whole wind-up so far, freeze pauses included (the countdown ring's full sweep).
+    public var windupMs: Int64 { landsAtMs - startMs }
+}
+
+/// One hero an ability or attack reached (shared `RaidEvent.MonsterAttack`).
+public struct RaidHit: Sendable {
+    public let monsterIndex: Int
+    public let targetID: String
+    public let damage: Int
+    public let blocked: Bool
+    public let dodged: Bool
+    public let guardID: String?
+    public let knockedDown: Bool
+
+    public init(monsterIndex: Int, targetID: String, damage: Int, blocked: Bool, dodged: Bool, guardID: String?, knockedDown: Bool) {
+        self.monsterIndex = monsterIndex; self.targetID = targetID; self.damage = damage; self.blocked = blocked
+        self.dodged = dodged; self.guardID = guardID; self.knockedDown = knockedDown
+    }
 }
 
 public enum RaidCastStatus: Sendable { case ok, noPower, invalid, noTarget, knockedDown }
@@ -216,7 +295,7 @@ public enum RaidCombo: String, Sendable, CaseIterable {
 }
 
 public enum RaidRoomKind: String, Sendable {
-    case normal, elite, treasure
+    case normal, elite, treasure, boss
 
     public init(kotlinName: String) { self = RaidRoomKind(rawValue: kotlinName.lowercased()) ?? .normal }
 
@@ -225,6 +304,7 @@ public enum RaidRoomKind: String, Sendable {
         case .normal: return .normal
         case .elite: return .elite
         case .treasure: return .treasure
+        case .boss: return .boss
         }
     }
 
@@ -232,6 +312,7 @@ public enum RaidRoomKind: String, Sendable {
         switch proto {
         case .elite: self = .elite
         case .treasure: self = .treasure
+        case .boss: self = .boss
         default: self = .normal
         }
     }
@@ -279,7 +360,12 @@ public struct RaidMonsterSnapshot: Sendable, Equatable {
     public let index: Int
     public let wireID: UInt32
     public let name: String
+    /// An elite (★). A boss is `boss`, not elite.
     public let elite: Bool
+    /// The run's boss (killing it wins the raid).
+    public let boss: Bool
+    /// The ability it is winding up (at most one monster in a room has one).
+    public let telegraph: RaidTelegraphSnapshot?
     public let hp: Int
     public let maxHp: Int
     public let hpPercent: Int
@@ -291,11 +377,57 @@ public struct RaidMonsterSnapshot: Sendable, Equatable {
     public var alive: Bool { hp > 0 }
 
     public init(index: Int, wireID: UInt32, name: String, elite: Bool, hp: Int, maxHp: Int, hpPercent: Int, weakness: RaidElement,
-                glowing: Bool, frozen: Bool, poisoned: Bool, marked: Bool) {
+                glowing: Bool, frozen: Bool, poisoned: Bool, marked: Bool, boss: Bool = false, telegraph: RaidTelegraphSnapshot? = nil) {
         self.index = index; self.wireID = wireID; self.name = name; self.elite = elite
+        self.boss = boss; self.telegraph = telegraph
         self.hp = hp; self.maxHp = maxHp; self.hpPercent = hpPercent
         self.weakness = weakness; self.glowing = glowing; self.frozen = frozen; self.poisoned = poisoned; self.marked = marked
     }
+}
+
+/// Raid hero states (D&D style): up; unconscious at 0 HP while the revive window runs; dead.
+public enum RaidHeroLife: String, Sendable { case up, unconscious, dead }
+
+/// The players' majority vote in the lobby; sets the revive window (balance `raid.reviveWindowMs`).
+public enum RaidDifficulty: String, Sendable, CaseIterable, Identifiable {
+    case easy, normal, hard
+    public var id: String { rawValue }
+}
+
+extension RaidHeroLife {
+    var proto: RRHeroLife {
+        switch self {
+        case .up: .up
+        case .unconscious: .unconscious
+        case .dead: .dead
+        }
+    }
+    init(proto: RRHeroLife) {
+        switch proto {
+        case .unconscious: self = .unconscious
+        case .dead: self = .dead
+        default: self = .up
+        }
+    }
+}
+
+extension RaidDifficulty {
+    var proto: RRDifficulty {
+        switch self {
+        case .easy: .easy
+        case .normal: .normal
+        case .hard: .hard
+        }
+    }
+    init?(proto: RRDifficulty) {
+        switch proto {
+        case .easy: self = .easy
+        case .normal: self = .normal
+        case .hard: self = .hard
+        default: return nil
+        }
+    }
+    public var title: String { rawValue.uppercased() }
 }
 
 public struct RaidPlayerSnapshot: Sendable, Equatable {
@@ -305,20 +437,40 @@ public struct RaidPlayerSnapshot: Sendable, Equatable {
     public let hand: [UInt32]
     public let hp: Int
     public let maxHp: Int
-    /// Knocked down: ms until back up (0 = standing).
+    /// Unconscious: ms left before death (paused while away). 0 otherwise.
     public let downMs: Int
     public let blocking: Bool
     public let dodging: Bool
     public let guardedBy: String?
     public let taunting: Bool
-    public var down: Bool { downMs > 0 }
+    public let life: RaidHeroLife
+    /// The full revive window (for the red sweep).
+    public let reviveWindowMs: Int
+    /// The phone is gone: protected (no hits, clock paused, not counted for room size).
+    public let away: Bool
+    /// While away: ms left in the protection bubble (0 = the card reads AWAY).
+    public let shieldMs: Int
+    /// Belt potions (loot wire ids).
+    public let belt: [UInt32]
+    /// The monster that hit this hero last (-1 = none).
+    public let lastHitBy: Int
+    /// This player's difficulty vote in the lobby (nil = none yet).
+    public let vote: RaidDifficulty?
+    /// This hero's Interrupt for the run is still unused.
+    public let interruptReady: Bool
+    /// Can't act: unconscious or dead.
+    public var down: Bool { life != .up }
     public var shielded: Bool { blocking || dodging }
 
     public init(id: String, classID: String, powerMilli: Int, hand: [UInt32], hp: Int = 0, maxHp: Int = 0, downMs: Int = 0,
-                blocking: Bool = false, dodging: Bool = false, guardedBy: String? = nil, taunting: Bool = false) {
+                blocking: Bool = false, dodging: Bool = false, guardedBy: String? = nil, taunting: Bool = false,
+                life: RaidHeroLife = .up, reviveWindowMs: Int = 0, away: Bool = false, shieldMs: Int = 0,
+                belt: [UInt32] = [], lastHitBy: Int = -1, vote: RaidDifficulty? = nil, interruptReady: Bool = false) {
         self.id = id; self.classID = classID; self.powerMilli = powerMilli; self.hand = hand
         self.hp = hp; self.maxHp = maxHp; self.downMs = downMs; self.blocking = blocking; self.dodging = dodging
         self.guardedBy = guardedBy; self.taunting = taunting
+        self.life = life; self.reviveWindowMs = reviveWindowMs; self.away = away; self.shieldMs = shieldMs
+        self.belt = belt; self.lastHitBy = lastHitBy; self.vote = vote; self.interruptReady = interruptReady
     }
 }
 
@@ -345,14 +497,66 @@ public struct RaidSnapshot: Sendable, Equatable {
     public let score: Int
     public let combos: Int
     public let knockdowns: Int
+    /// No connected hero was left up: the raid is lost.
+    public let lost: Bool
+    /// The room clock: ms until the monsters enrage (0 once they have; stops when the room is cleared).
+    public let roomMsLeft: Int
+    /// The room clock ran out: the monsters hit harder and attack more often until the room is cleared.
+    public let enraged: Bool
+    /// The boss room was cleared: the raid is won.
+    public let won: Bool
+    /// Rooms in this run, the boss room included.
+    public let roomCount: Int
 
     /// The first living monster.
     public var monster: RaidMonsterSnapshot? { monsters.first { $0.alive } ?? monsters.first }
 
     public init(roomIndex: Int, kind: RaidRoomKind, wing: String = "fungal_cavern", monsters: [RaidMonsterSnapshot], cleared: Bool,
-                players: [RaidPlayerSnapshot], loot: [RaidLootSnapshot], score: Int, combos: Int, knockdowns: Int) {
+                players: [RaidPlayerSnapshot], loot: [RaidLootSnapshot], score: Int, combos: Int, knockdowns: Int, lost: Bool = false,
+                roomMsLeft: Int = 0, enraged: Bool = false, won: Bool = false, roomCount: Int = 0) {
         self.roomIndex = roomIndex; self.kind = kind; self.wing = wing; self.monsters = monsters; self.cleared = cleared; self.players = players
-        self.loot = loot; self.score = score; self.combos = combos; self.knockdowns = knockdowns
+        self.loot = loot; self.score = score; self.combos = combos; self.knockdowns = knockdowns; self.lost = lost
+        self.roomMsLeft = roomMsLeft; self.enraged = enraged; self.won = won; self.roomCount = roomCount
+    }
+
+    /// A stream wing as its balance id (RoomResults.wing, PhaseChange.wing); "" when unknown.
+    static func wingID(_ wing: RRWing) -> String {
+        switch wing {
+        case .crypt: "crypt"
+        case .fungalCavern: "fungal_cavern"
+        case .frozenLibrary: "frozen_library"
+        case .lavaForge: "lava_forge"
+        case .lavaThrone: "lava_throne"
+        case .castleGreatHall: "castle_great_hall"
+        case .castleChapelCrypt: "castle_chapel_crypt"
+        case .castleThroneRoom: "castle_throne_room"
+        case .jungleTrail: "jungle_trail"
+        case .jungleRuinCrossing: "jungle_ruin_crossing"
+        case .jungleTempleCourtyard: "jungle_temple_courtyard"
+        case .jungleBossCrater: "jungle_boss_crater"
+        default: ""
+        }
+    }
+
+    /// The wing as a stream enum (PhaseChange.wing).
+    var wingProto: RRWing { Self.wingProto(wing) }
+
+    static func wingProto(_ wing: String) -> RRWing {
+        switch wing {
+        case "crypt": .crypt
+        case "fungal_cavern": .fungalCavern
+        case "frozen_library": .frozenLibrary
+        case "lava_forge": .lavaForge
+        case "lava_throne": .lavaThrone
+        case "castle_great_hall": .castleGreatHall
+        case "castle_chapel_crypt": .castleChapelCrypt
+        case "castle_throne_room": .castleThroneRoom
+        case "jungle_trail": .jungleTrail
+        case "jungle_ruin_crossing": .jungleRuinCrossing
+        case "jungle_temple_courtyard": .jungleTempleCourtyard
+        case "jungle_boss_crater": .jungleBossCrater
+        default: .unspecified
+        }
     }
 }
 
@@ -365,9 +569,72 @@ public enum RaidHostEvent: Sendable {
     case healed(fromID: String, toID: String, amount: Int, quality: RaidCatchQuality?)
     case heroDown(id: String)
     case heroUp(id: String, revivedBy: String?)
+    case heroDied(id: String)
+    case itemUsed(byID: String, toID: String, itemWireID: UInt32)
+    case raidLost(roomIndex: Int, score: Int)
     case lootDropped(lootID: Int, itemWireID: UInt32)
     case lootClaimed(lootID: Int, itemWireID: UInt32, playerID: String)
     case roomCleared(roomIndex: Int, clean: Bool, points: Int)
+    /// A monster started winding up an ability (phones: Targeted).
+    case abilityTelegraph(monsterIndex: Int, telegraph: RaidTelegraphSnapshot)
+    /// The ability landed; one hit per hero it reached (empty: a charge that fizzled).
+    case abilityLanded(monsterIndex: Int, abilityWireID: UInt32, hits: [RaidHit])
+    /// `byID` spent their Interrupt and the ability never landed.
+    case abilityInterrupted(monsterIndex: Int, abilityWireID: UInt32, byID: String)
+    /// The room clock ran out.
+    case enraged(roomIndex: Int)
+    /// The boss fell: the raid is won (`score` is final).
+    case raidWon(score: Int)
+    /// Room `roomIndex`'s results opened or changed (someone continued, went away or came back): send RoomResults.
+    case resultsUpdated(roomIndex: Int)
+}
+
+/// One hero's numbers on the room results screen (shared `RaidStats`): HP taken off monsters, HP actually
+/// restored, unconscious teammates brought back up.
+public struct RaidHeroStats: Sendable, Equatable {
+    public let damage: Int
+    public let healing: Int
+    public let saves: Int
+    public init(damage: Int = 0, healing: Int = 0, saves: Int = 0) { self.damage = damage; self.healing = healing; self.saves = saves }
+}
+
+/// One seated hero's row in the rules' results (shared `HeroResultView`).
+public struct RaidHeroResultSnapshot: Sendable, Equatable {
+    public let id: String
+    public let classID: String
+    public let room: RaidHeroStats
+    public let run: RaidHeroStats
+    public let continued: Bool
+    public let away: Bool
+    public init(id: String, classID: String, room: RaidHeroStats, run: RaidHeroStats, continued: Bool, away: Bool) {
+        self.id = id; self.classID = classID; self.room = room; self.run = run; self.continued = continued; self.away = away
+    }
+}
+
+/// The rules' results screen after a cleared room (shared `ResultsView`): as of the clear. `lastRoom`: the boss
+/// room (the raid is won; nothing to continue).
+public struct RaidResultsSnapshot: Sendable, Equatable {
+    public let roomIndex: Int
+    public let kind: RaidRoomKind
+    public let wing: String
+    public let roomCount: Int
+    public let roomPoints: Int
+    public let score: Int
+    public let roomMs: Int
+    public let runMs: Int
+    public let combos: Int
+    public let runCombos: Int
+    public let heroes: [RaidHeroResultSnapshot]
+    public let ready: Int
+    public let needed: Int
+    public let msLeft: Int
+    public let lastRoom: Bool
+    public init(roomIndex: Int, kind: RaidRoomKind, wing: String, roomCount: Int, roomPoints: Int, score: Int, roomMs: Int, runMs: Int,
+                combos: Int, runCombos: Int, heroes: [RaidHeroResultSnapshot], ready: Int, needed: Int, msLeft: Int, lastRoom: Bool) {
+        self.roomIndex = roomIndex; self.kind = kind; self.wing = wing; self.roomCount = roomCount; self.roomPoints = roomPoints
+        self.score = score; self.roomMs = roomMs; self.runMs = runMs; self.combos = combos; self.runCombos = runCombos
+        self.heroes = heroes; self.ready = ready; self.needed = needed; self.msLeft = msLeft; self.lastRoom = lastRoom
+    }
 }
 
 /// The host's rules engine: implemented by the host app over the shared Kotlin `RaidRoom`.
@@ -387,6 +654,53 @@ public protocol RaidRules: AnyObject {
     func claimLoot(playerID: String, lootID: Int, nowMs: Int64) -> Bool
     func drainEvents() -> [RaidHostEvent]
     func snapshot(nowMs: Int64) -> RaidSnapshot
+    /// The players' majority vote (ties: the easier); fixed once the raid has started.
+    var difficulty: RaidDifficulty { get set }
+    /// A player's difficulty vote in the lobby.
+    func vote(id: String, difficulty: RaidDifficulty)
+    /// The host's pick (System Configuration, `RR_DIFFICULTY`): a difficulty fixes it, nil hands it back to the
+    /// players' vote. In the lobby it applies at once; during a run, from the next run (`RaidRoom.setHostDifficulty`).
+    func setHostDifficulty(_ difficulty: RaidDifficulty?)
+    /// The host's fixed pick in force (nil = the players' vote).
+    var lockedDifficulty: RaidDifficulty? { get }
+    /// A pick made during the run, waiting for the next run: `.some(nil)` = back to the players' vote.
+    var pendingHostDifficulty: RaidDifficulty?? { get }
+    /// The host lost (or got back) this player's phone: protection bubble, paused clock, room rescaled.
+    func setAway(id: String, away: Bool, nowMs: Int64)
+    /// Back to the lobby: everyone seated alive again, rooms and score start over, the table opens.
+    func reset(nowMs: Int64)
+    /// The host ended the raid: no more casts, attacks, catches or loot until `reset`.
+    func end()
+    /// What an ability would do to a hero with `targetMaxHp` if it landed now, before counters (Targeted.damage).
+    func abilityDamage(abilityWireID: UInt32, targetMaxHp: Int) -> Int
+    /// Room results: this player tapped CONTINUE on room `roomIndex`'s results. False for a late or repeated one.
+    @discardableResult func continueRoom(id: String, roomIndex: Int, nowMs: Int64) -> Bool
+    /// Room results: the host tapped CONTINUE; the next room starts on the next `tick`. False when nothing is open.
+    @discardableResult func hostContinue(nowMs: Int64) -> Bool
+    /// The room results screen (as of the clear), or nil while a room is fought, in the lobby, after a loss or End raid.
+    func results(nowMs: Int64) -> RaidResultsSnapshot?
+    /// The run's `runs` record (shared Kotlin `RunRecords.fromRoom`): every seat in `seats` with its run totals, the
+    /// outcome (won / lost / else ended), score, rooms cleared and difficulty. Nil before the run started.
+    func runRecord(runID: String, startedAtMs: Int64, endedAtMs: Int64, hostCode: String, tableLabel: String,
+                   eventName: String?, seats: [RunSeatInput], nowMs: Int64) -> Stats.RunRecord?
+}
+
+/// One seat for the run record, as the host knows it (Kotlin `RunSeat`): the rules' player id, the phone's hero id
+/// (Hello; a bot's own stable id), device code and hero name (presence), portrait, bot (host bot or bot-mode phone)
+/// and the phone's claim-code hash (Hello; nil for bots and phones that sent none).
+public struct RunSeatInput: Sendable, Equatable {
+    public let playerID: String
+    public let heroID: String
+    public let deviceCode: String
+    public let characterName: String
+    public let portraitID: Int
+    public let isBot: Bool
+    public let codeHash: String?
+
+    public init(playerID: String, heroID: String, deviceCode: String, characterName: String, portraitID: Int, isBot: Bool, codeHash: String?) {
+        self.playerID = playerID; self.heroID = heroID; self.deviceCode = deviceCode; self.characterName = characterName
+        self.portraitID = portraitID; self.isBot = isBot; self.codeHash = codeHash
+    }
 }
 
 /// The portrait gallery (art/portraits, made with PixelLab; installed by tools/art/install_art.py).
@@ -448,7 +762,7 @@ private final class PortraitCache: @unchecked Sendable {
     func image(_ id: Int) -> CGImage? { artCache.image(String(format: "portrait_%02d", id), in: "Portraits") }
 }
 
-/// Monster sprites (art/monsters, PixelLab), 256×256 with transparency, keyed by monster wire id.
+/// Monster sprites (art/monsters, art/castle_monsters, art/dungeon_extra_monsters, art/jungle_monsters; PixelLab), 256×256 with transparency, keyed by monster wire id.
 /// Monsters without art keep the gray placeholder box.
 public enum MonsterArt {
     public static func cgImage(wireID: UInt32) -> CGImage? { artCache.image("monster_\(wireID)", in: "Monsters") }
@@ -494,7 +808,7 @@ public struct FramePanel: View {
     }
 }
 
-/// Room backgrounds (art/backgrounds, PixelLab), 576×432, one per wing id ("fungal_cavern").
+/// Room backgrounds (art/backgrounds, art/castle_rooms, art/dungeon_extra_rooms, art/jungle_rooms; PixelLab), 576×432, one per wing id ("fungal_cavern").
 public enum BackgroundArt {
     public static func cgImage(wing: String) -> CGImage? { artCache.image("background_\(wing)", in: "Backgrounds") }
 }

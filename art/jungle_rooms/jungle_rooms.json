@@ -1,0 +1,39 @@
+{
+  "model": "pixen",
+  "width": 576,
+  "height": 432,
+  "seed": 7,
+  "outline": "lineless",
+  "detail": "highly detailed",
+  "no_background": false,
+  "style": "pixel art game background, a lush tropical jungle scene seen straight on from the front, wide empty open ground in the middle and lower half for monsters to stand on, no characters, no creatures, no animals, no text, rich emerald and jade green foliage, mossy ochre stone and warm golden sunbeams with teal shadows, humid haze, atmospheric lighting, ",
+  "note": "Normal mode (the Greenmaw jungle) rooms. All four approved by the user (crater A 2026-11-19, the other three 2026-11-20); installed with the jungle content.",
+  "items": [
+    {
+      "id": "jungle_trail",
+      "name": "Overgrown Trail",
+      "subject": "an overgrown jungle trail, giant tree trunks with hanging lianas and huge leaves framing the left and right edges, ferns and broad leaves along the back, golden sunbeams breaking through the canopy, the whole center of the ground is a clear wide packed dirt and moss clearing with nothing on it",
+      "approved": "2026-11-20"
+    },
+    {
+      "id": "jungle_ruin_crossing",
+      "name": "Ruin Crossing",
+      "subject": "a slow jungle river crossing the back of the scene with a crumbling ancient stone bridge and mossy carved stone pillars and ruins along the left and right sides, small waterfall in the far background, the whole center and lower half is a clear flat sandy riverbank and flat mossy stone slabs with nothing on it",
+      "approved": "2026-11-20"
+    },
+    {
+      "id": "jungle_temple_courtyard",
+      "name": "Vine Temple Courtyard",
+      "subject": "a vine-choked courtyard of an ancient jungle temple, stepped stone walls covered in thick green vines and flowering orchids at the back, weathered carved stone serpent head statues only at the far left and right edges, the whole center of the ground is clear cracked flagstones with moss in the gaps and nothing on them",
+      "approved": "2026-11-20"
+    },
+    {
+      "id": "jungle_boss_crater",
+      "name": "Thunderjaw's Crater (A: fossil skull)",
+      "subject": "a sunken volcanic crater arena deep in the jungle, a colossal ancient fossilized dinosaur skull half buried in the dark rock of the back crater wall, giant curved stone fossil ribs rising from the ground only at the far left and right edges, steam vents hissing from cracks, glowing amber and orange light from molten fissures in the crater walls, dense jungle trees and hanging vines overhanging the crater rim at the top, the whole center and lower half of the ground is a clear wide flat cracked dark basalt crater floor with nothing on it, realistic weathered fossil stone, no small bones",
+      "seed": 41,
+      "approved": "2026-11-19",
+      "variant": "A"
+    }
+  ]
+}

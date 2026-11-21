@@ -1,5 +1,6 @@
 {
   "hurt" : {
+    "ability" : 3,
     "blocked" : true,
     "damage" : 14,
     "dodged" : true,

@@ -74,7 +74,7 @@ Rune Raid is a real-time card battler with two modes. Every fast, short-lived mo
 | Cleric | Smite | 2 | Holy | 12 damage |
 | Cleric | Radiant Mark | 3 | Holy | 8 damage; next hit by anyone does +50% |
 | Cleric | Holy Nova | 5 | Holy | 10 damage to all; heals party 10% |
-| Cleric | Heal | 3 | — | Drag onto a teammate: they catch it for 15–45% heal |
+| Cleric | Heal | 3 | — | Drag onto a teammate: they catch it for 30–100% heal |
 | Cleric | Divine Shield | 3 | Holy | A shield of light. Tap to shield yourself, or drag onto a teammate: absorbs their next hit within 4 s (Arena: also blocks a stun) |
 | Cleric | Revive | 2 | — | Raid: revive a knocked-down teammate. Arena: revive a knocked-out partner at 25% (2v2 only) |
 | Rogue | Backstab | 2 | Physical | 14 damage; ×2 if the target is attacking/aiming at someone else |
@@ -162,7 +162,7 @@ The host judges combo timing by message arrival order, not phone clocks.
 - **Poison** ticks once a second for its duration; a new poison replaces the old one.
 - **Heal catch:** the gold zone is at 60 % of the 1.5 s bar; accuracy 0.8 or better is perfect.
 - **Knocked-down heroes** can't play cards or grab loot. A heal on them fizzles.
-- **Until doors exist,** rooms cycle normal → treasure → elite (`raid.roomCycle` in `balance.json`).
+- **Until doors exist,** rooms cycle normal → treasure → elite (`raid.roomCycle` in `balance.json`). *Superseded by the challenge engine (below): each difficulty has a fixed run; `roomCycle` is gone.*
 - **Arena 1v1 deck:** the class deck minus teammate-only cards (Guard Ally, Mana Gift, Revive); Heal heals yourself 30 %; plus the class's Arena card. The Cleric plays 5 cards.
 
 ### Interrupt
@@ -182,7 +182,9 @@ The host judges combo timing by message arrival order, not phone clocks.
 | Boss telegraph every | 7 s | 6 s | 5 s |
 | Grunt attack every | 5–7 s | 4–6 s | 4–6 s |
 
-Formula: HP × (0.6 + 0.4 × players). Rescales at the start of each room; a run stays in the bracket it started in. All values live in one `Balance` JSON.
+*Superseded by the challenge engine (slice 1): grunts now attack every 20–26 s solo, 25–32 s (2), 7–11 s (3) and 3.5–6 s (4), with harder hits; the as-built table is under "Scaling, as built" below.*
+
+Formula: HP × (0.6 + 0.4 × players). Rescales at the start of each room; a run stays in the bracket it started in. All values live in one `Balance` JSON. *As built (challenge engine): HP × (0.1 + 0.65 × players), rescaled every room; see below.*
 
 ### Raid scoring
 
@@ -200,6 +202,29 @@ Formula: HP × (0.6 + 0.4 × players). Rescales at the start of each room; a run
 Tie-break: faster run time. Badges: Wings discovered (x/4), Bosses defeated (x/4), Combo Master (10 combos), Flawless (no knockdowns).
 
 ---
+
+### What changed vs this design: challenge engine, slice 1 (2026-11-19)
+
+The balance simulator showed the Raid wasn't a challenge (every party won, mashers included), so slice 1 of the challenge engine (`docs/superpowers/specs/2026-11-18-challenge-engine-design.md`) changed the Raid. What is built: `docs/guide/05-game-rules.md`; screens: `docs/guide/06-game-flow-and-screens.md`.
+
+- **Difficulty runs instead of doors.** The lobby vote picks a run: Easy = 2 rooms + boss (≤ 3 min), Normal = 3 rooms + boss (≈ 4–5 min), Hard = 4 rooms + boss (≈ 7–8 min), walking the wings in order (Fungal Cavern → Crypt → Frozen Library → Lava Forge). The boss is the last room's wing's; killing it is VICTORY. No doors yet; today's dungeon is the Hard content, and new Easy (vampire castle) and Normal (jungle) content is planned.
+- **Telegraphs for elites and bosses, not only bosses.** Elites and bosses roll a charge (one hero) or a slam (everyone) from a pool on a timer, one telegraph per room at a time; each boss also has a signature move, lethal only on Hard. The targeted phone gets the full warning, a slam warns everyone, and teammates see a TARGET tag (cooperation over secrecy). No dive-behind catch: Guard Ally takes the hit at half.
+- **Interrupt cancels any telegraph**, once per hero per run, as a button (not a class stun card).
+- **Resistances and a room clock.** A hit that isn't a weakness hit does 50 %. Each room has a clock (Easy 60 s, Normal 100 s, Hard 130 s; boss rooms 90 / 140 / 180 s); when it runs out the monsters enrage (double damage, attack twice as often).
+- **Scaling, as built:**
+
+  | Heroes | Monster HP | Monsters per room | Ordinary attack every | Ability interval |
+  | --- | --- | --- | --- | --- |
+  | 1 | ×0.75 | 1 | 20–26 s | ×200 % |
+  | 2 | ×1.4 | 2 | 25–32 s | ×130 % |
+  | 3 | ×2.05 | 2 | 7–11 s | ×120 % |
+  | 4 | ×2.7 | 2 | 3.5–6 s | ×75 % |
+
+  The ability interval counts from when the last telegraph ended, and every room keeps at least `minQuietMs` (Easy 5 s, Normal 3.5 s, Hard 4 s) with no telegraph after one ends, so big moves come on a readable beat.
+
+  HP × (0.1 + 0.65 × players), then × the difficulty (Easy 80 %, Normal 128 %, Hard 185 %).
+- **Numbers, as built** (all in `balance.json`): grunts 180 HP / 15 damage (21–24 after the difficulty), elites 140–260 HP, bosses 180–400 HP; hero Raid HP warrior 360, mage 200, cleric 210, rogue 200; no ordinary (unwarned) attack, even enraged, takes more than 80 % of the smallest hero's HP (the largest is the Glacial Scholar's 160 on Hard and 150 on Normal; `AbilityTest.noOrdinaryAttackComesCloseToKnockingOutAFullHpHero`); heal catch 30 / 70 / 100 % (was 15 / 30 / 45), Revive and Health Potion 100 %, belt 4 slots, treasure rooms at full HP with 10–12 potions and a 50 % party heal, the results screen between rooms (all players CONTINUE, 10 s, or the host; power frozen, then +6), revive windows 30 / 25 / 15 s. A hero at 0 HP is unconscious (revive window), then dead for the raid (hero-death design), not "back after 8 s".
+- **Scoring** as designed: boss 1,000 − 10 per second from the boss room's start (floor 200); full clear +500 = won with no hero dead.
 
 ## Arena mode (PvP, phones only)
 

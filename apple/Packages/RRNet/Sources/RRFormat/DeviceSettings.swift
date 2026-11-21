@@ -1,0 +1,330 @@
+import Foundation
+
+// System Configuration (docs/superpowers/specs/2026-11-20-settings-events-stats-design.md, project 1):
+// what the cog's screen saves on this device (UserDefaults), and the `RR_*` launch switches that win
+// over it for one launch without being saved. Kotlin twin: `DeviceSettings.kt` in android/net.
+
+/// The host's difficulty: the players' vote, or a fixed pick that overrides it from the next run on.
+public enum DifficultyChoice: String, CaseIterable, Codable, Sendable {
+    case vote, easy, normal, hard
+
+    public var title: String { self == .vote ? "PLAYERS VOTE" : rawValue.uppercased() }
+}
+
+/// Event mode: off by default. A label only (discovery stays on `_id.eventId = "dev"`).
+public struct EventSettings: Codable, Equatable, Sendable {
+    public var enabled: Bool
+    public var name: String
+    /// Host only: which table this is ("Table 4").
+    public var tableLabel: String
+
+    public static let maxLength = 24
+
+    public init(enabled: Bool = false, name: String = "", tableLabel: String = "") {
+        self.enabled = enabled; self.name = name; self.tableLabel = tableLabel
+    }
+
+    /// The event name others see: trimmed, nil when event mode is off or the name is blank.
+    public var eventName: String? { enabled ? Self.clean(name) : nil }
+    /// The table label others see: trimmed, nil when event mode is off or the label is blank.
+    public var table: String? { enabled ? Self.clean(tableLabel) : nil }
+
+    /// Trimmed and at most `maxLength` characters; nil when blank.
+    public static func clean(_ raw: String) -> String? {
+        let s = String(raw.trimmingCharacters(in: .whitespacesAndNewlines).prefix(maxLength))
+        return s.isEmpty ? nil : s
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        enabled = try c.decodeIfPresent(Bool.self, forKey: .enabled) ?? false
+        name = try c.decodeIfPresent(String.self, forKey: .name) ?? ""
+        tableLabel = try c.decodeIfPresent(String.self, forKey: .tableLabel) ?? ""
+    }
+}
+
+/// "Table 4 · DevCon": what a phone shows for the table it's at (either part may be missing).
+public enum TableEventLabel {
+    public static func text(table: String?, event: String?) -> String? {
+        let parts = [table, event].compactMap { $0.flatMap(EventSettings.clean) }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+}
+
+/// The host's saved System Configuration.
+public struct HostSettings: Codable, Equatable, Sendable {
+    public var difficulty: DifficultyChoice
+    public var event: EventSettings
+
+    public static let key = "hostSettings"
+
+    public init(difficulty: DifficultyChoice = .vote, event: EventSettings = EventSettings()) {
+        self.difficulty = difficulty; self.event = event
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        difficulty = (try? c.decodeIfPresent(DifficultyChoice.self, forKey: .difficulty)) ?? .vote
+        event = (try? c.decodeIfPresent(EventSettings.self, forKey: .event)) ?? EventSettings()
+    }
+
+    /// `RR_DIFFICULTY=easy|normal|hard|vote`, `RR_EVENT=Name`, `RR_TABLE_LABEL=Table 4` (test runs).
+    public static func applyLaunchSwitches(_ s: inout HostSettings, environment: [String: String]) {
+        if let d = environment["RR_DIFFICULTY"].flatMap({ DifficultyChoice(rawValue: $0.lowercased()) }) { s.difficulty = d }
+        if let name = environment["RR_EVENT"] { s.event.enabled = true; s.event.name = name }
+        if let label = environment["RR_TABLE_LABEL"] { s.event.enabled = true; s.event.tableLabel = label }
+    }
+}
+
+/// A phone's saved System Configuration (bot mode is saved on its own, as `BotSettings`).
+public struct PhoneSettings: Codable, Equatable, Sendable {
+    public var event: EventSettings
+
+    public static let key = "phoneSettings"
+
+    public init(event: EventSettings = EventSettings()) { self.event = event }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        event = (try? c.decodeIfPresent(EventSettings.self, forKey: .event)) ?? EventSettings()
+    }
+
+    /// `RR_EVENT=Name` (test runs).
+    public static func applyLaunchSwitches(_ s: inout PhoneSettings, environment: [String: String]) {
+        if let name = environment["RR_EVENT"] { s.event.enabled = true; s.event.name = name }
+    }
+}
+
+/// Saved settings plus this launch's switches. `effective` is what the app uses; `saved` is what's on
+/// disk. A launch switch changes only `effective`; a change made on the screen goes to both (so it
+/// shows at once and survives relaunch), leaving the other switched fields as they were.
+public struct SettingsStore<Value: Codable & Equatable> {
+    private let defaults: UserDefaults
+    private let key: String
+    public private(set) var saved: Value
+    public private(set) var effective: Value
+
+    public init(defaults: UserDefaults = .standard, key: String, fallback: Value, launchSwitches: (inout Value) -> Void = { _ in }) {
+        self.defaults = defaults
+        self.key = key
+        let loaded = defaults.data(forKey: key).flatMap { try? JSONDecoder().decode(Value.self, from: $0) } ?? fallback
+        saved = loaded
+        var e = loaded
+        launchSwitches(&e)
+        effective = e
+    }
+
+    /// A change from the screen: applied now and saved.
+    public mutating func update(_ change: (inout Value) -> Void) {
+        change(&effective)
+        change(&saved)
+        if let data = try? JSONEncoder().encode(saved) { defaults.set(data, forKey: key) }
+    }
+}
+
+/// One of this phone's own claim codes, kept on the phone only (never synced): the code (display form), which record
+/// it belongs to, and the player's own row as the phone saw it, so a player who left early can still show it.
+/// `kind`: "run" / "arena". `recordId`: the run id (PhaseChange.run_id; empty from an older host) or the Arena match id.
+/// `hostCode`: the Raid host's device code (empty for the Arena). Result fields stay nil until the phone sees the end.
+/// Twin of the shared Kotlin `LocalClaim` (same JSON keys).
+public struct LocalClaim: Codable, Equatable, Sendable {
+    public var code: String
+    public var kind: String
+    public var recordId: String = ""
+    public var hostCode: String = ""
+    public var heroId: String = ""
+    public var characterName: String = ""
+    public var classId: String = ""
+    public var portraitId: Int = 0
+    public var eventName: String?
+    public var tableLabel: String?
+    public var atMs: Int64 = 0
+    /// Run: "won" / "lost" / "ended"; Arena: "win" / "lose" / "draw".
+    public var outcome: String?
+    public var score: Int?
+    public var damage: Int?
+    public var healing: Int?
+    public var saves: Int?
+    public var hpLeft: Int?
+    public var opponentName: String?
+
+    public init(code: String, kind: String, recordId: String = "", hostCode: String = "", heroId: String = "",
+                characterName: String = "", classId: String = "", portraitId: Int = 0, eventName: String? = nil,
+                tableLabel: String? = nil, atMs: Int64 = 0, outcome: String? = nil, score: Int? = nil, damage: Int? = nil,
+                healing: Int? = nil, saves: Int? = nil, hpLeft: Int? = nil, opponentName: String? = nil) {
+        self.code = code; self.kind = kind; self.recordId = recordId; self.hostCode = hostCode; self.heroId = heroId
+        self.characterName = characterName; self.classId = classId; self.portraitId = portraitId; self.eventName = eventName
+        self.tableLabel = tableLabel; self.atMs = atMs; self.outcome = outcome; self.score = score; self.damage = damage
+        self.healing = healing; self.saves = saves; self.hpLeft = hpLeft; self.opponentName = opponentName
+    }
+}
+
+/// This device's own claim codes from past runs and Arena matches, with the player's own row (`LocalClaim`, JSON under
+/// `key`), and the code waiting for the next run (`nextKey`). Never synced: only the codes' hashes leave the phone.
+/// CLEAR PLAYERS FROM DEVICE removes them with the heroes. Twin of the Kotlin `ClaimCodeHistory` (android/net).
+public enum ClaimCodeHistory {
+    public static let key = "claimCodes"
+    public static let nextKey = "claimCodeNext"
+    /// The most codes a phone keeps (the oldest go first).
+    public static let max = 100
+
+    /// Every saved entry, oldest first.
+    public static func entries(_ defaults: UserDefaults = .standard) -> [LocalClaim] {
+        guard let data = defaults.data(forKey: key) else { return [] }
+        return (try? JSONDecoder().decode([LocalClaim].self, from: data)) ?? []
+    }
+
+    /// The codes, oldest first (an early build saved a plain string list).
+    public static func codes(_ defaults: UserDefaults = .standard) -> [String] {
+        if let plain = defaults.stringArray(forKey: key) { return plain }
+        return entries(defaults).map(\.code)
+    }
+
+    public static func save(_ list: [LocalClaim], _ defaults: UserDefaults = .standard) {
+        if let data = try? JSONEncoder().encode(Array(list.suffix(max))) { defaults.set(data, forKey: key) }
+    }
+
+    /// The codes MY CODES shows: only those of the selected hero (`heroId`, `HeroCharacter.id`), in `list`'s order. No hero
+    /// selected (nil or blank) shows none, so a shared booth phone never hands the previous player's codes to the next
+    /// one. CLEAR PLAYERS still removes them all. Twin of the shared Kotlin `LocalClaims.forHero`.
+    public static func forHero(_ list: [LocalClaim], _ heroId: String?) -> [LocalClaim] {
+        guard let heroId, !heroId.isEmpty else { return [] }
+        return list.filter { $0.heroId == heroId }
+    }
+
+    /// `list` with `entry` added, or replacing the entry with the same code.
+    public static func upsert(_ list: [LocalClaim], _ entry: LocalClaim) -> [LocalClaim] {
+        var out = list
+        if let i = out.firstIndex(where: { $0.code == entry.code }) { out[i] = entry } else { out.append(entry) }
+        return Array(out.suffix(max))
+    }
+
+    public static func clear(_ defaults: UserDefaults = .standard) {
+        defaults.removeObject(forKey: key)
+        defaults.removeObject(forKey: nextKey)
+        defaults.removeObject(forKey: ClaimBook.nextRunKey)
+    }
+}
+
+/// This phone's claim codes (spec project 2, "Claim codes are secret"): the phone makes each code and keeps it; only
+/// its hash goes out (Raid: in Hello; Arena: in the phone's own `arenaResults` record).
+///
+/// Raid: a fresh code for every run, never reused. `nextCode` is the code for the run this phone joins next (made and
+/// saved on first use, so a phone restarted mid-run keeps the hash its host has). When a run starts, `startRun`
+/// commits the code to that run id (`nextRunKey`), and saves it with the player's row unless the phone is a bot.
+/// After that the code belongs to that run only: `finishRun` (the results of that run) adds the result and moves on
+/// to a fresh code, `leftRun` (the phone left mid-run) moves on too, and a code committed to another run is never
+/// used for a new one (`startRun` makes a fresh one; the caller says Hello again). Arena: `addArena` makes a fresh
+/// code per match. Twin of the Kotlin `ClaimBook` (android/net).
+public struct ClaimBook {
+    private let defaults: UserDefaults
+    private let generate: () -> String
+
+    /// The run the current `nextCode` is committed to ("?" = a run with no id, from an older host).
+    public static let nextRunKey = "claimCodeNextRun"
+
+    public init(defaults: UserDefaults = .standard, generate: @escaping () -> String = { Stats.ClaimCode.generate() }) {
+        self.defaults = defaults
+        self.generate = generate
+    }
+
+    /// The code for the next (or current) run; made and saved if there is none.
+    public var nextCode: String {
+        if let saved = defaults.string(forKey: ClaimCodeHistory.nextKey), Stats.ClaimCode.isValid(saved) { return saved }
+        let code = generate()
+        defaults.set(code, forKey: ClaimCodeHistory.nextKey)
+        defaults.removeObject(forKey: Self.nextRunKey)
+        return code
+    }
+
+    public var entries: [LocalClaim] { ClaimCodeHistory.entries(defaults) }
+
+    private static func tag(_ runId: String) -> String { runId.isEmpty ? "?" : runId }
+    private var committedRun: String { defaults.string(forKey: Self.nextRunKey) ?? "" }
+
+    private func rotate() {
+        defaults.set(generate(), forKey: ClaimCodeHistory.nextKey)
+        defaults.removeObject(forKey: Self.nextRunKey)
+    }
+
+    /// The run started (the first PhaseChange with its run id): the current code is committed to it and, unless the
+    /// phone is a bot (`keep` false: bots get no code), saved with the player's row. A code committed to another run
+    /// (the phone left it early, or played it as a bot) is never reused: the new run gets a fresh code, and the caller
+    /// says Hello again so the host has its hash (compare `nextCode` before and after).
+    @discardableResult
+    public func startRun(runId: String, keep: Bool = true, hostCode: String, heroId: String, characterName: String, classId: String,
+                         portraitId: Int, eventName: String?, tableLabel: String?, atMs: Int64) -> LocalClaim? {
+        _ = nextCode
+        let committed = committedRun
+        if !committed.isEmpty, committed != Self.tag(runId) { rotate() }
+        let code = nextCode
+        defaults.set(Self.tag(runId), forKey: Self.nextRunKey)
+        guard keep else { return nil }
+        let list = entries
+        if let old = list.first(where: { $0.code == code }) { return old }
+        let entry = LocalClaim(code: code, kind: Stats.RecordKind.run.rawValue, recordId: runId, hostCode: hostCode, heroId: heroId,
+                               characterName: characterName, classId: classId, portraitId: portraitId, eventName: eventName,
+                               tableLabel: tableLabel, atMs: atMs)
+        ClaimCodeHistory.save(ClaimCodeHistory.upsert(list, entry), defaults)
+        return entry
+    }
+
+    /// Run `runId`'s results: the entry for its code gets them, and the next run gets a fresh code. Nothing happens for
+    /// a run the code isn't committed to (this phone never saw it start, or it's another run's results). Returns the
+    /// finished entry (nil for a bot run, which has none).
+    @discardableResult
+    public func finishRun(runId: String, outcome: String, score: Int, damage: Int?, healing: Int?, saves: Int?) -> LocalClaim? {
+        guard committedRun == Self.tag(runId) else { return nil }
+        let code = nextCode
+        let list = entries
+        var done = list.first(where: { $0.code == code && $0.kind == Stats.RecordKind.run.rawValue })
+        if var d = done {
+            d.outcome = outcome
+            d.score = score
+            d.damage = damage ?? d.damage
+            d.healing = healing ?? d.healing
+            d.saves = saves ?? d.saves
+            ClaimCodeHistory.save(ClaimCodeHistory.upsert(list, d), defaults)
+            done = d
+        }
+        rotate()
+        return done
+    }
+
+    /// The phone left a run before its results: its code stays with that run (and its entry), and the next run gets a
+    /// fresh one. Nothing happens outside a run.
+    public func leftRun() {
+        if !committedRun.isEmpty { rotate() }
+    }
+
+    /// An Arena match ended: a fresh code for it, saved with the player's side.
+    @discardableResult
+    public func addArena(matchId: String, heroId: String, characterName: String, classId: String, portraitId: Int, eventName: String?,
+                         outcome: String, hpLeft: Int, damage: Int, opponentName: String, atMs: Int64) -> LocalClaim {
+        let entry = LocalClaim(code: generate(), kind: Stats.RecordKind.arena.rawValue, recordId: matchId, heroId: heroId,
+                               characterName: characterName, classId: classId, portraitId: portraitId, eventName: eventName,
+                               atMs: atMs, outcome: outcome, damage: damage, hpLeft: hpLeft, opponentName: opponentName)
+        ClaimCodeHistory.save(ClaimCodeHistory.upsert(entries, entry), defaults)
+        return entry
+    }
+}
+
+/// CLEAR PLAYERS FROM DEVICE (phones), the saved part: every hero, the selected hero, bot mode, the past
+/// claim codes and the remembered join code go, and the phone gets a fresh player id (hosts key seats by it,
+/// so the next person can't reclaim the last person's seat mid-raid); network, event and the device code stay. The app also leaves
+/// any table or Arena match and forgets the heroes in memory (`CharacterRoster.removeAll`).
+public enum PlayerReset {
+    /// The UserDefaults keys that hold this device's players.
+    public static let playerKeys = ["characters", "selectedCharacter", "botMode", "lastJoinCode"]
+    /// This install's player id (Hello / ArenaHello `player_id`), 16 random bytes.
+    public static let playerIDKey = "playerID"
+
+    public static func clearSaved(_ defaults: UserDefaults = .standard) {
+        playerKeys.forEach { defaults.removeObject(forKey: $0) }
+        ClaimCodeHistory.clear(defaults)
+        defaults.set(newPlayerID(), forKey: playerIDKey)
+    }
+
+    /// A new random player id.
+    public static func newPlayerID() -> Data { Data((0..<16).map { _ in UInt8.random(in: 0...255) }) }
+}

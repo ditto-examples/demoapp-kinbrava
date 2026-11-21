@@ -26,4 +26,6 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     // Card costs and names for the player screen and autoplay (balance/balance.json).
     api(project(":shared"))
+    // Plain JVM unit tests (./gradlew :android:net:testDebugUnitTest).
+    testImplementation("org.jetbrains.kotlin:kotlin-test-junit:${libs.versions.kotlin.get()}")
 }

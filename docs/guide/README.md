@@ -16,6 +16,7 @@ Start with [00-architecture.md](00-architecture.md).
 | [07-platform-map.md](07-platform-map.md) | Which Swift file matches which Kotlin file; parity checklist |
 | [08-mesh-graph.md](08-mesh-graph.md) | The presence/mesh graph screen |
 | [09-known-gaps.md](09-known-gaps.md) | Code vs design differences, bugs and leftovers found while writing this guide |
+| [10-records-leaderboard-claims.md](10-records-leaderboard-claims.md) | Run and Arena records, prize codes, the leaderboard, CLAIM, the `runs` / `arenaResults` / `claims` collections |
 
 ## Agent skills for this repo
 

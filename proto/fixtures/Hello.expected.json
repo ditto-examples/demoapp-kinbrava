@@ -1,6 +1,9 @@
 {
   "hello" : {
+    "botMode" : true,
+    "codeHash" : "043bbb05c1d2e3f4a5b6c7d8e9f00112233445566778899aabbccddeeff409c",
     "heroClass" : "HERO_CLASS_MAGE",
+    "heroId" : "5D3C9A1E-7B2F-4C8A-9E61-0F4B2D7A8C35",
     "playerId" : "ABEiM0RVZneImaq7zN3u/w==",
     "portraitId" : 3,
     "protocolVersion" : 1

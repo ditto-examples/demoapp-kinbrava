@@ -1,0 +1,6 @@
+{
+  "joinRefused" : {
+    "reason" : "JOIN_REFUSAL_RAID_IN_PROGRESS"
+  },
+  "seq" : 50
+}

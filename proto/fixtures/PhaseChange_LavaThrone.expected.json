@@ -1,0 +1,11 @@
+{
+  "phase" : {
+    "difficulty" : "DIFFICULTY_HARD",
+    "phase" : "PHASE_ROOM",
+    "roomCount" : 5,
+    "roomIndex" : 4,
+    "roomKind" : "ROOM_KIND_BOSS",
+    "wing" : "WING_LAVA_THRONE"
+  },
+  "seq" : 52
+}

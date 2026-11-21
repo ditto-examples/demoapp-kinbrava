@@ -1,0 +1,88 @@
+{
+  "model": "pixen",
+  "size": 256,
+  "seed": 7,
+  "outline": "single color black outline",
+  "detail": "highly detailed",
+  "no_background": true,
+  "style": "fantasy dungeon monster, full body, front facing toward the viewer, menacing but readable silhouette, game enemy sprite, transparent background, ",
+  "note": "Easy mode (vampire castle) monsters, approved by the user 2026-11-18 (all items); installed with the castle content project.",
+  "items": [
+    {
+      "id": "castle_vampire_spawn",
+      "name": "Vampire Spawn",
+      "wing": "castle_morrowgrave",
+      "tier": "grunt",
+      "subject": "pale gaunt vampire spawn in a tattered dark red and black noble coat, long claws raised, sharp fangs bared, glowing red eyes, crouched ready to pounce",
+      "approved": "2026-11-18"
+    },
+    {
+      "id": "castle_werewolf",
+      "name": "Werewolf",
+      "wing": "castle_morrowgrave",
+      "tier": "grunt",
+      "subject": "hulking grey-black werewolf standing upright, torn shirt remnants, huge claws, snarling jaws, glowing yellow eyes, moonlight rim light on its fur",
+      "approved": "2026-11-18"
+    },
+    {
+      "id": "castle_skeleton",
+      "name": "Skeleton Guard",
+      "wing": "castle_morrowgrave",
+      "tier": "grunt",
+      "subject": "skeleton castle guard in rusted black iron armor pieces and a torn crimson tabard, holding a notched halberd, glowing red eye sockets",
+      "approved": "2026-11-18"
+    },
+    {
+      "id": "castle_ghoul",
+      "name": "Ghoul",
+      "wing": "castle_morrowgrave",
+      "tier": "grunt",
+      "subject": "hunched grey-green ghoul with long claws and a gaping mouth of jagged teeth, ragged burial cloth, hollow glowing eyes",
+      "approved": "2026-11-18"
+    },
+    {
+      "id": "castle_ghost",
+      "name": "Wailing Bride",
+      "wing": "castle_morrowgrave",
+      "tier": "grunt",
+      "subject": "one translucent glowing pale blue ghost woman in a torn wedding dress and long veil, floating, arms raised, mouth open wailing, her lower body fades into a wisp, she is the only thing in the image, no monster behind her, no armor, no other figure",
+      "seed": 102,
+      "style_override": "game enemy sprite, transparent background, pixel art, single subject centered, ",
+      "approved": "2026-11-18"
+    },
+    {
+      "id": "castle_zombie",
+      "name": "Castle Zombie",
+      "wing": "castle_morrowgrave",
+      "tier": "grunt",
+      "subject": "shambling zombie servant in a torn butler uniform, grey rotting skin, arms reaching forward, one eye glowing dull red",
+      "approved": "2026-11-18"
+    },
+    {
+      "id": "castle_bats",
+      "name": "Blood Bat Swarm",
+      "wing": "castle_morrowgrave",
+      "tier": "grunt",
+      "subject": "a cluster of six small flying vampire bats only, black fur, crimson wing membranes spread, glowing red eyes, tiny white fangs, the bats fill the frame, no ground, no large creature, no demon, no humanoid",
+      "seed": 101,
+      "style_override": "game enemy sprite, transparent background, pixel art, single subject centered, ",
+      "approved": "2026-11-18"
+    },
+    {
+      "id": "castle_vampire_knight",
+      "name": "Vampire Knight",
+      "wing": "castle_morrowgrave",
+      "tier": "elite",
+      "subject": "towering vampire knight in ornate black plate armor with blood red trim and a ragged crimson cape, a long greatsword, pale face with glowing red eyes and fangs under an open helm",
+      "approved": "2026-11-18"
+    },
+    {
+      "id": "castle_count",
+      "name": "Count Vharos",
+      "wing": "castle_morrowgrave",
+      "tier": "boss",
+      "subject": "the vampire lord, tall regal vampire count with slicked back black hair, high collared black cape with blood red lining spread like wings, ornate dark noble clothes, pale skin, glowing red eyes, fangs, one clawed hand raised casting crimson magic",
+      "approved": "2026-11-18"
+    }
+  ]
+}

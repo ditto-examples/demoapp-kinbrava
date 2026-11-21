@@ -110,6 +110,18 @@ public final class CharacterRoster {
         if let hero = selected { onSelect?(hero) }
     }
 
+    /// CLEAR PLAYERS FROM DEVICE: every hero and the selection go (memory and UserDefaults, with bot
+    /// mode and the past claim codes: `PlayerReset`). `onClear` lets the app drop the hero from presence.
+    public func removeAll() {
+        characters = []
+        selectedID = nil
+        PlayerReset.clearSaved(defaults)
+        onClear?()
+    }
+
+    /// Called after `removeAll` (wired by the app: presence metadata goes back to the device code only).
+    public var onClear: (() -> Void)?
+
     /// Re-announce the selected hero (at launch, once Ditto is up).
     public func announce() {
         if let hero = selected { onSelect?(hero) }

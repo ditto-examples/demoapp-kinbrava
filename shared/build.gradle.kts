@@ -57,6 +57,10 @@ kotlin {
             kotlin.srcDir(generateBalance)
             dependencies {
                 implementation(libs.kotlinx.serialization.json)
+                // The stream messages (Wire, :shared:proto). implementation, not api: they must stay out
+                // of the RRShared framework header, where their names (Element, Difficulty, RoomKind, …)
+                // would clash with the rules' own and get renamed with a trailing underscore.
+                implementation(project(":shared:proto"))
             }
         }
         commonTest.dependencies {
@@ -65,3 +69,15 @@ kotlin {
     }
 }
 
+
+// Balance simulator: headless raids of bots (docs/superpowers/specs/2026-11-18-demo-bots-design.md).
+// ./gradlew :shared:simulate writes docs/balance-sim.md.
+tasks.register<JavaExec>("simulate") {
+    group = "verification"
+    description = "Plays headless bot raids and writes docs/balance-sim.md"
+    val main = kotlin.jvm().compilations.getByName("main")
+    dependsOn(main.compileTaskProvider)
+    classpath = files(main.output.allOutputs, main.runtimeDependencyFiles)
+    mainClass.set("com.ditto.runeraid.bot.SimulateKt")
+    args(rootProject.file("docs/balance-sim.md").absolutePath)
+}

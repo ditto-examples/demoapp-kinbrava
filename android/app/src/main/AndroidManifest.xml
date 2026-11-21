@@ -9,10 +9,12 @@
         android:name=".RuneRaidApp"
         android:label="Rune Raid"
         android:theme="@android:style/Theme.Material.NoActionBar">
+        <!-- singleTop: an adb "am start" with launch switches (intent extras) on a running app reaches onNewIntent,
+             so the switches apply instead of being dropped (they were, and a saved bot code won). -->
         <activity
             android:name=".MainActivity"
-            android:exported="true"
-            android:screenOrientation="portrait">
+            android:launchMode="singleTop"
+            android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

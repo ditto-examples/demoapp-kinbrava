@@ -4,7 +4,8 @@
   tools/art/make_art.py portraits            # only images whose PNG is missing
   tools/art/make_art.py monsters spore_toad  # (re)make these ids
 
-Each set lives in art/<set>/<set>.json: shared style/size/seed plus one subject per item.
+Each set lives in art/<set>/<set>.json: shared style/size/seed plus one subject per item (an item's
+`style_override` replaces the shared style, e.g. for a swarm or a lone ghost).
 Output: art/<set>/<file>.png (portraits: portrait_NN.png, others: <id>.png).
 """
 import json, os, sys
@@ -30,7 +31,7 @@ def main():
     lab = PixelLab()
     for item in todo:
         out = os.path.join(folder, file_name(item))
-        ok = lab.pixen(spec['style'] + item['subject'], out, width=spec.get('width', spec.get('size')), height=spec.get('height', spec.get('size')),
+        ok = lab.pixen(item.get('style_override', spec['style']) + item['subject'], out, width=spec.get('width', spec.get('size')), height=spec.get('height', spec.get('size')),
                        outline=spec['outline'], detail=spec['detail'], seed=item.get('seed', spec['seed']),
                        no_background=spec.get('no_background', False))
         print(f"{item['id']} {item['name']}: {'ok' if ok else 'FAILED'}", flush=True)

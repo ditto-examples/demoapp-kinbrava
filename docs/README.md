@@ -11,7 +11,7 @@ Status: **pre-prototype**. These docs are the agreed concept to prototype agains
 
 **Current status / handoff:** [STATUS.md](STATUS.md)
 
-**How the code works today (as built):** [guide/](guide/README.md) — architecture, networking, messages, rules, screens, build/test, mesh graph. Agent skills for this repo: `.agents/skills/rune-raid-*`.
+**How the code works today (as built):** [guide/](guide/README.md) — architecture, networking, messages, rules, screens, build/test, mesh graph, records/leaderboard/claims. Agent skills for this repo: `.agents/skills/rune-raid-*`.
 
 | File | What it covers |
 | --- | --- |

@@ -12,6 +12,10 @@ struct RuneRaidPlayerApp: App {
     var body: some Scene {
         WindowGroup {
             PlayerView(client: client, arena: arena, roster: roster, status: dittoBootstrap.status, bootstrap: dittoBootstrap)
+                #if os(macOS)
+                // Below this the one-column battle can't fit the hand (the window is resizable).
+                .frame(minWidth: 360, minHeight: 640)
+                #endif
                 .task {
                     // Name rules from the shared Kotlin rules (PlayerNames).
                     roster.cleanName = { PlayerNames.shared.clean(raw: $0) }
@@ -20,15 +24,32 @@ struct RuneRaidPlayerApp: App {
                     roster.onSelect = { hero in
                         client.classID = hero.classID
                         client.portraitID = hero.portraitID
+                        client.heroName = hero.name
+                        client.heroID = hero.id // Hello: the host's run record keys the row by it (event stats)
                         arena.playerName = hero.name
+                        arena.heroID = hero.id
                         bootstrap.setPlayer(name: hero.name, classID: hero.classID, portraitID: hero.portraitID)
                     }
+                    roster.onClear = { bootstrap.clearPlayer(); arena.playerName = nil; arena.heroID = ""; client.heroID = ""; client.heroName = "" }
+                    // In the Arena each phone stamps its record with its own event (System Configuration).
+                    arena.eventNameProvider = { client.settings.effective.event.eventName }
+                    dittoBootstrap.status.installStatsRules(SharedStatsRules()) // MY CODES, the prize code card and the leaderboard
                     roster.announce() // before start: the first presence handshake already carries the name
                     AppLog.log("\(RuneRaidRules.shared.banner())")
                     DebugSnapshots.startIfRequested()
                     await dittoBootstrap.start()
                     let catalog = RaidCatalog.shared(Balance.companion.default_)
+                    client.botFactory = { level, classID in SharedBotEngine(level: level, classID: classID) }
                     client.attach(bootstrap: dittoBootstrap, catalog: catalog)
+                    // RR_AUTOPLAY=1 (test runs): bot mode on, Good, as hero "Bot <Class>" (Raid only).
+                    if ProcessInfo.processInfo.environment["RR_AUTOPLAY"] == "1", ProcessInfo.processInfo.environment["RR_ARENA"] == nil {
+                        let classID = client.classID
+                        let name = "Bot \(catalog.heroClass(classID)?.name ?? classID)"
+                        if let hero = roster.characters.first(where: { $0.name == name }) { roster.select(hero.id) }
+                        else { let hero = HeroCharacter(name: name, classID: classID, portraitID: Portraits.ids.randomElement() ?? 1); roster.save(hero); roster.select(hero.id) }
+                        let code = ProcessInfo.processInfo.environment["RR_JOIN_CODE"]
+                        client.startBot(BotSettings(level: .good, classID: classID, joinCode: code), remember: false) // this launch only
+                    }
                     arena.attach(ditto: dittoBootstrap.ditto, catalog: catalog, provider: SharedArenaRules(), playerID: client.playerIDData)
                     arena.autoStartIfRequested(classID: client.classID, portraitID: client.portraitID)
                 }
@@ -37,7 +58,7 @@ struct RuneRaidPlayerApp: App {
 }
 
 extension RaidCatalog {
-    /// Card, class, monster and loot names from the shared Balance (balance/balance.json).
+    /// Card, class, monster, loot and ability names from the shared Balance (balance/balance.json).
     static func shared(_ balance: Balance) -> RaidCatalog {
         RaidCatalog(
             cards: balance.cards.map { c in
@@ -45,14 +66,32 @@ extension RaidCatalog {
                          element: c.element.flatMap { RaidElement(kotlinName: $0.name) }, damage: Int(c.damage),
                          freezes: c.freezeMs > 0, shatters: c.shatters, targetsAll: c.targetsAll,
                          target: RaidCardTarget(kotlinName: c.target.name),
-                         summary: CardText.shared.summary(card: c), targetHint: CardText.shared.targetHint(card: c))
+                         summary: CardText.shared.summary(card: c, heal: balance.heal), targetHint: CardText.shared.targetHint(card: c))
             },
             classes: balance.classes.map { RaidClass(id: $0.id, name: $0.name, powerName: $0.powerName, role: $0.role) },
             monsterNames: Dictionary(uniqueKeysWithValues: balance.monsters.map { (UInt32($0.wireId), $0.name) }),
             lootNames: Dictionary(uniqueKeysWithValues: balance.loot.map { (UInt32($0.wireId), $0.name) }),
             powerMax: Int(balance.power.max),
             refillPerSecond: Int(balance.power.refillPerSecond),
-            healWindowMs: Int(balance.heal.windowMs)
+            healWindowMs: Int(balance.heal.windowMs),
+            beltSlots: Int(balance.raid.beltSlots),
+            reviveWindowMs: Dictionary(uniqueKeysWithValues: balance.raid.reviveWindowMs.map { (k, v) in
+                (k == .easy ? RaidDifficulty.easy : (k == .hard ? .hard : .normal), Int(truncating: v))
+            }),
+            // Telegraph names, kinds and counters text (shared AbilityText), and the Interrupt button's wire id.
+            abilities: Dictionary(uniqueKeysWithValues: balance.abilities.map { a in
+                (UInt32(a.wireId), RaidAbility(wireID: UInt32(a.wireId), name: a.name, kind: a.kind == .slam ? .slam : .charge,
+                                               signature: a.signature, counters: AbilityText.shared.counters(def: a)))
+            }),
+            // Placeholder art: a boss is drawn with its wing's elite (balance `art`).
+            monsterArt: Dictionary(uniqueKeysWithValues: balance.monsters.compactMap { m in
+                m.art.map { art in (UInt32(m.wireId), UInt32(balance.monster(id: art).wireId)) }
+            }),
+            interruptWireID: UInt32(balance.raid.interruptWireId),
+            healCatchText: CardText.shared.healCatch(heal: balance.heal),
+            // Room results: the wing's name in the title, and the power the next room starts with.
+            wingNames: Dictionary(uniqueKeysWithValues: balance.wings.map { ($0.id, $0.name) }),
+            betweenRoomPower: Int(balance.raid.betweenRoomPower)
         )
     }
 }
@@ -115,4 +154,155 @@ final class SharedArenaHero: ArenaHeroRules {
 
     var damageDealt: Int { Int(hero.damageDealt) }
     var weaknessHits: Int { Int(hero.weaknessHits) }
+}
+
+/// RRNet's `BotEngine` over the shared Kotlin `BotPlayer` (shared/…/bot/BotPlayer.kt).
+@MainActor
+final class SharedBotEngine: BotEngine {
+    private let player: BotPlayer
+
+    init(level: BotLevel, classID: String) {
+        let skill: BotSkill = switch level {
+        case .casual: .casual
+        case .good: .good
+        case .expert: .expert
+        }
+        player = BotPlayer(balance: Balance.companion.default_, skill: skill, classId: classID, seed: Int64.random(in: 1...Int64.max))
+    }
+
+    func onMessage(_ bytes: Data, nowMs: Int64) { player.onMessage(bytes: bytes.kotlinBytes, nowMs: nowMs) }
+
+    func tick(nowMs: Int64) -> [(ctrl: Bool, bytes: Data)] {
+        player.tick(nowMs: nowMs).map { ($0.topic == .ctrl, $0.bytes.data) }
+    }
+
+    var gestures: [BotGestureSnapshot] {
+        player.gestures.map { g in
+            let kind: BotGestureSnapshot.Kind = if g.kind == .card { .card }
+                else if g.kind == .potion { .potion }
+                else if g.kind == .loot { .loot }
+                else if g.kind == .interrupt { .interrupt }
+                else if g.kind == .continueRoom { .continueRoom } // the results screen's CONTINUE (wireID = the room index)
+                else { .catchHeal }
+            return BotGestureSnapshot(id: Int(g.id), kind: kind, wireID: UInt32(truncatingIfNeeded: g.wireId),
+                                      targetMonster: g.targetMonster.map { Int($0.int32Value) }, targetHero: g.targetHero.map { Int($0.int32Value) },
+                                      startMs: g.startMs, pressMs: g.pressMs, releaseMs: g.releaseMs, wobbleSeed: Int(g.wobbleSeed), hit: g.hit)
+        }
+    }
+
+    func seated(slot: Int) { player.seated(slot: Int32(slot)) }
+}
+
+extension Data {
+    var kotlinBytes: KotlinByteArray {
+        let array = KotlinByteArray(size: Int32(count))
+        for (i, b) in enumerated() { array.set(index: Int32(i), value: Int8(bitPattern: b)) }
+        return array
+    }
+}
+
+extension KotlinByteArray {
+    var data: Data { Data((0..<size).map { UInt8(bitPattern: get(index: $0)) }) }
+}
+
+/// RRNet's `StatsRules` over the shared Kotlin stats rules (shared/…/stats: `Leaderboard`, `RecordLookup`, `Claims`,
+/// `PhoneCodes`). Only translation lives here; the synced JSON is parsed once per change (`StatsData.version`).
+/// Twin of the host app's (RuneRaidHostApp.swift).
+final class SharedStatsRules: StatsRules {
+    /// One parse of a `StatsData`, immutable once built: `StatsSync` makes it on its queue (`prepare`), the screens read it
+    /// on the main thread, and neither ever sees the other half-way.
+    private final class Parsed: @unchecked Sendable {
+        let version: Int
+        let runs: [RunRecord]
+        let arena: [ArenaRecord]
+        let claims: [ClaimRecord]
+        let names: [String: String]
+        init(_ data: StatsData) {
+            version = data.version
+            runs = RecordDocs.shared.runsFromJson(json: data.runs)
+            arena = RecordDocs.shared.arenaResultsFromJson(json: data.arena)
+            claims = RecordDocs.shared.claimsFromJson(json: data.claims)
+            names = Leaderboard.shared.latestNames(runs: runs, arena: arena)
+        }
+    }
+    private let lock = NSLock()
+    private var cache: Parsed?
+
+    /// The parse for `data`'s version, made outside the lock (a slow parse never blocks a reader of the older one).
+    private func parse(_ data: StatsData) -> Parsed {
+        if let c = lock.withLock({ cache }), c.version == data.version { return c }
+        let made = Parsed(data)
+        lock.withLock { if (cache?.version ?? -1) < made.version { cache = made } }
+        return made
+    }
+
+    func prepare(_ data: StatsData) { _ = parse(data) }
+
+    func boards(_ data: StatsData, event: String?) -> StatsBoards {
+        let p = parse(data)
+        let v = Leaderboard.shared.build(runs: p.runs, arena: p.arena, eventName: event)
+        func player(_ p: PlayerRank) -> StatsPlayerRow {
+            StatsPlayerRow(rank: Int(p.rank), heroKey: "\(p.heroId)@\(p.deviceCode)", name: p.name, classID: p.classId,
+                           portraitID: Int(p.portraitId), value: Int(p.value), playedAtMs: p.playedAtMs, tableLabel: p.tableLabel,
+                           difficulty: p.difficulty)
+        }
+        return StatsBoards(
+            teams: v.teams.map { b in
+                StatsDifficultyBoard(difficulty: b.difficulty, teams: b.teams.map { t in
+                    StatsTeamRow(rank: Int(t.rank), names: t.names, score: Int(t.score), playedAtMs: t.playedAtMs,
+                                 tableLabel: t.tableLabel, runID: "\(t.hostCode)/\(t.runId)")
+                })
+            },
+            damage: v.damage.map(player), healing: v.healing.map(player),
+            arena: v.arena.map { a in
+                StatsArenaRow(rank: Int(a.rank), heroKey: "\(a.heroId)@\(a.deviceCode)", name: a.name, classID: a.classId,
+                              portraitID: Int(a.portraitId), wins: Int(a.wins), matches: Int(a.matches), winPercent: Int(a.winPercent),
+                              lastPlayedAtMs: a.lastPlayedAtMs)
+            })
+    }
+
+    func lookup(codeHash: String, _ data: StatsData) -> [StatsHit] {
+        let p = parse(data)
+        return RecordLookup.shared.byCodeHash(codeHash: codeHash, runs: p.runs, arena: p.arena).map { hit($0, p) }
+    }
+
+    func search(name: String, fromMs: Int64, toMs: Int64, _ data: StatsData) -> [StatsHit] {
+        let p = parse(data)
+        return RecordLookup.shared.byName(query: name, fromMs: fromMs, toMs: toMs, runs: p.runs, arena: p.arena).map { hit($0, p) }
+    }
+
+    func codeStatus(recordID: String, codeHash: String?, _ data: StatsData) -> StatsCodeStatus {
+        let p = parse(data)
+        let s = PhoneCodes.shared.status(recordId: recordID, codeHash: codeHash, runs: p.runs, arena: p.arena, claims: p.claims)
+        return StatsCodeStatus(registered: s.registered, ranked: s.ranked, claim: Self.state(s.claim.state), hit: s.hit.map { hit($0, p) })
+    }
+
+    private static func state(_ s: ClaimState) -> StatsClaimState {
+        switch s {
+        case .claimed: .claimed
+        case .claimedTwice: .claimedTwice
+        default: .unclaimed
+        }
+    }
+
+    private func hit(_ h: LookupHit, _ p: Parsed) -> StatsHit {
+        let claim = h.codeHash.map { Claims.shared.status(codeHash: $0, claims: p.claims) }
+        let marks = claim?.claims.map { StatsClaimMark(hostCode: $0.hostCode, claimedAtMs: $0.claimedAtMs) } ?? []
+        let state = claim.map { Self.state($0.state) } ?? .unclaimed
+        if let r = h.run, let row = h.row {
+            return StatsHit(kind: .run, recordID: r.runId, codeHash: h.codeHash, playedAtMs: r.endedAtMs, eventName: r.eventName,
+                            tableLabel: r.tableLabel, hostCode: r.hostCode,
+                            team: r.players.map { p.names[$0.heroId] ?? $0.characterName }, difficulty: r.difficulty, outcome: r.outcome.wire,
+                            characterName: p.names[row.heroId] ?? row.characterName, classID: row.classId, portraitID: Int(row.portraitId),
+                            score: Int(r.score), damage: Int(row.damage), healing: Int(row.healing), saves: Int(row.saves), hpLeft: 0,
+                            opponentName: "", hasBots: r.hasBots, claim: state, claims: marks)
+        }
+        let a = h.arena!
+        let outcome = a.outcome == .win ? "win" : (a.outcome == .lose ? "lose" : "draw")
+        return StatsHit(kind: .arena, recordID: a.matchId, codeHash: h.codeHash, playedAtMs: a.playedAtMs, eventName: a.eventName,
+                        tableLabel: "", hostCode: "", team: [a.me.characterName, a.opponent.characterName], difficulty: "",
+                        outcome: outcome, characterName: p.names[a.me.heroId] ?? a.me.characterName, classID: a.me.classId,
+                        portraitID: Int(a.me.portraitId), score: 0, damage: Int(a.damageDealt), healing: 0, saves: 0, hpLeft: Int(a.hpLeft),
+                        opponentName: p.names[a.opponent.heroId] ?? a.opponent.characterName, hasBots: a.hasBots, claim: state, claims: marks)
+    }
 }

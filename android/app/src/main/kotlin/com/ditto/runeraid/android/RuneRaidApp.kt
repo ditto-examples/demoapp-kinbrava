@@ -47,8 +47,10 @@ class RuneRaidApp : Application() {
                 tableClient.setClass(hero.classId)
                 tableClient.setPortrait(hero.portraitId)
                 arenaClient.playerName = hero.name
+                tableClient.setHero(hero.id, hero.name) // Hello: the host's run record keys the row by it (event stats)
                 dittoService.setPlayer(hero.name, hero.classId, hero.portraitId)
             }
+            r.onClear = { dittoService.clearPlayer(); arenaClient.playerName = null; tableClient.setHero("", "") }
             r.announce()
         }
         appScope.launch {

@@ -76,8 +76,10 @@ data class HitResult(
  * (docs/02-technical-architecture.md). A combo needs the setup by a *different* player within
  * combo.windowMs (docs/01-game-design.md, "Cross-player combos").
  *
- * Damage = card damage × weakness (glowing element, or Exploit) × shatter × backstab
- * × (1 + mark %), plus Toxic Flare's remaining poison. Steam Burst's splash is dealt by the room.
+ * Damage = card damage × [damagePct] (the Raid difficulty's player damage) × weakness (glowing
+ * element, or Exploit) or else resistance (`weakness.resistPct`) × shatter × backstab × (1 + mark %),
+ * plus Toxic Flare's remaining poison. A damaging hit always does at least 1. Steam Burst's splash is
+ * dealt by the room.
  *
  * - Shatter: Physical hit on a frozen monster. ×2, ends the freeze. Shatter Strike shatters
  *   any freeze (same player or late) but only scores as a combo when the combo rule holds.
@@ -86,7 +88,7 @@ data class HitResult(
  * - Judgment: any hit after another player's Radiant Mark: the mark's bonus becomes judgmentPct.
  */
 object Combat {
-    fun resolveHit(monster: MonsterState, hit: Hit, balance: Balance): HitResult {
+    fun resolveHit(monster: MonsterState, hit: Hit, balance: Balance, damagePct: Int = 100): HitResult {
         val card = balance.card(hit.cardId)
         if (!monster.alive) return HitResult(0, false, false, emptyList(), false, false, false, false, false, monster)
         val now = hit.atMs
@@ -115,14 +117,20 @@ object Combat {
         val backstab = card.backstab && monster.lastAttack != null && monster.lastAttack.by != hit.playerId &&
             now - monster.lastAttack.atMs <= balance.effects.backstabWindowMs
 
-        var damage = card.damage.toLong()
-        if (weaknessHit) damage *= balance.weakness.multiplier
-        if (shattered) damage *= balance.combo.shatterMultiplier
-        if (backstab) damage *= 2
+        // Every multiplier first, one division at the end (no early rounding). A hit that misses the
+        // weakness is resisted.
+        var num = card.damage.toLong() * damagePct *
+            (if (weaknessHit) balance.weakness.multiplier * 100L else balance.weakness.resistPct.toLong())
+        var den = 100L * 100
+        if (shattered) num *= balance.combo.shatterMultiplier
+        if (backstab) num *= 2
         if (monster.marked && card.damage > 0) {
             val pct = if (judgment) balance.combo.judgmentPct else monster.markPct
-            damage = damage * (100 + pct) / 100
+            num *= 100 + pct
+            den *= 100
         }
+        var damage = num / den
+        if (card.damage > 0) damage = maxOf(1L, damage)
         if (toxicFlare) damage += poison!!.perTick.toLong() * poison.ticksLeft(now, balance.effects.poisonTickMs)
 
         val hp = (monster.hp - damage).coerceAtLeast(0).toInt()
@@ -181,6 +189,12 @@ object Combat {
 
     /** Raid: a frozen monster doesn't attack. */
     fun canAttack(monster: MonsterState, nowMs: Long): Boolean = monster.alive && !monster.isFrozen(nowMs)
+
+    /** A monster's ordinary (unwarned) attack: × the difficulty's damage %, and × the enrage % once enraged. */
+    fun attackDamage(def: MonsterDef, profile: DifficultyProfile, enraged: Boolean): Int {
+        val enragePct = if (enraged) profile.enrageDamagePct else 100
+        return (def.damage.toLong() * profile.damagePct * enragePct / 10_000).toInt()
+    }
 
     /** Delay until a monster's next attack, rolled from the party's bracket. */
     fun nextAttackDelayMs(bracket: BracketBalance, rng: SeededRng): Long =

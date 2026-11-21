@@ -1,0 +1,104 @@
+import Foundation
+import Testing
+import RRFormat
+
+/// System Configuration: settings survive relaunch, launch switches win for one launch without being saved,
+/// and CLEAR PLAYERS FROM DEVICE removes only the players. Kotlin twin: `DeviceSettingsTest` in android/net.
+struct DeviceSettingsTests {
+    private func freshDefaults() -> UserDefaults {
+        let name = "rr-tests-\(UUID().uuidString)"
+        let d = UserDefaults(suiteName: name)!
+        d.removePersistentDomain(forName: name)
+        return d
+    }
+
+    @Test func settingsSurviveRelaunch() {
+        let d = freshDefaults()
+        var store = SettingsStore(defaults: d, key: HostSettings.key, fallback: HostSettings())
+        #expect(store.effective == HostSettings(), "off by default: players vote, no event")
+        store.update { $0.difficulty = .hard; $0.event = EventSettings(enabled: true, name: "DevCon", tableLabel: "Table 4") }
+        let relaunched = SettingsStore(defaults: d, key: HostSettings.key, fallback: HostSettings())
+        #expect(relaunched.effective.difficulty == .hard)
+        #expect(relaunched.effective.event.eventName == "DevCon")
+        #expect(relaunched.effective.event.table == "Table 4")
+    }
+
+    @Test func launchSwitchesWinWithoutBeingSaved() {
+        let d = freshDefaults()
+        var first = SettingsStore(defaults: d, key: HostSettings.key, fallback: HostSettings())
+        first.update { $0.difficulty = .easy }
+        let env = ["RR_DIFFICULTY": "HARD", "RR_EVENT": "Expo"]
+        var switched = SettingsStore(defaults: d, key: HostSettings.key, fallback: HostSettings()) {
+            HostSettings.applyLaunchSwitches(&$0, environment: env)
+        }
+        #expect(switched.effective.difficulty == .hard, "the switch wins for this launch")
+        #expect(switched.effective.event.eventName == "Expo")
+        #expect(switched.saved.difficulty == .easy, "and isn't saved")
+        // A change on the screen is saved; the other switched field stays switched for this launch.
+        switched.update { $0.event.tableLabel = "Table 2" }
+        #expect(switched.effective.difficulty == .hard)
+        let plain = SettingsStore(defaults: d, key: HostSettings.key, fallback: HostSettings())
+        #expect(plain.effective.difficulty == .easy, "next launch without the switch: the saved pick")
+        #expect(plain.effective.event.enabled == false, "RR_EVENT wasn't saved")
+        #expect(plain.effective.event.tableLabel == "Table 2")
+    }
+
+    @Test func phoneEventSwitch() {
+        let d = freshDefaults()
+        let store = SettingsStore(defaults: d, key: PhoneSettings.key, fallback: PhoneSettings()) {
+            PhoneSettings.applyLaunchSwitches(&$0, environment: ["RR_EVENT": "  DevCon  "])
+        }
+        #expect(store.effective.event.eventName == "DevCon")
+        #expect(store.saved.event.eventName == nil)
+    }
+
+    @Test func eventLabelsAreTrimmedAndOnlyShownWhenOn() {
+        var e = EventSettings(enabled: false, name: "DevCon", tableLabel: "Table 4")
+        #expect(e.eventName == nil && e.table == nil)
+        e.enabled = true
+        e.name = "   "
+        #expect(e.eventName == nil)
+        #expect(e.table == "Table 4")
+        e.name = String(repeating: "x", count: 40)
+        #expect(e.eventName?.count == EventSettings.maxLength)
+        #expect(TableEventLabel.text(table: "Table 4", event: "DevCon") == "Table 4 · DevCon")
+        #expect(TableEventLabel.text(table: nil, event: "DevCon") == "DevCon")
+        #expect(TableEventLabel.text(table: " ", event: nil) == nil)
+    }
+
+    @Test func clearPlayersKeepsNetworkAndEventSettings() {
+        let d = freshDefaults()
+        d.set(Data("[]".utf8), forKey: "characters")
+        d.set("hero-1", forKey: "selectedCharacter")
+        d.set(Data("{}".utf8), forKey: "botMode")
+        d.set(["RR-7KQ4-2M"], forKey: ClaimCodeHistory.key)
+        d.set(Data("{}".utf8), forKey: "transports")
+        d.set("ABCD", forKey: "deviceCode")
+        d.set(Data([1, 2, 3]), forKey: "playerID")
+        d.set("LABX", forKey: "lastJoinCode")
+        var phone = SettingsStore(defaults: d, key: PhoneSettings.key, fallback: PhoneSettings())
+        phone.update { $0.event = EventSettings(enabled: true, name: "DevCon") }
+
+        PlayerReset.clearSaved(d)
+
+        for key in PlayerReset.playerKeys { #expect(d.object(forKey: key) == nil, "\(key) is gone") }
+        #expect(ClaimCodeHistory.codes(d).isEmpty)
+        #expect(d.data(forKey: "transports") != nil, "network settings stay")
+        #expect(d.string(forKey: "deviceCode") == "ABCD")
+        // A fresh player id, so the next person can't sit back down in the last person's seat (the host keys seats by it).
+        let newID = d.data(forKey: PlayerReset.playerIDKey)
+        #expect(newID != nil && newID != Data([1, 2, 3]))
+        #expect(newID?.count == 16)
+        #expect(d.string(forKey: "lastJoinCode") == nil, "no remembered table to rejoin")
+        let reloaded = SettingsStore(defaults: d, key: PhoneSettings.key, fallback: PhoneSettings())
+        #expect(reloaded.effective.event.eventName == "DevCon", "event settings stay")
+    }
+
+    @Test func oldOrDamagedSettingsFallBack() {
+        let d = freshDefaults()
+        d.set(Data("{\"difficulty\":\"nightmare\"}".utf8), forKey: HostSettings.key)
+        let store = SettingsStore(defaults: d, key: HostSettings.key, fallback: HostSettings())
+        #expect(store.effective.difficulty == .vote)
+        #expect(DifficultyChoice.vote.title == "PLAYERS VOTE")
+    }
+}

@@ -12,7 +12,7 @@ package com.ditto.runeraid.rules
  */
 class ArenaHero(private val balance: Balance, val classId: String, startMs: Long) {
     private val cls = balance.heroClass(classId)
-    private val weaknessTiming = WeaknessBalance(balance.arena.glowMs, balance.arena.darkMs, balance.weakness.multiplier)
+    private val weaknessTiming = WeaknessBalance(balance.arena.glowMs, balance.arena.darkMs, balance.weakness.multiplier, balance.weakness.resistPct)
     private val cycleStartMs = startMs
 
     val maxHp: Int = cls.arenaHp

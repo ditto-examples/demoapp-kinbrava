@@ -8,9 +8,9 @@ Every Data Streams send carries one protobuf `Envelope`, with no extra framing. 
 | --- | --- |
 | `seq = 1` | Set by `StreamHub.send` per sender and per (peer, topic). The receiver drops stale or duplicate values on both topics. |
 | `slot = 2` | Raid seat 0–3. `TableHost` sets it on `Welcome` and `State`. Arena leaves it at 0. |
-| `oneof body` | one message, field numbers 10–40 below |
+| `oneof body` | one message, field numbers 10–41 below |
 
-`protocol_version` in `Hello` and `ArenaHello` is `StreamHub.protocolVersion` = 1 (Kotlin `PROTOCOL_VERSION`). Receivers ignore a Hello with a different version. Bump it only for breaking changes.
+`protocol_version` in `Hello` and `ArenaHello` is `StreamHub.protocolVersion` = **6** (Kotlin `PROTOCOL_VERSION`; 2 came with hero death, 3 with the challenge engine, 4 with themed runs (the castle monsters 341–349, the ability `blood_tithe` 706 and the castle `Wing` values), 5 with the room results (`RoomResults` and `ContinueRoom`; an old phone would never show the results or send CONTINUE, so every room would wait out the 10 s timeout), 6 with Normal's Greenmaw jungle (the jungle monsters 351–361, the ability `thunder_rush` 707 and `Wing` 9–12; an old phone would show the jungle with blank names and sprites, and its bots couldn't read Thunder Rush). Receivers ignore a Hello with a different version (the host logs `ignoring Hello with protocol N`), so every device at a table needs the same build generation. Bump it only for breaking changes.
 
 ## Messages
 
@@ -27,11 +27,13 @@ Every Data Streams send carries one protobuf `Envelope`, with no extra framing. 
 
 | # | Message | Topic | Sent by | Handled by | Rate |
 | --- | --- | --- | --- | --- | --- |
-| 10 | `Hello {player_id, hero_class, protocol_version, portrait_id}` | both | `StreamHub.connectLoop` via `helloProvider`, and again on a class or portrait change | `TableHost.handle` (seat, Welcome) | once per stream |
-| 11 | `Cast {cast_id, card_id, target: monster_index \| hero_slot}` | ctrl | `TableClient.cast` | `TableHost.handle` → `rules.cast` | per card played |
+| 10 | `Hello {player_id, hero_class, protocol_version, portrait_id, hero_id, code_hash, bot_mode}` | both | `StreamHub.connectLoop` via `helloProvider`, and again on a class or portrait change, and when a claim code's hash is ready or changes | `TableHost.handle` (seat, Welcome) | once per stream |
+| 11 | `Cast {cast_id, card_id, target: monster_index \| hero_slot}` | ctrl | `TableClient.cast`; `useItem` (a belt potion: `card_id` = its loot wire id, 600s, `hero_slot` = the teammate, unset = yourself); `interrupt` (**Interrupt: `card_id` 900** = `raid.interruptWireId`, `monster_index` = the telegraphing monster) | `TableHost.handle` → `rules.cast` | per card played |
 | 14 | `Aim {card_id, x, y}` | live | `TableClient.sendAimTick` | `TableHost` (reticle) | ~15 Hz while dragging. `card_id 0` (stopped) is sent 3 times. |
 | 16 | `CatchResult {catch_id, success, accuracy}` | ctrl | `TableClient.answerCatch` | `rules.catchResult` | per CatchPrompt |
 | 36 | `ItemClaim {item_id, tap_time_ms}` | ctrl | `TableClient.claimLoot` | `rules.claimLoot` (first to arrive wins) | per tap |
+| 17 | `DifficultyVote {difficulty}` | ctrl | the lobby's Easy / Normal / Hard picker | `rules.vote` (majority, ties to the easier) | per pick |
+| 18 | `ContinueRoom {room_index}` | ctrl | `TableClient.continueRoom` (the phone's CONTINUE button; bots tap it after their reading time) | `TableHost.handle` → `rules.continueRoom`; ignored for another room (a late tap), a repeat, an unseated player or a lost / ended raid | once per room per phone (nothing is re-sent automatically after a reconnect: the replayed `RoomResults.continued` decides whether the CONTINUE still counts, and the button comes back if it wasn't) |
 | 12 | `Vote {door_index}` | ctrl | not sent yet | — | — |
 | 15 | `DoorHover {optional door_index}` | live | not sent yet | — | — |
 
@@ -41,22 +43,24 @@ Every Data Streams send carries one protobuf `Envelope`, with no extra framing. 
 | --- | --- | --- | --- | --- |
 | 20 | `Welcome {slot, player_count}` | ctrl | on a Hello received on ctrl | once per session |
 | 21 | `CastResult {cast_id, outcome, damage, weakness, combo, kill, combos[packed], kills, catch_id}` | ctrl | reply to every new Cast | per cast |
-| 23 | `PhaseChange {phase, room_index, wing, doors[packed], room_kind}` | ctrl | broadcast on each new room, and to a rejoining phone. `phase` is always `ROOM`, `wing` is always `FUNGAL_CAVERN`, and `doors` is unused. | per room |
-| 25 | `State {tick, monsters[], hero_hp_pct[], your_power_tenths, hand[], heroes[], loot[], score}` | live | `sendStates`, one per connected phone, with that phone's own power and hand | 10 Hz |
+| 23 | `PhaseChange {phase, room_index, wing, doors[packed], room_kind, difficulty, outcome, rooms_cleared, score, room_count, difficulty_set_by_host}` | ctrl | broadcast on each new room, in the lobby (a difficulty change), at the results, and to a rejoining phone. `phase` is `LOBBY`, `ROOM` or `RESULTS`; `wing` is the room's wing (lobby: the difficulty's first room's); `room_kind` NORMAL / TREASURE / ELITE / **BOSS**; `room_count` = the run's rooms including the boss (Easy 3, Normal 4, Hard 5), on every PhaseChange; `difficulty_set_by_host` (11) = the host fixed the difficulty in System Configuration, so phones show "SET BY HOST" and stop voting (appended, so no protocol bump: old phones ignore it); at RESULTS, `outcome` DEFEAT / ENDED / **VICTORY** with `rooms_cleared` (a victory: `room_count`) and `score`. `doors` is unused. | per room / change |
+| 25 | `State {tick, monsters[], hero_hp_pct[], your_power_tenths, hand[], heroes[], loot[], score, belt[], room_ms_left, enraged, interrupt_ready}` | live | `sendStates`, one per connected phone, with that phone's own power, hand, belt and `interrupt_ready` (its Interrupt is unused this run). `room_ms_left` is the room clock (frozen at the clear), `enraged` once it ran out | 10 Hz |
 | 26 | `CatchPrompt {catch_id, kind, from_slot, window_ms}` | ctrl | to the heal recipient only | per heal |
-| 27 | `Hurt {monster_index, damage, blocked, dodged, guard_slot (+1), knocked_down}` | ctrl | to the hero attacked and to their guard | per monster attack |
+| 27 | `Hurt {monster_index, damage, blocked, dodged, guard_slot (+1), knocked_down, ability}` | ctrl | to the hero attacked and to their guard. `ability` = the telegraphed ability's wire id for an ability hit (0 = a plain attack); a slam sends one Hurt per hero hit | per monster attack / ability hit |
 | 28 | `Healed {from_slot, to_slot, amount, quality}` | ctrl | to the healer and the recipient | per heal |
 | 37 | `ItemAwarded {item_id, player_id, item_type}` | ctrl | broadcast when loot is claimed | per claim |
 | 40 | `SetTransports {mode}` | ctrl | `setTableTransports` broadcast, and after Welcome when the table is switched | per switch |
-| 22 | `Targeted {monster_index, ms_until_hit, damage}` | ctrl | not sent yet | — |
+| 22 | `Targeted {monster_index, ms_until_hit, damage}` | ctrl | on every telegraph (`AbilityTelegraph`): a charge goes only to the named hero's phone (even under a taunt), a slam to every seat; host bots get it too. `ms_until_hit` = lands-at − now at the event; `damage` = the uncountered hit for that hero (`rules.abilityDamage`: difficulty, enrage, a lethal signature ≥ max HP). Phones buzz on it and show "Uncountered: -N HP". The countdown phones draw comes from `MonsterState.ability_ms`, not from this | per telegraph |
+| 41 | `RoomResults {room_index, wing, room_kind, room_count, room_points, score, room_ms, run_ms, combos, run_combos, heroes[HeroResult {slot, room: HeroStats, run: HeroStats, continued, away}], ready, needed, ms_left, last_room}` | ctrl | `TableHost.resultsEnvelope`, broadcast on every `RaidEvent.ResultsUpdated` (the room cleared, someone continued, went away or came back), replayed to a phone whose Hello arrives while the results are up. After the **boss** room it goes out once, with `last_room = true`, `ms_left` 0 and the rows' `run` = the whole run, before the VICTORY `PhaseChange`. `HeroStats {damage, healing, saves}`. Everything is as of the clear; `ms_left` is the value at send time and phones count down locally. The room has no name on the wire: phones derive it from `wing` + `room_kind`. | on open and on each readiness change |
+| 29 | `JoinRefused {reason}` | ctrl | to a new phone whose Hello arrives after the raid started (`RAID_IN_PROGRESS`) | per refused Hello |
 
-The `State` sub-messages are `MonsterState {id, hp_pct, glow, frozen, poisoned, marked}`, `HeroState {slot, hero_class, portrait_id, hp, max_hp, down_ms, shielded, guarded, taunting, name}` (in slot order; `name` is the hero name from presence metadata) and `LootDrop {loot_id, item_id, claimed}`.
+The `State` sub-messages are `MonsterState {id, hp_pct, glow, frozen, poisoned, marked, ability, ability_ms, ability_windup_ms, ability_target, boss}` (`ability` = the wire id winding up, 0 = none, at most one monster per room; `ability_ms` = ms until it lands, freeze pauses included; `ability_windup_ms` = the full wind-up for the sweep, longer if frozen; `ability_target` = the charge's slot + 1, 0 = all heroes; `boss` = the run's boss), `HeroState {slot, hero_class, portrait_id, hp, max_hp, down_ms, shielded, guarded, taunting, name, life, revive_window_ms, away, shield_ms, hit_by, vote, bot}` (in slot order; `name` is the hero name from presence metadata, or a host bot's name; `bot` marks a host bot, shown with a BOT tag) and `LootDrop {loot_id, item_id, claimed}`.
 
 ### Arena, phone ↔ phone
 
 | # | Message | Topic | Sent by `ArenaClient` | Rate |
 | --- | --- | --- | --- | --- |
-| 30 | `ArenaHello {player_id, hero_class, team, match_id, protocol_version, portrait_id, format}` | both (connector), ctrl (reply) | the connecting phone on each stream; the accepting phone answers on ctrl | once |
+| 30 | `ArenaHello {player_id, hero_class, team, match_id, protocol_version, portrait_id, format, hero_id, bot_mode}` | both (connector), ctrl (reply) | the connecting phone on each stream; the accepting phone answers on ctrl | once |
 | 31 | `ArenaState {hp, max_hp, power_tenths, glow, shielded, knocked_out, stunned, stun_immune, stun_charges}` | live | `tickLive`. The stun fields aren't set yet. | ~10 Hz |
 | 32 | `ArenaAim {card_id, progress}` | live | `tickLive` while dragging. `card_id 0` is sent 3 times when the drag stops. | ~15 Hz while dragging |
 | 33 | `ArenaCast {cast_id, card_id, multiplier}` | ctrl | `cast` for attack cards (`multiplier` 1.0). Self cards aren't sent. | per card |
@@ -65,11 +69,13 @@ The `State` sub-messages are `MonsterState {id, hp_pct, glow, frozen, poisoned, 
 | 38 | `ArenaStun` | ctrl | not sent yet | — |
 | 39 | `ArenaStunResult` | ctrl | not sent yet | — |
 
+**Event stats fields (appended, so the protocol stays 6).** `Hello.hero_id` (5) is the phone's `HeroCharacter.id`; `Hello.code_hash` (6) is the hash of the claim code for the next run (the code itself never leaves the phone); `Hello.bot_mode` (7) marks a phone that plays by itself, so its row is a bot row with no code. `PhaseChange.run_id` (12) is the run's id from the first room to the results (empty in the lobby). `ArenaHello.hero_id` (8) and `bot_mode` (9) tell the other phone who it plays, for its `arenaResults` record. Old builds ignore these fields: a new host with an old phone has no hero id (it keys the row by the player id) and no hash; an old host writes no records. See [10-records-leaderboard-claims.md](10-records-leaderboard-claims.md).
+
 `ArenaKo.knocked_out_by` is declared `bytes`. Both apps put the UTF-8 bytes of the opponent's **hex** player id in it, not the raw 16 bytes that `ArenaHello.player_id` carries. Nothing reads it.
 
 ## Enums
 
-`HeroClass`, `Element`, `Phase`, `Wing`, `DoorType`, `CastOutcome`, `Combo`, `RoomKind`, `CatchQuality`, `CatchKind`, `ArenaFormat`, `TransportMode`. Each one starts at `*_UNSPECIFIED = 0`. The apps map them to the shared rules types: Swift in RRNet (`TransportMode.proto`, `RaidClass`, `RaidElement(proto:)`, …), Kotlin in `TableClient.heroClassOf`, `elementOf`, `TransportMode.fromProto`, etc.
+`HeroClass`, `Element`, `Phase`, `Wing` (1–4 the dungeon wings; 5 `CASTLE_GREAT_HALL`, 6 `CASTLE_CHAPEL_CRYPT`, 7 `CASTLE_THRONE_ROOM`, 8 `LAVA_THRONE`; 9 `JUNGLE_TRAIL`, 10 `JUNGLE_RUIN_CROSSING`, 11 `JUNGLE_TEMPLE_COURTYARD`, 12 `JUNGLE_BOSS_CRATER`; the host sends it in `PhaseChange` for the background, phones ignore it), `DoorType`, `CastOutcome`, `Combo`, `RoomKind` (… `ROOM_KIND_BOSS = 4`), `CatchQuality`, `CatchKind`, `HeroLife`, `Difficulty`, `JoinRefusal`, `RaidOutcome` (`DEFEAT`, `ENDED`, `RAID_OUTCOME_VICTORY = 3`), `ArenaFormat`, `TransportMode`. Each one starts at `*_UNSPECIFIED = 0`. The apps map them to the shared rules types: Swift in RRNet (`TransportMode.proto`, `RaidClass`, `RaidElement(proto:)`, …), Kotlin in `TableClient.heroClassOf`, `elementOf`, `TransportMode.fromProto`, etc.
 
 ## Code generation
 
@@ -78,14 +84,14 @@ The `State` sub-messages are `MonsterState {id, hp_pct, glow, frozen, poisoned, 
 | Package | `apple/Packages/RRProto` (SwiftPM) | `android/proto` (Kotlin/JVM Gradle module) |
 | Tool | swift-protobuf 1.41.0, `SwiftProtobufPlugin` build plugin (it compiles protoc from source, so there's nothing to install) | Wire 7.2.2 (`gradle/libs.versions.toml`), `wire { sourcePath { srcDir(rootProject.file("proto")) }; kotlin {} }` |
 | Input | `Sources/RRProto/runeraid/v1/messages.proto` is a symlink to `proto/runeraid/v1/messages.proto`; `swift-protobuf-config.json` sets public visibility | `proto/` directly |
-| Output | generated at build time into the build directory; types are `RREnvelope`, `RRHello`, … `RRProto.swift` re-exports `SwiftProtobuf` | `android/proto/build/generated/source/wire`; types are `com.ditto.runeraid.proto.Envelope`, `Hello`, … (`Envelope.ADAPTER.encode/decode`) |
+| Output | generated at build time into the build directory; types are `RREnvelope`, `RRHello`, … `RRProto.swift` re-exports `SwiftProtobuf` | `shared/proto/build/generated/source/wire` (`:shared:proto`, re-exported by `android/proto`); types are `com.ditto.runeraid.proto.Envelope`, `Hello`, … (`Envelope.ADAPTER.encode/decode`) |
 | Build note | `xcodebuild` needs `-skipPackagePluginValidation`. Xcode GUI builds ask once to trust the plugin. | none |
 
 Never edit generated code.
 
 ## Fixtures
 
-`tools/fixturegen` (a Swift executable that depends on RRProto) writes one `Envelope` per message body to `proto/fixtures/`. `<Name>.bin` holds the protobuf bytes and `<Name>.expected.json` holds canonical proto3 JSON with sorted keys. Every field is set to a non-default value. There are edge cases too: `Cast_HeroTarget`, `DoorHover_Zero` vs `DoorHover_Unset`, `ItemClaim_Negative`, and `Ping` with the max `uint32` seq. There are 31 fixtures today. The list is in `tools/fixturegen/Sources/fixturegen/Fixtures.swift`.
+`tools/fixturegen` (a Swift executable that depends on RRProto) writes one `Envelope` per message body to `proto/fixtures/`. `<Name>.bin` holds the protobuf bytes and `<Name>.expected.json` holds canonical proto3 JSON with sorted keys. Every field is set to a non-default value. There are edge cases too: `Cast_HeroTarget`, `DoorHover_Zero` vs `DoorHover_Unset`, `ItemClaim_Negative`, and `Ping` with the max `uint32` seq. There are 38 fixtures today (the challenge engine set every new State / MonsterState / PhaseChange / Hurt field in the existing ones; `RoomResults` and `ContinueRoom` came with the room results). The list is in `tools/fixturegen/Sources/fixturegen/Fixtures.swift`.
 
 | Task | Command |
 | --- | --- |

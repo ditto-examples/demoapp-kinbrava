@@ -23,6 +23,11 @@ import com.ditto.runeraid.rules.Balance
 import com.ditto.runeraid.rules.CardDef
 import com.ditto.runeraid.rules.CastStatus
 import com.ditto.runeraid.rules.Element
+import com.ditto.runeraid.rules.NumberText
+import com.ditto.runeraid.stats.ArenaRecord
+import com.ditto.runeraid.stats.ArenaSide
+import com.ditto.runeraid.stats.ClaimCode
+import com.ditto.runeraid.stats.RecordDocs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -83,6 +88,8 @@ class ArenaClient(
         val lastHitTaken: TableClient.CastFeedback? = null,
         val liveSinceMs: Long? = null,
         val error: String? = null,
+        /** This phone's prize code for the match just played (null for a bot); the result screen shows it once the record holds it. */
+        val claim: com.ditto.runeraid.stats.LocalClaim? = null,
     )
 
     private val _state = MutableStateFlow(UiState())
@@ -109,6 +116,12 @@ class ArenaClient(
     private var resultsWritten = false
     @Volatile var autoPlay = false
     private var lastAutoCastMs = 0L
+    /** The opponent's hero id and bot mode, from their ArenaHello. */
+    @Volatile private var opponentHeroId = ""
+    @Volatile private var opponentBot = false
+    /** This phone's claim code for the last match (shown by the result screen; the code never leaves the phone). */
+    @Volatile var lastClaim: com.ditto.runeraid.stats.LocalClaim? = null
+        private set
 
     private val playerId: String get() = table.playerIdHex
     private val classId: String get() = table.state.value.classId
@@ -207,6 +220,7 @@ class ArenaClient(
         val phase = _state.value.phase
         if (phase is Phase.Waiting) write(mapOf("_id" to mapOf("eventId" to EVENT_ID, "matchId" to phase.matchId), "status" to "cancelled"))
         hero = null; matchId = null; resultsWritten = false; pending.clear(); seenCasts.clear()
+        opponentHeroId = ""; opponentBot = false; lastClaim = null
         _state.update { UiState(openMatches = it.openMatches) }
     }
 
@@ -269,6 +283,8 @@ class ArenaClient(
             protocol_version = StreamHub.PROTOCOL_VERSION,
             portrait_id = portraitId,
             format = ArenaFormat.ARENA_FORMAT_1V1,
+            hero_id = table.heroId,
+            bot_mode = autoPlay,
         ),
     )
 
@@ -346,6 +362,35 @@ class ArenaClient(
                 ),
             )
             Log.i(StreamHub.TAG, "arena $id finished: ${result.name.lowercase()}, dealt ${hero.damageDealt}, weakness hits ${hero.weaknessHits}")
+            saveRecord(id, result, mine.hp, hero.damageDealt, opponent)
+        }
+    }
+
+    /**
+     * This phone's `arenaResults` record (one per match per side; the leaderboard joins the pair by match id) and its
+     * claim code: a fresh code per match, kept on this phone ([ClaimBook]); only its hash goes in the record. A bot
+     * (autoPlay) gets no code. Hashing and the write run off the main thread and never hold up the result screen.
+     */
+    private fun saveRecord(matchId: String, result: ArenaResult, hpLeft: Int, damage: Int, opponent: Opponent) {
+        val ditto = ditto ?: return
+        val now = System.currentTimeMillis()
+        val event = table.settings.effective.value.event.eventName // in the Arena each phone uses its own event
+        val me = ArenaSide(table.heroId.ifEmpty { playerId }, table.deviceCode, playerName ?: "?", classId, portraitId)
+        val them = ArenaSide(opponentHeroId.ifEmpty { opponent.playerId }, hub?.deviceCode(opponent.peerKey) ?: "", opponent.name,
+            opponent.classId, opponent.portraitId)
+        val bots = autoPlay || opponentBot
+        val claim = if (autoPlay) null else ClaimBook(PrefsStore(context.getSharedPreferences("runeraid", Context.MODE_PRIVATE)))
+            .addArena(matchId, me.heroId, me.characterName, classId, portraitId, event, result.name.lowercase(), hpLeft, damage, opponent.name, now)
+        lastClaim = claim
+        _state.update { it.copy(claim = claim) }
+        scope.launch(kotlinx.coroutines.Dispatchers.Default) {
+            val start = System.nanoTime()
+            val hash = claim?.let { ClaimCode.digestOf(it.code) }
+            if (claim != null && hash != null) ClaimHashes.put(claim.code, hash) // the result screen and MY CODES reuse it
+            if (claim != null) Log.i(StreamHub.TAG, "stats: claim code hashed in ${"%.1f".format((System.nanoTime() - start) / 1_000_000.0)} ms")
+            val record = ArenaRecord(matchId, now, event, me, them, result, hpLeft, damage, bots, hash)
+            StatsSync.write(ditto, RecordDocs.ARENA_RESULTS, RecordDocs.arenaWriteDocument(record),
+                "$matchId/${me.heroId} (${result.name.lowercase()}${if (bots) ", bots" else ""}${if (hash == null) ", no code" else ""})")
         }
     }
 
@@ -356,6 +401,8 @@ class ArenaClient(
         val e = message.envelope
         e.arena_hello?.let { hello ->
             if (hello.match_id != matchId || hello.protocol_version != StreamHub.PROTOCOL_VERSION) return
+            if (hello.hero_id.isNotEmpty()) opponentHeroId = hello.hero_id
+            opponentBot = hello.bot_mode
             val ditto = ditto ?: return
             // Accepting side answers on rr_ctrl so both know the pair is up.
             if (message.topic == StreamTopic.CTRL && !ArenaRules.iConnect(ditto.presence.graph.localPeer.peerKey, opponent.peerKey)) {
@@ -391,7 +438,7 @@ class ArenaClient(
             )
             val name = balance.cardByWireId(cast.card_id)?.name ?: "a card"
             val text = if (hit.blocked) "Blocked ${opponent.name}'s $name!"
-            else "${opponent.name} hit you with $name: ${hit.damage}" + (if (hit.weakness) " · WEAKNESS" else "") +
+            else "${opponent.name} hit you with $name: ${NumberText.grouped(hit.damage)}" + (if (hit.weakness) " · WEAKNESS" else "") +
                 (if (hit.reflected > 0) " · reflected ${hit.reflected}" else "")
             _state.update { it.copy(lastHitTaken = TableClient.CastFeedback(cast.cast_id, text, hit.blocked, hit.weakness)) }
             if (hit.knockedOut) {
@@ -405,7 +452,7 @@ class ArenaClient(
             val damage = -hit.hp_change
             hero.recordHit(card?.wireId ?: 0, damage, hit.weakness, hit.reflected, now())
             val text = if (hit.blocked) "${card?.name ?: "Cast"}: blocked!"
-            else "${card?.name ?: "Cast"} $damage" + (if (hit.weakness) " · WEAKNESS ×3" else "") +
+            else "${card?.name ?: "Cast"} ${NumberText.grouped(damage)}" + (if (hit.weakness) " · WEAKNESS ×3" else "") +
                 (if (hit.reflected > 0) " · ${hit.reflected} reflected back" else "") + (if (hit.knocked_out) " · KO!" else "")
             _state.update { it.copy(me = hero.view(now()), lastResult = TableClient.CastFeedback(hit.cast_id, text, !hit.blocked, hit.weakness)) }
             if (hit.knocked_out) {

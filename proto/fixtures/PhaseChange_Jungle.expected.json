@@ -1,0 +1,11 @@
+{
+  "phase" : {
+    "difficulty" : "DIFFICULTY_NORMAL",
+    "phase" : "PHASE_ROOM",
+    "roomCount" : 4,
+    "roomIndex" : 3,
+    "roomKind" : "ROOM_KIND_BOSS",
+    "wing" : "WING_JUNGLE_BOSS_CRATER"
+  },
+  "seq" : 53
+}

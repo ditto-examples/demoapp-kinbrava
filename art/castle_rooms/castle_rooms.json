@@ -1,0 +1,31 @@
+{
+  "model": "pixen",
+  "width": 576,
+  "height": 432,
+  "seed": 7,
+  "outline": "lineless",
+  "detail": "highly detailed",
+  "no_background": false,
+  "style": "pixel art game background, interior of a gothic vampire castle room seen straight on from the front, wide empty stone floor in the middle and lower half for monsters to stand on, no characters, no creatures, no text, deep crimson, black stone and cold moonlight blue palette with warm candle gold accents, atmospheric lighting, ",
+  "note": "Easy mode (vampire castle) rooms, approved by the user 2026-11-18 (all items); installed with the castle content project.",
+  "items": [
+    {
+      "id": "castle_great_hall",
+      "name": "Great Hall",
+      "subject": "grand great hall of black stone with tall gothic arched windows showing a full moon, long crimson banners and tattered red curtains, iron chandeliers with dripping candles, cobwebs, the whole center of the floor is clear dark flagstones with a faded red carpet",
+      "approved": "2026-11-18"
+    },
+    {
+      "id": "castle_chapel_crypt",
+      "name": "Chapel Crypt",
+      "subject": "ruined chapel crypt under the castle, cracked stained glass in deep red and violet, stone coffins with lids pushed aside along the left and right walls, candles on a broken altar at the back wall, mist on the floor, the whole center of the floor is clear cracked stone",
+      "approved": "2026-11-18"
+    },
+    {
+      "id": "castle_throne_room",
+      "name": "Throne Room",
+      "subject": "vampire lord's throne room, a tall black iron throne with red velvet on a raised dais at the back wall, blood red banners, huge moonlit rose window behind the throne, candelabras along the left and right walls, the whole center of the floor is clear polished black and red marble tiles",
+      "approved": "2026-11-18"
+    }
+  ]
+}

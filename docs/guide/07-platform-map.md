@@ -15,7 +15,7 @@ The Apple apps and the Android app implement the same player features separately
 | RTT CSV log | `RttLog.swift` | net `RttLog.kt` | Same columns |
 | Heroes, metadata keys, device code, place | `Characters.swift` (`PlayerMetadata`, `PresencePlace`, `DeviceCode`, `CharacterRoster`) | net `Characters.kt` (`PlayerMetadata`, `Place`, `CharacterRoster`) + `DittoService.deviceCode` | **Yes** — metadata is a cross-platform contract |
 | Mesh graph data | `MeshGraph/MeshGraphModel.swift`, `MeshGraphViewModel.swift` | net `MeshPresence.kt`, app `presence/PresenceGraphState.kt` | Same rules for nodes and edges |
-| Messages | `apple/Packages/RRProto` (generated at build) | `android/proto` (Wire, generated) | Generated from the same `.proto` |
+| Messages | `apple/Packages/RRProto` (generated at build) | `shared/proto` (Wire, generated; re-exported by `android/proto`) | Generated from the same `.proto` |
 | Rules | `RRShared.framework` via adapters in the app targets | `:shared` directly | One Kotlin source |
 
 ## Screens
@@ -28,9 +28,10 @@ The Apple apps and the Android app implement the same player features separately
 | Raid lobby | `LobbyView.swift` (`LobbyView`, `LobbyHeroCard`, `ConnectionPanel`) | `LobbyScreen`, `LobbyHeroCard`, `ConnectionPanel` |
 | Battle | `PlayerView.battle`, `MonsterList`, `MonsterTile`, `PartyStrip`, `HeroCard`, `CatchOverlay`, `PowerBarView`, `CardView` | `Battle`, `MonsterTile`, `PartyStrip`, `HeroCard`, `CatchOverlay`, `PowerBar`, `CastableCard` |
 | Arena | `ArenaView.swift` (`ArenaView`, `ClassPortraitPicker`, `HPBar`) | `ArenaScreen`, `ArenaLobby`, `WaitingCard`, `OpponentCard`, `ArenaDuel`, `HpBar` |
-| Network sheet (cog) | `NetworkSheet.swift` (`CogButton`, `NetworkSheet`) | `NetworkSheet.kt` (`CogButton`, `NetworkSheetContent`) |
+| System Configuration (cog) | `SystemConfigView.swift` (`PlayerConfigSheet`, `HostConfigSheet`), `NetworkSheet.swift` (`CogButton`, `TransportToggles`) | `SystemConfig.kt` (`SystemConfigContent`), `NetworkSheet.kt` (`CogButton`, `TransportToggles`) |
+| Settings model (saved settings, launch switches, CLEAR PLAYERS) | `RRFormat/DeviceSettings.swift` (`SettingsStore`, `HostSettings`, `PhoneSettings`, `PlayerReset`, `ClaimCodeHistory`); bot mode `BotSettings` (`BotEngine.swift`) | `android/net/.../DeviceSettings.kt` (`PhoneSettingsStore`, `BotModeStore`, `PlayerReset`, `ClaimCodeHistory`) |
 | Mesh graph | `MeshGraph/MeshGraphView.swift` (`MeshGraphButton`, `MeshGraphView`) | `NetworkSheet.kt` `PresenceButton`, `presence/PresenceScreen.kt` |
-| Host screen | `HostLobbyView.swift` (split view: main view, detail view, network sheet) + `RaidScene.swift` (SpriteKit) + `Diagnostics/` (inspector, logs, support bundle) | — |
+| Host screen | `HostLobbyView.swift` (split view: main view, detail view, System Configuration) + `RaidScene.swift` (SpriteKit) + `Diagnostics/` (inspector, logs, support bundle) | — |
 | Shared bits | `DemoViews.swift` (`RttSparkline`, `PeerCard`, `LinkNames`), `Palette.swift`, `PixelFont.swift`, `RaidModel.swift` (`Portraits`, `UIArt`, `FramePanel`) | `TransportPicker`, `RttSparkline`, `HostCard`, `EventLog`, `FramePanel` in `MainActivity.kt`; `Portraits.kt` |
 
 ## Look and feel

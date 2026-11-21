@@ -20,12 +20,17 @@ let package = Package(
         .target(
             name: "RRNet",
             dependencies: [
+                "RRFormat",
                 .product(name: "DittoSwift", package: "DittoSwiftPackage"),
                 .product(name: "RRProto", package: "RRProto"),
             ],
             // Generated art (art/portraits, art/monsters, art/backgrounds, art/ui, art/icons, art/fonts), copied in by tools/art/install_art.py.
             resources: [.copy("Resources/Portraits"), .copy("Resources/Monsters"), .copy("Resources/Backgrounds"), .copy("Resources/UI"), .copy("Resources/Icons"), .copy("Resources/Fonts")]
         ),
+        // Pure helpers with no Ditto dependency (NumberText, FeedbackLine), so they can be unit tested on the Mac.
+        .target(name: "RRFormat"),
+        // `swift test --package-path apple/Packages/RRNet --filter RRFormatTests`
+        .testTarget(name: "RRFormatTests", dependencies: ["RRFormat"]),
     ],
     swiftLanguageModes: [.v5]
 )

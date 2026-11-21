@@ -1,0 +1,48 @@
+{
+  "roomResults" : {
+    "combos" : 3,
+    "heroes" : [
+      {
+        "away" : true,
+        "continued" : true,
+        "room" : {
+          "damage" : 1204,
+          "healing" : 15,
+          "saves" : 1
+        },
+        "run" : {
+          "damage" : 4410,
+          "healing" : 60,
+          "saves" : 2
+        }
+      },
+      {
+        "room" : {
+          "damage" : 88,
+          "healing" : 640,
+          "saves" : 3
+        },
+        "run" : {
+          "damage" : 301,
+          "healing" : 2950,
+          "saves" : 7
+        },
+        "slot" : 2
+      }
+    ],
+    "lastRoom" : true,
+    "msLeft" : 6500,
+    "needed" : 3,
+    "ready" : 1,
+    "roomCount" : 5,
+    "roomIndex" : 4,
+    "roomKind" : "ROOM_KIND_BOSS",
+    "roomMs" : 95250,
+    "roomPoints" : 1820,
+    "runCombos" : 11,
+    "runMs" : 431000,
+    "score" : 8202,
+    "wing" : "WING_LAVA_THRONE"
+  },
+  "seq" : 53
+}

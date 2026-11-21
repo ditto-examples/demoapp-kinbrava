@@ -103,6 +103,12 @@ class DittoService(
         ditto?.let { applyPlayerMetadata(it) }
     }
 
+    /** No hero any more (CLEAR PLAYERS FROM DEVICE): presence metadata goes back to `{code, at}`. */
+    fun clearPlayer() {
+        player = null
+        ditto?.let { applyPlayerMetadata(it) }
+    }
+
     /**
      * Where this player is ([PlayerMetadata.Place]): drives how the presence graph draws us on
      * every device. Re-publishes the peer metadata only when the place actually changes.
@@ -196,6 +202,8 @@ class DittoService(
         // Hero name etc. in presence metadata before sync starts, so the first handshake carries it.
         applyPlayerMetadata(ditto)
         ditto.sync.start()
+        // Event stats records sync to every device (StatsSync).
+        stats = StatsSync(ditto)
 
         // Touch the preview API so a missing opt-in or symbol fails the build, not Phase 3.
         val streamsEndpoint = ditto.dataStreams
@@ -221,6 +229,10 @@ class DittoService(
             }
         }
     }
+
+    /** The event stats subscriptions (`runs`, `arenaResults`, `claims`), from start. */
+    @Volatile var stats: StatsSync? = null
+        private set
 
     // The transports Ditto started with, so ALL restores the platform defaults.
     private var defaultBluetooth = true
