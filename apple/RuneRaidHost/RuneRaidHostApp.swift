@@ -115,6 +115,9 @@ final class SharedRaidRules: RaidRules {
         }
     }
     func reset(nowMs: Int64) { room.reset(nowMs: nowMs) }
+    func requestDittoOffice() -> Bool { room.requestDittoOffice() }
+    func clearDittoOffice() -> Bool { room.clearDittoOffice() }
+    var specialRun: String? { room.dittoOffice ? RaidRoom.companion.DITTO_OFFICE : nil }
     func end() { room.end() }
 
     func continueRoom(id: String, roomIndex: Int, nowMs: Int64) -> Bool {
@@ -250,6 +253,11 @@ final class SharedRaidRules: RaidRules {
                 return .raidWon(score: Int(w.score))
             case let r as RaidEvent.ResultsUpdated:
                 return .resultsUpdated(roomIndex: Int(r.roomIndex))
+            case let r as RaidEvent.MonsterRecovered:
+                return .monsterRecovered(monsterIndex: Int(r.monsterIndex), abilityWireID: UInt32(r.abilityWireId),
+                                         amount: Int(r.amount), hp: Int(r.hp))
+            case let p as RaidEvent.PhaseTwo:
+                return .phaseTwo(monsterIndex: Int(p.monsterIndex))
             default:
                 return nil
             }
@@ -292,7 +300,8 @@ extension RaidCatalog {
                          element: c.element.flatMap { RaidElement(kotlinName: $0.name) }, damage: Int(c.damage),
                          freezes: c.freezeMs > 0, shatters: c.shatters, targetsAll: c.targetsAll,
                          target: RaidCardTarget(kotlinName: c.target.name),
-                         summary: CardText.shared.summary(card: c, heal: balance.heal), targetHint: CardText.shared.targetHint(card: c))
+                         summary: CardText.shared.summary(card: c, heal: balance.heal), targetHint: CardText.shared.targetHint(card: c), cardID: c.id,
+                         revive: c.revive, healCatch: c.healCatch)
             },
             classes: balance.classes.map { RaidClass(id: $0.id, name: $0.name, powerName: $0.powerName, role: $0.role) },
             monsterNames: Dictionary(uniqueKeysWithValues: balance.monsters.map { (UInt32($0.wireId), $0.name) }),
@@ -305,8 +314,9 @@ extension RaidCatalog {
                 (k == .easy ? RaidDifficulty.easy : (k == .hard ? .hard : .normal), Int(truncating: v))
             }),
             abilities: Dictionary(uniqueKeysWithValues: balance.abilities.map { a in
-                (UInt32(a.wireId), RaidAbility(wireID: UInt32(a.wireId), name: a.name, kind: a.kind == .slam ? .slam : .charge,
-                                               signature: a.signature, counters: AbilityText.shared.counters(def: a)))
+                (UInt32(a.wireId), RaidAbility(wireID: UInt32(a.wireId), name: a.name,
+                                               kind: a.kind == .slam ? .slam : (a.kind == .heal ? .heal : .charge),
+                                               signature: a.signature, counters: AbilityText.shared.counters(def: a), counts: Int(a.counts)))
             }),
             monsterArt: Dictionary(uniqueKeysWithValues: balance.monsters.compactMap { m in
                 m.art.map { art in (UInt32(m.wireId), UInt32(balance.monster(id: art).wireId)) }
@@ -315,7 +325,13 @@ extension RaidCatalog {
             healCatchText: CardText.shared.healCatch(heal: balance.heal),
             // Room results: the wing's name in the title, and the power the next room starts with.
             wingNames: Dictionary(uniqueKeysWithValues: balance.wings.map { ($0.id, $0.name) }),
-            betweenRoomPower: Int(balance.raid.betweenRoomPower)
+            betweenRoomPower: Int(balance.raid.betweenRoomPower),
+            // Always Rock's three-count (shared AbilityCounts), for the animated monster's beats.
+            beatStartsMs: { wireID, windupMs in
+                guard let def = Balance.companion.default_.abilities.first(where: { $0.wireId == Int32(truncatingIfNeeded: wireID) })
+                else { return [] }
+                return AbilityCounts.shared.beatStartsMs(def: def, windupMs: windupMs).map { $0.int64Value }
+            }
         )
     }
 }

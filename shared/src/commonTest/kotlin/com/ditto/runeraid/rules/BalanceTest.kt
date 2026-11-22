@@ -16,7 +16,7 @@ class BalanceTest {
         assertEquals(3, b.cards.count { it.arenaOnly })
         assertEquals(null, b.heroClass("cleric").arenaCard)
         assertEquals(4, b.raid.handSize)
-        assertEquals(12, b.wings.size) // 4 dungeon wings, Hard's boss room (lava_throne), the castle's 3 rooms + the jungle's 4
+        assertEquals(13, b.wings.size) // 4 dungeon wings, Hard's boss room (lava_throne), the castle's 3 rooms, the jungle's 4 + Ditto Office Cubes
         b.wings.filter { w -> w.weaknesses.isNotEmpty() }.also { assertEquals(4, it.size) }.forEach { w ->
             assertEquals(3, b.monsters.count { it.wing == w.id && it.tier == MonsterTier.GRUNT })
             assertEquals(1, b.monsters.count { it.wing == w.id && it.tier == MonsterTier.ELITE })
@@ -126,7 +126,9 @@ class BalanceTest {
         assertEquals(b.abilities[0], b.ability(b.abilities[0].wireId))
         assertEquals(null, b.ability(1))
         assertEquals(setOf("charge", "slam"), b.monster("bone_knight").abilities.toSet())
-        b.monsters.filter { it.tier == MonsterTier.BOSS }.forEach {
+        // The difficulties' bosses (Adam Fish, Ditto Office's hidden boss, has his own moves: DittoOfficeTest).
+        val normalGroups = b.difficulties.values.map { it.group }.toSet()
+        b.monsters.filter { it.tier == MonsterTier.BOSS && it.group in normalGroups }.forEach {
             assertEquals(setOf("charge", "slam"), it.abilities.toSet(), "${it.id} abilities")
             assertTrue(it.signature != null)
             // The Lich Queen and the Glacial Scholar still borrow an elite's art; the Iron Tyrant, Count Vharos and Gorrax have their own.

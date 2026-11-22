@@ -40,6 +40,8 @@ data class BotMonster(
     val boss: Boolean = false,
     /** What the ability would deal one hero uncountered (difficulty and enrage applied; 0 = unknown). */
     val abilityDamage: Int = 0,
+    /** The monster's wire id (State's `MonsterState.id`; 0 = unknown). */
+    val wireId: Int = 0,
 )
 
 /** A seated hero as the bot sees it (from State.heroes). */
@@ -98,8 +100,8 @@ sealed interface BotMove {
 /**
  * The shared bot brain: one decision at a time from a [BotView], by the spec's priorities:
  * answer a catch; counter a telegraph (see [counter]); save an unconscious teammate; heal someone low; land a weakness hit; finish a
- * combo; shield or dodge when low; otherwise the best-value attack; grab loot when the belt has
- * room. Mistakes: with the skill's chance a good move (save, heal, weakness, combo) is passed over
+ * combo; shield or dodge when low; otherwise the best-value attack. Potions are taken on a Treasure room's results
+ * ([resultsMove]), never in a fight. Mistakes: with the skill's chance a good move (save, heal, weakness, combo) is passed over
  * and the next priority is tried. [noMistakes] turns mistakes off (tests).
  */
 class BotBrain(
@@ -122,6 +124,18 @@ class BotBrain(
     private var slamSeen = false
     /** Per teammate slot: when this brain last put Guard Ally on them outside a telegraph. */
     private val guardedAtMs = mutableMapOf<Int, Long>()
+    /**
+     * Simulator only (a human-like table): this recovery went unnoticed, so it gets no Interrupt or freeze. The
+     * simulator sets it per recovery for the whole table.
+     */
+    var ignoreRecovery = false
+    /** Monster wire ids whose once-per-fight recovery this brain has seen come up (its Interrupt is free again). */
+    private val recoveriesSeen = mutableSetOf<Int>()
+
+    /** A new raid (or the old one is over): per-raid memory starts over. A brain lives for a whole app session. */
+    fun newRaid() {
+        recoveriesSeen.clear()
+    }
 
     /** The last [decide] or [counter] answered a telegraph (the player lets it cut in on a move being made). */
     var lastWasCounter = false
@@ -157,8 +171,12 @@ class BotBrain(
                 }
             }
         }
-        // 3. Heal (or shield) someone low.
-        mates.filter { it.life == HeroLife.UP && it.hpPct < bots.healBelowPct }.minByOrNull { it.hpPct }?.let { low ->
+        // 3. Heal (or shield) someone low. Low yourself, with no teammate lower: a Heal that may go on you (allyOrSelf).
+        val lowMate = mates.filter { it.life == HeroLife.UP && it.hpPct < bots.healBelowPct }.minByOrNull { it.hpPct }
+        if (me.hpPct < bots.healBelowPct && (lowMate == null || me.hpPct <= lowMate.hpPct)) {
+            card { it.healCatch && it.target in SELF_TARGETS }?.let { if (!mistake()) return BotMove.CastCard(it.wireId, null, null) }
+        }
+        lowMate?.let { low ->
             if (!mistake()) {
                 card { it.healCatch }?.let { return BotMove.CastCard(it.wireId, null, low.slot) }
                 if (!low.covered) {
@@ -219,10 +237,20 @@ class BotBrain(
             balance.loot.firstOrNull { it.refillPower && it.wireId in view.belt }?.takeIf { view.powerMilli < 2000 }
                 ?.let { return BotMove.UseItem(it.wireId, null) }
         }
-        // 8. Grab loot when the belt has room.
-        if (def.grabsLoot && view.loot.isNotEmpty() && view.belt.size < balance.raid.beltSlots) return BotMove.Grab(view.loot.first())
+        // Potions are never on the floor during a fight: they come with a Treasure room's results ([resultsMove]).
         return BotMove.Wait
     }
+
+    /**
+     * On the results screen (between rooms) the only move is taking a Treasure potion: a bot level with `grabsLoot`
+     * takes the first one left while its belt has room.
+     */
+    fun resultsMove(view: BotView): BotMove = if (wantsLoot(view)) BotMove.Grab(view.loot.first()) else BotMove.Wait
+
+    /** This bot would still take a potion: its level grabs loot, it is up, one is on the floor, and the belt has room. */
+    fun wantsLoot(view: BotView): Boolean =
+        def.grabsLoot && view.loot.isNotEmpty() && view.belt.size < balance.raid.beltSlots &&
+            view.heroes.firstOrNull { it.slot == view.mySlot }?.life == HeroLife.UP
 
     /**
      * The answer to a telegraph, or null. A charge on me: my own block or dodge, else Interrupt if it
@@ -251,6 +279,7 @@ class BotBrain(
             return null
         }
         val wire = ability.wireId
+        if (ability.kind == AbilityKind.HEAL) recoveriesSeen += m.wireId
         val seen = telegraphs[m.index]
         val ignoring = seen?.second ?: mistake().also { telegraphs[m.index] = wire to it }
         if (ignoring) return null
@@ -270,6 +299,15 @@ class BotBrain(
         val tapMs = def.reactionMaxMs + BotPlayer.TAP_MS + COUNTER_MARGIN_MS
         val canDrag = m.abilityMsLeft >= dragMs
         val canTap = m.abilityMsLeft >= tapMs
+        val freezeIt = if (canDrag) cards.firstOrNull { it.isAttack && it.freezeMs > 0 }
+            ?.let { BotMove.CastCard(it.wireId, if (it.targetsAll) null else m.index, null) } else null
+        // A boss healing itself (Executive Recovery): Interrupt it, else freeze it (the wind-up stands still) and keep
+        // hitting. It hurts nobody, so never a shield.
+        if (ability.kind == AbilityKind.HEAL) {
+            if (ignoreRecovery) return null
+            val move = (if (view.interruptReady && canTap) BotMove.Interrupt(m.index) else null) ?: freezeIt
+            return move?.let(::counted)
+        }
         val slam = ability.kind == AbilityKind.SLAM || m.abilityTarget == -1
         if (slam) slamSeen = true
         /** The hit would knock [hero] out: a signature on a lethal difficulty, or at least as much damage as they have HP. */
@@ -277,8 +315,10 @@ class BotBrain(
         // A taunter takes the charge, whoever it names.
         val onMe = slam || m.abilityTarget == view.mySlot || (me.taunting && ability.kind == AbilityKind.CHARGE)
         val interrupt = if (view.interruptReady && canTap) BotMove.Interrupt(m.index) else null
-        val freeze = if (canDrag) cards.firstOrNull { it.isAttack && it.freezeMs > 0 }
-            ?.let { BotMove.CastCard(it.wireId, if (it.targetsAll) null else m.index, null) } else null
+        val freeze = freezeIt
+        // Against a boss with a recovery still to come, the Interrupt is kept for it: spent on another move only to
+        // save this bot itself from a knockout.
+        val keepForRecovery = m.wireId !in recoveriesSeen && balance.monsters.firstOrNull { it.wireId == m.wireId }?.recovery != null
 
         val move: BotMove? = if (onMe) {
             // Already blocking or dodging (a guard covers a charge, not a slam): covered.
@@ -286,7 +326,7 @@ class BotBrain(
             val guard = if (canDrag) cards.firstOrNull { (it.blockMs > 0 || it.dodgeMs > 0) && it.target in SELF_TARGETS }
                 ?.let { BotMove.CastCard(it.wireId, null, null) } else null
             guard
-                ?: interrupt?.takeIf { ability.signature || lethalFor(me) }
+                ?: interrupt?.takeIf { if (keepForRecovery) lethalFor(me) else ability.signature || lethalFor(me) }
                 ?: freeze
                 // Save power: my block or dodge comes affordable in time.
                 ?: BotMove.Wait.takeIf { held.any { (it.blockMs > 0 || it.dodgeMs > 0) && it.target in SELF_TARGETS && affordableInTime(it) } }
@@ -305,7 +345,7 @@ class BotBrain(
                     cards.firstOrNull { it.guardMs > 0 && guardOk }?.let { BotMove.CastCard(it.wireId, null, mate.slot) }
                         ?: cards.firstOrNull { it.blockMs > 0 && it.target in ALLY_TARGETS }?.let { BotMove.CastCard(it.wireId, null, mate.slot) }
                         ?: cards.firstOrNull { it.tauntMs > 0 && tauntOk }?.let { BotMove.CastCard(it.wireId, null, null) }
-                help ?: interrupt?.takeIf { lethalFor(mate) } ?: freeze
+                help ?: interrupt?.takeIf { !keepForRecovery && lethalFor(mate) } ?: freeze
                     // Save power: Guard Ally, an ally shield or Taunt comes affordable in time.
                     ?: BotMove.Wait.takeIf { held.any { ((it.guardMs > 0 && guardOk) || (it.tauntMs > 0 && tauntOk) || (it.blockMs > 0 && it.target in ALLY_TARGETS)) && affordableInTime(it) } }
             }

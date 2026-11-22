@@ -121,7 +121,27 @@ adb exec-out screencap -p -d <display id> > shot.png
 
 By default Android shows "swipe up to continue" when you fold, and the app is paused behind it long enough for the host to drop the streams. For testing, keep apps running on fold: `adb shell settings put system fold_lock_behavior_setting stay_awake_on_fold_key` (Settings › Display › Continue using apps on fold).
 
-**Landscape.** iPhone simulator: Device › Orientation in DeviceHub. Android: `adb shell settings put system accelerometer_rotation 0; adb shell settings put system user_rotation 1`.
+**Landscape.** iPhone simulator: the **Rotate Right** button in the device's DeviceHub window (there is no Orientation menu in Xcode 27's DeviceHub). Android: `adb shell wm user-rotation lock 1` (`lock 0` for portrait, `free` to follow the sensor; `settings put system user_rotation 1` alone didn't turn a Pixel 9 Pro Fold AVD). To try the lab phones' sizes on one AVD: `adb shell wm size 1080x2424` (Pixel 10a), `904x2316` (Fold5 cover), `1812x2176` (Fold5 inner), each with `wm density 420`, and `wm size reset; wm density reset` after. A Fold AVD's display ignores apps' orientation requests (it's a large screen), so to see the Fold5 cover's portrait hold in a fight run `adb shell wm set-ignore-orientation-request false` (and `true` after).
+
+**Physical Galaxy Z Fold5.** `adb shell cmd device_state state 0` folds it to the cover screen and `state 3` opens it; `state reset` hands control back to the hinge. The app keeps running across the change. Leave it OPENED (3) after a test. Its two displays are `4630947175568309891` (inner) and `4630946481096930692` (cover) for `screencap -d`. Re-check that the Bluetooth and Nearby permissions are still granted after reinstalling: `dumpsys package com.ditto.runeraid | grep granted`.
+
+**Rotation needs an unlocked Mac.** DeviceHub, `duo_fold.js`, `axe hinge` and `axe rotate` on the Duo all fail while the Mac's screen is locked ("Motion sample reports invalid angle or velocity"). A fresh Duo simulator also needs to be opened once in DeviceHub before `axe` can turn it.
+
+## Android animation performance (physical phones)
+
+The budgets are in the Ditto Office spec (`docs/superpowers/specs/2026-11-20-ditto-office-adam-design.md`): janky frames ≤ 5 % and no frame-time regression against a normal room on the same device, no `Choreographer` "Skipped frames" while clips play, heap growth ≤ 40 MB and no growth across fights, input responsive, and RTT not worse during clips.
+
+1. **Measure a release build, signed with the debug key.** Debug builds are well over budget on the Fold5 with or without animation. Sign with `zipalign -p 4` then `apksigner sign --ks ~/.android/debug.keystore --ks-pass pass:android --ks-key-alias androiddebugkey`, and `adb install -r`; it installs over the debug build and keeps the prefs. Put the debug build back afterwards.
+2. **Per window** (40 s works well):
+   - `dumpsys gfxinfo com.ditto.runeraid reset`, then play;
+   - read `dumpsys gfxinfo` (janky %, 50/90/95/99th percentiles, "Slow UI thread") and `dumpsys meminfo` (Java, Native, Graphics, TOTAL PSS);
+   - `logcat -T '<start time>'` for the app pid: `Skipped N frames`, the phone hub's `stats … median N ms` (RTT) and `silent for 3 s` (a reconnect).
+3. **Heap across fights:** keep the phone app running and relaunch only the host for each fight (the phones rejoin the same code by themselves). The animation sheets live in Graphics; after a fight they're released and Graphics drops by about 25 MB.
+4. **Normal-room baseline:** the same host without `RR_DITTO_OFFICE`, `RR_DIFFICULTY=hard`, room 1.
+5. **Human input while clips play:**
+   - drag a card from the hand to the monster with `adb shell input swipe x1 y1 x2 y2 250` (hand at the bottom, monster at the top);
+   - count the phone's casts in the host log (`P<n> <card> → …` lines), and read the gfxinfo percentiles of the dragging window;
+   - gfxinfo's "High input latency" is inflated by injected `adb input` events, so don't use it.
 
 ## Screenshots and UI automation
 
@@ -182,7 +202,8 @@ Each set lives in `art/<set>/<set>.json`: shared `style`, `model`, size, `seed`,
 | `jungle_monsters` | 11 (approved 2026-11-19): 8 grunts, 2 elites, Gorrax the Thunderjaw | 256×256, transparent | `<id>.png` = the balance monster id | `make_art.py` |
 | `jungle_rooms` | 4 (approved 2026-11-19/20): `jungle_trail`, `jungle_ruin_crossing`, `jungle_temple_courtyard`, `jungle_boss_crater` | 576×432 | `<wing id>.png` | `make_art.py` |
 | `icons` | 11 (modes, classes, cog, net_*, presence) | 128×128, transparent | `<id>.png` | `make_art.py` |
-| `ui` | 3: `hero_card_frame`, `button_frame`, `spellbook_page` | varies; `nineSlice` per item | `<id>.png` | `make_ui.py` (create_ui_asset) |
+| `ui` | 11: `hero_card_frame`, `button_frame`, `spellbook_page`; and (approved 2026-11-21) the six card frames `card_frame_{steel,fire,ice,gold,poison,support}`, `message_frame`, `you_card_frame` | varies; `nineSlice` per item; card frames 195×300 (lengthened, below) | `<id>.png` | `make_ui.py` (create_ui_asset); card frames then `stretch_frames.py` |
+| `cards` | 27 (approved 2026-11-21): one picture per balance card id (every Raid and Arena card) | `<id>.png` = the balance card id | `make_art.py` |
 | `fonts` | Pixelify Sans Regular/Medium/SemiBold/Bold + `OFL.txt` | — | `.ttf` | Downloaded, not generated |
 
 ### Scripts (`tools/art/`)
@@ -195,7 +216,9 @@ Each set lives in `art/<set>/<set>.json`: shared `style`, `model`, size, `seed`,
 | `clean_page.py <in> <out>` | Erases the ink inside the spellbook frame (`spellbook_page_original.png` → `spellbook_page.png`) |
 | `gallery.py <set> [--open]` | Review page `build/art/<set>.html` (opens in Chrome) |
 | `contact.py <set> [tile]` | Contact sheet `build/art/<set>_contact.png` |
-| `install_art.py` | Copies the game's sets into both apps (below). Installs only the sets listed in `MONSTER_SETS` (`monsters`, `castle_monsters`, `dungeon_extra_monsters`, `jungle_monsters`) and `BACKGROUND_SETS` (`backgrounds`, `castle_rooms`, `dungeon_extra_rooms`, `jungle_rooms`). A set whose items carry an `approved` field installs only approved items (`skip <set>/<id> (not approved)`); the two original sets predate the field and install everything. Every monster item id must be a balance monster id (an unknown id is skipped; two sets writing the same file is an error); a background id with no balance wing is reported but installed |
+| `card_sheets.py` | Review sheets for the card art: every picture in its kind's frame (`build/art/cards_contact.png`, `build/art/card_frames_sheet.png`); reads `ui.json`, so it shows the frames as installed |
+| `stretch_frames.py` | Makes the six card frames card-shaped: PixelLab drew them about 4:5 (164×203), so it repeats the plainest border rows and columns (6 places each, away from the corners and the mid-edge ornament) until each is 195×300, i.e. 78×120 pt at 0.4 pt per pixel. Always starts from `art/ui/card_frame_*_original.png` (the approved originals, never installed), so re-running is safe; corners don't change, so the 9-slice stays. Needs `magick`. **Re-running `make_ui.py` on a card frame regenerates it and loses the lengthening: run `stretch_frames.py` again after.** The 0.4 scale and the 78×120 target are hard-coded and must match `KindFrame.pixelScale` (Apple `FightViews.swift`, Android `FightViews.kt`) |
+| `install_art.py` | Copies the game's sets into both apps (below). Installs only the sets listed in `MONSTER_SETS` (`monsters`, `castle_monsters`, `dungeon_extra_monsters`, `jungle_monsters`) and `BACKGROUND_SETS` (`backgrounds`, `castle_rooms`, `dungeon_extra_rooms`, `jungle_rooms`). A set whose items carry an `approved` field installs only approved items (`skip <set>/<id> (not approved)`); the two original sets predate the field and install everything. The `cards` step copies approved `art/cards` items whose id is a balance card id. The `ui` step gates per item: an item with an `approved` field installs only when it is true (the first three panels have none and always install), so a new frame never reaches the apps before the user approves it. Every monster item id must be a balance monster id (an unknown id is skipped; two sets writing the same file is an error); a background id with no balance wing is reported but installed |
 
 ### Recipe
 
@@ -212,13 +235,15 @@ It deletes old PNGs in each target folder before copying.
 | Set | Apple (`apple/Packages/RRNet/Sources/RRNet/Resources/`) | Android (`android/app/src/main/`) |
 | --- | --- | --- |
 | portraits | `Portraits/portrait_NN.png` + `portraits.json` (id, name) | `assets/portraits/` same |
-| monsters (all `MONSTER_SETS`) | `Monsters/monster_<wireId>.png` (wire ids from `balance/balance.json`, e.g. 301, 335, 341–349, 351–361; 37 files) | `assets/monsters/` same |
-| backgrounds (all `BACKGROUND_SETS`) | `Backgrounds/background_<id>.png` (12 files) | not installed (host is Apple only) |
+| monsters (all `MONSTER_SETS`) | `Monsters/monster_<wireId>.png` (wire ids from `balance/balance.json`, e.g. 301, 335, 341–349, 351–361, and 362 Adam Fish's idle frame; 38 files) | `assets/monsters/` same |
+| animated monsters (`ANIMATED_SETS`: `hidden_boss_adam`) | `Animations/monster_<wireId>.json` (the clip description: per clip its ability wire id, sheet, crop on the 256 canvas, frame count, fps, `warp`/`loop`, hit and beat frames; the idle blink 3250/83/84/83 ms) + `monster_<wireId>_<clip>.png` sheets (frames cropped to the clip's figure, 5 wide). Made from the approved prepared `detail` frames via `tools/art/export_hidden_boss_adam.py` and ImageMagick; only `monster_*` files in this folder are replaced | `assets/animations/` same |
+| backgrounds (all `BACKGROUND_SETS`, plus each animated boss's approved room: `office_cubes`) | `Backgrounds/background_<id>.png` (13 files; the host's rooms and the phones' monster panel) | `assets/backgrounds/` same (the fight's monster panel, 2026-11-21) |
 | icons | `Icons/<id>.png` | `assets/icons/` |
 | ui | `UI/<id>.png` + `ui.json` (id, width, height, nineSlice) | `assets/ui/` same |
+| cards (approved) | `Cards/card_<card id>.png` (27) | `assets/cards/` same |
 | fonts | `Fonts/PixelifySans-*.ttf` + `OFL.txt` | `res/font/pixelify_sans_*.ttf`, `assets/fonts/OFL.txt` |
 
-RRNet declares the six folders as `.copy` resources in `Package.swift`.
+RRNet declares the eight folders (with `Animations` and `Cards`) as `.copy` resources in `Package.swift`.
 
 ### How the apps load art
 
@@ -226,11 +251,70 @@ RRNet declares the six folders as `.copy` resources in `Package.swift`.
 | --- | --- |
 | `Portraits.ids/name/cgImage(id)`; falls back to ids 1–4 and a colored initial (`PortraitBadge`) | `Portraits.init(context)`, `ids`, `name`, `image(id)` |
 | `MonsterArt.cgImage(wireID:)`; gray box if missing | `Portraits.monster(wireId)` |
-| `BackgroundArt.cgImage(wing:)` | — |
+| `BackgroundArt.cgImage(wing:)` | `RoomBackgrounds` (`FightViews.kt`): only the current room's, decoded once on IO as a HARDWARE bitmap, recycled 5 s after it's let go |
+| `CardArt.cgImage(cardID:)` (`Resources/Cards`) | `Portraits.card(id)` / `cardIfLoaded(id)`; `preloadFightArt` decodes the 27 pictures and the frames on IO at app start |
+| Fight frames: `KindFrame` (card frames at 0.4 pt/px, content padding from each 9-slice: border × 0.4 − 3), `MessageFrame` (0.3), `YouCard` (0.28) in `FightViews.swift` | `KindFrame`, `MessageFrame`, You card, same scales, in `FightViews.kt` |
 | `UIArt.icon(id)`, `UIArt.cgImage(id)`, `UIArt.nineSlice(id)` | `Portraits.icon(id)`, `Portraits.panel(id)` |
 | `FramePanel(id, pixelScale: 0.5)`: `resizable(capInsets:)` from the nineSlice, `.interpolation(.none)`; falls back to a `Palette.panel` rounded rect | `FramePanel(id, modifier, pixelDp = 0.5f)`: draws 9 pieces on a `Canvas` with `FilterQuality.None`; falls back to a `Panel` rounded box |
 
 All PNGs are decoded once and cached (`ArtCache` / a `ConcurrentHashMap`).
+
+### Animated monsters (Adam Fish, the prototype for animating more)
+
+Adam Fish (wire 362, Ditto Office) is the first animated monster. Every part is generic per wire id, so another monster
+follows the same path. A monster with no description keeps its static `monster_<wireId>.png`.
+
+**1. Source art.** An art set with approved, prepared frames per clip (`art/hidden_boss_adam/`), plus a `native_playback`
+block in its JSON. That block says, per clip: the ability it belongs to, `mode` and the marker frames. Frame numbers
+count from 0.
+
+| Mode | Wind-up (the telegraph) | After the move lands |
+| --- | --- | --- |
+| `warp` | frames `start`…`hit` are stretched over the ability's wind-up, so the strike frame shows when the host lands the move. `beats` (counted moves, e.g. Always Rock's 0 / 7 / 12) pin the frame each count starts on, from `AbilityCounts.beatStartsMs` (phase two included) | the rest plays at `fps`, then the idle |
+| `loop` | `start`…loop end plays at `fps`, then the `loop` range repeats while the wind-up lasts (Executive Recovery's emerald effect) | the rest plays at `fps`, then the idle |
+
+**2. Install.** `tools/art/install_art.py` (`ANIMATED_SETS`) runs the set's exporter
+(`export_hidden_boss_adam.py`, no PixelLab) and writes, for both apps:
+
+- `Animations/monster_<wireId>.json`, the description:
+  - `canvas` (256) and `displayUnits` (the host draws him 220 scene units tall);
+  - `idle`: sheet, columns, crop and `[cell, ms]` frames (the blink, 3250/83/84/83 ms);
+  - per clip: `id`, `ability` (wire id), `sheet`, `columns` (5), `frameCount`, `fps` (12), `crop` `[x, y, w, h]` on
+    the canvas, `mode`, `start`, `hit`, `loopFrom` and `beats`.
+- One sheet per clip, cropped to the union bounding box of that clip's frames (ImageMagick), so every frame keeps
+  its place on the canvas. All four clips plus the idle decode to about 13 MB; full 256² sheets would be 33 MB.
+- The idle's open frame as the static `Monsters/monster_<wireId>.png`, and the boss's room as its background.
+
+**3. Parse and play.** These are pure code, twins with the same vectors (`MonsterAnimationTests` /
+`MonsterAnimationTest`): Swift `RRFormat/MonsterAnimation.swift`, Kotlin `android/net/.../MonsterAnimation.kt`.
+
+- `MonsterAnimation.parse` returns nil (static art) if any part is missing.
+- `MonsterAnimator` turns State observations (the monster's `ability`, `ability_ms`, `ability_windup_ms`, frozen,
+  alive) into one pose per frame:
+  - A phone that joins mid-move seeks to the right frame.
+  - A freeze pauses the clip.
+  - A move that ends more than 300 ms early (interrupted) or a dead monster cuts straight back to the idle.
+- Presentation only: every effect comes from the host's rules, never from an animation callback.
+
+**4. Draw.** Decode once, draw one frame by source rect, never allocate per frame.
+
+| Where | How |
+| --- | --- |
+| Host (`RaidScene`) | One `SKTexture` per sheet with nearest-filtered sub-textures made once; the sprite changes only when the pose changes, driven by the snapshot's telegraph. An animated monster gets no generic lunge (shake and hit flash stay) |
+| iOS phone (`AnimatedMonsterArt` in `MonsterTile`) | One `Canvas` in `TimelineView(.animation(minimumInterval: 1/30))`, interpolation none. Sheets are decoded once on a background queue; frames are `CGImage.cropping` views. Sheets stay loaded for the app's life (known gap) |
+| Android phone (`MonsterAnimationArt.kt`) | Sheets decoded once on `Dispatchers.IO` as HARDWARE bitmaps (out of the Java/native heap), reference-counted per wire id and recycled 5 s after the last tile goes (logcat `animation 362: sheets released`). One `Canvas` on its own `graphicsLayer`; a `withFrameNanos` loop writes an Int pose state that is read only in the draw phase, so a clip never recomposes the raid screen |
+
+**To animate another monster:**
+1. Add its approved frames and a `native_playback` block.
+2. Add the set to `ANIMATED_SETS`, with an exporter if its frames need preparing.
+3. Run the installer and rebuild.
+
+No app code changes, unless the new clip needs a mode other than `warp` or `loop`.
+
+**Weakness glow.** On the host every monster's glowing weakness is a silhouette outline: eight copies of the current
+frame, a few units out, drawn as a solid silhouette in the element's color by one shared `SKShader` that uses only
+alpha. It hugs the figure, animated or not. The old 1.08× scaled copy left a dark "ghost" and is gone. The phones keep
+their own glow: iOS a soft circle plus a shadow that follows the art's alpha; Android a radial circle.
 
 ### Fonts
 

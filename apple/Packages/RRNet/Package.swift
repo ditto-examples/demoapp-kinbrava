@@ -24,10 +24,11 @@ let package = Package(
                 .product(name: "DittoSwift", package: "DittoSwiftPackage"),
                 .product(name: "RRProto", package: "RRProto"),
             ],
-            // Generated art (art/portraits, art/monsters, art/backgrounds, art/ui, art/icons, art/fonts), copied in by tools/art/install_art.py.
-            resources: [.copy("Resources/Portraits"), .copy("Resources/Monsters"), .copy("Resources/Backgrounds"), .copy("Resources/UI"), .copy("Resources/Icons"), .copy("Resources/Fonts")]
+            // Generated art (art/portraits, art/monsters, art/backgrounds, art/cards, art/ui, art/icons, art/fonts) and animated monsters
+            // (Animations: art/hidden_boss_adam), copied in by tools/art/install_art.py.
+            resources: [.copy("Resources/Portraits"), .copy("Resources/Monsters"), .copy("Resources/Cards"), .copy("Resources/Animations"), .copy("Resources/Backgrounds"), .copy("Resources/UI"), .copy("Resources/Icons"), .copy("Resources/Fonts")]
         ),
-        // Pure helpers with no Ditto dependency (NumberText, FeedbackLine), so they can be unit tested on the Mac.
+        // Pure helpers with no Ditto dependency (NumberText, FeedbackLine, FightScreen…), so they can be unit tested on the Mac.
         .target(name: "RRFormat"),
         // `swift test --package-path apple/Packages/RRNet --filter RRFormatTests`
         .testTarget(name: "RRFormatTests", dependencies: ["RRFormat"]),

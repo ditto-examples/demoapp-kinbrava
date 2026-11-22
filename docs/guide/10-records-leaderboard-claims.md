@@ -35,7 +35,7 @@ Three collections. Every document has a composite `_id`, `v: 1`, and times as ep
 
 | Collection | Written by | `_id` | Body |
 | --- | --- | --- | --- |
-| `runs` | the host, when a run ends | `{hostCode, runId}` | `startedAtMs`, `endedAtMs`, `tableLabel`, `eventName?`, `difficulty` (`easy`, `normal`, `hard`), `outcome` (`won`, `lost`, `ended`), `score`, `roomsCleared`, `hasBots`, `team` (sorted hero ids), `players` {heroId: {`seat`, `deviceCode`, `characterName`, `classId`, `portraitId`, `isBot`, `damage`, `healing`, `saves`, `codeHash?`}} |
+| `runs` | the host, when a run ends | `{hostCode, runId}` | `startedAtMs`, `endedAtMs`, `tableLabel`, `eventName?`, `difficulty` (`easy`, `normal`, `hard`, or `ditto_office`), `outcome` (`won`, `lost`, `ended`), `score`, `roomsCleared`, `hasBots`, `team` (sorted hero ids), `players` {heroId: {`seat`, `deviceCode`, `characterName`, `classId`, `portraitId`, `isBot`, `damage`, `healing`, `saves`, `codeHash?`}} |
 | `arenaResults` | each phone, at the end of a match (both phones write) | `{matchId, heroId}` (the writer's hero) | `playedAtMs`, `eventName?`, `deviceCode`, `characterName`, `classId`, `portraitId`, `opponent` {heroId, deviceCode, characterName, classId, portraitId}, `outcome` (`win`, `lose`, `draw`, the writer's side), `hpLeft`, `damageDealt`, `hasBots`, `codeHash?` |
 | `claims` | any host, from MARK CLAIMED | `{codeHash, hostCode}` | `kind` (`run` or `arena`), `recordId` (the run id or match id), `claimedAtMs` |
 
@@ -76,7 +76,7 @@ Rankings are rules, so they live in `shared/` only. Apple calls them through `Sh
 
 - **Event filter:** an event name that is empty means all time. Otherwise the record's label must match, ignoring case and surrounding spaces. Under an event filter one phone's Arena record in that event is enough to credit both heroes.
 - **Never ranked:** records with bots. Runs are de-duplicated by (hostCode, runId); Arena records by (matchId, hero). One bot record in a match excludes the whole match.
-- **TOP TEAMS:** one board per difficulty (Easy, Normal, Hard). A team is the set of heroes in a run (2 to 4, by hero id), so the same group playing again is the same team; there is no typed team name. Each team appears once with its best won run: higher score first, earlier end time breaks ties. It shows the heroes' latest names.
+- **TOP TEAMS:** one board per difficulty (Easy, Normal, Hard), then DITTO OFFICE for hidden-level runs (record `difficulty` `ditto_office`; labels come from `RunLabel` in shared/…/stats, Swift twin `Stats.RunLabel`: "DITTO OFFICE" in titles, "Ditto Office" in detail lines). A team is the set of heroes in a run (2 to 4, by hero id), so the same group playing again is the same team; there is no typed team name. Each team appears once with its best won run: higher score first, earlier end time breaks ties. It shows the heroes' latest names.
 - **TOP DAMAGE and TOP HEALING:** each hero (hero id plus device code) appears once with their best single run, any outcome. Ties go to the earlier run. A value of 0 is left off.
 - **ARENA, MOST WINS:** most wins first, then fewer matches played, then earliest to reach that many wins. Each match counts once per hero; one phone's record is enough for both. Heroes with 0 wins are left off. It shows wins, matches and win percent.
 - **Names:** the newest record wins (runs by end time, Arena by play time).

@@ -69,6 +69,21 @@ class BotBrainTest {
         assertEquals(BotMove.CastCard(wire("heal"), null, 1), brain().decide(v))
     }
 
+    @Test fun healsItselfWhenLowAndNoTeammateNeedsItMore() {
+        val hand = listOf("smite", "heal", "radiant_mark", "holy_nova")
+        // Low, teammate fine: Heal on yourself (no hero picked = you).
+        val v = view(hand = hand, heroes = listOf(hero(0, hp = 30), hero(1)))
+        assertEquals(BotMove.CastCard(wire("heal"), null, null), brain().decide(v))
+        // Solo too.
+        assertEquals(BotMove.CastCard(wire("heal"), null, null), brain().decide(v.copy(heroes = listOf(hero(0, hp = 30)))))
+        // A teammate lower than you gets it first.
+        val worse = v.copy(heroes = listOf(hero(0, hp = 30), hero(1, hp = 20)))
+        assertEquals(BotMove.CastCard(wire("heal"), null, 1), brain().decide(worse))
+        // Not low: no self-heal (it attacks).
+        val fine = v.copy(heroes = listOf(hero(0, hp = 60), hero(1)))
+        assertTrue(brain().decide(fine) != BotMove.CastCard(wire("heal"), null, null))
+    }
+
     @Test fun hitsTheGlowingWeakness() {
         val v = view(hand = listOf("arcane_spark", "firebolt", "frost_lance", "mana_gift"),
             monsters = listOf(monster(0), monster(1, glow = Element.FIRE)))
@@ -94,11 +109,13 @@ class BotBrainTest {
         assertEquals(0, move.monster)
     }
 
-    @Test fun grabsLootWhenTheBeltHasRoom() {
+    /** Potions are only taken on a Treasure room's results ([BotBrain.resultsMove]); a fight never grabs one. */
+    @Test fun grabsLootOnlyOnTheResults() {
         val v = view(hand = listOf("cleave", "shield_wall", "flame_brand", "taunt"), power = 0, loot = listOf(5))
-        assertEquals(BotMove.Grab(5), brain(classId = "warrior").decide(v))
+        assertEquals(BotMove.Wait, brain(classId = "warrior").decide(v))
+        assertEquals(BotMove.Grab(5), brain(classId = "warrior").resultsMove(v))
         val full = v.copy(belt = List(b.raid.beltSlots) { healthPotion })
-        assertEquals(BotMove.Wait, brain(classId = "warrior").decide(full))
+        assertEquals(BotMove.Wait, brain(classId = "warrior").resultsMove(full))
     }
 
     @Test fun keepsPowerForSavesAsCleric() {

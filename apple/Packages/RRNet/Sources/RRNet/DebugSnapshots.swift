@@ -8,6 +8,7 @@ public enum DebugSnapshots {
     private static var task: Task<Void, Never>?
 
     public static func startIfRequested() {
+        requestOrientationIfAsked()
         guard ProcessInfo.processInfo.environment["RR_SNAPSHOT"] == "1", task == nil else { return }
         let fm = FileManager.default
         guard let docs = fm.urls(for: .documentDirectory, in: .userDomainMask).first else { return }
@@ -24,6 +25,19 @@ public enum DebugSnapshots {
                 }
                 n += 1
                 try? image.pngData()?.write(to: dir.appendingPathComponent(String(format: "%03d.png", n)))
+            }
+        }
+    }
+
+    /// Test runs: RR_ORIENTATION=landscape|portrait turns the app's window once at launch (simulators can't be turned
+    /// from the command line while the Mac is locked), to check the wide and short layouts.
+    private static func requestOrientationIfAsked() {
+        guard let want = ProcessInfo.processInfo.environment["RR_ORIENTATION"] else { return }
+        let mask: UIInterfaceOrientationMask = want == "landscape" ? .landscapeRight : .portrait
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 1_000_000_000)
+            for scene in UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }) {
+                scene.requestGeometryUpdate(.iOS(interfaceOrientations: mask)) { AppLog.log("orientation: \($0.localizedDescription)") }
             }
         }
     }

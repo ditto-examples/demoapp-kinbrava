@@ -1,12 +1,43 @@
 # Adam Fish — Ditto's ultimate hidden boss
 
-## Handoff status
+## Status (2026-11-21): integrated and playable
 
-**Art approved; native gameplay integration remains to be done by the next
-agent.** The user approved the latest review, requested a local merge into
+Adam Fish is in the game as the hidden level **Ditto Office**. The plan was
+`docs/superpowers/plans/2026-11-20-ditto-office-adam.md`, Tasks 1–4.
+
+**Where things are:**
+- Design: `docs/superpowers/specs/2026-11-20-ditto-office-adam-design.md`.
+- Rules: `docs/guide/05-game-rules.md` §Ditto Office.
+- Screens and the secret entry: `docs/guide/06-game-flow-and-screens.md` §Ditto Office.
+- Animation format and install: `docs/guide/02-tools-testing-and-art.md` §Animated monsters.
+
+**Unlock.** On the host, open the presence viewer, type `adam_fish` and tap the search icon (Return also works).
+- Case and surrounding spaces are ignored.
+- It works only on the host, and only in the lobby.
+- BACK TO NORMAL undoes it.
+- The mode clears after one run.
+- Test switch: `RR_DITTO_OFFICE=1`.
+
+**Fight.** One room, with fixed Hard-level numbers.
+- Expert bots: a team of 3 wins about 50 %, solo about 14 %, and the win rate rises with party size.
+- Moves: Karate Chop (708), Always Rock (709), Vulcan Salute (710) and Executive Recovery (711, heals to 75 %, once).
+- Phase two follows the recovery.
+- The run is recorded with the label DITTO OFFICE.
+
+**Animations** play on the host and on both phone apps, from the approved `detail` frames below. They are installed by
+`tools/art/install_art.py` (`ANIMATED_SETS`), which needs ImageMagick.
+
+**Verified:** build-all, the balance gates, and the physical lab devices. See
+`.superpowers/sdd/2026-11-20-ditto-office-adam/task-4-report.md`.
+
+The rest of this document is the original art and behavior handoff, kept as the record of what was approved.
+
+## Original handoff (art approved, before integration)
+
+The user approved the latest review, requested a local merge into
 `main`, and requested this separate document for the integration agent.
 All source assets and tools are in the local game repository. GitHub is not
-required. This change does not make Adam spawn in the running game yet.
+required. At the time of this handoff, Adam did not yet spawn in the running game.
 
 Main game folder: `/Users/labeaaa/Developer/demoapp-dungeon-crawler`.
 The temporary `ditto-office` worktree is closed after the local merge and file

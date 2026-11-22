@@ -283,16 +283,19 @@ class RaidFullCombatTest {
     }
 
     @Test
-    fun treasureRoomsHealThePartyAndDropLootForTheFirstTap() {
+    fun treasureRoomsHealThePartyAndDropLootForTheFirstTapAtTheClear() {
         val r = room("m" to "mage", "w" to "warrior", kind = RoomKind.TREASURE)
-        val v = r.view(0)
+        assertTrue(r.view(0).loot.isEmpty()) // potions come with the clear (TreasureAfterClearTest)
+        r.clearRoomForTest(50)
+        val v = r.view(50)
         assertTrue(v.loot.size in b.treasure.lootMin..b.treasure.lootMax)
         val first = v.loot.first()
         assertTrue(r.drainEvents().any { it is RaidEvent.LootDropped })
+        val score = v.score
         assertTrue(r.claimLoot("w", first.lootId, 100))
         assertFalse(r.claimLoot("m", first.lootId, 101))
         assertEquals("w", r.view(101).loot.first().claimedBy)
-        assertEquals(b.scoring.loot, r.view(101).score)
+        assertEquals(score + b.scoring.loot, r.view(101).score)
     }
 
     @Test

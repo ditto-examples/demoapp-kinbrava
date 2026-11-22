@@ -109,6 +109,15 @@ sealed class RaidEvent {
     data class AbilityInterrupted(val monsterIndex: Int, val abilityWireId: Int, val byId: String) : RaidEvent()
 
     /**
+     * A boss's recovery ([AbilityKind.HEAL], Adam's Executive Recovery) landed: it healed [amount] to [hp] (its
+     * `healToPct` of max). Follows the ability's [AbilityLanded] (which has no hits).
+     */
+    data class MonsterRecovered(val monsterIndex: Int, val abilityWireId: Int, val amount: Int, val hp: Int) : RaidEvent()
+
+    /** Monster [monsterIndex] entered phase two (its recovery landed or was interrupted): quicker gaps and tells. */
+    data class PhaseTwo(val monsterIndex: Int) : RaidEvent()
+
+    /**
      * Room [roomIndex]'s results opened (the room was cleared) or changed (someone continued, went away or
      * came back): send [RaidRoom.results] to every phone. After the boss room it comes before [RaidWon].
      */
@@ -139,7 +148,8 @@ data class HeroResultView(
 
 /**
  * The results screen after a cleared room (docs/superpowers/specs/2026-11-20-room-results-design.md).
- * Everything is as of the clear: points and stats earned while the screen is up count for the next room.
+ * Everything is as of the clear: stats earned while the screen is up count for the next room. The one exception is a
+ * Treasure room's potions: each one taken here adds its points (`scoring.loot`) to [roomPoints] and [score] at once.
  * The next room starts when every seated, connected player has continued ([ready] == [needed] > 0), the
  * timeout runs out ([msLeft] 0), or the host continues. [lastRoom]: the boss room; the raid is won and
  * there is nothing to continue ([msLeft] 0).
@@ -185,6 +195,8 @@ data class MonsterView(
     val boss: Boolean = false,
     /** The ability this monster is winding up (at most one monster in a room has one). */
     val telegraph: Telegraph? = null,
+    /** Its recovery has resolved (landed or was interrupted): phase two, quicker gaps and tells. */
+    val phaseTwo: Boolean = false,
 ) {
     val alive: Boolean get() = hp > 0
 
@@ -334,6 +346,8 @@ class RaidRoom(private val balance: Balance, seed: Long) {
     private var activeTelegraph: ActiveTelegraph? = null
     /** No telegraph starts before this: the last one ended (landed, fizzled or was cancelled) + the quiet gap. */
     private var quietUntilMs = 0L
+    /** When the room's last telegraph ended (null: none yet this room); a recovery waits its `quietBeforeMs` after it. */
+    private var lastTelegraphEndMs: Long? = null
     /** When the run's first room started (results' run time). */
     private var runStartMs = 0L
     /** Score and combos when the current room's count began (the last clear, or the run's start). */
@@ -344,7 +358,7 @@ class RaidRoom(private val balance: Balance, seed: Long) {
 
     /** The results as of the clear; readiness is live. */
     private class OpenResults(
-        val roomIndex: Int, val kind: RoomKind, val wing: String, val points: Int, val score: Int,
+        val roomIndex: Int, val kind: RoomKind, val wing: String, var points: Int, var score: Int,
         val roomMs: Long, val runMs: Long, val combos: Int, val runCombos: Int,
         val room: Map<String, RaidStats>, val run: Map<String, RaidStats>, val openedAtMs: Long, val lastRoom: Boolean,
     ) {
@@ -352,12 +366,49 @@ class RaidRoom(private val balance: Balance, seed: Long) {
         var hostContinued = false
     }
 
+    /** The hidden run set for the next run, or this run's (a [Balance.specialRuns] id; null = the difficulty's run). */
+    private var specialRun: String? = null
+
+    /**
+     * Ditto Office (the hidden one-room level, Adam Fish alone in the Office Cubes) is set: in the lobby for the next
+     * run, then for that run until [reset] brings the table back to the lobby (so its record still reads Ditto Office).
+     */
+    val dittoOffice: Boolean get() = specialRun == DITTO_OFFICE
+
+    /**
+     * The host asks for Ditto Office as the next run (the secret search). Only in the lobby: false (and nothing
+     * changes) once a run has started. The table's difficulty and votes are kept for the run after it.
+     */
+    fun requestDittoOffice(): Boolean {
+        if (started || DITTO_OFFICE !in balance.specialRuns) return false
+        specialRun = DITTO_OFFICE
+        return true
+    }
+
+    /** "Back to normal" in the lobby: the next run is the difficulty's again. False (no change) during a run. */
+    fun clearDittoOffice(): Boolean {
+        if (started) return false
+        specialRun = null
+        return true
+    }
+
+    /**
+     * The run's label for records and boards: [DITTO_OFFICE] for a Ditto Office run, else the difficulty's id
+     * ("easy", "normal", "hard").
+     */
+    val runLabel: String get() = specialRun ?: difficulty.name.lowercase()
+
+    companion object {
+        /** The Ditto Office run's id ([Balance.specialRuns]) and record label. */
+        const val DITTO_OFFICE = "ditto_office"
+    }
+
     var roomIndex: Int = 0
         private set
     var kind: RoomKind = RoomKind.NORMAL
         private set
     /** The current room's wing; in the lobby, the first room's wing for the current difficulty. */
-    val wing: String get() = currentWing ?: profile.rooms.first().wing
+    val wing: String get() = currentWing ?: profile.rooms.firstOrNull()?.wing ?: profile.bossWing ?: ""
     var started: Boolean = false
         private set
     var score: Int = 0
@@ -432,10 +483,14 @@ class RaidRoom(private val balance: Balance, seed: Long) {
         this.difficulty = Difficulty.tally(seats.values.map { it.vote })
     }
 
-    private val reviveWindowMs: Long get() = balance.raid.reviveWindowMs.getValue(difficulty)
+    private val reviveWindowMs: Long get() = profile.reviveWindowMs.takeIf { it > 0 } ?: balance.raid.reviveWindowMs.getValue(difficulty)
 
-    /** This run's profile (rooms, multipliers, clocks), fixed once the raid has started. */
-    private val profile: DifficultyProfile get() = balance.difficulties.getValue(difficulty)
+    /**
+     * This run's profile (rooms, multipliers, clocks), fixed once the raid has started: the hidden run's when one is
+     * set ([dittoOffice]: fixed numbers whatever the table's difficulty), else the difficulty's.
+     */
+    private val profile: DifficultyProfile get() =
+        specialRun?.let { balance.specialRuns[it] } ?: balance.difficulties.getValue(difficulty)
 
     /** Rooms in this run: the profile's rooms, then the boss room. */
     val roomCount: Int get() = profile.rooms.size + 1
@@ -491,7 +546,7 @@ class RaidRoom(private val balance: Balance, seed: Long) {
         currentWing = planned?.wing ?: profile.bossWing ?: rooms.last().wing
         kind = roomKind ?: planned?.kind ?: RoomKind.BOSS
         val players = headCount()
-        val bracket = balance.scaling.bracket(players)
+        val bracket = profile.bracket(balance.scaling, players)
         val count = bracket.monstersMin + rng.nextInt(bracket.monstersMax - bracket.monstersMin + 1)
         // The run's draw is made once, when the run starts (a reset starts a new one).
         val draw = (if (started) runDraw else null) ?: RunDraw.start(balance, profile, rng).also { runDraw = it }
@@ -502,32 +557,30 @@ class RaidRoom(private val balance: Balance, seed: Long) {
                 RoomKind.ELITE -> draw.nextElite()?.let { add(it) }
                 else -> {}
             }
-            while (size < count) add(draw.nextGrunt() ?: break)
+            // A boss alone (Ditto Office): no grunts beside it, whatever the party size.
+            val alone = kind == RoomKind.BOSS && profile.bossAlone
+            while (size < count && !alone) add(draw.nextGrunt() ?: break)
         }
         // Treasure rooms are weaker; every room scales with the difficulty.
         val hpPct = (if (kind == RoomKind.TREASURE) balance.treasure.hpPct else 100) * profile.hpPct / 100
         roomHpPct = hpPct
+        val partyPct = partyHpPct(hpPct, players)
         scaledFor = players
         monsters = defs.map { def ->
             val weak = balance.weaknessesOf(def)
             val period = (balance.weakness.glowMs + balance.weakness.darkMs) * weak.size
             val offset = rng.nextLongInRange(0, period - 1)
-            MonsterState.spawn(def, players, nowMs, balance, cycleOffsetMs = -offset, hpPct = hpPct)
+            MonsterState.spawn(def, players, nowMs, balance, cycleOffsetMs = -offset, hpPct = partyPct)
                 .copy(nextAttackAtMs = nowMs + Combat.nextAttackDelayMs(bracket, rng))
         }
         // Monsters with abilities wind one up after the first delay, then on their timer.
         abilityClocks = defs.map { def -> AbilityClock(if (Abilities.hasAbilities(def)) nowMs + profile.firstAbilityMs else 0L) }
         activeTelegraph = null
         quietUntilMs = 0L
+        lastTelegraphEndMs = null
+        // A Treasure room is an ordinary fight: its potions and heal come with its clear ([dropTreasure]).
+        // Potions nobody took on the last results screen are gone.
         loot = emptyList()
-        if (kind == RoomKind.TREASURE) {
-            seats.forEach { (id, s) -> if (!s.dead) healSeat(id, s, balance.treasure.partyHealPct, null, null) }
-            val drops = balance.treasure.lootMin + rng.nextInt(balance.treasure.lootMax - balance.treasure.lootMin + 1)
-            if (balance.loot.isNotEmpty()) {
-                loot = List(drops) { Loot(nextLootId++, balance.loot[rng.nextInt(balance.loot.size)]) }
-                loot.forEach { events += RaidEvent.LootDropped(it.lootId, it.def.wireId) }
-            }
-        }
         clearedAtMs = null
         results = null
         roomKnockdowns = 0
@@ -655,7 +708,7 @@ class RaidRoom(private val balance: Balance, seed: Long) {
      * The results close and the next room starts: every hero gets `raid.betweenRoomPower` on top of the
      * power frozen at the clear, revive windows run again from where they stopped, and blocks, dodges,
      * guards, taunts and heal catches still up at the clear keep the time they had left. (Nothing new can
-     * start meanwhile: every action is refused between rooms.)
+     * start meanwhile: every action but taking a Treasure potion is refused between rooms.)
      */
     private fun leaveResults(open: OpenResults, nowMs: Long) {
         val gap = (nowMs - open.openedAtMs).coerceAtLeast(0)
@@ -783,6 +836,12 @@ class RaidRoom(private val balance: Balance, seed: Long) {
             healSeat(targetId, target, balance.heal.catchPct, playerId, CatchQuality.CAUGHT)
             return CastOutcome(CastStatus.OK, wire, targetPlayerId = targetId)
         }
+        if (card.healCatch && targetId == playerId) {
+            // Heal on yourself (allyOrSelf): you can't catch your own throw, so it lands at once for the solo
+            // amount (soloHealPct, as in 1v1). Healing, never a save (healSeat).
+            healSeat(targetId, target, card.soloHealPct, playerId, null)
+            return CastOutcome(CastStatus.OK, wire, targetPlayerId = targetId)
+        }
 
         var catchId = 0
         if (card.blockMs > 0) target.blockUntilMs = nowMs + card.blockMs
@@ -832,19 +891,29 @@ class RaidRoom(private val balance: Balance, seed: Long) {
     }
 
     /**
-     * First tap wins (the host judges by arrival order): the potion goes into the tapper's belt.
+     * First tap wins (the host judges by arrival order): the potion goes into the tapper's belt. Potions are only
+     * there on the results screen after a Treasure room's clear (the one thing that can be done between rooms).
      * True if [playerId] got it; false if someone was first, they can't act, or their belt is full.
      */
     @Suppress("UNUSED_PARAMETER")
     fun claimLoot(playerId: String, lootId: Int, nowMs: Long): Boolean {
         val seat = seats[playerId] ?: return false
-        if (over || betweenRooms) return false
+        if (over) return false
         val item = loot.firstOrNull { it.lootId == lootId && it.claimedBy == null } ?: return false
         if (!seat.up || seat.belt.size >= balance.raid.beltSlots) return false
         item.claimedBy = playerId
         seat.belt += item.def.wireId
+        val before = score
         addPoints(balance.scoring.loot)
         events += RaidEvent.LootClaimed(lootId, item.def.wireId, playerId)
+        // Taken on the Treasure room's results: the points show there (its room points and score), not in the next room.
+        results?.takeIf { !it.lastRoom }?.let { open ->
+            val gained = score - before
+            open.points += gained
+            open.score += gained
+            roomStartScore += gained
+            events += RaidEvent.ResultsUpdated(open.roomIndex)
+        }
         return true
     }
 
@@ -895,6 +964,9 @@ class RaidRoom(private val balance: Balance, seed: Long) {
         results = null
         pendingHeals.clear()
         events.clear()
+        lastTelegraphEndMs = null
+        // A hidden run is for one run only: back in the lobby the table plays its normal runs again.
+        specialRun = null
         keep.forEach { (id, cls, vote) -> addPlayer(id, cls, nowMs); seats[id]?.vote = vote }
         // A host pick made during the run applies now, for the next one.
         pendingHostDifficulty?.let { setHostDifficulty(it.pick) }
@@ -946,7 +1018,8 @@ class RaidRoom(private val balance: Balance, seed: Long) {
             val w = Weakness.at(nowMs, m.weaknessCycleStartMs, balance.weaknessesOf(def), balance.weakness)
             MonsterView(i, def.wireId, def.name, def.tier, m.hp, m.maxHp, w.element, w.glowing && m.alive,
                 m.isFrozen(nowMs) && m.alive, m.isPoisoned(nowMs) && m.alive, m.marked && m.alive,
-                boss = def.tier == MonsterTier.BOSS, telegraph = telegraph?.takeIf { it.monsterIndex == i })
+                boss = def.tier == MonsterTier.BOSS, telegraph = telegraph?.takeIf { it.monsterIndex == i },
+                phaseTwo = abilityClocks.getOrNull(i)?.phaseTwo == true)
         }
         val held = heldClock(nowMs)
         val players = seats.map { (id, s) ->
@@ -984,7 +1057,8 @@ class RaidRoom(private val balance: Balance, seed: Long) {
 
     // ---- internals ----
 
-    private fun pctOf(max: Int, pct: Int) = maxOf(1, max * pct / 100)
+    /** [pct] % of [max], at least 1 (heals: [healSeat]). Internal so tests compute the same amounts. */
+    internal fun pctOf(max: Int, pct: Int) = maxOf(1, max * pct / 100)
 
     /** Heals [seat]; any heal brings an unconscious hero back up. The dead get nothing. */
     private fun healSeat(id: String, seat: Seat, pct: Int, fromId: String?, quality: CatchQuality?): Int {
@@ -1019,12 +1093,15 @@ class RaidRoom(private val balance: Balance, seed: Long) {
         return CastOutcome(CastStatus.OK, wire, targetPlayerId = targetId)
     }
 
+    /** The room's HP % for [players] heroes: [roomPct] × the profile's `partyHpPct` for that size (100 when unset). */
+    private fun partyHpPct(roomPct: Int, players: Int): Int = roomPct * (profile.partyHpPct[players] ?: 100) / 100
+
     /** Rescales the living monsters for the heroes counted now, keeping each one's HP share. */
     private fun rescale() {
         val players = headCount()
         if (players == scaledFor || monsters.isEmpty()) return
         monsters = monsters.map { m ->
-            val max = maxOf(1, Scaling.monsterHp(balance.monster(m.defId).hp, players, balance.scaling) * roomHpPct / 100)
+            val max = maxOf(1, Scaling.monsterHp(balance.monster(m.defId).hp, players, balance.scaling) * partyHpPct(roomHpPct, players) / 100)
             val hp = if (m.hp <= 0) 0 else maxOf(1, ((m.hp.toLong() * max + m.maxHp - 1) / m.maxHp).toInt())
             m.copy(maxHp = max, hp = hp)
         }
@@ -1108,6 +1185,7 @@ class RaidRoom(private val balance: Balance, seed: Long) {
         if (clean) addPoints(balance.scoring.cleanRoom)
         events += RaidEvent.RoomCleared(roomIndex, clean, score - before)
         val boss = kind == RoomKind.BOSS
+        if (kind == RoomKind.TREASURE) dropTreasure()
         // Victory. Full clear: nobody died (knockdowns are fine).
         if (boss && seats.values.none { it.dead }) score += balance.scoring.fullClear
         openResults(nowMs, lastRoom = boss)
@@ -1119,8 +1197,22 @@ class RaidRoom(private val balance: Balance, seed: Long) {
     }
 
     /**
+     * A Treasure room's clear: every living hero is healed `treasure.partyHealPct` (nobody's healing or save; an
+     * unconscious hero comes back up) and `treasure.lootMin..lootMax` potions drop, to be taken on the results screen
+     * ([claimLoot]) until the next room starts.
+     */
+    private fun dropTreasure() {
+        seats.forEach { (id, s) -> if (!s.dead) healSeat(id, s, balance.treasure.partyHealPct, null, null) }
+        val drops = balance.treasure.lootMin + rng.nextInt(balance.treasure.lootMax - balance.treasure.lootMin + 1)
+        if (balance.loot.isEmpty()) return
+        loot = List(drops) { Loot(nextLootId++, balance.loot[rng.nextInt(balance.loot.size)]) }
+        loot.forEach { events += RaidEvent.LootDropped(it.lootId, it.def.wireId) }
+    }
+
+    /**
      * The room was cleared: the results freeze this room's numbers, and the next room's count starts now
-     * (heals, saves and points while the screen is up belong to the next room).
+     * (heals and saves while the screen is up belong to the next room; a Treasure potion's points stay with this one,
+     * [claimLoot]).
      */
     private fun openResults(nowMs: Long, lastRoom: Boolean) {
         results = OpenResults(
@@ -1150,7 +1242,7 @@ class RaidRoom(private val balance: Balance, seed: Long) {
 
     private fun attackIfDue(index: Int, m: MonsterState, nowMs: Long): MonsterState {
         if (!m.alive || m.nextAttackAtMs == 0L || m.nextAttackAtMs > nowMs) return m
-        val bracket = balance.scaling.bracket(headCount())
+        val bracket = profile.bracket(balance.scaling, headCount())
         // Frozen monsters wait until the freeze ends.
         if (m.isFrozen(nowMs)) return m.copy(nextAttackAtMs = m.frozenUntilMs)
         // Unconscious, dead and disconnected heroes are never targeted.
@@ -1236,7 +1328,12 @@ class RaidRoom(private val balance: Balance, seed: Long) {
                 telegraphOver(t.monsterIndex, nowMs)
             }
         }
-        if (activeTelegraph != null || nowMs < quietUntilMs) return
+        if (activeTelegraph != null) return
+        // A boss under its recovery's threshold starts it after a short beat (its own `quietBeforeMs`, not the room's
+        // longer quiet gap or its timer), once per fight. It never starts for a dead boss: a lethal hit, poison tick or
+        // splash landed before this (same tick: lethal wins).
+        for (i in monsters.indices) if (startRecoveryIfDue(i, nowMs)) return
+        if (nowMs < quietUntilMs) return
         // At most one telegraph per room: a monster that comes due meanwhile waits its turn.
         for (i in monsters.indices) {
             val m = monsters[i]
@@ -1252,21 +1349,61 @@ class RaidRoom(private val balance: Balance, seed: Long) {
      * is its interval from now, and the room stays quiet for at least the difficulty's `minQuietMs`.
      */
     private fun telegraphOver(index: Int, nowMs: Long) {
-        abilityClocks.getOrNull(index)?.let { if (it.nextAtMs != 0L) it.nextAtMs = nowMs + Abilities.intervalMs(profile, balance.scaling.bracket(headCount())) }
-        quietUntilMs = nowMs + profile.minQuietMs
+        val clock = abilityClocks.getOrNull(index)
+        // Phase two: the gap to the next ability and the room's quiet are the monster's phaseTwoGapPct of phase one's.
+        val pct = if (clock?.phaseTwo == true) monsters.getOrNull(index)?.let { balance.monster(it.defId).phaseTwoGapPct } ?: 100 else 100
+        clock?.let { if (it.nextAtMs != 0L) it.nextAtMs = nowMs + Abilities.intervalMs(profile, profile.bracket(balance.scaling, headCount())) * pct / 100 }
+        quietUntilMs = nowMs + profile.minQuietMs * pct / 100
+        lastTelegraphEndMs = nowMs
+    }
+
+    /** The wind-up of [ability] for monster [index] now: its own or the profile's, quicker in phase two, never unreadable. */
+    private fun windupFor(index: Int, ability: AbilityDef): Long {
+        val phaseTwo = abilityClocks.getOrNull(index)?.phaseTwo == true
+        val pct = if (phaseTwo) balance.monster(monsters[index].defId).phaseTwoWindupPct else 100
+        return Abilities.windupMs(ability, profile, balance.raid.minWindupMs, pct)
+    }
+
+    /**
+     * Monster [index]'s recovery, if due: it has one, hasn't used it, is alive and under the ability's `belowPct`, its
+     * `quietBeforeMs` has passed since the room's last telegraph ended, and someone is in the fight. A frozen boss
+     * starts it too (the freeze pauses the wind-up: it delays the heal, never prevents it). It is spent as it starts
+     * (an Interrupt or the boss's death cancels it for good).
+     */
+    private fun startRecoveryIfDue(index: Int, nowMs: Long): Boolean {
+        val m = monsters[index]
+        val clock = abilityClocks.getOrNull(index) ?: return false
+        val id = balance.monster(m.defId).recovery ?: return false
+        if (clock.recoveryUsed || seats.values.none { it.active }) return false
+        val ability = Abilities.byId(balance, id)
+        if (!Abilities.belowRecovery(ability, m.hp, m.maxHp)) return false
+        lastTelegraphEndMs?.let { if (nowMs < it + ability.quietBeforeMs) return false }
+        clock.recoveryUsed = true
+        val t = Telegraph(index, ability.wireId, null, nowMs, nowMs + windupFor(index, ability))
+        activeTelegraph = ActiveTelegraph(t, nowMs)
+        events += RaidEvent.AbilityTelegraph(t)
+        return true
+    }
+
+    /** The recovery resolved (landed or interrupted): the monster enters phase two. */
+    private fun enterPhaseTwo(index: Int) {
+        val clock = abilityClocks.getOrNull(index) ?: return
+        if (clock.phaseTwo) return
+        clock.phaseTwo = true
+        events += RaidEvent.PhaseTwo(index)
     }
 
     /** Monster [index] starts winding up its next ability. False when nobody is in the fight to aim at. */
     private fun startTelegraph(index: Int, m: MonsterState, clock: AbilityClock, nowMs: Long): Boolean {
         // Retried after an interval if nobody is up; once it starts, [telegraphOver] times the next one.
-        clock.nextAtMs = nowMs + Abilities.intervalMs(profile, balance.scaling.bracket(headCount()))
+        clock.nextAtMs = nowMs + Abilities.intervalMs(profile, profile.bracket(balance.scaling, headCount()))
         val standing = seats.filter { it.value.active }.keys.toList()
         if (standing.isEmpty()) return false
         val ability = Abilities.pick(balance.monster(m.defId), clock.uses, balance, rng) ?: run { clock.nextAtMs = 0; return false }
         clock.uses++
         // A charge is aimed at one hero now (the telegraph names them); a slam hits everyone.
         val targetId = if (ability.kind == AbilityKind.CHARGE) standing[rng.nextInt(standing.size)] else null
-        val t = Telegraph(index, ability.wireId, targetId, nowMs, nowMs + profile.windupMs)
+        val t = Telegraph(index, ability.wireId, targetId, nowMs, nowMs + windupFor(index, ability))
         activeTelegraph = ActiveTelegraph(t, nowMs)
         events += RaidEvent.AbilityTelegraph(t)
         return true
@@ -1294,8 +1431,23 @@ class RaidRoom(private val balance: Balance, seed: Long) {
             }
             AbilityKind.SLAM -> seats.entries.filter { it.value.active }.toList()
                 .map { (id, s) -> strike(t.monsterIndex, id, s, base(s), guardable = false, nowMs = nowMs) }
+            AbilityKind.HEAL -> emptyList()
         }
         events += RaidEvent.AbilityLanded(t.monsterIndex, t.abilityWireId, hits)
+        if (ability.kind == AbilityKind.HEAL) recover(t.monsterIndex, ability)
+    }
+
+    /**
+     * A recovery lands on its (living) monster: HP to the ability's `healToPct` of max ([Abilities.recoveredHp]),
+     * then phase two. A dead monster's telegraph never reaches here ([currentTelegraph] drops it).
+     */
+    private fun recover(index: Int, ability: AbilityDef) {
+        val m = monsters[index]
+        if (!m.alive) return
+        val hp = Abilities.recoveredHp(ability, m.hp, m.maxHp)
+        monsters = monsters.mapIndexed { i, x -> if (i == index) x.copy(hp = hp) else x }
+        events += RaidEvent.MonsterRecovered(index, ability.wireId, hp - m.hp, hp)
+        enterPhaseTwo(index)
     }
 
     /** Interrupt: cancels the room's telegraph (whichever monster), once per hero per run. */
@@ -1305,9 +1457,11 @@ class RaidRoom(private val balance: Balance, seed: Long) {
         if (seat.down(nowMs)) return CastOutcome(CastStatus.KNOCKED_DOWN, wire)
         val t = currentTelegraph(nowMs) ?: return CastOutcome(CastStatus.NO_TARGET, wire)
         activeTelegraph = null
-        telegraphOver(t.monsterIndex, nowMs)
         seat.interruptsUsed++
         events += RaidEvent.AbilityInterrupted(t.monsterIndex, t.abilityWireId, playerId)
+        // An interrupted recovery is spent all the same, and the boss turns to phase two.
+        if (balance.ability(t.abilityWireId)?.kind == AbilityKind.HEAL) enterPhaseTwo(t.monsterIndex)
+        telegraphOver(t.monsterIndex, nowMs)
         return CastOutcome(CastStatus.OK, wire, monsterIndex = t.monsterIndex)
     }
 

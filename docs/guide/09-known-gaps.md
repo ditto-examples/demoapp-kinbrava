@@ -78,20 +78,20 @@ Guide: [10-records-leaderboard-claims.md](10-records-leaderboard-claims.md).
 - Unused `ClassPortraitPicker` (`ArenaView.swift`, `MainActivity.kt`) and `DiagnosticsView.swift`.
 - `RaidCatalog.shared` is duplicated in both Apple app files.
 - Android doesn't remember the RAID/ARENA choice between launches (Apple does, `@AppStorage("playMode")`).
-- The heal-catch overlay's 0.6 sweet spot is a hand-kept number on both phones (`CatchOverlay`). The heal percentages themselves now come from `balance.heal` (`CardText.summary` / `CardText.healCatch`).
+- The heal catch's 0.6 sweet spot is a hand-kept number on both phones (`HealCatchGrade.sweet` in RRFormat, `HealCatchGrade.SWEET` in android/net, tested with the same vectors). The heal percentages themselves now come from `balance.heal` (`CardText.summary` / `CardText.healCatch`).
 - `tools/build-all.sh --help` isn't handled (it starts the full build).
 
 ## Challenge engine, slice 1 (deferred, 2026-11-19)
 
 - **Phone `roomCount`** isn't reset on leave or in the lobby (both clients). Harmless today: the next PhaseChange always carries it.
-- **Thin balance margins** (`docs/balance-sim.md`, after the quiet-gap retune): Easy Good × 2 at 93 % (gate ≥ 90), Hard Masher × 3 at 3 % (≤ 5), Hard Expert × 3 at 82 % (≥ 80); the independent 60-run `BalanceGatesTest` sample has Easy Good × 2–3 at 92 %. The weak party is warrior + mage + rogue (no cleric: on Hard, Expert bots win well under half of those runs). Ordinary attacks are ~70–80 % of damage taken, and Good leans on heals, revives and treasure potions (10–12 per treasure room) that Masher never uses. Normal's quiet gap is 3.5 s for parties of 2–4 (Easy 5–9 s, Hard 4–6.5 s). Not yet playtested by people.
+- **Thin balance margins** (`docs/balance-sim.md`, after the quiet-gap retune): Easy Good × 2 at 93 % (gate ≥ 90), Hard Masher × 3 at 5 % (≤ 5; Hard `hpPct` 176 since Treasure moved to the clear), Hard Expert × 3 at 82 % (≥ 80); the independent 60-run `BalanceGatesTest` sample has Easy Good × 2–3 at 92 %. The weak party is warrior + mage + rogue (no cleric: on Hard, Expert bots win well under half of those runs). Ordinary attacks are ~70–80 % of damage taken, and Good leans on heals, revives and treasure potions (10–12 per treasure room) that Masher never uses. Normal's quiet gap is 3.5 s for parties of 2–4 (Easy 5–9 s, Hard 4–6.5 s). Not yet playtested by people.
 - **Not seen on a device yet:** a telegraph on a frozen monster (icy ring "ICE" on the host, "FROZEN" on the phone); the Interrupt lock's 2 s timeout after a lost Cast (unit tests only); a treasure room during a warning (treasure monsters have no abilities in today's data, so it can't happen yet); the guard's-phone text "You took CHARGE for a teammate".
 
 ## Themed runs (2026-11-20)
 
 - **Thin gate margins** (`docs/balance-sim.md`, 200 runs; `BalanceGatesTest`, 60 runs): Hard Expert × 3 wins +1 point (report 81 %) and +3 (test 83 %), Hard Expert × 2 +7 / +7; Easy Good gate test +2 (92 %, report +5); Hard Masher × 3 report 1 %, test 2 % (limit 5).
 - **The Lich Queen (315) and `bone_storm` are unused** by every difficulty (data kept for the dungeon group).
-- **Protocol 6** (4 with themed runs, 5 with the room results, 6 with the jungle): builds from before can't share a table or an Arena match with new ones (the Hello is ignored). Every device must be updated together.
+- **Protocol 7** (4 with themed runs, 5 with the room results, 6 with the jungle, 7 with Ditto Office): builds from before can't share a table or an Arena match with new ones (the Hello is ignored). Every device must be updated together.
 - **Hard and Normal numbers moved** to absorb the random draw: Forge Warden HP 200 (now Hard only: Normal draws from the jungle), Hard `hpPct` 172, `abilityEveryMs` 4.5 s, Iron Tyrant 160 HP / 32 damage.
 - **Minor, deferred:** a deck that ran dry would reshuffle and could repeat silently if the rules outgrow validation; no test pins distinct elite/boss weaknesses for castle; the castle and dungeon Ghouls share the name "Ghoul".
 - **Not seen on a physical device:** castle and lava-throne art, Blood Tithe, a full Hard run on the real iPad/phones (see `docs/STATUS.md`). The jungle (Normal) has been played on the iPad Pro 11, iPhone 14 and Pixel 10a.
@@ -110,14 +110,80 @@ Guide: [10-records-leaderboard-claims.md](10-records-leaderboard-claims.md).
 
 - **Not seen on a device:** a rejoin during the results (the host replays `RoomResults`; the gate's `onWelcome` resets the sent flag), a player going away or coming back during the results, a heal-catch prompt arriving over the results: code review and unit tests only. The finisher's "+N" refill number is covered by unit tests only.
 - **Dead heroes are waited for.** Their phones show CONTINUE, but a table with a dead hero still waits for that player (or the 10 s timeout).
-- **Only a heal catch can count during the results:** loot and casts are refused, so a heal catch answered over the results is the one thing that moves stats (as healing, toward the next room); a room's points on the screen never include it.
+- **Only a heal catch can count toward stats during the results:** casts are refused (a Treasure room's potions can be claimed then, which adds score, not stats), so a heal catch answered over the results is the one thing that moves stats (as healing, toward the next room); a room's points on the screen never include it.
 - **A lost `PhaseChange` leaves a bot idle:** a bot resumes only on a higher-index `PhaseChange` after its results; if that message is lost the bot sits out a room.
 - **Next-room State before PhaseChange:** a phone can see the next room's first State a moment before its `PhaseChange` (the results screen stays up until the `PhaseChange`; only the "+N" refill number can be lost, because the held power is overwritten by that State). Cosmetic.
-- **Actions are refused between rooms:** players can't pre-buff or heal while reading; they get `betweenRoomPower` 6 and the next room instead.
+- **Actions are refused between rooms** (except claiming a Treasure room's potions): players can't pre-buff or heal while reading; they get `betweenRoomPower` 6 and the next room instead.
 - **Thin Hard margin:** `betweenRoomPower` 6 keeps Hard Expert x 3 above its gate by a small margin (see `docs/balance-sim.md`); 5 failed it, 8 broke other Hard gates.
 - **The boss room's results are sent once** (the `ResultsUpdated` at the clear; the duplicate send in `TableHost.finish` was removed).
+
+## Ditto Office and animated monsters (2026-11-21)
+
+- **iOS keeps an animated monster's sheets for the app's life** (about 13 MB for Adam). The spec says to free clips that
+  aren't needed, and Android does: it recycles them 5 s after the last tile. Ruled acceptable for one animated monster;
+  revisit before animating more.
+- **The art installer needs ImageMagick** (`magick`) for animated sets. It is a dev-only tool and fails loudly on a Mac
+  without it.
+- **Android's two-row monster status clips at a font scale of 1.25 or more** (the fixed text block under the art).
+- **Android: the recovery's compact title truncates while frozen** ("EXECUTIVE RE… FROZEN" on the Pixel 10a, `task-4-shots/14_*`): the FROZEN tag takes the room the title needs. Cosmetic; the counters row still says IT HEALS · INTERRUPT · FREEZE.
+- **Return also triggers the secret.** The spec says "tap the search icon"; Return / Search on the keyboard does the same.
+  If the icon alone is wanted, `onSubmit` should go back to `focusFirstSearchResult()`.
+- **No hint under `RR_DITTO_OFFICE=1` after BACK TO NORMAL.** The test switch asks for Ditto Office again in the next
+  lobby, and nothing on screen says so.
+- **`TableHost.secretSearch` / `backToNormal` have no unit test** (they need Ditto). The rules' lobby-only guards are
+  tested, and the wiring was checked on simulators and the physical iPad.
+- **Host scene drawn at about half width, once, after a fast autostart** (Task 3, shot `07c`). It did not reproduce in
+  10 instrumented relaunches with `RR_AUTOSTART`, phones and host bots (frames at 4–10 fps). The only transient seen is
+  the SpriteView's grey placeholder for under 0.25 s before its first frame. The layout is plain SwiftUI
+  (`GeometryReader` → 98 % box → `aspectRatio(4/3, .fit)` → `SpriteView`), with no stored sizes in our code. Not fixed;
+  if it comes back, note what was on screen just before (a sheet, the mesh viewer, the inspector).
+- **Android Java heap grows with uptime: a Ditto 5.2.0 leak ([SF-020](../skill-findings/SF-020.md)), not the animations.**
+  - **Cause.** Ditto's native network-interface sweep (`ditto-transports-android-sys`, about once a second) leaves
+    every `ConnectivityManager` result (`Network[]`, `NetworkCapabilities` with `WifiInfo`, `LinkProperties`,
+    `LinkAddress`, …) as a JNI local reference. Heap dumps show them under `ROOT_JNI_LOCAL`, about one sweep per second.
+  - **Rate.** Live Java heap rises about 8 MB an hour (15 → 17 MB in 14 minutes on the Pixel), whether the app is idle
+    on the join screen, in a lobby, on a results screen or in a fight.
+  - **Control.** The Fold5 sat 39 minutes on the join screen (no table, no room, no animation) and held 2,320 sweeps.
+  - **Task 4's "step"** (15 → 84 / 110 MB between fight 1 and fight 2) was about 10 hours of this.
+  - **Not the game.** Fights don't grow it: two dumps a fight apart were 26 MB reachable each, the same on debug
+    (28 / 28 MB). The animation sheets are HARDWARE bitmaps in Graphics, released after each fight.
+  - **Workaround:** none in our code. Relaunch the phone apps daily at long events; report it to Ditto.
+  - **The one `Skipped 69 frames`** (Pixel, 10 s into a fight after that 10-hour idle) came 1 s after a 170 ms
+    `NativeAlloc` GC that freed 54 MB with about 116 MB live. That is consistent with the GC working through the leaked heap. Neither
+    profileable fight at normal heap, nor the soak, logged a skipped frame.
+- **iOS landscape fixes not seen in landscape** (Task 4): the room-results side panel width now comes from the row
+  (`PlayerLayout.sideWidth`), RUNE RAID no longer wraps beside the BOT badge, and the RAID tile subtitle no longer
+  wraps. Rotating a simulator (DeviceHub, `axe rotate`) and `axe` on the physical iPhone failed while the Mac was
+  locked.
+
+## Player fight screen (2026-11-21)
+
+Design `docs/superpowers/specs/2026-11-21-player-fight-screen-design.md`; reports `.superpowers/sdd/2026-11-21-player-fight-screen/`.
+
+- **Heal-catch strip not captured in pixels on hardware.** On the Pixel 10a the catch ran over the cards row (the accessibility tree showed "HEAL INCOMING FROM P1 · TAP OR SWIPE UP …" and the Message card then read "Healed +60 · missed"), but every screencap landed after it resolved. Seen on the Duo simulator only.
+- **Ditto Office, party of 4: median win about 218 s, past the 180 s clock**, so a four-player table usually beats Adam while he is ENRAGED. The gates pass (Casual/Good ×4 ≥ ×3 − 3, Expert ×4 83–87 %), but the clock is not what ends most four-player fights.
+- **Thin margin on the "recovery noticed half the time" gate** (23 % vs the 20 % floor): a small Adam retune can break it.
+- **Expert ×4 Ditto Office band was widened by ruling (60–90 %)**, against guide 05's "never by widening a gate"; see the note there.
+- **5+ heroes in Ditto Office** would get the unpaced 4-player bracket with less HP (only matters if seats can exceed 4).
+- **Small Swift/Kotlin naming drift:** Swift `HealCatchGrade.answer(progress:)` returns `(success, accuracy)` as a tuple of Bool and Double, Kotlin `HealCatchGrade.answer(progress)` a `Pair<Boolean, Float>`; Swift `FightSection.canDropOnYou(target:)` vs Kotlin top-level `canDropOnYou(target)`; the element test hard-codes elements instead of reading `balance.json`.
+- **Android only:** `HoldHandoff` keeps the previous room background held until the next one has decoded (fixed 2026-11-21; it could draw a recycled bitmap if a decode took over 5 s). iOS draws through `BackgroundArt`'s cache and has no such window.
+- **Tooling:** `stretch_frames.py` hard-codes the 0.4 scale / 78 × 120 target that `KindFrame.pixelScale` also states; `install_art.py`'s approval gating is per set for monsters/backgrounds/cards and per item for `ui` (unify); re-running `make_ui.py` on a card frame drops the lengthening.
+- **iOS `dropReason`** stays until the next tap or drag; iOS VoiceOver's Cast action on Heal always casts it on you.
+- **The fight-screen layout regressions run outside `build-all.sh`:** the iOS hand-width test (`tools/rrnet-view-tests.sh`, `CardWidthTests`) needs RRNet and DittoSwift linked on the Mac (it signs SwiftPM's unsigned framework copy ad hoc), and the Android stale-picture test (`./gradlew :android:app:testDebugUnitTest`, `CardPictureTest`) runs a headless Compose runtime. Run them after touching `PlayingCard` / `PlayingCardFace`.
+- **Older items above may be superseded** by the new monster panel: "Android's two-row monster status clips at a font scale ≥ 1.25" and "the recovery's compact title truncates while frozen" were about the old per-tile text block; recheck before working on them.
 
 ## Docs / housekeeping
 
 - `docs/STATUS.md` has an orphaned fragment near the top and Phase 1–3 "open items" that are already done; the unrelated Android skills in `.agents/skills/` haven't been pruned.
 - **Foldables, still open (review 2026-11-18):** support cards can't be dropped on a teammate (tap the card, then the teammate); no tabletop/book posture handling (on a half-open Pixel Fold the hinge can cross a monster tile); thresholds are hand-rolled points/dp, not `WindowSizeClass`; on Android phones in landscape the on-screen keyboard can cover the join-code field (the mode tiles sit outside the scroll); Arena aim build-up on Android is a fixed value (Apple scales with the drag).
+
+## Messages, treasure and names (2026-11-21)
+
+Design `docs/superpowers/specs/2026-11-21-messages-treasure-names-design.md`; reports `.superpowers/sdd/2026-11-21-messages-treasure-names/`.
+
+- **The Message card is exactly two text lines** (62 pt/dp at the default size, the user's layout of 2026-11-22: a warning is one line with a compact INTERRUPT; the heal-catch timing hint is only read by VoiceOver / TalkBack), and the fight header is one line (no RUNE RAID title; 5 taps on the room label open System Configuration). Monster panel on an iPhone 17e: 208 → 280 pt at the default text size, 158 → 266 pt at the largest; Android at Pixel 10a size 240 → 291 dp, Fold5 cover 199 → 250 dp (font 1.0) and 126 → 223 dp (font 1.3). A warning and a heal catch on screen together was not captured in a screenshot (rare: a heal thrown inside a wind-up, 1.5 s window).
+- **FULL potion buttons not captured with potions left over**: on iOS the bots emptied the floor in the same second the belt filled (the "BELT FULL" subtitle was seen). Same flag on both phones.
+- **Untaken potions vanish with CONTINUE**: a player who reads slowly can lose them to faster players or to the 10 s timeout (by design: "gone by the time the next battle starts").
+- **The host scene's loot float** ("NAME HEALTH +50") still fires during the results, under the results overlay.
+- **"Someone else grabbed <potion>"** (a claim that lost the race) doesn't name the winner.
+- **Not verified on hardware yet** (simulator and emulator only at the time of writing): the Message card's heal catch during a warning, the TREASURE row, the monster panel's floor layout, the Fold5 cover and font scale 1.3.

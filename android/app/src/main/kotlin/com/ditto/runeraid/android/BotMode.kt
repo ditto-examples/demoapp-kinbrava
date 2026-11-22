@@ -56,14 +56,14 @@ private val BotWarn = Color(0xFFFF7A45)
 
 /** "BOT" in the header while bot mode is on; tap it to open System Configuration (change or stop the bot). */
 @Composable
-fun BotBadge(skill: BotSkill, onClick: () -> Unit) {
+fun BotBadge(skill: BotSkill, compact: Boolean = false, onClick: () -> Unit) {
     Box(
         Modifier.background(BotGold.copy(alpha = 0.18f), RoundedCornerShape(6.dp)).border(2.dp, BotGold, RoundedCornerShape(6.dp))
             .clickable(onClickLabel = "Bot mode settings", role = Role.Button, onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 4.dp)
+            .padding(horizontal = if (compact) 5.dp else 8.dp, vertical = if (compact) 2.dp else 4.dp)
             .semantics { contentDescription = "Bot mode on, ${skill.name.lowercase()}. Tap to change or stop." },
     ) {
-        Text("BOT", color = BotGold, fontFamily = PixelifyPublic, fontWeight = FontWeight.Black, fontSize = 14.sp)
+        Text("BOT", color = BotGold, fontFamily = PixelifyPublic, fontWeight = FontWeight.Black, fontSize = if (compact) 10.sp else 14.sp)
     }
 }
 

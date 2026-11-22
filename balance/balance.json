@@ -40,7 +40,8 @@
     "beltSlots": 4,
     "awayShieldMs": 60000,
     "interruptWireId": 900,
-    "interruptsPerRun": 1
+    "interruptsPerRun": 1,
+    "minWindupMs": 2500
   },
   "treasure": {
     "hpPct": 100,
@@ -157,7 +158,7 @@
     { "id": "smite",          "wireId": 401, "name": "Smite",          "cost": 2, "element": "holy",     "damage": 12 },
     { "id": "radiant_mark",   "wireId": 402, "name": "Radiant Mark",   "cost": 3, "element": "holy",     "damage": 8,  "markPct": 50 },
     { "id": "holy_nova",      "wireId": 403, "name": "Holy Nova",      "cost": 5, "element": "holy",     "damage": 10, "targetsAll": true, "partyHealPct": 10 },
-    { "id": "heal",           "wireId": 404, "name": "Heal",           "cost": 3, "target": "ally",  "healCatch": true, "soloHealPct": 30 },
+    { "id": "heal",           "wireId": 404, "name": "Heal",           "cost": 3, "target": "allyOrSelf", "healCatch": true, "soloHealPct": 30 },
     { "id": "divine_shield",  "wireId": 405, "name": "Divine Shield",  "cost": 3, "element": "holy", "target": "allyOrSelf", "blockMs": 4000 },
     { "id": "revive",         "wireId": 406, "name": "Revive",         "cost": 2, "target": "ally",  "revive": true },
 
@@ -180,7 +181,11 @@
     { "id": "glacial_crush", "wireId": 704, "name": "Glacial Crush", "kind": "charge", "damage": 65, "signature": true },
     { "id": "molten_charge", "wireId": 705, "name": "Molten Charge", "kind": "charge", "damage": 65, "signature": true },
     { "id": "blood_tithe",   "wireId": 706, "name": "Blood Tithe",   "kind": "slam",   "damage": 66, "signature": true },
-    { "id": "thunder_rush",  "wireId": 707, "name": "Thunder Rush",  "kind": "charge", "damage": 65, "signature": true }
+    { "id": "thunder_rush",  "wireId": 707, "name": "Thunder Rush",  "kind": "charge", "damage": 65, "signature": true },
+    { "id": "karate_chop",        "wireId": 708, "name": "Karate Chop",        "kind": "charge", "damage": 48, "windupMs": 2600 },
+    { "id": "always_rock",        "wireId": 709, "name": "Always Rock",        "kind": "charge", "damage": 60, "windupMs": 3600, "counts": 3 },
+    { "id": "vulcan_salute",      "wireId": 710, "name": "Vulcan Salute",      "kind": "slam",   "damage": 32, "windupMs": 3000 },
+    { "id": "executive_recovery", "wireId": 711, "name": "Executive Recovery", "kind": "heal",   "damage": 0,  "windupMs": 4500, "belowPct": 25, "healToPct": 75, "quietBeforeMs": 2000 }
   ],
   "difficulties": {
     "easy": {
@@ -202,10 +207,21 @@
     "hard": {
       "rooms": [ { "wing": "fungal_cavern", "kind": "normal" }, { "wing": "crypt", "kind": "treasure" }, { "wing": "frozen_library", "kind": "elite" }, { "wing": "lava_forge", "kind": "elite" } ],
       "group": "dungeon", "boss": "iron_tyrant", "bossWing": "lava_throne",
-      "hpPct": 172, "damagePct": 160, "playerDamagePct": 100,
+      "hpPct": 176, "damagePct": 160, "playerDamagePct": 100,
       "abilityEveryMs": 4500, "firstAbilityMs": 3500, "windupMs": 3000, "minQuietMs": 4000,
       "roomClockMs": 130000, "bossClockMs": 180000,
       "enrageDamagePct": 200, "enrageAttackPct": 50, "lethalSignature": true
+    }
+  },
+  "specialRuns": {
+    "ditto_office": {
+      "rooms": [],
+      "group": "office", "boss": "adam_fish", "bossWing": "office_cubes", "bossAlone": true,
+      "hpPct": 180, "damagePct": 160, "playerDamagePct": 100,
+      "abilityEveryMs": 4500, "firstAbilityMs": 3500, "windupMs": 3000, "minQuietMs": 4000,
+      "roomClockMs": 180000, "bossClockMs": 180000,
+      "enrageDamagePct": 200, "enrageAttackPct": 50, "lethalSignature": false, "reviveWindowMs": 15000,
+      "partyHpPct": { "1": 96, "2": 132, "3": 129, "4": 185 }, "partyAttackPct": { "4": 300 }, "partyAbilityPct": { "4": 200 }
     }
   },
   "wings": [
@@ -220,7 +236,8 @@
     { "id": "jungle_trail",            "name": "Overgrown Trail" },
     { "id": "jungle_ruin_crossing",    "name": "Ruin Crossing" },
     { "id": "jungle_temple_courtyard", "name": "Temple Courtyard" },
-    { "id": "jungle_boss_crater",      "name": "Thunderjaw's Crater" }
+    { "id": "jungle_boss_crater",      "name": "Thunderjaw's Crater" },
+    { "id": "office_cubes",            "name": "Ditto Office Cubes" }
   ],
   "monsters": [
     { "id": "skeleton_archer", "wireId": 311, "name": "Skeleton Archer",     "group": "dungeon", "wing": "crypt",          "tier": "grunt", "hp": 180,  "damage": 15 },
@@ -266,6 +283,9 @@
     { "id": "jungle_ape",         "wireId": 358, "name": "Ironback Ape",          "group": "jungle", "weaknesses": ["holy", "poison"], "tier": "grunt", "hp": 210, "damage": 16 },
     { "id": "jungle_trihorn",     "wireId": 359, "name": "Crownhorn Trihorn",     "group": "jungle", "weaknesses": ["ice", "holy"],    "tier": "elite", "hp": 260, "damage": 20, "abilities": ["charge", "slam"] },
     { "id": "jungle_clubtail",    "wireId": 360, "name": "Bramblehide Clubtail",  "group": "jungle", "weaknesses": ["poison", "fire"], "tier": "elite", "hp": 220, "damage": 24, "abilities": ["slam", "charge"] },
-    { "id": "jungle_thunderjaw",  "wireId": 361, "name": "Gorrax the Thunderjaw", "group": "jungle", "weaknesses": ["ice", "poison"],  "tier": "boss",  "hp": 240, "damage": 34, "abilities": ["charge", "slam"], "signature": "thunder_rush" }
+    { "id": "jungle_thunderjaw",  "wireId": 361, "name": "Gorrax the Thunderjaw", "group": "jungle", "weaknesses": ["ice", "poison"],  "tier": "boss",  "hp": 240, "damage": 34, "abilities": ["charge", "slam"], "signature": "thunder_rush" },
+    { "id": "adam_fish",          "wireId": 362, "name": "Adam Fish", "group": "office", "weaknesses": ["holy", "ice"], "tier": "boss", "hp": 420, "damage": 30,
+      "abilities": ["karate_chop", "always_rock", "vulcan_salute"], "cycleAbilities": true, "recovery": "executive_recovery",
+      "phaseTwoGapPct": 65, "phaseTwoWindupPct": 85 }
   ]
 }

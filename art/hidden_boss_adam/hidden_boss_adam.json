@@ -42,5 +42,17 @@
     "rock_choice": "always_rock",
     "document": "docs/hidden-boss-adam.md",
     "note": "These are requested design constraints. The integration agent must put actual game numbers and rules in balance/balance.json and shared Kotlin; this asset manifest is not a second gameplay engine."
+  },
+  "native_playback": {
+    "note": "How the apps play the prepared clips (tools/art/install_art.py writes Animations/monster_<wireId>.json from this). Frame numbers are zero-based prepared frames. warp: frames start..hit are stretched over the ability's wind-up (beats: the frame each count of a counted ability starts on, AbilityCounts), so the strike frame shows when the host lands the move; after it, the rest plays at fps, then idle. loop: start..loop end plays at fps, then loop repeats while the wind-up lasts; after it, the rest plays at fps. Presentation only: effects come from the host's rules.",
+    "monster": "adam_fish",
+    "variant": "detail",
+    "display_units": 220,
+    "clips": {
+      "karate_chop": {"ability": "karate_chop", "mode": "warp", "hit": 6},
+      "always_rock": {"ability": "always_rock", "mode": "warp", "hit": 20, "beats": [0, 7, 12]},
+      "vulcan_salute": {"ability": "vulcan_salute", "mode": "warp", "hit": 20},
+      "executive_recovery": {"ability": "executive_recovery", "mode": "loop", "start": 9, "loop": [10, 17]}
+    }
   }
 }

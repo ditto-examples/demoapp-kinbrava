@@ -88,14 +88,22 @@ public struct RaidCard: Sendable, Identifiable, Equatable {
     /// One line for the card face (shared `CardText.summary`).
     public let summary: String
     public let targetHint: String
+    /// Its balance id ("cleave"): the card picture's name (`CardKind.pictureArt`). "" when unknown.
+    public let cardID: String
+    /// Brings a knocked-down teammate back up (Revive); it only goes on a knocked-down one.
+    public let revive: Bool
+    /// A heal the target catches (Heal); it also saves a knocked-down teammate (shared `castSupport`).
+    public let healCatch: Bool
 
     public var isAttack: Bool { target == .monster }
     /// Played on a teammate (Heal, Guard Ally, Mana Gift, Revive; Divine Shield optionally).
     public var needsTeammate: Bool { target == .ally }
 
     public init(wireID: UInt32, name: String, cost: Int, element: RaidElement?, damage: Int, freezes: Bool, shatters: Bool,
-                targetsAll: Bool, target: RaidCardTarget = .monster, summary: String = "", targetHint: String = "a monster") {
-        self.wireID = wireID; self.name = name; self.cost = cost; self.element = element
+                targetsAll: Bool, target: RaidCardTarget = .monster, summary: String = "", targetHint: String = "a monster", cardID: String = "",
+                revive: Bool = false, healCatch: Bool = false) {
+        self.wireID = wireID; self.name = name; self.cost = cost; self.element = element; self.cardID = cardID
+        self.revive = revive; self.healCatch = healCatch
         self.damage = damage; self.freezes = freezes; self.shatters = shatters; self.targetsAll = targetsAll
         self.target = target; self.summary = summary; self.targetHint = targetHint
     }
@@ -167,6 +175,9 @@ public struct RaidCatalog: Sendable {
     public let wingNames: [String: String]
     /// Power every hero gets when the next room starts after the results (balance `raid.betweenRoomPower`).
     public let betweenRoomPower: Int
+    /// When each count of a counted ability starts in a wind-up of the given length (shared `AbilityCounts.beatStartsMs`;
+    /// Always Rock's three-count). Empty for an ability without a count.
+    public let beatStartsMs: @Sendable (_ abilityWireID: UInt32, _ windupMs: Int64) -> [Int64]
 
     /// "Fungal Cavern" (the id itself if the balance has no such wing).
     public func wingName(_ id: String) -> String { wingNames[id] ?? id.replacingOccurrences(of: "_", with: " ").capitalized }
@@ -178,22 +189,31 @@ public struct RaidCatalog: Sendable {
                 powerMax: Int, refillPerSecond: Int, healWindowMs: Int = 1500, beltSlots: Int = 2,
                 reviveWindowMs: [RaidDifficulty: Int] = [:], abilities: [UInt32: RaidAbility] = [:],
                 monsterArt: [UInt32: UInt32] = [:], interruptWireID: UInt32 = 0, healCatchText: String = "TAP OR SWIPE UP",
-                wingNames: [String: String] = [:], betweenRoomPower: Int = 0) {
+                wingNames: [String: String] = [:], betweenRoomPower: Int = 0,
+                beatStartsMs: @escaping @Sendable (UInt32, Int64) -> [Int64] = { _, _ in [] }) {
         self.cards = cards; self.classes = classes; self.monsterNames = monsterNames; self.lootNames = lootNames
         self.powerMax = powerMax; self.refillPerSecond = refillPerSecond; self.healWindowMs = healWindowMs
         self.beltSlots = beltSlots; self.reviveWindowMs = reviveWindowMs
         self.abilities = abilities; self.monsterArt = monsterArt; self.interruptWireID = interruptWireID
         self.healCatchText = healCatchText
         self.wingNames = wingNames; self.betweenRoomPower = betweenRoomPower
+        self.beatStartsMs = beatStartsMs
     }
 
     public func card(_ wireID: UInt32) -> RaidCard? { cards.first { $0.wireID == wireID } }
     public func heroClass(_ id: String) -> RaidClass? { classes.first { $0.id == id } }
+    /// A class's player-facing name: the one fallback for player labels (`PlayerLabel.classTitle`).
+    public func className(_ id: String) -> String { PlayerLabel.classTitle(classID: id, catalogName: heroClass(id)?.name) }
+    /// The same with no catalog yet: the class id capitalised.
+    public static func className(_ id: String, in catalog: RaidCatalog?) -> String {
+        catalog?.className(id) ?? PlayerLabel.classTitle(classID: id, catalogName: nil)
+    }
 }
 
-/// A telegraphed monster ability (balance `abilities`): a charge on one hero or a slam on everyone.
+/// A telegraphed monster ability (balance `abilities`): a charge on one hero, a slam on everyone, or a heal (the monster
+/// heals itself, e.g. Adam Fish's Executive Recovery: no hero is hit; Interrupt or freeze it).
 public struct RaidAbility: Sendable, Equatable {
-    public enum Kind: Sendable { case charge, slam }
+    public enum Kind: Sendable { case charge, slam, heal }
     public let wireID: UInt32
     public let name: String
     public let kind: Kind
@@ -202,8 +222,12 @@ public struct RaidAbility: Sendable, Equatable {
     /// The counters it accepts, as the targeted phone's warning lists them (shared `AbilityText.counters`).
     public let counters: String
 
-    public init(wireID: UInt32, name: String, kind: Kind, signature: Bool, counters: String = "") {
+    /// Beats in the wind-up (Always Rock's three-count; 0 = none).
+    public let counts: Int
+
+    public init(wireID: UInt32, name: String, kind: Kind, signature: Bool, counters: String = "", counts: Int = 0) {
         self.wireID = wireID; self.name = name; self.kind = kind; self.signature = signature; self.counters = counters
+        self.counts = counts
     }
 }
 
@@ -534,6 +558,7 @@ public struct RaidSnapshot: Sendable, Equatable {
         case .jungleRuinCrossing: "jungle_ruin_crossing"
         case .jungleTempleCourtyard: "jungle_temple_courtyard"
         case .jungleBossCrater: "jungle_boss_crater"
+        case .officeCubes: "office_cubes"
         default: ""
         }
     }
@@ -555,6 +580,7 @@ public struct RaidSnapshot: Sendable, Equatable {
         case "jungle_ruin_crossing": .jungleRuinCrossing
         case "jungle_temple_courtyard": .jungleTempleCourtyard
         case "jungle_boss_crater": .jungleBossCrater
+        case "office_cubes": .officeCubes
         default: .unspecified
         }
     }
@@ -585,6 +611,10 @@ public enum RaidHostEvent: Sendable {
     case enraged(roomIndex: Int)
     /// The boss fell: the raid is won (`score` is final).
     case raidWon(score: Int)
+    /// A monster's recovery (a heal ability) landed: it healed `amount` to `hp`.
+    case monsterRecovered(monsterIndex: Int, abilityWireID: UInt32, amount: Int, hp: Int)
+    /// A monster entered phase two (its recovery landed or was interrupted): quicker gaps and tells.
+    case phaseTwo(monsterIndex: Int)
     /// Room `roomIndex`'s results opened or changed (someone continued, went away or came back): send RoomResults.
     case resultsUpdated(roomIndex: Int)
 }
@@ -683,6 +713,25 @@ public protocol RaidRules: AnyObject {
     /// outcome (won / lost / else ended), score, rooms cleared and difficulty. Nil before the run started.
     func runRecord(runID: String, startedAtMs: Int64, endedAtMs: Int64, hostCode: String, tableLabel: String,
                    eventName: String?, seats: [RunSeatInput], nowMs: Int64) -> Stats.RunRecord?
+    /// Ditto Office (the hidden one-room run) as the next run; lobby only (false and no change once a run started).
+    @discardableResult func requestDittoOffice() -> Bool
+    /// "Back to normal": the next run is the difficulty's again; lobby only (false and no change once a run started).
+    @discardableResult func clearDittoOffice() -> Bool
+    /// The hidden run set for the next run or this one ("ditto_office"; PhaseChange.special_run), nil for a normal run.
+    var specialRun: String? { get }
+}
+
+/// Hidden runs' ids (`PhaseChange.special_run`, the `runs` record's difficulty; shared Kotlin `RaidRoom.DITTO_OFFICE`).
+public enum RaidSpecialRun {
+    /// Ditto Office: Adam Fish alone in the Office Cubes.
+    public static let dittoOffice = "ditto_office"
+}
+
+/// Ditto Office's words in the lobbies (host and phones; Android's twin is `DittoOfficeText` in MainActivity.kt).
+public enum DittoOfficeText {
+    public static let title = "DITTO OFFICE"
+    /// The lobby line (user, 2026-11-20).
+    public static let lobbyLine = "It takes a team to beat the CEO."
 }
 
 /// One seat for the run record, as the host knows it (Kotlin `RunSeat`): the rules' player id, the phone's hero id
@@ -811,6 +860,14 @@ public struct FramePanel: View {
 /// Room backgrounds (art/backgrounds, art/castle_rooms, art/dungeon_extra_rooms, art/jungle_rooms; PixelLab), 576×432, one per wing id ("fungal_cavern").
 public enum BackgroundArt {
     public static func cgImage(wing: String) -> CGImage? { artCache.image("background_\(wing)", in: "Backgrounds") }
+}
+
+/// Card pictures (art/cards; PixelLab), one per card, by balance id (`CardKind.pictureArt`: "card_cleave"). Nil until
+/// the set is installed into Resources/Cards; the card then draws its stand-in.
+public enum CardArt {
+    public static func cgImage(cardID: String) -> CGImage? {
+        cardID.isEmpty ? nil : artCache.image(CardKind.pictureArt(cardID: cardID), in: "Cards")
+    }
 }
 
 /// A round portrait. Large sizes keep hard pixels; small chips are smoothed so faces stay readable.

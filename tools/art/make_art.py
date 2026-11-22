@@ -35,6 +35,9 @@ def main():
                        outline=spec['outline'], detail=spec['detail'], seed=item.get('seed', spec['seed']),
                        no_background=spec.get('no_background', False))
         print(f"{item['id']} {item['name']}: {'ok' if ok else 'FAILED'}", flush=True)
+        if ok and spec.get('record_jobs'):
+            item['seed'], item['job_id'] = item.get('seed', spec['seed']), lab.last_job
+            json.dump(spec, open(os.path.join(folder, f'{art_set}.json'), 'w'), indent=2, ensure_ascii=False)
     print(lab.balance().split('\n')[1])
 
 

@@ -51,11 +51,16 @@ data class BotGesture(
  * Welcome, PhaseChange, State, CastResult and CatchPrompt, decides with [BotBrain] after a
  * human-like reaction time, drags a card (Aim on rr_live) before casting, and has one move in
  * flight at a time. It plays only when seated (Welcome), in a room (PhaseChange ROOM), and up. On a
- * room's results (RoomResults) it taps CONTINUE after a reading time (`bots.skills.*.readMinMs..readMaxMs`),
- * down or not, once per room.
+ * room's results (RoomResults) it takes Treasure potions (bot levels with `grabsLoot`, while its belt has room),
+ * then taps CONTINUE after a reading time (`bots.skills.*.readMinMs..readMaxMs`), down or not, once per room.
  */
 class BotPlayer(private val balance: Balance, val skill: BotSkill, val classId: String, seed: Long) {
     private val brain = BotBrain(balance, skill, classId, seed)
+
+    /** Simulator only: see [BotBrain.ignoreRecovery]. */
+    var ignoreRecovery: Boolean
+        get() = brain.ignoreRecovery
+        set(value) { brain.ignoreRecovery = value }
     private val bots = requireNotNull(balance.bots) { "balance.json has no bots block" }
 
     private var slot: Int? = null
@@ -90,7 +95,7 @@ class BotPlayer(private val balance: Balance, val skill: BotSkill, val classId: 
     private var continueTap: BotGesture? = null
     private var continueRoom = -1
     private var continuedRoom = -1
-    /** Between rooms: the room whose results are up (null = a room is being fought). Nothing but CONTINUE (and a heal catch) then. */
+    /** Between rooms: the room whose results are up (null = a room is being fought). Nothing but CONTINUE, a heal catch and Treasure potions then. */
     private var resultsRoom: Int? = null
     /** The room the last PhaseChange ROOM started: results for an earlier room are stale (they can arrive late). */
     private var roomPhaseIndex = 0
@@ -125,6 +130,7 @@ class BotPlayer(private val balance: Balance, val skill: BotSkill, val classId: 
     }
 
     private fun clearRaid() {
+        brain.newRaid()
         resultsRoom = null
         roomPhaseIndex = 0
         continueTap = null
@@ -214,7 +220,11 @@ class BotPlayer(private val balance: Balance, val skill: BotSkill, val classId: 
         recent.removeAll { it.releaseMs < nowMs - 4000 }
         if (stopsToSend > 0) { stopsToSend--; out += live(Envelope(aim = Aim(card_id = 0))) }
         continueTap?.let { g ->
-            if (nowMs >= g.releaseMs && slot != null && !refused) {
+            // Treasure first: CONTINUE waits while this bot still means to take a potion (or one is on its way),
+            // but never past TREASURE_HOLD_MS after its reading time.
+            val grabbing = playing && !treasureGivenUp(nowMs) &&
+                (plan?.move is BotMove.Grab || needFreshState || view(nowMs)?.let { brain.wantsLoot(it) } == true)
+            if (nowMs >= g.releaseMs && slot != null && !refused && !grabbing) {
                 out += ctrl(Envelope(continue_room = ContinueRoom(room_index = g.wireId)))
                 continuedRoom = maxOf(continuedRoom, g.wireId)
                 continueTap = null
@@ -233,10 +243,18 @@ class BotPlayer(private val balance: Balance, val skill: BotSkill, val classId: 
             if (nowMs >= plan!!.gesture.pressMs) out += live(Envelope(aim = Aim(card_id = 0)))
             cancelPlan()
         }
-        // Between rooms only a heal catch in flight is answered; everything else waits for the next room.
+        // Between rooms only a heal catch in flight is answered and Treasure potions taken; everything else waits for
+        // the next room.
         val betweenRooms = resultsRoom != null
         if (betweenRooms && !catching) {
-            plan?.let { p -> if (nowMs >= p.gesture.pressMs) out += live(Envelope(aim = Aim(card_id = 0))); cancelPlan() }
+            plan?.let { p ->
+                if (p.move is BotMove.Grab && !treasureGivenUp(nowMs)) return out + act(p, nowMs)
+                if (nowMs >= p.gesture.pressMs) out += live(Envelope(aim = Aim(card_id = 0)))
+                cancelPlan()
+            }
+            if (needFreshState || treasureGivenUp(nowMs)) return out
+            val grab = brain.resultsMove(view)
+            if (grab != BotMove.Wait) plan = plan(grab, view, nowMs)
             return out
         }
         // A telegraph cuts in on a move not yet made (the finger lifts off the card).
@@ -259,6 +277,17 @@ class BotPlayer(private val balance: Balance, val skill: BotSkill, val classId: 
         if (betweenRooms && move !is BotMove.Catch) return out
         if (move != BotMove.Wait) plan = plan(move, view, nowMs, counter = brain.lastWasCounter)
         return out
+    }
+
+    /**
+     * The results' grabbing time is over: [TREASURE_HOLD_MS] past the planned CONTINUE (or CONTINUE already went).
+     * No more grabs this results screen, and CONTINUE no longer waits for them.
+     */
+    private fun treasureGivenUp(nowMs: Long): Boolean {
+        val r = resultsRoom ?: return false
+        if (continuedRoom >= r) return true
+        val g = continueTap?.takeIf { continueRoom == r } ?: return false
+        return nowMs >= g.releaseMs + TREASURE_HOLD_MS
     }
 
     private fun cancelPlan() {
@@ -390,7 +419,8 @@ class BotPlayer(private val balance: Balance, val skill: BotSkill, val classId: 
                     abilityMsLeft = if (!winding) 0 else (m.ability_ms - if (m.frozen) 0 else elapsed).coerceAtLeast(0),
                     abilityTarget = if (!winding) null else m.ability_target - 1,
                     boss = m.boss,
-                    abilityDamage = if (!winding) 0 else expectedDamage(m.ability, s.enraged, s.heroes, m.ability_target - 1))
+                    abilityDamage = if (!winding) 0 else expectedDamage(m.ability, s.enraged, s.heroes, m.ability_target - 1, runProfile(s)),
+                    wireId = m.id)
             },
             heroes = s.heroes.map { h ->
                 BotHero(h.slot, h.hp, h.max_hp, lifeOf(h.life), h.away, shielded = h.shielded, taunting = h.taunting, guarded = h.guarded)
@@ -402,18 +432,26 @@ class BotPlayer(private val balance: Balance, val skill: BotSkill, val classId: 
             catchId = catchId?.takeIf { nowMs < catchDeadlineMs },
             catchDeadlineMs = catchDeadlineMs,
             interruptReady = s.interrupt_ready,
-            lethalSignatures = difficulty?.let { balance.difficulties[it]?.lethalSignature } == true,
+            lethalSignatures = runProfile(s)?.lethalSignature == true,
         )
     }
+
+    /**
+     * The run's numbers: a hidden run's (Ditto Office) when its boss is in the room (PhaseChange carries only the
+     * table's difficulty), else the difficulty's; null while the difficulty is unknown.
+     */
+    private fun runProfile(s: com.ditto.runeraid.proto.State): com.ditto.runeraid.rules.DifficultyProfile? =
+        s.monsters.firstNotNullOfOrNull { balance.specialRunForBoss(it.id) } ?: difficulty?.let { balance.difficulties[it] }
 
     /**
      * What [abilityWireId] would deal its target uncountered, as the host computes it: the ability's damage
      * × the difficulty's damage % (× enrage), and a lethal signature at least the target's max HP. For a
      * slam (target -1), this hero's own. 0 while the difficulty is unknown.
      */
-    private fun expectedDamage(abilityWireId: Int, enraged: Boolean, heroes: List<com.ditto.runeraid.proto.HeroState>, targetSlot: Int): Int {
+    private fun expectedDamage(abilityWireId: Int, enraged: Boolean, heroes: List<com.ditto.runeraid.proto.HeroState>, targetSlot: Int,
+                               profile: com.ditto.runeraid.rules.DifficultyProfile?): Int {
         val ability = balance.ability(abilityWireId) ?: return 0
-        val profile = difficulty?.let { balance.difficulties[it] } ?: return 0
+        if (profile == null) return 0
         val target = heroes.firstOrNull { it.slot == (if (targetSlot < 0) slot else targetSlot) }
         return com.ditto.runeraid.rules.Abilities.damage(ability, profile, enraged, target?.max_hp ?: 0)
     }
@@ -426,6 +464,12 @@ class BotPlayer(private val balance: Balance, val skill: BotSkill, val classId: 
         const val PRESS_MS = 90L
         /** A tap (loot, catch). */
         const val TAP_MS = 90L
+        /**
+         * Treasure on the results screen: CONTINUE waits for the bot's grabs at most this long after its reading time,
+         * then goes anyway (a grab the host refused for a reason the bot can't see, or States that never confirm it,
+         * must not hold a bot table on the results screen).
+         */
+        const val TREASURE_HOLD_MS = 8_000L
 
         /** A small sideways wobble along the drag (0 at both ends), in screen fractions. */
         fun wobble(seed: Int, t: Float): Float {

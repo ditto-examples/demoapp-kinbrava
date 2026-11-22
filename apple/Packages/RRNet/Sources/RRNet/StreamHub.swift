@@ -121,7 +121,9 @@ public final class StreamHub: @unchecked Sendable {
     /// 4: themed runs (castle Wing values, castle monster and Blood Tithe wire ids old builds don't know).
     /// 5: room results (RoomResults / ContinueRoom): an older phone never continues, so every room would wait out the timeout for it.
     /// 6: the Greenmaw jungle (Normal): jungle Wing values, jungle monster and Thunder Rush wire ids old builds don't know.
-    public static let protocolVersion: UInt32 = 6
+    /// 7: Ditto Office (hidden run): the Office Cubes Wing, Adam Fish (362) and his moves 708–711 (a new heal kind), which an
+    /// older phone can't name, warn about or draw; PhaseChange.special_run.
+    public static let protocolVersion: UInt32 = 7
     static let silenceLimit: TimeInterval = 3
     /// One stream quiet while its peer still talks on the other topic (StreamLiveness). 5 s = 4 lost Pings in a
     /// row; the longest gap measured on any stream in a Bluetooth-only Normal raid was 1.1 s (2026-11-20).

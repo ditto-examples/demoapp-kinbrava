@@ -129,4 +129,29 @@ struct StatsRecordsTests {
         #expect(Stats.Collections.arenaResults == "arenaResults")
         #expect(Stats.Collections.claims == "claims")
     }
+
+    // Run labels: the same vectors as the Kotlin twin's `RunLabelTest` (shared/…/stats).
+    @Test func normalRunsReadAsBefore() {
+        #expect(["easy", "normal", "hard"].map(Stats.RunLabel.title) == ["EASY", "NORMAL", "HARD"])
+        #expect(["easy", "normal", "hard"].map(Stats.RunLabel.word) == ["Easy", "Normal", "Hard"])
+    }
+
+    @Test func dittoOfficeRunsReadDittoOffice() {
+        #expect(Stats.RunLabel.title("ditto_office") == "DITTO OFFICE")
+        #expect(Stats.RunLabel.word("ditto_office") == "Ditto Office")
+    }
+
+    @Test func oddStoredWordsStillRead() {
+        #expect(Stats.RunLabel.title("") == "")
+        #expect(Stats.RunLabel.word("") == "")
+        #expect(Stats.RunLabel.title("some_other_run") == "SOME OTHER RUN")
+        #expect(Stats.RunLabel.word("some_other_run") == "Some Other Run")
+    }
+
+    @Test func theRoomHeaderNamesAHiddenRunInPlaceOfTheDifficulty() {
+        #expect(Stats.RunLabel.header(specialRun: "ditto_office", difficulty: "NORMAL") == "DITTO OFFICE")
+        #expect(Stats.RunLabel.header(specialRun: "ditto_office", difficulty: nil) == "DITTO OFFICE")
+        #expect(Stats.RunLabel.header(specialRun: "", difficulty: "HARD") == "HARD")
+        #expect(Stats.RunLabel.header(specialRun: "", difficulty: nil) == nil)
+    }
 }

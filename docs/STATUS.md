@@ -1,7 +1,68 @@
-# Status — handoff (2026-11-20)
+# Status — handoff (2026-11-21)
 
 Where the Rune Raid prototype stands, for the next agent session (Claude Code on the Mac).
 Read `AGENTS.md` first, then this file, then `docs/07-prototype-plan.md` (Phase 0 checklist).
+
+## Messages in the Message card, treasure after the fight, names not slots (2026-11-21)
+
+- **What** (user feedback on the new fight screen; spec `docs/superpowers/specs/2026-11-21-messages-treasure-names-design.md`, plan `docs/superpowers/plans/2026-11-21-messages-treasure-names.md`, reports `.superpowers/sdd/2026-11-21-messages-treasure-names/`):
+  - **Every fight message is in the Message card**, up to two rows (warning, then heal catch, then the latest other message). The heal catch ("HEAL FROM <NAME>" + timing bar) is caught by tapping or swiping up on the card; nothing covers the cards, belt or You card. ROOM CLEARED moved into the card. A heal of 0 shows no line (it was "Healed +0").
+  - **Treasure after the fight:** a Treasure room fights like a normal room; its 10–12 potions and the 50 % party heal come at the clear. Phones claim potions from the TREASURE row on the results screen (FULL when the belt is full); the host's results show who took each. No loot buttons during a fight.
+  - **Your claim shows (final fix wave):** on the phones a taken potion stays in the TREASURE row, greyed and labelled "YOU" (green) or with the taker's name, and the header shows your belt ("BELT 2/4 · TAP ONE · +50"). The taker travels as `LootDrop.claimed_by` (field 4, appended; fixtures regenerated). Also: Android's heal catch now matches iOS (a tap or a ≥ 30 dp swipe up; sideways or down does nothing; the results strip grades at the release, not with a stale progress), and Android party frames keep the name's case like iOS.
+  - **Names, not slots:** hero name, else class, everywhere players read (heal catch, heal and guard lines, warnings, party frames, results rows); the lobby status line no longer says "Player N". AGENTS.md has the rule.
+  - **Monsters stand on the floor** in the phone's monster panel with name, HP bar and status above them (as on the host); no wind-up line on the tile.
+- **Done:** shared rules (Task 1), helpers (Task 2), iOS (Task 3), Android and docs (Task 4: Message card, TREASURE row, names, monster panel, `HealLine` / `HealCatchGrade` twins with the Swift vectors). Android checked on the emulator (Pixel-10a size and a Fold5-cover-size window / font scale 1.3) against a Mac host.
+- **Verified:** `tools/build-all.sh` 12 × PASS and `:shared:simulate` 18 of 18 gates (before the final fix wave; after it: RRNet / RRFormat 158 tests, android/net 138, shared jvmTest 416, fixtures check, both Apple schemes and the Android debug build).
+- **In progress:** the physical run (iPad host, iPhone 14, Pixel 10a, Fold5: a Normal run through the Treasure room with a heal catch during a fight). Until it lands every item above is **not verified on hardware**.
+- **Open:** `docs/guide/09-known-gaps.md` §Messages, treasure and names.
+
+## Player fight screen: a game screen, not a hybrid app (2026-11-21)
+
+- **What:** the phone's Raid fight is rebuilt as a game screen on iOS and Android.
+  - Spec: `docs/superpowers/specs/2026-11-21-player-fight-screen-design.md`. Plan: `docs/superpowers/plans/2026-11-21-player-fight-screen.md`. Reports: `.superpowers/sdd/2026-11-21-player-fight-screen/`.
+  - Order: Header · Message · Monsters (in the room's background art) · Party (the others only) · Cards · Belt · You. Wide: monsters left, the rest right.
+  - Cards are pixel trading cards: a frame per kind (steel, fire, ice, gold, poison, support) + one picture per card (27, user-approved) + live cost, name, rules and tag.
+  - The You card is a drop target. A helping card let go over a monster casts on you (the user's rule). Heal may now target yourself (30 %, no catch); Ditto Office got a party-of-4 pace and HP.
+  - How it works: guide 06 §Raid battle; art: guide 02 (`cards` set, card frames, `stretch_frames.py`).
+- **Fixed in the final pass (Task 6):**
+  - iOS: on every non-tight portrait iPhone (390–402 pt: iPhone 14, iPhone 17) the fight was wider than the screen once the card art was installed (a filled picture sized its card). Seen on the physical iPhone 14, reproduced on an iPhone 17 simulator, fixed (`PlayingCard` picture as an overlay) and rechecked on both.
+  - Android: a hand slot kept the previous card's picture under the new card's name after a cast (`produceState` kept its value across keys). Fixed and rechecked on the Pixel.
+  - Android: the room background panel keeps the old room held until the new image arrives (`HoldHandoff`, unit tested), so a slow decode can't draw a recycled bitmap.
+- **Verified:** `tools/build-all.sh` 12 × PASS; `:shared:simulate` 18 of 18 gates; android/net unit tests 130/0.
+  - Hardware (physical iPad Pro 11 host, iPhone 14 human seat, Pixel 10a human-driven, Fold5 bot): normal Easy raids and a Ditto Office fight. On the Pixel: Heal dropped on a monster healed the caster; Divine Shield dropped on the You card shielded the caster; Heal / Divine Shield on a teammate; attacks; knocked-down state; telegraph with INTERRUPT and TARGET! on the You card. Fold5 inner screen: the wide layout and Ditto Office with Adam animating.
+  - Not verified on hardware: a self-cast drop on the physical iPhone (it can't be tapped from the Mac; its seat was a human one that didn't play); the heal-catch strip in pixels.
+- **Open:** `docs/guide/09-known-gaps.md` §Player fight screen.
+
+## Ditto Office: the hidden Adam Fish level (2026-11-21)
+
+- **What:** a hidden one-room level with Ditto's CEO, Adam Fish, as the boss. He is the first animated monster.
+  - Spec: `docs/superpowers/specs/2026-11-20-ditto-office-adam-design.md`.
+  - Plan: `docs/superpowers/plans/2026-11-20-ditto-office-adam.md`.
+  - Reports: `.superpowers/sdd/2026-11-20-ditto-office-adam/`.
+- **Secret entry.** In the host's presence viewer, type `adam_fish` and tap the search icon (Return also works).
+  - Case and surrounding spaces are ignored.
+  - Host only and lobby only; phones and runs treat it as an ordinary search.
+  - The host lobby shows a DITTO OFFICE banner ("It takes a team to beat the CEO.") with BACK TO NORMAL; phones show a DITTO OFFICE card.
+  - The mode lasts one run. Test switch: `RR_DITTO_OFFICE=1`.
+- **Fight.** Fixed Hard-level numbers, the same on every table.
+  - Gates: an Expert team of 3 wins 40–60 % and a solo Expert 10–20 %, and the win rate rises with party size.
+  - Moves: Karate Chop, Always Rock (three counts) and Vulcan Salute, then once Executive Recovery (heals to 75 %, can be interrupted) and phase two.
+  - Phones' header reads "BOSS · ROOM 1/1 · DITTO OFFICE". Records are labelled DITTO OFFICE and get their own TOP TEAMS board.
+- **Animations** on the host, the iOS phone and the Android phone.
+  - Format: one JSON description per monster plus a cropped sheet per clip, played from the State (presentation only).
+  - It is the prototype for animating more monsters: `docs/guide/02-tools-testing-and-art.md` §Animated monsters.
+  - The host's weakness glow is now a silhouette outline for every monster.
+- **Android performance** (release builds on the physical phones; budgets in the spec):
+  - **Jank:** every fight window was ≤ 2.3 % (≤ 1.2 % outside the fold transitions themselves), against 0.07–0.95 % in normal rooms.
+  - **Skipped frames:** one Choreographer warning, 69 frames on the Pixel, 1 s after a 170 ms GC at about 116 MB live heap (about 100 MB of it leak; below). None in the other fight windows, or in two profileable-release fights at normal heap.
+  - **Memory:** the animations pass. The sheets (Graphics) are released after each fight, and fights don't grow the Java heap: two dumps a fight apart were 26 MB reachable each.
+    - The release build's live Java heap does grow about 8 MB an hour with uptime, in any screen, from a Ditto 5.2.0 JNI-local leak in its network-interface sweep (SF-020; control: 39 minutes idle on the join screen shows the same).
+    - Over a 10-hour idle that reached 84–110 MB, over the spec's 40 MB heap budget. That budget is not met while the SDK leaks; the workaround is to relaunch the phone apps daily at events.
+  - **RTT:** the same in normal rooms and Adam fights.
+  - **Not reproduced:** the 21.76 % Fold5 spike.
+  - Full tables: `task-4-report.md`.
+- **Phone protocol 7.** Every device at a table needs this generation.
+- **Open:** `docs/guide/09-known-gaps.md` §Ditto Office.
 
 ## Pixel `Rejected(InvalidTarget)`: phones join a table whose host is in presence (2026-11-20)
 

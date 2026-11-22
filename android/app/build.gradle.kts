@@ -51,6 +51,9 @@ android {
         buildConfig = true
         compose = true
     }
+
+    // Plain JVM unit tests of Compose state helpers (CardPictureTest): Android framework calls return defaults.
+    testOptions { unitTests.isReturnDefaultValues = true }
 }
 
 dependencies {
@@ -69,4 +72,6 @@ dependencies {
     implementation(libs.qrcodegen) // prize code QR (StatsScreens.kt)
     implementation(libs.lifecycle.runtime.compose)
     implementation(libs.lifecycle.viewmodel.compose)
+    // Plain JVM unit tests (./gradlew :android:app:testDebugUnitTest): a headless Compose runtime, no UI.
+    testImplementation("org.jetbrains.kotlin:kotlin-test-junit:${libs.versions.kotlin.get()}")
 }

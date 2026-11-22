@@ -22,6 +22,7 @@ Then, for finished work: `./gradlew :shared:simulate` (balance gates), install t
 | Message tests | `swift test --package-path apple/Packages/RRProto` · `./gradlew :android:proto:test` |
 | Ditto-free Swift tests (number text, gates, settings) | `swift test --package-path apple/Packages/RRNet --filter RRFormatTests` |
 | Android net unit tests (gates, settings) | `./gradlew :android:net:testDebugUnitTest` |
+| Fight-screen layout regressions (not in build-all) | `tools/rrnet-view-tests.sh` (iOS: a hand of 4 cards fits 390 pt, `apple/Packages/RRNetViewTests`) · `./gradlew :android:app:testDebugUnitTest` (Android: a new card in a hand slot shows its own picture, headless Compose) |
 | Android | `./gradlew :android:app:assembleDebug` · `:android:app:installDebug` · `:android:app:assembleRelease` |
 | Apple (any) | `xcodebuild -project apple/RuneRaid.xcodeproj -scheme RuneRaidHost\|RuneRaidPlayer -destination '<dest>' -skipPackagePluginValidation -derivedDataPath build/DerivedData ARCHS=arm64 CODE_SIGN_IDENTITY=- build` |
 
@@ -29,7 +30,7 @@ Destinations: `generic/platform=iOS Simulator`, `generic/platform=iOS`, `platfor
 
 Ids: host `com.ditto.runeraid.host`, player `com.ditto.runeraid.player`, Android `com.ditto.runeraid` / `com.ditto.runeraid.android.MainActivity`.
 
-Test runs and the results screen: after every cleared room all phones show CONTINUE (bots tap it after a reading time, `RR_AUTOPLAY=1` / `RR_HOST_BOTS`); a human who never taps just waits out the 10 s timeout, or the host taps its own CONTINUE. Protocol is 6: every device at a table needs the same build generation.
+Test runs and the results screen: after every cleared room all phones show CONTINUE (bots tap it after a reading time, `RR_AUTOPLAY=1` / `RR_HOST_BOTS`); a human who never taps just waits out the 10 s timeout, or the host taps its own CONTINUE. Protocol is 7: every device at a table needs the same build generation.
 
 After editing `messages.proto`: add the fixture in `tools/fixturegen/Sources/fixturegen/Fixtures.swift`, regenerate, rerun both message tests. After editing `balance/balance.json`: rebuild (it's embedded by `:shared:generateBalance`).
 
@@ -47,6 +48,7 @@ Apple env vars (Mac: set on the binary in `Contents/MacOS/`; simulator: `SIMCTL_
 | `RR_AUTOPLAY=1`, `RR_AUTOAIM=1` | Raid: bot mode (Good) / Arena: auto-play; circle the aim dot |
 | `RR_HOST_BOTS=warrior:good,cleric:expert` | host: seat host bots at launch |
 | `RR_DIFFICULTY=easy\|normal\|hard\|vote` | host: System Configuration's difficulty for this launch, not saved (`RaidRoom.setHostDifficulty`): phone votes, leavers and back-to-lobby resets don't change a fixed pick. Unset = the saved setting (default: the players' vote). `RR_AUTOSTART` only fires on a phone's Hello, so a bots-only table needs START ROOM tapped (`axe tap --label "START ROOM"`); `RR_AUTOSTART=3` waits for 3 seats |
+| `RR_DITTO_OFFICE=1` | host: every run from this launch is Ditto Office (Adam Fish, one room); asked for again in each lobby, never saved |
 | `RR_EVENT=Name`, `RR_TABLE_LABEL=Table 4` | event labels for this launch (host; players `RR_EVENT` / `--es event`), not saved |
 | `RR_CONFIG=1` | open System Configuration at launch (`--ez config true`); handy on the Duo simulator, which axe can't tap |
 | `RR_STATS=leaderboard\|claim` | host: open the LEADERBOARD or CLAIM screen at launch; player: `RR_STATS=codes\|leaderboard` opens MY CODES or the LEADERBOARD (Android `--es stats codes\|leaderboard`) |
@@ -61,6 +63,7 @@ Apple env vars (Mac: set on the binary in `Contents/MacOS/`; simulator: `SIMCTL_
 | `RR_MESH=1` | open the mesh graph at launch |
 | `RR_DROP_LIVE=20:close\|abandon\|dup\|orphan` | player: drop only `rr_live` once, 20 s after it connects (`--es dropLive …`); reconnect tests |
 | `RR_SNAPSHOT=1` | iOS: window PNG every 10 s → `Documents/snapshots/` |
+| `RR_ORIENTATION=landscape\|portrait` | iPhone: turn the window once at launch (works while the Mac is locked; iPads ignore it) |
 | `RR_USE_SERVER=1` | force server mode (breaks Data Streams, SF-011) |
 
 Android: `adb shell am start -n com.ditto.runeraid/com.ditto.runeraid.android.MainActivity` + `--es joinCode ABCD --es classId mage --es hero Name --ez autoPlay true --ez autoAim true --es arena create|join --es transports ble|lan|p2p|all --es tcpConnect 10.0.2.2:4040`.
@@ -112,7 +115,14 @@ axe --output shot.png screenshot --udid <UDID>
 
 ## Foldables and landscape
 
-Layouts follow `PlayerLayout` (wide / tight, by size): [06 §Screen sizes](../../../docs/guide/06-game-flow-and-screens.md). Recipes: [02 §Foldables](../../../docs/guide/02-tools-testing-and-art.md).
+Layouts follow `PlayerLayout` (wide / tight / short = wide and tight, by size): [06 §Screen sizes](../../../docs/guide/06-game-flow-and-screens.md). Recipes: [02 §Foldables](../../../docs/guide/02-tools-testing-and-art.md).
+
+- **Emulator can't join a Mac host ("Remote peer is at capacity for this transport", or `Rejected(HandshakeFailed)` for a while):** booted simulators running Rune Raid fill the Mac host's TCP slots over the LAN. Start the host with `RR_TRANSPORTS=p2p` and a fresh `RR_TCP_LISTEN` port (e.g. 4057) so only the forced emulator link uses TCP; the first stream handshakes can take ~30 s.
+- **Landscape on the emulator:** `adb shell wm user-rotation lock 1` (`lock 0` back; `settings put system user_rotation` alone didn't turn a Pixel 9 Pro Fold AVD). Lab sizes on one AVD: `wm size 1080x2424` (Pixel 10a), `904x2316` (Fold5 cover), `1812x2176` (Fold5 inner), all `wm density 420`; screenshots need `screencap -d <display id>`.
+- **Android portrait hold:** a fight on a window whose shorter side is under 380 dp (Fold5 cover) asks for portrait (`ScreenFit.lockPortrait`; logcat `orientation: …`). A Fold AVD's display ignores orientation requests (large screen): `adb shell wm set-ignore-orientation-request false` to see it, `true` to restore.
+- **iOS rotation in DeviceHub:** its device window has a **Rotate Right** button (press it via System Events, like `tools/foldables/duo_fold.js`). DeviceHub, `duo_fold.js` and `axe hinge`/`axe rotate` all fail while the Mac is locked ("Motion sample reports invalid angle"), and a new Duo simulator must be opened in DeviceHub once before `axe` can turn it.
+- **Physical Fold5:** `adb shell cmd device_state state 0` (cover) / `state 3` (inner, leave it here) / `state reset`; displays `4630947175568309891` inner, `4630946481096930692` cover.
+- **Android animation performance:** measure a release APK signed with the debug key (gfxinfo/meminfo/logcat per 40 s window, heap across fights by relaunching only the host): recipe and budgets in [02 §Android animation performance](../../../docs/guide/02-tools-testing-and-art.md).
 
 - **iPhone Duo:** Xcode 27's DeviceHub (not Simulator.app) folds it: `osascript -l JavaScript tools/foldables/duo_fold.js Open|Closed`. Screenshot `--display=1` (cover) or `--display=3` (inner).
 - **Android:** AVD `-d pixel_9_pro_fold`; `adb emu fold|unfold`; `screencap -d <id>` (ids from `dumpsys SurfaceFlinger --display-id`); `settings put system fold_lock_behavior_setting stay_awake_on_fold_key` so folding doesn't pause the app.
@@ -124,13 +134,13 @@ Layouts follow `PlayerLayout` (wide / tight, by size): [06 §Screen sizes](../..
 
 ## Art recipe (PixelLab)
 
-1. Edit `art/<set>/<set>.json` (sets: portraits, monsters, backgrounds, icons, ui, plus castle_monsters, castle_rooms, dungeon_extra_monsters, dungeon_extra_rooms, jungle_monsters, jungle_rooms).
+1. Edit `art/<set>/<set>.json` (sets: portraits, monsters, backgrounds, icons, ui, cards (one picture per balance card id), plus castle_monsters, castle_rooms, dungeon_extra_monsters, dungeon_extra_rooms, jungle_monsters, jungle_rooms).
 2. **Ask the user before generating.** `make_art.py` = 1 generation per image; `make_ui.py` = 10–25 per panel. Needs `PIXELLAB_API_TOKEN` or the `pixellab` MCP server in `~/.claude.json`.
 3. `tools/art/make_art.py <set> [ids]` (missing ones if no ids) or `tools/art/make_ui.py [ids]` (also measures 9-slice into `ui.json`).
 4. `tools/art/gallery.py <set> --open` → `build/art/<set>.html`; review.
-5. `tools/art/install_art.py` → RRNet `Resources/{Portraits,Monsters,Backgrounds,UI,Icons,Fonts}` and Android `assets/…` + `res/font`. The installer only installs sets listed in its `MONSTER_SETS` / `BACKGROUND_SETS`, and in a set with an `approved` field only approved items. Monsters are renamed `monster_<wireId>.png`; backgrounds are `background_<wing id>.png`, Apple only. Rebuild.
+5. `tools/art/install_art.py` → RRNet `Resources/{Portraits,Monsters,Backgrounds,UI,Icons,Fonts}` and Android `assets/…` + `res/font`. The installer only installs sets listed in its `MONSTER_SETS` / `BACKGROUND_SETS`, and in a set with an `approved` field only approved items. Monsters are renamed `monster_<wireId>.png`; backgrounds are `background_<wing id>.png` (both apps: the host's rooms and the phone's monster panel); cards `card_<card id>.png` (`Resources/Cards`, `assets/cards`). In `ui`, an item with an `approved` field installs only when true. The six card frames are lengthened to 195×300 by `tools/art/stretch_frames.py` from `art/ui/card_frame_*_original.png`: re-run it after any `make_ui.py` on a card frame. Rebuild. Animated monsters (`ANIMATED_SETS`: art/hidden_boss_adam, Adam Fish) are exported by `tools/art/export_hidden_boss_adam.py` (approved prepared frames, no PixelLab) and installed to `Resources/Animations` + `assets/animations` as `monster_<wireId>.json` (clips, fps, hit/beat frames, idle blink; from the art JSON's `native_playback`) and one cropped sheet per clip; the idle frame is also the static `monster_<wireId>.png` and the boss's room its background. Needs ImageMagick (`magick`).
 
-Apps load art via `Portraits`, `MonsterArt`, `BackgroundArt`, `UIArt.icon` / `FramePanel` (Apple `RaidModel.swift`) and `Portraits.image/monster/icon/panel` + `FramePanel` (Android). Font: `.font(.px(...))` on Apple, `PixelTypography` on Android.
+Apps load art via `Portraits`, `MonsterArt`, `BackgroundArt`, `CardArt`, `UIArt.icon` / `FramePanel` (Apple `RaidModel.swift`) and `Portraits.image/monster/icon/panel/card` + `FramePanel`, `RoomBackgrounds` (Android). Font: `.font(.px(...))` on Apple, `PixelTypography` on Android.
 
 ## Common failures
 

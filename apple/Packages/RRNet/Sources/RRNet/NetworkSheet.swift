@@ -2,6 +2,8 @@ import SwiftUI
 
 /// Pixel-art cog (PixelLab `cog` icon) that opens System Configuration.
 struct CogButton: View {
+    /// The drawn size (the fight's one-line header: 22); the tap area stays at least 40 × 40.
+    var drawn: CGFloat = 40
     let action: () -> Void
 
     var body: some View {
@@ -13,8 +15,11 @@ struct CogButton: View {
                     Image(systemName: "gearshape.fill").font(.title2).foregroundStyle(Palette.gold)
                 }
             }
-            .frame(width: 40, height: 40)
+            .frame(width: drawn, height: drawn)
+            // An invisible hit area: at least 40 × 40 however small it's drawn (it doesn't take layout room).
+            .padding(max(0, (40 - drawn) / 2))
             .contentShape(Rectangle())
+            .padding(-max(0, (40 - drawn) / 2))
         }
         .buttonStyle(.plain)
         .accessibilityLabel("System configuration")

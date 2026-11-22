@@ -67,7 +67,7 @@ object RunRecords {
         }
         return RunRecord.create(
             runId = runId, startedAtMs = startedAtMs, endedAtMs = endedAtMs, hostCode = hostCode, tableLabel = tableLabel,
-            eventName = eventName?.takeIf { it.isNotBlank() }, difficulty = room.difficulty.name.lowercase(), outcome = outcome,
+            eventName = eventName?.takeIf { it.isNotBlank() }, difficulty = room.runLabel, outcome = outcome,
             score = room.score, roomsCleared = room.roomsCleared, players = rows,
         )
     }

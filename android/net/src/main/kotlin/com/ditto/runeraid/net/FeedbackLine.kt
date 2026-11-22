@@ -6,7 +6,7 @@ import com.ditto.runeraid.net.TableClient.HurtFeedback
 /**
  * The squeezed layout's single feedback line (short one-column screens, elite and boss rooms): whichever came
  * last, the hit on you or your cast result, compared by the client's feedback sequence (`seq`). Both are
- * cleared when the room changes. Twin of RRNet's `FeedbackLine` (TableClient.swift).
+ * cleared when the room changes. Twin of RRFormat's `FeedbackLine` (FeedbackLine.swift).
  */
 object FeedbackLine {
     sealed interface Line {

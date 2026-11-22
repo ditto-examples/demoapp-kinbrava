@@ -33,15 +33,17 @@ import kotlinx.coroutines.launch
  * text (+21, -18, SHIELD, NO POWER) floats up and fades out. Twin of RRNet's `PopLayer`.
  */
 @Composable
-fun PopLayer(pops: List<TableClient.Pop>, modifier: Modifier = Modifier) {
+fun PopLayer(pops: List<TableClient.Pop>, modifier: Modifier = Modifier,
+             /** A monster standing in its room: the flash is a soft glow, not a tinted box over the room's art. */
+             soft: Boolean = false) {
     // The side column's text says the same for TalkBack.
     Box(modifier.clearAndSetSemantics { }, contentAlignment = Alignment.Center) {
-        pops.forEach { p -> key(p.id) { PopView(p) } }
+        pops.forEach { p -> key(p.id) { PopView(p, soft) } }
     }
 }
 
 @Composable
-private fun androidx.compose.foundation.layout.BoxScope.PopView(pop: TableClient.Pop) {
+private fun androidx.compose.foundation.layout.BoxScope.PopView(pop: TableClient.Pop, soft: Boolean) {
     val color = when (pop.kind) {
         TableClient.PopKind.HEAL -> OkPublic
         // A monster's hit on a hero: that monster's own color, so you can tell which one hit you.
@@ -59,7 +61,8 @@ private fun androidx.compose.foundation.layout.BoxScope.PopView(pop: TableClient
         launch { rise.animateTo(1f, spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow)) }
         launch { alpha.animateTo(0f, tween(400, delayMillis = 800, easing = FastOutSlowInEasing)) }
     }
-    Box(Modifier.matchParentSize().graphicsLayer { this.alpha = flash.value }.background(color, RoundedCornerShape(10.dp)))
+    if (soft) SoftHalo(color, Modifier.matchParentSize().graphicsLayer { this.alpha = flash.value * 1.6f })
+    else Box(Modifier.matchParentSize().graphicsLayer { this.alpha = flash.value }.background(color, RoundedCornerShape(10.dp)))
     if (pop.text.isNotEmpty()) {
         Text(
             pop.text,

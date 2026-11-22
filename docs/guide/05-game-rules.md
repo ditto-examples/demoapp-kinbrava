@@ -55,7 +55,7 @@ Rules live in one place: `shared/` (Kotlin Multiplatform). Game numbers live in 
 | `effects` | `RaidRoom`, `ArenaHero`, `Combat` | guard takes 50 %, Arena Taunt reflects 50 %, Backstab window 3000 ms, poison tick 1000 ms |
 | `heal` | `RaidRoom.catchResult` | catch window 1500 ms, grace 1000 ms, perfect at accuracy ≥ 0.8; 100 / 70 / 30 % |
 | `raid` | `RaidRoom` | hand 4, `resultsTimeoutMs` 10000 (the results screen between rooms), `betweenRoomPower` 6, Revive 100 %, revive window per difficulty (`reviveWindowMs`: easy 30000, normal 25000, hard 15000), `beltSlots` 4, `awayShieldMs` 60000, `interruptWireId` 900, `interruptsPerRun` 1 |
-| `treasure` | `RaidRoom.startRoom` | monsters at 100 % HP (`hpPct`), party heal 50 %, 10–12 loot drops |
+| `treasure` | `RaidRoom.startRoom` (HP), `RaidRoom.checkCleared` → `dropTreasure` (heal, loot) | monsters at 100 % HP (`hpPct`); at the clear: party heal 50 %, 10–12 loot drops |
 | `arena` | `ArenaHero`, `ArenaClient` | match 180000 ms, countdown 3000 ms, hero glow 2000 / dark 2000 ms |
 | `scaling` | `Scaling`, `RaidRoom`, `Abilities` | HP × (0.1 + 0.65 × players); `brackets` per party size: monsters per room, ordinary attack interval, and `abilityEveryPct` (scales the difficulty's ability interval). See [Party size](#party-size) |
 | `scoring` | `RaidRoom.addPoints`, `killPoints`, `checkCleared` | kill 100, elite kill 300, weakness hit 25, combo 150, clean room 200, loot 50, elite room ×150 %; boss 1000 − 10/s, floor 200; full clear 500 |
@@ -87,8 +87,8 @@ A card is data. Every effect field has a default of 0 / false, so a card only li
 | `poisonPerTick`, `poisonMs` | Damage per tick for a duration | Poison Dagger, Venom Cloud |
 | `markPct` | Next damaging hit on the target +this % | Radiant Mark |
 | `partyHealPct` | Heal every standing hero on your side | Holy Nova |
-| `healCatch` | Recipient catches it (heal block) | Heal |
-| `soloHealPct` | Arena: heal yourself instead | Heal (30) |
+| `healCatch` | A teammate catches it (heal block) | Heal (`allyOrSelf`) |
+| `soloHealPct` | Heal on yourself, where nobody can catch it: heal yourself this % at once (Arena, and a Raid Heal cast on yourself) | Heal (30) |
 | `selfHealPct` | Heal yourself | Second Wind 20, Bandage 15 |
 | `siphon` | Heal yourself by the damage dealt (Arena) | Siphon |
 | `powerGift` | Give a teammate power | Mana Gift (3) |
@@ -134,7 +134,7 @@ Design: `docs/superpowers/specs/2026-11-18-challenge-engine-design.md` (challeng
 | Monster group | `castle` (Morrowgrave) | `jungle` (Greenmaw) | `dungeon` |
 | Boss and boss room | Count Vharos in the Throne Room (`bossWing`), signature Blood Tithe | Gorrax the Thunderjaw in Thunderjaw's Crater (`jungle_boss_crater`, `bossWing`), Thunder Rush (not lethal) | The Iron Tyrant in the Obsidian Throne Hall (`lava_throne`, `bossWing`), Molten Charge |
 | `roomCount` (rooms + boss) | 3 | 4 | 5 |
-| Monster HP / damage (`hpPct` / `damagePct`) | 67 % / 142 % | 128 % / 150 % | 172 % / 160 % |
+| Monster HP / damage (`hpPct` / `damagePct`) | 67 % / 142 % | 128 % / 150 % | 176 % / 160 % |
 | Player damage (`playerDamagePct`, Raid only; the Arena reads the cards as they are) | 100 % | 100 % | 100 % |
 | Ability interval (`abilityEveryMs`, × the party size's `abilityEveryPct`, counted from when the last one ended) / first ability (`firstAbilityMs`) / wind-up (`windupMs`) | 7 s / 6 s / 3 s | 2.7 s / 5.5 s / 2.75 s | 4.5 s / 3.5 s / 3 s |
 | Minimum quiet between telegraphs (`minQuietMs`) | 5 s | 3.5 s | 4 s |
@@ -161,7 +161,7 @@ Design: `docs/superpowers/specs/2026-11-18-challenge-engine-design.md` (challeng
 - Weakness lookups (`Raid.kt` spawn offset and view, `Combat.resolveHit`) go through `Balance.weaknessesOf(def)`: the monster's own `weaknesses`, else its home wing's.
 - Each monster's HP: `Scaling.monsterHp(base, players)` × the profile's `hpPct` (× `treasure.hpPct`, now 100 %, in a treasure room), rounded half up.
 - Each monster gets a random weakness cycle offset and a first attack time from the bracket. A monster with abilities (elites and bosses; grunts have none) gets its first ability at `start + firstAbilityMs`.
-- Treasure rooms: every hero who isn't dead heals `treasure.partyHealPct` (50 %), and 10–12 random loot items drop (`LootDropped` events).
+- Treasure rooms are an ordinary fight (no loot, no heal at the start). At the **clear** every hero who isn't dead heals `treasure.partyHealPct` (50 %), and 10–12 random loot items drop (`LootDropped` events), to be taken on the results screen (`claimLoot` works between rooms; first tap wins, belt full or knocked down refuses). Untaken potions are gone when the next room starts. Bots with `grabsLoot` take them before tapping CONTINUE.
 - The room clock starts (see [Room clock](#room-clock-and-enrage)).
 
 `tick()` starts the next room only when the results phase allows it (see [Results phase](#results-phase-and-hero-stats)), and returns true when it did. There is no fixed pause between rooms any more (`raid.nextRoomDelayMs` is gone). After the boss room there is no next room: the raid is won.
@@ -213,13 +213,13 @@ Other rules in `resolveHit`:
 | --- | --- |
 | `INVALID` | Unknown player or card, or the card isn't in the hand |
 | `KNOCKED_DOWN` | The caster is down |
-| `NO_TARGET` | Attack: the room is cleared or no living monster. Support: no valid hero (Ally cards never target yourself; Revive needs a downed hero; every other support card needs a standing one) |
+| `NO_TARGET` | Attack: the room is cleared or no living monster. Support: no valid hero (`ally` cards, Guard Ally, Mana Gift and Revive, never target yourself; Revive needs a downed hero; every other support card needs a standing one) |
 | `NO_POWER` | Not enough power (nothing is paid) |
 | `OK` | Paid, card to the bottom of the hand, effects applied |
 
 - Attacks: `monsterIndex` picks the monster; -1 or a dead one means the first living monster. `targetsAll` hits every living monster.
 - Support: `ALLY` needs `targetPlayerId`; `ALLY_OR_SELF` falls back to the caster; `CASTER` is always the caster.
-- Heal (`healCatch`) doesn't heal yet. It makes a pending heal and a `CatchPrompt` event, and returns `catchId`.
+- Heal (`healCatch`, `allyOrSelf`) on a teammate doesn't heal yet. It makes a pending heal and a `CatchPrompt` event, and returns `catchId`. On yourself (no `targetPlayerId`, or your own id; user decision 2026-11-21) it lands at once for the card's `soloHealPct` (30 %) of your max HP, no catch (you can't catch your own throw; `catchId` 0, `Healed` with no quality), the same as the 1v1 solo heal, so it is never stronger than a caught heal. It counts as healing, never as a save. `validate()` requires a `soloHealPct` on an `allyOrSelf` caught heal. Tests: `HealSelfTest`.
 - `cardWireId == raid.interruptWireId` (900) is the Interrupt button, not a card: see [Interrupt](#interrupt). A belt potion's loot wire id (600s) uses that potion.
 - Once the raid is over (lost, ended or won) every cast is `INVALID`.
 
@@ -270,22 +270,36 @@ One per hero per run (`raid.interruptsPerRun` 1). It's a button on the phone, se
 
 `PlayerView.interruptReady` (→ `State.interrupt_ready`) is true while it's unused. `reset()` gives everyone a fresh one.
 
+### Ditto Office (hidden run, Adam Fish)
+
+A hidden one-room run (design `docs/superpowers/specs/2026-11-20-ditto-office-adam-design.md`; tests `DittoOfficeTest`, `bot/AdamBotTest`). Data: `balance.json` → `specialRuns.ditto_office` (a `DifficultyProfile` with no `rooms`, `bossWing` `office_cubes`, `bossAlone`, its own `reviveWindowMs`, and `hpPct` 180 and `partyHpPct` {1: 96, 2: 132, 3: 129, 4: 185}: Adam's HP × that % for the head count, on top of `hpPct`, also on a rescale; `partyAttackPct` {4: 300} and `partyAbilityPct` {4: 200}: his ordinary-attack interval and his ability interval × that % for the head count, on top of the shared bracket, via `DifficultyProfile.bracket(scaling, players)`; a size not named, and every normal difficulty, paces exactly like `scaling.bracket`; tests `OfficePaceTest`), monster `adam_fish` (wire 362, group `office`, which no difficulty uses, so `RunDraw` never draws him; `validate()` rejects a hidden group shared with a difficulty).
+
+- **Host API** (`RaidRoom`): `requestDittoOffice()` (lobby only; false and no change once started), `clearDittoOffice()` ("back to normal", lobby only), `dittoOffice` (set for the next run, then for that run until `reset()` clears it), `runLabel` (`"ditto_office"`, else the difficulty id; `RunRecords.fromRoom` writes it as the record's `difficulty`, so boards get their own Ditto Office board). While set, `roomCount` is 1, `wing` is `office_cubes`, and every number comes from the office profile whatever the table's difficulty (votes are kept for the next run).
+- **Secret entry** (host only, Task 3): in the host's presence viewer type `adam_fish` and tap the search icon (or Return); surrounding spaces and case are ignored, nothing else matches (`SecretEntry` in RRFormat, `SecretEntryTests`). In the lobby the viewer closes and `TableHost.secretSearch` calls `requestDittoOffice()`; during a run or on its results screen it does nothing; phones' viewers have no handler, so there it is an ordinary search. The host lobby then shows a DITTO OFFICE banner ("It takes a team to beat the CEO.", BACK TO NORMAL → `TableHost.backToNormal()` → `clearDittoOffice()`) and the scene shows the Office Cubes with the same two lines; phones see a DITTO OFFICE card in their lobby from `PhaseChange.special_run` (no new message). After the run (victory, defeat or End raid), BACK TO LOBBY resets to normal runs, except that `RR_DITTO_OFFICE=1` asks for it again in every lobby.
+- **Moves** (`cycleAbilities`: in order, no roll): Karate Chop (708, charge, 2.6 s tell), Always Rock (709, charge, `counts` 3 over 3.6 s, heavier; always rock; phones read the beats from `AbilityCounts.beatStartsMs(def, windupMs)` / `beatAt(def, windupMs, msLeft)` with State's `ability_windup_ms` and `ability_ms`, phase two included), Vulcan Salute (710, slam, 3 s). Per-ability `windupMs` overrides the profile's; every wind-up is at least `raid.minWindupMs` (2.5 s; validated).
+- **Executive Recovery** (711, kind `heal`, the monster's `recovery`): once per fight, the first tick Adam is alive and under `belowPct` 25 % (strictly), with no telegraph up and at least its `quietBeforeMs` (2 s) since the room's last telegraph ended (not the longer room quiet gap or his timer), it winds up 4.5 s. It starts while he is frozen too: a freeze pauses the wind-up, so it delays the heal but never prevents it. Then it then sets his HP to `healToPct` 75 % of max, rounded down (`Abilities.recoveredHp`; never lowers HP). It is spent when it starts. Interrupt cancels it for good; a freeze pauses it; killing him during the wind-up drops it (a cast at the landing millisecond that arrived first, or a poison tick in the landing tick, wins: no heal). Events: `AbilityLanded` (no hits), `MonsterRecovered(monsterIndex, abilityWireId, amount, hp)`, then `PhaseTwo(monsterIndex)` (also after an interrupted recovery). `abilityDamage` is 0 for it.
+- **Phase two** (`MonsterView.phaseTwo`): the next-ability interval and the room's quiet gap × `phaseTwoGapPct` (65 %), each wind-up × `phaseTwoWindupPct` (85 %), never under `raid.minWindupMs`.
+- **Tuning note**: the bands are two-sided on 200-run samples (about ±3.5 points), so retune by sweeping Adam's `hp` or `partyHpPct` (`./gradlew :shared:simulate --args="out.md --balance copy.json"`), never by widening a gate. Gates: Expert ×3 40–60 %; Expert ×3 with the recovery noticed only half the time (`SimHost.recoveryNoticedPct` 50, a human-like table) ≥ 20 %; Expert solo 10–20 % (he's the CEO: it takes several people); Expert ×4 60–90 % (the one band widened by a ruling, 2026-11-21, from ≤ 70 then ≤ 80: no HP or pace kept Casual ×4 ≥ Casual ×3 with fewer expert wins, and four experts winning ~85 % was accepted; the other bands follow the rule above); Expert win % rising 1 < 2 < 3 < 4; and at every skill (Casual, Good, Expert) the win % never falls by more than 3 points as the party grows 1 → 4 (a fourth player never makes the table worse off). The party-of-4 pace exists because the shared 4-player bracket (attacks every 3.5–6 s, abilities at 75 %) let Expert tables win 90 %+ while Casual tables lost; HP alone could not satisfy both.
+- **Bots**: a recovery is answered with Interrupt, else a freeze, never a shield; against a boss whose recovery hasn't come up yet a bot spends its Interrupt only to save itself from a knockout. `BotPlayer` reads the office profile from Adam's wire id (`Balance.specialRunForBoss`), since PhaseChange carries only the table's difficulty. Simulator only: `BotBrain.ignoreRecovery` (set for the whole table per recovery by `SimHost`) lets a recovery through unnoticed.
+
 ### Room clock and enrage
 
 Each room has a clock: `roomClockMs`, or `bossClockMs` in the boss room. When it runs out the monsters **enrage** until the room is cleared: `enraged = true`, one `Enraged(roomIndex)` event, ordinary and ability damage × `enrageDamagePct` (200 %), and every pending attack wait is cut to `enrageAttackPct` (50 %) of what was left, with later delays rolled × 50 %. The clock stops at the clear (`roomMsLeft` stays where it was) and `startRoom` resets it. **The clock keeps running while every hero is away** (the spec doesn't pause it; away heroes aren't hit, but the room can enrage). `RoomView.roomMsLeft` / `enraged` → `State.room_ms_left` / `enraged`.
 
 ### Heal catch
 
-1. The Cleric casts Heal on a teammate: `CatchPrompt(catchId, fromId, toId, windowMs)`.
-2. The recipient's phone shows the catch bar and sends `CatchResult` with `success` and `accuracy` 0…1.
+1. The Cleric casts Heal on a teammate (on yourself it lands at once, `soloHealPct`; see [Casting](#casting-raidroomcast)): `CatchPrompt(catchId, fromId, toId, windowMs)`.
+2. The recipient's phone shows "HEAL FROM <NAME>" and the catch bar in its Message card (the healer's hero name, else class; never "P<n>"), and sends `CatchResult` with `success` and `accuracy` 0…1. A tap or swipe up anywhere on the Message card answers; the cards, belt and You card stay usable meanwhile. On the results screen a catch still pending shows as a strip at the bottom.
 3. `catchResult()` grades it: not success → MISSED; accuracy ≥ `perfectAccuracy` (0.8) → PERFECT; else CAUGHT. Heals 100 / 70 / 30 % of max HP.
 4. No answer by `windowMs + graceMs` (2.5 s) → `tick()` counts a miss (30 %). Clearing the boss room also resolves pending heals as misses; after any other clear they stay pending through the results (the window is paused) and can still be caught.
 
-The phone computes accuracy as `1 − |progress − 0.6| / 0.5` (`CatchOverlay` on Apple and Android), so the gold zone at 50–70 % of the bar is "perfect".
+The phone computes accuracy as `1 − |progress − 0.6| / 0.5`, floored at 0, and a tap at progress ≥ 1 (or none) is a miss (`HealCatchGrade.answer(progress)`: Swift in RRFormat, Kotlin in `android/net/FightMessage.kt`, same test vectors), so the gold zone at 50–70 % of the bar is "perfect".
+
+The `Healed` that follows reports the HP actually restored, so a heal on a hero already at full HP (a caught heal, or Holy Nova's party heal) arrives as 0. The phones show no line for it (`HealLine.text` returns nothing for 0; never "Healed +0").
 
 ### Loot
 
-`claimLoot(playerId, lootId, nowMs)`: the first claim the host receives wins and the potion goes into the tapper's belt (false when the belt is full, the item is taken, or the tapper is down). +`scoring.loot` (50). Belt potions are used as described under [Monster attacks](#monster-attacks-defenses-knockdown).
+Loot exists only between rooms: a Treasure room's clear drops it, the phones show it as the TREASURE row on the results screen, and the next room's start removes what's left. During a fight no loot buttons ever appear. `claimLoot(playerId, lootId, nowMs)`: the first claim the host receives wins and the potion goes into the tapper's belt (false when the belt is full, the item is taken, or the tapper is down). +`scoring.loot` (50), which counts on the Treasure room's own results: `claimLoot` adds it to the open results' room points and score (and moves the next room's count past it) and emits `ResultsUpdated`, so every board shows the new score at once. Belt potions are used as described under [Monster attacks](#monster-attacks-defenses-knockdown).
 
 ### Results phase and hero stats
 
@@ -296,7 +310,7 @@ The phone computes accuracy as `1 − |progress − 0.6| / 0.5` (`CatchOverlay` 
 - **Saves** are bringing an unconscious teammate back up (Revive, a heal including Holy Nova, a Health Potion). Never yourself; the treasure heal is nobody's save.
 - Credit to a player who is no longer seated is dropped.
 
-**The results phase.** When a room is cleared (`checkCleared`), `openResults` freezes that room's points, score, combos, time and every hero's room and run stats, emits `RaidEvent.ResultsUpdated`, and the next room's count starts at the clear: loot and casts are refused while the screen is up, so only a heal catch answered over the results can count (as healing, toward the next room, so the run total equals the sum of the rooms). `results(nowMs)` returns a `ResultsView` (null while a room is fought, in the lobby, after a loss or End raid).
+**The results phase.** When a room is cleared (`checkCleared`), `openResults` freezes that room's points, score (except a Treasure potion's +50 taken on the results, above), combos, time and every hero's room and run stats, emits `RaidEvent.ResultsUpdated`, and the next room's count starts at the clear: casts are refused while the screen is up (loot claims are the one action allowed, after a Treasure room), so only a heal catch answered over the results can count toward healing (as healing, toward the next room, so the run total equals the sum of the rooms). `results(nowMs)` returns a `ResultsView` (null while a room is fought, in the lobby, after a loss or End raid).
 
 **For the run record.** `RaidRoom.runStats()` gives every seat's run totals and, unlike `results()`, is still there after a loss or End raid. `RaidRoom.roomsCleared` counts the rooms cleared so far. `RunRecords.fromRoom` turns a finished (or ended) room into the `runs` document: outcome `won` or `lost` from the room, otherwise `ended`; the score, rooms cleared and difficulty come from the room. Bot rows (host bots and phones in bot mode) get no code hash. Rankings (TOP TEAMS, TOP DAMAGE, TOP HEALING, ARENA · MOST WINS) are in `Leaderboard`: [10-records-leaderboard-claims.md](10-records-leaderboard-claims.md).
 
@@ -304,7 +318,7 @@ The phone computes accuracy as `1 − |progress − 0.6| / 0.5` (`CatchOverlay` 
 
 - **No loss during the results.** `tick` skips the party-loss check while the results are open, so a teammate going away (the last standing hero, with the rest unconscious) can't turn the cleared room into DEFEAT. The check resumes on the next room's first tick: if nobody connected can fight then, the raid is lost as before; a hero who came back plays on.
 - **Readiness changes** (an accepted Continue, a player going away, a player coming back) each emit `ResultsUpdated`. A player who goes away and comes back keeps their Continue. `continueRoom` is ignored (returns false) for another room's index (a late tap), a repeat, an unseated player, no open results, or after a loss / End raid.
-- **Actions are refused during the results:** casts (cards, potions, loot claims and Interrupt) are rejected without spending anything. The screen covers the hand anyway, and it removes every timer edge case of acting between rooms.
+- **Actions are refused during the results:** casts (cards, belt potions and Interrupt) are rejected without spending anything. Claiming a Treasure room's potions is the exception (`claimLoot`, first tap wins). The screen covers the hand anyway, and it removes every timer edge case of acting between rooms.
 - **Power is frozen** at the clear (`heldClock`: casts, `view()` and the State read it at the clear's time). When the next room starts, each hero gets `raid.betweenRoomPower` (**6**) points on top of the frozen value, capped at the max (`leaveResults`). Reading fast or slow changes nothing. (5 left Hard Expert x 3 under its gate once actions were refused between rooms; 8 broke other Hard gates.)
 - **Timers stand still:** revive windows pause for every connected unconscious hero (`pausedLeftMs`, the same mechanism as going away) and restart in `leaveResults`; Block, Dodge, Guard and Taunt still up at the clear are pushed back by the length of the results; pending heal catches get the time they had left. The room clock, enrage, attacks, telegraphs and poison are already stopped (the room is empty). Only the away bubble's display countdown (`shieldMs`) still runs.
 - **The boss room:** event order is `RoomCleared`, `ResultsUpdated`, `RaidWon`. The results have `lastRoom = true`, `msLeft = 0`, `roomPoints` including the boss bonus and the full clear, and `run` = the whole run's totals. `continueRoom` and `hostContinue` return false and `tick` stays a no-op, so nothing deadlocks; `results()` stays available after VICTORY.
@@ -355,7 +369,7 @@ There is no host. **Each phone runs one `ArenaHero` for its own hero** and is th
 Rules:
 
 - **HP**: the class's `arenaHp` (Warrior 420, Mage 240, Cleric 300, Rogue 270).
-- **Deck**: `ArenaHero.deck()` = the Raid deck minus `ally` cards that have no `soloHealPct` (Guard Ally, Mana Gift, Revive), plus `arenaCard`. Warrior 6, Mage 6, Cleric 5, Rogue 7 cards. Hand of 4, same `Hand` rules.
+- **Deck**: `ArenaHero.deck()` = the Raid deck minus `ally` cards that have no `soloHealPct` (Guard Ally, Mana Gift, Revive; Heal is `allyOrSelf` and stays), plus `arenaCard`. Warrior 6, Mage 6, Cleric 5, Rogue 7 cards. Hand of 4, same `Hand` rules.
 - **Weakness glow**: the hero cycles through the class's `arenaWeaknesses` with `arena.glowMs` / `arena.darkMs` (2 s / 2 s), starting when the hero is made (after the countdown). The target judges weakness at arrival: glowing element matches, or Exploit → ×3.
 - **Self cards** in `prepareCast`: block, dodge, taunt (as reflect), `selfHealPct` + `soloHealPct` heals. `partyHealPct` heals the caster too (Holy Nova heals you and still hits the opponent).
 - **Incoming hit** in `receiveHit`: a dodge or block stops it (dodge used first). Else damage × weakness, × (1 + mark %) (mark used up), × `multiplier` (clamped 0–3; the clients always send 1.0). An active Taunt sends `reflectPct` (50 %) back (`reflected`) and the target takes the rest. Then, if still standing, the card's mark and poison land on the target.
@@ -372,7 +386,7 @@ Rules:
 
 Design: `docs/superpowers/specs/2026-11-18-demo-bots-design.md`. Numbers: the `bots` block of `balance.json` (`BotsBalance`: drag time, Aim rate, in-flight timeout, heal and low-HP thresholds, host bot names, and per skill `BotSkillDef`: reaction range, mistake %, combos, saves, Cleric power reserve, catch success and accuracy, loot).
 
-**`BotBrain.decide(view)`** returns one `BotMove` (CastCard, UseItem, Grab, Catch, Interrupt, Wait), by priority: nothing while unconscious or dead; answer a pending heal catch; **answer a telegraph** (`counter`, below); save an unconscious teammate (Revive, else a heal, else a Health Potion; Good and Expert only); heal (or shield / guard) a teammate under `healBelowPct` (Guard Ally on the same low teammate at most once per `GUARD_REPEAT_MS`, 12 s, outside a telegraph); after a slam it was answering has landed and someone is hurt, a Cleric opens with Holy Nova; a weakness hit on a glowing monster (or Exploit); a combo a teammate set up (physical on frozen = Shatter, fire on frozen = Steam Burst, fire on poisoned = Toxic Flare, any hit on marked = Judgment; Good and Expert); shield or dodge yourself under `lowHpPct` (or a potion); the best-value attack (damage × monsters hit, at the weakest monster), or a Surge Potion when out of power; grab loot with belt room. A mistake (the skill's `mistakePct`) passes over a save, heal, weakness or combo and tries the next priority. A Cleric keeps `reservePower` back when attacking, while a teammate is left to save. MASHER plays the first affordable attack at the first living monster and nothing else (simulator only).
+**`BotBrain.decide(view)`** returns one `BotMove` (CastCard, UseItem, Grab, Catch, Interrupt, Wait), by priority: nothing while unconscious or dead; answer a pending heal catch; **answer a telegraph** (`counter`, below); save an unconscious teammate (Revive, else a heal, else a Health Potion; Good and Expert only); heal yourself with an `allyOrSelf` Heal when you are under `healBelowPct` and no standing teammate is lower; heal (or shield / guard) a teammate under `healBelowPct` (Guard Ally on the same low teammate at most once per `GUARD_REPEAT_MS`, 12 s, outside a telegraph); after a slam it was answering has landed and someone is hurt, a Cleric opens with Holy Nova; a weakness hit on a glowing monster (or Exploit); a combo a teammate set up (physical on frozen = Shatter, fire on frozen = Steam Burst, fire on poisoned = Toxic Flare, any hit on marked = Judgment; Good and Expert); shield or dodge yourself under `lowHpPct` (or a potion); the best-value attack (damage × monsters hit, at the weakest monster), or a Surge Potion when out of power. Potions are never on the floor in a fight: a bot takes them on a Treasure room's results (`resultsMove`). A mistake (the skill's `mistakePct`) passes over a save, heal, weakness or combo and tries the next priority. A Cleric keeps `reservePower` back when attacking, while a teammate is left to save. MASHER plays the first affordable attack at the first living monster and nothing else (simulator only).
 
 **`BotBrain.counter(view)`** (challenge engine) reads the telegraph from the same State fields phones get (`MonsterState.ability`, `ability_ms`, `ability_target`, `boss`, `State.interrupt_ready`) and answers by skill:
 
@@ -448,7 +462,7 @@ Android uses `:shared` directly (`android/net/build.gradle.kts`: `api(project(":
 2. `./gradlew :shared:jvmTest`. Some tests pin numbers (for example `BalanceTest`, `FullCombatTest`); update them if the change is on purpose.
 3. Rebuild the apps (`tools/build-all.sh`). Nothing else to touch.
 
-Exceptions: the fixed strings in `CardText`, the gold zone at 0.6 (`CatchOverlay.sweet` on both), and `AbilityText.counters` (follows the counter rules, not numbers). After a balance change run `./gradlew :shared:simulate` and check the gates (`BalanceGatesTest` runs in `:shared:jvmTest`).
+Exceptions: the fixed strings in `CardText`, the gold zone at 0.6 (`HealCatchGrade.sweet` / `HealCatchGrade.SWEET`), and `AbilityText.counters` (follows the counter rules, not numbers). After a balance change run `./gradlew :shared:simulate` and check the gates (`BalanceGatesTest` runs in `:shared:jvmTest`).
 
 ### Add a card
 

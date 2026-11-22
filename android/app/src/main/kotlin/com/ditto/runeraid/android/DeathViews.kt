@@ -157,26 +157,36 @@ fun PixelSkull(modifier: Modifier = Modifier) {
  */
 @Composable
 fun BeltPotion(name: String, itemWireId: Int, selected: Boolean, enabled: Boolean,
-               onTap: () -> Unit, onDrop: (Offset) -> Unit, onUseOnSelf: () -> Unit) {
+               onTap: () -> Unit, onDrop: (Offset) -> Unit, onUseOnSelf: () -> Unit,
+               /** A phone on its side: the smaller slot beside the You card. */
+               compact: Boolean = false,
+               /** True while it's being dragged, false when let go: the party and the You card light up meanwhile. */
+               onDragging: (Boolean) -> Unit = {}) {
     val color = if (itemWireId == 601) BloodPublic else GoldPublic
     var drag by remember { mutableStateOf(Offset.Zero) }
     var origin by remember { mutableStateOf(Offset.Zero) }
     var last by remember { mutableStateOf(Offset.Zero) }
     val currentDrop by rememberUpdatedState(onDrop)
+    val currentDragging by rememberUpdatedState(onDragging)
     Box(
         Modifier
             .zIndex(if (drag != Offset.Zero) 2f else 0f)
             .offset { IntOffset(drag.x.roundToInt(), drag.y.roundToInt()) }
-            .size(width = 40.dp, height = 34.dp)
-            .background(PanelPublic, RoundedCornerShape(8.dp))
-            .border(if (selected) 3.dp else 1.5.dp, if (selected) GoldPublic else color.copy(alpha = 0.6f), RoundedCornerShape(8.dp))
+            .size(if (compact) BELT_SLOT_COMPACT else BELT_SLOT)
+            .then(if (selected) Modifier.border(3.dp, GoldPublic, RoundedCornerShape(6.dp)) else Modifier)
             .onGloballyPositioned { origin = it.positionInRoot() }
             .then(if (!enabled) Modifier else Modifier.pointerInput(itemWireId) {
-                detectDragGestures(
-                    onDrag = { change, amount -> change.consume(); drag += amount; last = origin + change.position },
-                    onDragEnd = { currentDrop(last); drag = Offset.Zero },
-                    onDragCancel = { drag = Offset.Zero },
-                )
+                try {
+                    detectDragGestures(
+                        onDragStart = { currentDragging(true) },
+                        onDrag = { change, amount -> change.consume(); drag += amount; last = origin + change.position },
+                        onDragEnd = { currentDrop(last); drag = Offset.Zero; currentDragging(false) },
+                        onDragCancel = { drag = Offset.Zero; currentDragging(false) },
+                    )
+                } finally {
+                    // A fold or rotation mid-drag cancels this without onDragEnd: the targets stop lighting.
+                    currentDragging(false)
+                }
             })
             .clickable(enabled = enabled, onClickLabel = "Pick it, then tap a party card", onClick = onTap)
             .semantics {
@@ -185,15 +195,26 @@ fun BeltPotion(name: String, itemWireId: Int, selected: Boolean, enabled: Boolea
             },
         contentAlignment = Alignment.Center,
     ) {
-        // A pixel flask: neck and body in the potion's color.
-        Canvas(Modifier.size(18.dp)) {
-            val c = size.width / 6f
-            drawRect(TextColorPublic, Offset(2 * c, 0f), Size(2 * c, c))
-            drawRect(color, Offset(2 * c, c), Size(2 * c, 1.5f * c))
-            drawRect(color, Offset(0.5f * c, 2.5f * c), Size(5 * c, 3.5f * c))
-        }
+        // The pixel slot frame (as the loot buttons), the flask on it.
+        FramePanelPublic("button_frame", Modifier.matchParentSize(), 0.3f)
+        PixelFlask(color, Modifier.size(18.dp))
     }
 }
+
+/** A pixel flask: neck and body in the potion's [color] (Health red, Surge gold). The belt and the TREASURE row. */
+@Composable
+fun PixelFlask(color: Color, modifier: Modifier) {
+    Canvas(modifier) {
+        val c = size.width / 6f
+        drawRect(TextColorPublic, Offset(2 * c, 0f), Size(2 * c, c))
+        drawRect(color, Offset(2 * c, c), Size(2 * c, 1.5f * c))
+        drawRect(color, Offset(0.5f * c, 2.5f * c), Size(5 * c, 3.5f * c))
+    }
+}
+
+/** One belt slot (the empty ones too). RRNet's `BeltPotion.size` / `compactSize`. */
+val BELT_SLOT = androidx.compose.ui.unit.DpSize(40.dp, 36.dp)
+val BELT_SLOT_COMPACT = androidx.compose.ui.unit.DpSize(32.dp, 32.dp)
 
 /** Dead: keep watching the raid (no hand) or leave for the menu. Twin of RRNet's `DeadPanel`. */
 @Composable
@@ -218,22 +239,50 @@ fun DeadPanel(onWatch: () -> Unit, onLeave: () -> Unit) {
 /** The raid is over: defeat (nobody left standing) or ended by the host. Twin of RRNet's `ResultsPanel`. */
 @Composable
 fun ResultsPanel(results: TableClient.RaidResults, modifier: Modifier, claim: com.ditto.runeraid.stats.LocalClaim? = null,
-                 compact: Boolean = false, onLeave: () -> Unit) {
+                 compact: Boolean = false,
+                 /** A phone on its side: the outcome on the left, the prize code on the right, each scrolling. */
+                 twoColumns: Boolean = false, onLeave: () -> Unit) {
+    if (twoColumns && claim != null) {
+        androidx.compose.foundation.layout.Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(androidx.compose.foundation.rememberScrollState()),
+                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically)) {
+                ResultsOutcome(results, compact = true, small = true)
+                Text("Waiting for the host to start the next raid…", color = MutedPublic, fontFamily = PixelifyPublic, fontSize = 14.sp,
+                    textAlign = TextAlign.Center)
+                PixelButton("LEAVE", compact = true, onClick = onLeave)
+            }
+            Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(androidx.compose.foundation.rememberScrollState()),
+                horizontalAlignment = Alignment.CenterHorizontally) {
+                ClaimCodeCard(claim, compact = true)
+            }
+        }
+        return
+    }
     Column(modifier.fillMaxWidth().verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(if (compact) 8.dp else 20.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 14.dp)) {
-        if (results.victory) PixelCrown(Modifier.size(if (compact) 48.dp else 72.dp))
-        else if (results.defeat) PixelSkull(Modifier.size(if (compact) 48.dp else 72.dp))
-        Text(results.title, color = if (results.defeat) BloodPublic else GoldPublic,
-            fontFamily = PixelifyPublic, fontWeight = FontWeight.Black, fontSize = if (compact) 30.sp else 40.sp)
-        if (results.victory) {
-            Text("The boss is defeated!", color = GoldPublic, fontFamily = PixelifyPublic, fontWeight = FontWeight.Bold, fontSize = 20.sp)
-        }
-        Text("Rooms cleared: ${results.roomsCleared}" + (if (results.roomCount > 0) "/${results.roomCount}" else ""), color = TextColorPublic, fontFamily = PixelifyPublic, fontWeight = FontWeight.Bold, fontSize = 20.sp)
-        Text("Score: ${NumberText.grouped(results.score)}", color = GoldPublic, fontFamily = PixelifyPublic, fontWeight = FontWeight.Bold, fontSize = 20.sp)
+        ResultsOutcome(results, compact)
         claim?.let { ClaimCodeCard(it, compact) }
         Text("Waiting for the host to start the next raid…", color = MutedPublic, fontFamily = PixelifyPublic, fontSize = 14.sp)
         PixelButton("LEAVE", compact = true, onClick = onLeave)
     }
+}
+
+/** Crown or skull, the title, rooms cleared and the score. */
+@Composable
+private fun ResultsOutcome(results: TableClient.RaidResults, compact: Boolean,
+                           /** A phone on its side: smaller, so LEAVE fits under it without scrolling. */
+                           small: Boolean = false) {
+        val line = if (small) 16.sp else 20.sp
+        val icon = if (small) 36.dp else if (compact) 48.dp else 72.dp
+        if (results.victory) PixelCrown(Modifier.size(icon))
+        else if (results.defeat) PixelSkull(Modifier.size(icon))
+        Text(results.title, color = if (results.defeat) BloodPublic else GoldPublic,
+            fontFamily = PixelifyPublic, fontWeight = FontWeight.Black, fontSize = if (small) 26.sp else if (compact) 30.sp else 40.sp)
+        if (results.victory) {
+            Text("The boss is defeated!", color = GoldPublic, fontFamily = PixelifyPublic, fontWeight = FontWeight.Bold, fontSize = line)
+        }
+        Text("Rooms cleared: ${results.roomsCleared}" + (if (results.roomCount > 0) "/${results.roomCount}" else ""), color = TextColorPublic, fontFamily = PixelifyPublic, fontWeight = FontWeight.Bold, fontSize = line)
+        Text("Score: ${NumberText.grouped(results.score)}", color = GoldPublic, fontFamily = PixelifyPublic, fontWeight = FontWeight.Bold, fontSize = line)
 }
 
 /** A 16 × 16 pixel crown (victory, the boss tag). Twin of RRNet's `PixelCrown`. */

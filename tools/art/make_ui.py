@@ -36,16 +36,17 @@ def trim(path):
 
 
 def measure(path):
-    """Border widths: first column/row from each edge where three probe lines all hit the center color."""
+    """Border widths: on probe lines through the middle, the innermost pixel from each edge that is not
+    the center color (so a dark outer rim or texture in the frame can't end the border early)."""
     w, h, bpp, rows = read_png(path)
     px = lambda x, y: rows[y][x * bpp:x * bpp + bpp]
     c = px(w // 2, h // 2)
     same = lambda p: all(abs(p[i] - c[i]) <= 16 for i in range(3)) and (bpp == 3 or p[3] > 200)
-    ys, xs = (h // 2 - h // 8, h // 2, h // 2 + h // 8), (w // 2 - w // 8, w // 2, w // 2 + w // 8)
-    left = next(x for x in range(w) if all(same(px(x, y)) for y in ys))
-    right = w - 1 - next(x for x in range(w - 1, -1, -1) if all(same(px(x, y)) for y in ys))
-    top = next(y for y in range(h) if all(same(px(x, y)) for x in xs))
-    bottom = h - 1 - next(y for y in range(h - 1, -1, -1) if all(same(px(x, y)) for x in xs))
+    ys, xs = [h // 2 + d * h // 16 for d in range(-3, 4)], [w // 2 + d * w // 16 for d in range(-3, 4)]
+    left = max(max([x for x in range(w // 2) if not same(px(x, y))], default=-1) for y in ys) + 1
+    right = w - min(min([x for x in range(w // 2, w) if not same(px(x, y))], default=w) for y in ys)
+    top = max(max([y for y in range(h // 2) if not same(px(x, y))], default=-1) for x in xs) + 1
+    bottom = h - min(min([y for y in range(h // 2, h) if not same(px(x, y))], default=h) for x in xs)
     return {'left': left, 'right': right, 'top': top, 'bottom': bottom}
 
 
@@ -60,6 +61,8 @@ for item in todo:
             'no_background': True, 'seed': item.get('seed', 7), 'name': item['id']}
     if item.get('color_palette'):
         args['color_palette'] = item['color_palette']
+    if item.get('pieces'):
+        args['pieces'] = item['pieces']
     if item.get('style_image'):
         args['style_image_base64'] = base64.b64encode(open(os.path.join(ROOT, item['style_image']), 'rb').read()).decode()
     t = lab.text(lab.call('create_ui_asset', args))

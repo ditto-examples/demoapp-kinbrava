@@ -150,13 +150,14 @@ class BotPlayerTest {
     @Test fun waitsForAFreshStateAfterGrabbingLoot() {
         val bot = bot()
         seated(bot)
-        // Out of power, one potion on the floor: the bot taps it once, then waits for a State that shows the grab.
+        // A Treasure room's results, one potion on the floor: the bot taps it once, then waits for a State that shows the grab.
         val loot = { t: Int -> bytes(Envelope(slot = 0, state = State(tick = t,
             monsters = listOf(MonsterState(id = 301, hp_pct = 100)),
             heroes = listOf(HeroState(slot = 0, hero_class = HeroClass.HERO_CLASS_WARRIOR, hp = 140, max_hp = 140, life = HeroLife.HERO_LIFE_UP)),
             your_power_tenths = 0, hand = hand, loot = listOf(LootDrop(loot_id = 9, item_id = 601))))) }
         val staleTick = 7
-        val out = run(bot, 0, 4000, stateBytes = { loot(staleTick) }) // the stale State keeps showing the potion
+        // The stale State keeps showing the potion.
+        val out = run(bot, 0, 4000, stateBytes = { loot(staleTick) }) { t -> if (t == 0L) listOf(results(0)) else emptyList() }
         assertEquals(1, out.count { it.envelope.item_claim != null }, "tapped the same potion twice")
     }
 
@@ -331,6 +332,65 @@ class BotPlayerTest {
             assertEquals(1, continues(during).size, "$skill")
             assertTrue(casts(out.filter { it.atMs >= 8_000 }).isNotEmpty(), "$skill plays again in the next room")
         }
+    }
+
+    /** A cleared Treasure room's State: no monsters left, [loot] on the floor (ids from 20), [belt] potions in the belt. */
+    private fun treasureState(loot: Int, claimed: Set<Int> = emptySet(), belt: Int = 0) = bytes(Envelope(slot = 0, state = State(
+        tick = ++tick,
+        monsters = listOf(MonsterState(id = 301, hp_pct = 0)),
+        heroes = listOf(HeroState(slot = 0, hero_class = HeroClass.HERO_CLASS_WARRIOR, hp = 140, max_hp = 140, life = HeroLife.HERO_LIFE_UP)),
+        your_power_tenths = 100, hand = hand, belt = List(belt) { 601 },
+        loot = List(loot) { LootDrop(loot_id = 20 + it, item_id = 601, claimed = (20 + it) in claimed) },
+    )))
+
+    @Test fun grabsTreasureOnTheResultsScreenBeforeCONTINUE() {
+        for (skill in listOf(BotSkill.CASUAL, BotSkill.GOOD, BotSkill.EXPERT)) repeat(3) { seed ->
+            assertTrue(skill.def(b).grabsLoot)
+            val bot = bot(skill, seed.toLong())
+            seated(bot)
+            // The host marks each claimed potion in the next States, and the belt fills.
+            val claimed = mutableSetOf<Int>()
+            val out = mutableListOf<Out>()
+            var t = 0L
+            bot.onMessage(results(0), 0)
+            while (t <= 15_000) {
+                if (t % 100 == 0L) bot.onMessage(treasureState(10, claimed, claimed.size), t)
+                bot.tick(t).forEach { o ->
+                    val e = Envelope.ADAPTER.decode(o.bytes)
+                    out += Out(t, o.topic, e)
+                    e.item_claim?.let { if (claimed.size < b.raid.beltSlots) claimed += it.item_id }
+                }
+                t += 50
+            }
+            val grabs = out.filter { it.envelope.item_claim != null }
+            assertEquals(b.raid.beltSlots, grabs.size, "$skill seed $seed: grabs ${grabs.map { it.envelope.item_claim!!.item_id }}")
+            assertEquals(grabs.size, grabs.map { it.envelope.item_claim!!.item_id }.toSet().size, "the same potion twice")
+            val c = continues(out).single()
+            assertTrue(grabs.all { it.atMs < c.atMs }, "$skill seed $seed: CONTINUE before the last grab")
+            assertTrue(casts(out).isEmpty(), "no casts between rooms")
+        }
+    }
+
+    @Test fun stillContinuesWhenItsGrabsAreNeverConfirmed() {
+        for (skill in listOf(BotSkill.CASUAL, BotSkill.GOOD, BotSkill.EXPERT)) repeat(3) { seed ->
+            val bot = bot(skill, seed.toLong())
+            seated(bot)
+            // The host refuses every grab (or its States never show them): the potions stay on the floor, the belt empty.
+            val out = run(bot, 0, 20_000, stateBytes = { treasureState(10) }) { t -> if (t == 0L) listOf(results(0)) else emptyList() }
+            val c = continues(out)
+            assertEquals(1, c.size, "$skill seed $seed never continued")
+            val cap = skill.def(b).readMaxMs + BotPlayer.TREASURE_HOLD_MS + BotPlayer.TAP_MS + 100
+            assertTrue(c.single().atMs <= cap, "$skill seed $seed continued at ${c.single().atMs}, cap $cap")
+            assertTrue(out.none { it.envelope.item_claim != null && it.atMs > c.single().atMs }, "grabbed after CONTINUE")
+        }
+    }
+
+    @Test fun mashersLeaveTheTreasureAndContinue() {
+        val bot = bot(BotSkill.MASHER)
+        seated(bot)
+        val out = run(bot, 0, 6_000, stateBytes = { treasureState(10) }) { t -> if (t == 0L) listOf(results(0)) else emptyList() }
+        assertTrue(out.none { it.envelope.item_claim != null })
+        assertEquals(1, continues(out).size)
     }
 
     @Test fun answersAHealCatchInFlightBetweenRooms() {

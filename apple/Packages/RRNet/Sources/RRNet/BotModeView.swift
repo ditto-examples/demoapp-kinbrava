@@ -6,12 +6,14 @@ import SwiftUI
 /// "BOT" in the header while bot mode is on; tap it to open System Configuration (change or stop the bot).
 struct BotBadge: View {
     let level: BotLevel
+    /// The fight's one-line header: smaller.
+    var compact = false
     let onTap: () -> Void
 
     var body: some View {
         Button(action: onTap) {
-            Text("BOT").font(.px(size: 14, .heavy)).foregroundStyle(Palette.gold)
-                .padding(.horizontal, 8).padding(.vertical, 4)
+            Text("BOT").font(.px(size: compact ? 10 : 14, .heavy)).foregroundStyle(Palette.gold)
+                .padding(.horizontal, compact ? 5 : 8).padding(.vertical, compact ? 2 : 4)
                 .background(Palette.gold.opacity(0.18), in: RoundedRectangle(cornerRadius: 6))
                 .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Palette.gold, lineWidth: 2))
         }

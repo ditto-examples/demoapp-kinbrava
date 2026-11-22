@@ -84,6 +84,12 @@ class TableClient(
         val lastResult: CastFeedback? = null,
         val roomIndex: Int? = null,
         val roomKind: String = "normal",
+        /**
+         * The room's wing (balance id, PhaseChange.wing): the monster panel shows that room's background, the same art the
+         * host draws. Keeps the last known wing ([RoomBackdrop]); "" before the first. A late joiner gets it from the phase
+         * the host sends on join.
+         */
+        val roomWing: String = "",
         val pendingCatch: PendingCatch? = null,
         val lastHurt: HurtFeedback? = null,
         /** Recent pops (the last 2 s); each party card and monster shows its own. */
@@ -92,6 +98,8 @@ class TableClient(
         val difficulty: Difficulty? = null,
         /** The host fixed the difficulty (System Configuration): votes don't count (PhaseChange.difficulty_set_by_host). */
         val difficultySetByHost: Boolean = false,
+        /** A hidden run chosen for the next run or this one ("ditto_office"; PhaseChange.special_run), "" for a normal run. */
+        val specialRun: String = "",
         /** The table's event name and label, from the host's `tables` document (empty when the host has no event). */
         val hostEvent: TableEvent = TableEvent(),
         /** Rooms in the run, the boss room included (PhaseChange.room_count; 0 = unknown). */
@@ -108,7 +116,7 @@ class TableClient(
         val botGestures: List<BotGesture> = emptyList(),
         /** The room results the host sent (RoomResults), until the next room starts; after the boss, into VICTORY. */
         val roomResults: RoomResultsBoard? = null,
-        /** Between rooms (results up, not the boss room's): cards, potions, loot and Interrupt are off. */
+        /** Between rooms (results up, not the boss room's): cards, belt potions and Interrupt are off; a Treasure room's loot is claimable then. */
         val betweenRooms: Boolean = false,
         /** The CONTINUE button is live ([ContinueGate]). */
         val canContinue: Boolean = false,
@@ -218,12 +226,14 @@ class TableClient(
         val hpFraction: Float get() = if (maxHp == 0) 0f else hp.toFloat() / maxHp
     }
 
-    data class LootView(val lootId: Int, val itemId: Int, val name: String)
+    /** A potion in the State's loot. [claimed] / [takenBySlot]: who took it (null while on the floor, or the taker's seat is gone). */
+    data class LootView(val lootId: Int, val itemId: Int, val name: String, val claimed: Boolean = false, val takenBySlot: Int? = null)
 
     /** What the phone shows of the room, from the host's State (10 Hz, rr_live). */
     data class RaidView(
         val monsters: List<MonsterView>,
         val heroes: List<HeroView>,
+        /** The potions nobody took yet (what a claim, or a bot, can still take). */
         val loot: List<LootView>,
         val score: Int,
         val powerTenths: Int,
@@ -237,6 +247,8 @@ class TableClient(
         val enraged: Boolean = false,
         /** Your Interrupt for the run is unused. */
         val interruptReady: Boolean = false,
+        /** Every potion on a Treasure room's results, taken ones included (the TREASURE row labels each with its taker). */
+        val treasure: List<LootView> = emptyList(),
     ) {
         /** The monster winding up an ability (the room has at most one telegraph at a time). */
         val telegraph: MonsterView? get() = monsters.firstOrNull { it.telegraphing }
@@ -381,7 +393,10 @@ class TableClient(
                     }
                     val difficulty = difficultyOf(p.difficulty)
                     if (p.room_count > 0) _state.update { it.copy(roomCount = p.room_count) }
-                    _state.update { it.copy(difficultySetByHost = p.difficulty_set_by_host) }
+                    _state.update {
+                        it.copy(difficultySetByHost = p.difficulty_set_by_host, specialRun = p.special_run,
+                            roomWing = RoomBackdrop.wing(it.roomWing, RoomBackdrop.wingId(p.wing)))
+                    }
                     when (p.phase) {
                         // Back in the lobby for a new raid: the battle screen goes, the lobby shows.
                         ProtoPhase.PHASE_LOBBY -> {
@@ -690,11 +705,13 @@ class TableClient(
         _state.update { it.copy(pendingCatch = null) }
     }
 
-    /** Tap a potion in a Treasure room; the host gives it to the first tap it receives. */
+    /**
+     * Tap a potion on a Treasure room's results (the TREASURE row; bots use the same path); the host gives it to the
+     * first tap it receives. Loot exists only between rooms, so this is the one action allowed there.
+     */
     fun claimLoot(lootId: Int) {
         val hub = hub ?: return
         val host = _state.value.hostPeerKey ?: return
-        if (_state.value.betweenRooms) return
         hub.send(Envelope(item_claim = ItemClaim(item_id = lootId, tap_time_ms = System.currentTimeMillis())), host, StreamTopic.CTRL)
     }
 
@@ -770,6 +787,10 @@ class TableClient(
             roomMsLeft = state.room_ms_left,
             enraged = state.enraged,
             interruptReady = state.interrupt_ready,
+            treasure = state.loot.map { l ->
+                LootView(l.loot_id, l.item_id, balance.loot.firstOrNull { it.wireId == l.item_id }?.name ?: "Potion",
+                    claimed = l.claimed, takenBySlot = if (l.claimed_by > 0) l.claimed_by - 1 else null)
+            },
         )
         popChanges(view)
         // Between rooms every State carries the power the host holds (after the finisher's cost), for the "+N".
@@ -855,7 +876,7 @@ class TableClient(
             hurt.dodged -> ability?.let { "Dodged $it!" } ?: "Dodged!"
             hurt.blocked -> ability?.let { "Blocked $it!" } ?: "Blocked!"
             iGuarded -> "You took ${ability ?: "a hit"} for a teammate: -${NumberText.grouped(hurt.damage)}"
-            guarded -> "P${hurt.guard_slot} took ${ability ?: "the hit"} for you"
+            guarded -> "${playerName(hurt.guard_slot - 1)} took ${ability ?: "the hit"} for you"
             ability != null -> if (hurt.knocked_down) "$ability knocked you down!" else "$ability! -${NumberText.grouped(hurt.damage)}"
             hurt.knocked_down -> "Knocked down!"
             else -> "Hit! -${NumberText.grouped(hurt.damage)}"
@@ -884,14 +905,25 @@ class TableClient(
 
     private fun onHealed(healed: Healed) {
         val quality = when (healed.quality) {
-            CatchQuality.CATCH_QUALITY_PERFECT -> " · PERFECT"
-            CatchQuality.CATCH_QUALITY_MISSED -> " · missed"
-            else -> ""
+            CatchQuality.CATCH_QUALITY_PERFECT -> HealLine.Quality.PERFECT
+            CatchQuality.CATCH_QUALITY_MISSED -> HealLine.Quality.MISSED
+            CatchQuality.CATCH_QUALITY_CAUGHT -> HealLine.Quality.CAUGHT
+            else -> HealLine.Quality.NONE
         }
-        val text = if (healed.to_slot == _state.value.mySlot) "Healed +${NumberText.grouped(healed.amount)}$quality"
-        else "Your heal on P${healed.to_slot + 1}: +${NumberText.grouped(healed.amount)}$quality"
+        // A heal that restored nothing (Holy Nova or a caught heal on a hero at full HP) has no line (HealLine).
+        val text = HealLine.text(healed.amount, onYou = healed.to_slot == _state.value.mySlot,
+            targetName = playerName(healed.to_slot), quality = quality) ?: return
         _state.update { it.copy(lastResult = CastFeedback(nextFeedbackId++, text, true, false, seq = nextFeedbackSeq++)) }
     }
+
+    /** A seat's hero name, else its class name ([PlayerLabel]); never "P<n>". */
+    fun playerName(slot: Int): String {
+        val hero = _state.value.raid?.heroes?.firstOrNull { it.slot == slot }
+        return PlayerLabel.name(hero?.name, hero?.let { className(it.classId) })
+    }
+
+    /** A class's player-facing name (catalog name, else the id capitalised): party frames, results rows, messages. */
+    fun className(classId: String): String = className(balance, classId)
 
     private fun onItemAwarded(award: ItemAwarded) {
         val mine = award.player_id.toByteArray().contentEquals(playerId)
@@ -1137,7 +1169,7 @@ class TableClient(
         _state.update {
             it.copy(hostPeerKey = null, phase = Phase.Idle, raid = null, roomIndex = null, lastResult = null,
                 lastHurt = null, pendingCatch = null, transportsSetByHost = false, pops = emptyList(), results = null, difficulty = null,
-                difficultySetByHost = false, hostEvent = TableEvent(), lastTargeted = null, interruptPending = false, roomResults = null, powerRefill = null,
+                difficultySetByHost = false, specialRun = "", roomWing = "", hostEvent = TableEvent(), lastTargeted = null, interruptPending = false, roomResults = null, powerRefill = null,
                 runClaim = null)
         }
         synchronized(interruptGate) { interruptGate.reset() }
@@ -1264,6 +1296,10 @@ class TableClient(
 
     companion object {
         const val EVENT_ID = "dev"
+
+        /** A class's player-facing name: the one fallback for player labels ([PlayerLabel.classTitle]). */
+        fun className(balance: Balance, classId: String): String =
+            PlayerLabel.classTitle(classId, balance.classes.firstOrNull { it.id == classId }?.name)
 
         fun elementOf(e: com.ditto.runeraid.proto.Element): Element? = when (e) {
             com.ditto.runeraid.proto.Element.ELEMENT_PHYSICAL -> Element.PHYSICAL

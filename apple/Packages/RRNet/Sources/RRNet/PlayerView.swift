@@ -17,8 +17,13 @@ struct PlayerLayout: Equatable {
         tight = size.height < (wide ? 520 : 720)
     }
 
+    /// Wide but short: a phone on its side. The title row moves into a column (the join screen's left column, the
+    /// fight's side column), screens split into two columns that each scroll, and the fight's side column puts you first.
+    var short: Bool { wide && tight }
+
     var cardMinHeight: CGFloat { tight ? 92 : 120 }
-    var cardMaxHeight: CGFloat { tight ? 116 : 140 }
+    /// A phone on its side gets the shortest cards: the monster art above the hand needs every point.
+    var cardMaxHeight: CGFloat { short ? 100 : (tight ? 116 : 140) }
     /// The right-hand column in the wide layout: you and the party.
     func sideWidth(_ size: CGSize) -> CGFloat { min(380, size.width * 0.34) }
 }
@@ -52,6 +57,8 @@ public struct PlayerView: View {
     @State private var dragging: UInt32?
     @State private var dragOffset: CGSize = .zero
     @State private var reviveHint = false
+    /// Why a dropped card did nothing ("Heal: no teammate to help"), in the Message card until the next pick.
+    @State private var dropReason: String?
     /// Where each monster tile and the monster row are on screen (global), so a card dropped on a
     /// monster hits that monster.
     @State private var monsterFrames: [Int: CGRect] = [:]
@@ -65,6 +72,14 @@ public struct PlayerView: View {
     /// Dead: the player chose to keep watching (no "You died" panel).
     @State private var watching = false
     @State private var monsterRow: CGRect = .zero
+    /// The monster panel (global): each monster's target is its column of it (`MonsterColumns`).
+    @State private var monsterPanelFrame: CGRect = .zero
+    /// Largest text size on the fight screen: its cards, gem, Message card and You card are fixed-shape game pieces, so
+    /// accessibility sizes stop here (the menus keep the full range).
+    static let fightTextCap = DynamicTypeSize.xxLarge
+    /// The Message card's rows stop growing sooner: the card is always two rows tall, so at `fightTextCap` it took the
+    /// monster panel's height (Adam about a third of his size on a 17e). Android's `MESSAGE_FONT_SCALE_MAX`.
+    static let messageTextCap = DynamicTypeSize.xLarge
     // Bot mode: System Configuration's shortcut (5 taps on the title within 3 s), and where the hand cards, belt
     // potions, loot buttons and the catch bar are (global) so the bot's finger can act out its moves.
     @State private var titleTaps: [Date] = []
@@ -91,20 +106,26 @@ public struct PlayerView: View {
         GeometryReader { geo in
             let layout = PlayerLayout(geo.size)
             VStack(alignment: .leading, spacing: 10) {
-                header
+                // The fight has its own one-line header (`roomHeader`: room, clock, score, ping, BOT, mesh, cog), so the
+                // monsters get the height; the RUNE RAID title row stays on every other screen.
+                if !fighting && !(layout.short && joining) { header }
                 content(size: geo.size, layout: layout)
                     // Fills the rest of the screen, top aligned, so the flexible monster art and the
                     // join panel's scroll view get all the spare height (a Spacer here would split it).
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             }
-            .padding(16)
+            // Less padding top and bottom on a short window: every point goes to the content.
+            .padding(.horizontal, 16).padding(.vertical, layout.short ? 8 : 16)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             // Folding, unfolding or rotating mid-drag rebuilds the hand and cancels the drag
             // without an `onEnded`: drop the lifted card and stop aiming.
             .onChange(of: layout) { cancelDrag() }
+            // The fight's game pieces stop growing at `fightTextCap` (title row included); menus keep the full range.
+            .dynamicTypeSize(...(fighting ? Self.fightTextCap : .accessibility5))
             .overlay { botFingerLayer }
         }
-        .background(Palette.background)
+        // The fight: the charcoal gradient; every other screen keeps the dark violet.
+        .background { if fighting { FightBackground() } else { Palette.background.ignoresSafeArea() } }
         .font(.px(.body)) // default for text without its own font
         .sheet(isPresented: $showConfig) {
             PlayerConfigSheet(client: client, status: status, peer: networkPeer.peer, peerRole: networkPeer.role,
@@ -148,16 +169,25 @@ public struct PlayerView: View {
     @ViewBuilder
     private func content(size: CGSize, layout: PlayerLayout) -> some View {
         if mode == "arena" {
-            ArenaView(arena: arena, table: client, size: size, layout: layout, hasHero: roster.selected != nil, status: status) { heroShelf }
+            ArenaView(arena: arena, table: client, size: size, layout: layout, hasHero: roster.selected != nil, status: status) {
+                // The Arena lobby scrolls the tiles with the heroes, as the join screen does.
+                VStack(alignment: .leading, spacing: 12) {
+                    deviceAndMode
+                    heroShelf
+                }
+            }
         } else if connected, let results = client.results {
             if results.victory, let board = client.roomResults, board.lastRoom {
                 // VICTORY: the boss room's results with the whole run's totals.
-                roomResults(board, layout: layout) {
+                roomResults(board, size: size, layout: layout) {
                     if let claim = client.lastRunClaim { ClaimCodeCard(claim: claim, status: status, compact: layout.tight) }
                     Text("Waiting for the host to start the next raid…").font(.px(.callout)).foregroundStyle(Palette.muted)
                         .multilineTextAlignment(.center)
                     PixelButton("LEAVE", icon: "rectangle.portrait.and.arrow.right", compact: true) { client.leave() }
                 }
+            } else if layout.short, client.lastRunClaim != nil {
+                // A phone on its side: the outcome on the left, the prize code on the right, each scrolling.
+                ResultsPanel(results: results, claim: client.lastRunClaim, status: status, compact: true, twoColumns: true) { client.leave() }
             } else {
                 ScrollView {
                     ResultsPanel(results: results, claim: client.lastRunClaim, status: status, compact: layout.tight) { client.leave() }
@@ -165,35 +195,77 @@ public struct PlayerView: View {
                 .scrollBounceBehavior(.basedOnSize)
             }
         } else if connected, inRoom, let board = client.roomResults {
-            roomResults(board, layout: layout) { EmptyView() }
+            roomResults(board, size: size, layout: layout) { EmptyView() }
         } else if connected, client.raid?.monsterWireID != nil || client.roomIndex != nil {
             battle(size: size, layout: layout)
         } else if connected, case .connected = client.phase {
             LobbyView(client: client, host: hostPeer, wide: layout.wide) { client.leave() }
+        } else if layout.short {
+            // A phone on its side: two columns that each scroll. The title, tiles and code on the left (the
+            // keyboard shrinks the screen and the CODE field scrolls into view), your heroes on the right.
+            HStack(alignment: .top, spacing: 16) {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 12) {
+                        header
+                        deviceAndMode
+                        codeRow
+                    }
+                    .padding(.bottom, 12)
+                }
+                .scrollBounceBehavior(.basedOnSize)
+                .frame(maxWidth: .infinity)
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 12) {
+                        heroShelf
+                        if connected { Text("Waiting for the host to start the room…").foregroundStyle(Palette.muted).font(.px(.callout)) }
+                    }
+                    .padding(.bottom, 12)
+                }
+                .scrollBounceBehavior(.basedOnSize)
+                .frame(maxWidth: .infinity)
+            }
         } else {
             // Scrolls when the screen is short (closed foldable, phone in landscape).
+            // The tiles, code and heroes scroll together (the keyboard shrinks the scroll; the CODE field stays in view).
             ScrollView {
-                joinPanel.padding(.bottom, 12)
+                VStack(alignment: .leading, spacing: 10) {
+                    deviceAndMode
+                    joinPanel
+                }
+                .padding(.bottom, 12)
             }
             .scrollBounceBehavior(.basedOnSize)
         }
     }
 
     /// The room results between rooms (and VICTORY after the boss): your row highlighted, your rank per column,
-    /// CONTINUE (dead heroes too). Cards, potions, loot and Interrupt are gone until the next room; a heal catch
-    /// already on its way can still be caught over the table.
-    private func roomResults<Footer: View>(_ board: RoomResultsBoard, layout: PlayerLayout, @ViewBuilder footer: @escaping () -> Footer) -> some View {
+    /// CONTINUE (dead heroes too). After a Treasure room, the TREASURE row: tap a potion to put it in your belt. Cards,
+    /// belt potions and Interrupt are gone until the next room; a heal catch already on its way can still be caught in
+    /// the strip at the bottom (it covers nothing you need here).
+    private func roomResults<Footer: View>(_ board: RoomResultsBoard, size: CGSize, layout: PlayerLayout, @ViewBuilder footer: @escaping () -> Footer) -> some View {
         let offer: ContinueOffer = client.canContinue ? .live : (client.continueWaiting ? .waiting : .none)
-        return ScrollView {
-            RoomResultsPanel(board: board, mySlot: client.mySlot, compact: layout.tight, offer: offer,
-                             onContinue: { client.continueRoom() }, onContinueFrame: { continueFrame = $0 }, footer: footer)
-                .frame(maxWidth: 640)
-                .frame(maxWidth: .infinity)
+        let treasure = treasureShelf(board)
+        return Group {
+            if layout.short {
+                // A phone on its side: the table on the left, CONTINUE (or the prize code) on the right, each
+                // scrolling, instead of one panel in a strip under the title row.
+                RoomResultsPanel(board: board, mySlot: client.mySlot, compact: true, split: true,
+                                 sideWidth: layout.sideWidth(size), treasure: treasure, offer: offer,
+                                 onContinue: { client.continueRoom() }, onContinueFrame: { continueFrame = $0 }, footer: footer)
+            } else {
+                ScrollView {
+                    RoomResultsPanel(board: board, mySlot: client.mySlot, compact: layout.tight, treasure: treasure, offer: offer,
+                                     onContinue: { client.continueRoom() }, onContinueFrame: { continueFrame = $0 }, footer: footer)
+                        .frame(maxWidth: 640)
+                        .frame(maxWidth: .infinity)
+                }
+                .scrollBounceBehavior(.basedOnSize)
+            }
         }
-        .scrollBounceBehavior(.basedOnSize)
         .overlay(alignment: .bottom) {
             if let pending = client.pendingCatch {
-                CatchOverlay(pending: pending, from: "P\(pending.fromSlot + 1)", hint: client.catalog?.healCatchText ?? "TAP OR SWIPE UP", compact: layout.tight) { success, accuracy in
+                CatchOverlay(pending: pending, from: client.playerName(slot: pending.fromSlot).uppercased(),
+                             hint: client.catalog?.healCatchText ?? "TAP OR SWIPE UP", compact: layout.tight) { success, accuracy in
                     client.answerCatch(success: success, accuracy: accuracy)
                 }
                 .frame(height: layout.tight ? 120 : 160)
@@ -206,6 +278,31 @@ public struct PlayerView: View {
             selected = nil
             selectedBeltSlot = nil
         }
+    }
+
+    /// A Treasure room's potions on its results screen (`raid.treasure`), or nil after any other room. A taken potion
+    /// stays, greyed and labelled "YOU" or with its taker's name, so your claim shows; the header shows your belt.
+    /// FULL when your belt is full; dimmed while you're down. Each untaken potion's frame goes to the bot's finger.
+    private func treasureShelf(_ board: RoomResultsBoard) -> TreasureShelf? {
+        guard board.kind == .treasure, !board.lastRoom else { return nil }
+        let raid = client.raid ?? PlayerRaidView()
+        let catalog = client.catalog
+        let slots = catalog?.beltSlots ?? 2
+        return TreasureShelf(potions: raid.treasure.map { l in
+                                 let taker = l.takenBySlot.flatMap { s in raid.heroes.first { $0.slot == s } }
+                                 let label = TreasureLabel.taker(claimed: l.claimed, takerSlot: l.takenBySlot, mySlot: client.mySlot,
+                                                                 takerName: taker?.name,
+                                                                 takerClass: taker.map { RaidCatalog.className($0.classID, in: catalog) })
+                                 return TreasureShelf.Potion(id: l.lootID, itemWireID: l.itemID, name: catalog?.lootNames[l.itemID] ?? "Potion", takenBy: label,
+                                                             mine: TreasureLabel.mine(claimed: l.claimed, takerSlot: l.takenBySlot, mySlot: client.mySlot))
+                             },
+                             // A phone that rejoins during the results gets them before the first State: no potions yet.
+                             stateArrived: client.raid != nil,
+                             full: TreasureLabel.full(beltCount: raid.belt.count, beltSlots: slots),
+                             belt: (raid.belt.count, slots),
+                             disabled: client.me?.down != false,
+                             onClaim: { client.claimLoot($0) },
+                             onFrame: { id, frame in lootFrames[id] = frame })
     }
 
     /// A drag that ended without `onEnded` (the hand was rebuilt): put the card back, stop aiming.
@@ -222,11 +319,8 @@ public struct PlayerView: View {
         VStack(alignment: .leading, spacing: 8) {
         HStack {
             Text("RUNE RAID").font(.px(.headline)).foregroundStyle(Palette.gold)
-                .onTapGesture {
-                    let now = Date()
-                    titleTaps = (titleTaps + [now]).filter { now.timeIntervalSince($0) <= 3 }
-                    if titleTaps.count >= 5 { titleTaps = []; showConfig = true }
-                }
+                .lineLimit(1).fixedSize()
+                .onTapGesture { titleTapped() }
             if let bot = client.bot { BotBadge(level: bot.level) { showConfig = true } }
             Spacer()
             if mode == "arena", let o = arena.opponent, let peer = arena.hub?.state.peers.first(where: { $0.peerKey == o.peerKey }) {
@@ -242,6 +336,14 @@ public struct PlayerView: View {
             MeshGraphButton { showMesh = true }
             CogButton { showConfig = true }
         }
+        // The join screen scrolls these with the code and heroes (they'd take the whole height of a phone on its side).
+        if !tilesInScroll { deviceAndMode }
+        }
+    }
+
+    /// This device's code and the RAID / ARENA tiles.
+    @ViewBuilder
+    private var deviceAndMode: some View {
         if presencePlace == .menu {
             // Tells devices apart in the mesh graph until a hero joins a lobby.
             Text("THIS DEVICE · #\(DeviceCode.current)").font(.px(.caption2, .bold)).foregroundStyle(Palette.muted)
@@ -250,11 +352,19 @@ public struct PlayerView: View {
         if arena.phase == .lobby && !(connected && mode == "raid") {
             ModeSwitch(mode: $mode)
         }
-        }
     }
 
     private var joinPanel: some View {
         VStack(alignment: .leading, spacing: 12) {
+            codeRow
+            heroShelf
+            if connected { Text("Waiting for the host to start the room…").foregroundStyle(Palette.muted).font(.px(.callout)) }
+        }
+    }
+
+    /// The CODE field and JOIN, the status line and any error. The heroes go under it (or beside it on a phone on its side).
+    @ViewBuilder
+    private var codeRow: some View {
             HStack {
                 TextField("CODE", text: $client.code)
                     .font(.px(size: 32, .heavy))
@@ -271,92 +381,243 @@ public struct PlayerView: View {
             if let error = client.error ?? status.error {
                 Text(error).foregroundStyle(Palette.warn).font(.px(.callout))
             }
-            heroShelf
-            if connected { Text("Waiting for the host to start the room…").foregroundStyle(Palette.muted).font(.px(.callout)) }
-        }
     }
 
-    /// One column on a phone in portrait (and on a closed foldable): the battlefield, then your side.
-    /// When wide, two columns: the monsters with your hand right under them on the left (drag a card
-    /// up to cast, as on a phone), and you and the party on the right (last cast and hit, HP, power,
-    /// party, loot).
+    /// The fight, as a game screen (`FightSection`): one column on a phone in portrait (and a closed foldable), top to
+    /// bottom Header · Message · Monsters · Party · Cards · Belt · You, so drags to the monsters, a teammate or yourself
+    /// stay short. When wide, two columns: the monsters in their room on the left; Message, Party, Cards, Belt and You on
+    /// the right. The party shows only the others; solo has no party row.
     @ViewBuilder
     private func battle(size: CGSize, layout: PlayerLayout) -> some View {
         let raid = client.raid ?? PlayerRaidView()
-        let catalog = client.catalog
-        let selectedCard = selected.flatMap { catalog?.card($0) }
-
+        let others = client.teammates.count
         if layout.wide {
             HStack(alignment: .top, spacing: 16) {
-                VStack(alignment: .leading, spacing: 10) {
+                VStack(alignment: .leading, spacing: 8) {
                     roomHeader(raid)
-                    telegraphBanner(raid)
-                    // Priority: the art grows first (up to square); the spacer takes what's left, so
-                    // the hand sits at the bottom and the background shows between.
-                    monsters(raid, catalog: catalog, selectedCard: selectedCard, layout: layout)
-                        .layoutPriority(1)
-                    Spacer(minLength: 0)
-                    hintRow(selectedCard)
-                    hand(raid, catalog: catalog, size: size, layout: layout)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                .zIndex(1) // a card dragged to the party passes over it, not under
-                // Scrolls if a short screen (phone in landscape) can't fit a full party and loot.
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 10) {
-                        feedback
-                        vitals(catalog)
-                        belt(raid, catalog: catalog)
-                        party(raid, selectedCard: selectedCard, layout: layout)
-                        loot(raid, catalog: catalog)
+                    ForEach(FightSection.shown(FightSection.wideLeft, others: others), id: \.self) { s in
+                        fightSection(s, raid: raid, size: size, layout: layout)
                     }
                 }
-                .scrollBounceBehavior(.basedOnSize)
-                .frame(width: layout.sideWidth(size))
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                VStack(alignment: .leading, spacing: 8) {
+                    ForEach(FightSection.shown(FightSection.wideRight, others: others), id: \.self) { s in
+                        // The hand, belt and you sit at the bottom of the column, under the message and the party.
+                        if s == .cards { Spacer(minLength: 0) }
+                        // A phone on its side: the belt and you share a row (in that order), so the hand keeps its height.
+                        if layout.short && s == .belt {
+                            HStack(alignment: .center, spacing: 8) {
+                                fightSection(.belt, raid: raid, size: size, layout: layout).fixedSize()
+                                fightSection(.you, raid: raid, size: size, layout: layout)
+                            }
+                        } else if !(layout.short && s == .you) {
+                            fightSection(s, raid: raid, size: size, layout: layout)
+                        }
+                    }
+                }
+                .frame(width: fightSideWidth(size, layout: layout), alignment: .top)
+                .frame(maxHeight: .infinity, alignment: .top)
+                .zIndex(1) // a card dragged to the monsters passes over them, not under
             }
         } else {
-            // Short screens (a closed Duo) in rooms where warnings come: one feedback line and no idle hint, for the
-            // whole room (so the hand doesn't jump with each telegraph); the monster art gets the height.
-            let squeeze = layout.tight && (client.roomKind == .elite || client.roomKind == .boss)
-            VStack(alignment: .leading, spacing: 10) {
-                roomHeader(raid)
-                // Short screens (a closed Duo): the compact warning, so the monster art keeps its height.
-                telegraphBanner(raid, compact: layout.tight)
-                monsters(raid, catalog: catalog, selectedCard: selectedCard, layout: layout)
-                party(raid, selectedCard: selectedCard, layout: layout)
-                loot(raid, catalog: catalog, chips: true)
-                if squeeze { feedbackLine } else { feedback }
-                vitals(catalog, compact: squeeze)
-                belt(raid, catalog: catalog)
-                if !squeeze || selectedCard != nil || selectedBeltSlot != nil { hintRow(selectedCard) }
-                hand(raid, catalog: catalog, size: size, layout: layout)
+            VStack(alignment: .leading, spacing: 8) {
+                ForEach(FightSection.shown(FightSection.portrait, others: others), id: \.self) { s in
+                    fightSection(s, raid: raid, size: size, layout: layout)
+                }
             }
         }
     }
 
-    /// "ROOM 2/3 · ELITE · NORMAL" (the boss room: "BOSS · ROOM 3/3 · NORMAL"), the room clock (or ENRAGED!) and the score.
+    /// The fight's right-hand column when wide: wider than the results' side column (`PlayerLayout.sideWidth`), since it
+    /// holds the hand of four cards.
+    private func fightSideWidth(_ size: CGSize, layout: PlayerLayout) -> CGFloat {
+        // A phone on its side also fits the belt and you side by side under the hand.
+        return min(460, max(layout.sideWidth(size), size.width * (layout.short ? 0.5 : 0.46)))
+    }
+
+    /// One section of the fight screen.
+    @ViewBuilder
+    private func fightSection(_ section: FightSection, raid: PlayerRaidView, size: CGSize, layout: PlayerLayout) -> some View {
+        let catalog = client.catalog
+        let selectedCard = selected.flatMap { catalog?.card($0) }
+        switch section {
+        case .header: roomHeader(raid)
+        case .message: messageCard(raid, selectedCard: selectedCard, layout: layout)
+        case .monsters:
+            monsterPanel(raid, catalog: catalog, selectedCard: selectedCard, layout: layout, size: size)
+        case .party: party(raid, selectedCard: selectedCard, layout: layout, size: size)
+        case .cards: hand(raid, catalog: catalog, size: size, layout: layout)
+        case .belt: belt(raid, catalog: catalog, compact: layout.short)
+        case .you: youCard(raid, catalog: catalog, selectedCard: selectedCard, layout: layout)
+        }
+    }
+
+    /// The fight's one-line header (2026-11-22, the user: "make the header and icons smaller so the monsters can be
+    /// bigger"): the room label ("ROOM 2/3 · ELITE · NORMAL"; "BOSS · ROOM 1/1 · DITTO OFFICE"), the room clock (or
+    /// ENRAGED!) and the score, then the ping, the BOT badge, the mesh graph and the cog (22 pt drawn, 40 pt to tap).
+    /// The room label shrinks first. RUNE RAID isn't shown in a fight: 5 taps on the room label open System
+    /// Configuration (the title's secret).
     private func roomHeader(_ raid: PlayerRaidView) -> some View {
         let room = "ROOM \((client.roomIndex ?? 0) + 1)" + (client.roomCount > 0 ? "/\(client.roomCount)" : "")
         let kind = client.roomKind
         let title = (kind == .boss ? "BOSS · " + room : room + (kind == .normal ? "" : " · " + kind.rawValue.uppercased()))
-            + (client.difficulty.map { " · " + $0.title } ?? "")
-        return HStack(spacing: 8) {
+            + (Stats.RunLabel.header(specialRun: client.specialRun, difficulty: client.difficulty?.title).map { " · " + $0 } ?? "")
+        return HStack(spacing: 6) {
             Text(title)
                 .font(.px(.caption, .bold)).foregroundStyle(kind == .boss ? Palette.gold : (kind == .elite ? Palette.warn : Palette.muted))
-                .lineLimit(1).minimumScaleFactor(0.7)
-            Spacer(minLength: 4)
-            RoomClock(raid: raid)
-            Text("SCORE \(NumberText.grouped(raid.score))").font(.px(.caption, .bold)).foregroundStyle(Palette.gold).lineLimit(1)
+                .lineLimit(1).minimumScaleFactor(0.5).truncationMode(.middle)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+                .onTapGesture { titleTapped() }
+            RoomClock(raid: raid).fixedSize()
+            Text("SCORE \(NumberText.grouped(raid.score))").font(.px(.caption, .bold)).foregroundStyle(Palette.gold).lineLimit(1).fixedSize()
+            if let peer = hostPeer {
+                Text(peer.rttMs.map { "\($0) ms" } ?? "—").font(.px(.caption2)).foregroundStyle(Palette.muted).lineLimit(1).fixedSize()
+            }
+            if let bot = client.bot { BotBadge(level: bot.level, compact: true) { showConfig = true } }
+            MeshGraphButton(drawn: 22) { showMesh = true }
+            CogButton(drawn: 22) { showConfig = true }
         }
     }
 
-    /// The room's telegraph: a full-width warning when it's on you (a slam: everyone), a thin line when
-    /// it's on a teammate; both carry the INTERRUPT button while your Interrupt is unused.
+    /// 5 taps within 3 s on the RUNE RAID title (or, in a fight, the room label) open System Configuration.
+    private func titleTapped() {
+        let now = Date()
+        titleTaps = (titleTaps + [now]).filter { now.timeIntervalSince($0) <= 3 }
+        if titleTaps.count >= 5 { titleTaps = []; showConfig = true }
+    }
+
+    /// The room's telegraph (`raid.telegraph`) and its ability, if one is winding up.
+    private func telegraphAbility(_ raid: PlayerRaidView) -> (PlayerMonster, RaidAbility)? {
+        guard let m = raid.telegraph, let ability = client.catalog?.abilities[m.ability] else { return nil }
+        return (m, ability)
+    }
+
+    /// The Message card: a framed card above the monsters. Every fight message lives here, never over the cards, belt
+    /// or You card. Up to two rows, most urgent first (`FightMessage.rows`): the room's warning (with its countdown,
+    /// counters and the INTERRUPT button); a heal catch ("HEAL FROM MIRA" and its timing bar); the latest other message
+    /// (ROOM CLEARED, dead or down, why a drop did nothing, what to do with the pick, your last cast or the last hit on
+    /// you). With nothing to say it teaches how to play. The card is always two rows tall, so it never changes height
+    /// during a fight. While a heal catch is up the whole card is the tap / swipe-up target (the
+    /// INTERRUPT button keeps its own taps).
+    private func messageCard(_ raid: PlayerRaidView, selectedCard: RaidCard?, layout: PlayerLayout) -> some View {
+        let warning = telegraphAbility(raid)
+        let pending = client.pendingCatch
+        let hasOther = otherMessage(raid, selectedCard: selectedCard)
+        let rows = FightMessage.rows(warning: warning != nil, healCatch: pending != nil, other: hasOther)
+        let accent: Color = warning.map { m, a in
+            m.frozen ? RaidElement.ice.color : (a.kind == .heal ? Palette.ok : (a.signature ? Palette.gold : Palette.warn))
+        } ?? (pending != nil ? Palette.ok : Color(red: 0.88, green: 0.63, blue: 0.23))
+        return VStack(alignment: .leading, spacing: 2) {
+            if rows.isEmpty {
+                // Nothing to say: the idle hint may use both lines.
+                Text(hint(for: nil)).font(.px(.callout)).foregroundStyle(Palette.muted)
+                    .lineLimit(2).minimumScaleFactor(0.6)
+                    .modifier(ScaledHeight(base: Self.firstRowHeight + 2 + Self.secondRowHeight))
+            }
+            ForEach(Array(rows.enumerated()), id: \.element) { i, row in
+                let first = i == 0
+                Group {
+                    switch row {
+                    case .warning:
+                        telegraphBanner(raid)
+                    case .healCatch:
+                        if let pending {
+                            HealCatchRow(pending: pending, from: client.playerName(slot: pending.fromSlot),
+                                         hint: client.catalog?.healCatchText ?? "TAP OR SWIPE UP") { success, accuracy in
+                                client.answerCatch(success: success, accuracy: accuracy)
+                            }
+                        }
+                    case .other:
+                        otherRow(raid, selectedCard: selectedCard, oneLine: true)
+                    }
+                }
+                // The warning's INTERRUPT button may sit a little closer to the frame's sides.
+                .padding(.horizontal, row == .warning ? -4 : 0)
+                .modifier(ScaledHeight(base: first ? Self.firstRowHeight : Self.secondRowHeight))
+            }
+            // Always two rows tall (the user: "hard set at 2 lines"): an empty second row keeps the card, and the
+            // monster panel under it, from growing and shrinking as warnings and heal catches come and go.
+            if rows.count < 2 {
+                Color.clear.frame(maxWidth: .infinity).modifier(ScaledHeight(base: Self.secondRowHeight))
+            }
+        }
+        // Inside the frame's border (message_frame's 9-slice: 35 × 29 px at 0.3 pt per px), so no row sits on the
+        // border or the side ornaments; fixed, so rows that grow with the text size stay inside.
+        .padding(.horizontal, Self.messageInset.width).padding(.vertical, Self.messageInset.height)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(MessageFrame(accent: accent))
+        .contentShape(Rectangle())
+        // A heal catch: tap or swipe up anywhere on the card (`HealCatch`: same timing, grading and accuracy).
+        .onTapGesture { catchNow() }
+        .gesture(DragGesture(minimumDistance: 20).onEnded { v in if v.translation.height < -30 { catchNow() } })
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { if fighting { catchFrame = $0 } }
+        .padding(.trailing, 3).padding(.bottom, 3) // the frame's drop shadow
+        .dynamicTypeSize(...Self.messageTextCap)
+    }
+
+    /// The pending heal catch answered now (a tap or swipe up on the Message card); nothing pending, nothing happens.
+    private func catchNow() {
+        guard let pending = client.pendingCatch else { return }
+        HealCatch.resolve(HealCatch.progress(pending, at: Date())) { success, accuracy in
+            client.answerCatch(success: success, accuracy: accuracy)
+        }
+    }
+
+    /// The Message card is exactly two text lines (the user, 2026-11-22; `FightMessage.Layout`, about 62 pt with the
+    /// frame): the first line (a one-line warning with its INTERRUPT button, which reaches 4 pt into the frame's lip so
+    /// it is 32 pt tall), then the second. At the default text size; `ScaledHeight` grows them with the text (capped
+    /// at `messageTextCap`).
+    static let firstRowHeight = CGFloat(FightMessage.Layout.firstLine)
+    static let secondRowHeight = CGFloat(FightMessage.Layout.secondLine)
+    /// The rows' inset from the card's edges: clear of the frame's border (about 9 pt) and its side ornaments.
+    static let messageInset = CGSize(width: 13, height: CGFloat(FightMessage.Layout.inset))
+
+    /// Something for the "other" row besides the idle hint.
+    private func otherMessage(_ raid: PlayerRaidView, selectedCard: RaidCard?) -> Bool {
+        raid.cleared || client.me?.down == true || dropReason != nil || selectedCard != nil || selectedBeltSlot != nil || reviveHint
+            || client.lastHurt != nil || client.lastResult != nil
+    }
+
+    /// The latest other message: ROOM CLEARED; dead or down; why a drop did nothing; what to do with the pick; your last
+    /// cast and the last hit on you (`oneLine`: as a second row, only whichever came last); else how to play.
     @ViewBuilder
-    private func telegraphBanner(_ raid: PlayerRaidView, compact: Bool = false) -> some View {
-        if let m = raid.telegraph, let ability = client.catalog?.abilities[m.ability] {
-            // A slam hits everyone; a charge warns in full only on the phone it's aimed at.
-            let onMe = ability.kind == .slam || (m.abilityTarget != nil && m.abilityTarget == client.mySlot)
+    private func otherRow(_ raid: PlayerRaidView, selectedCard: RaidCard?, oneLine: Bool) -> some View {
+        let lines = oneLine ? 1 : 2
+        if raid.cleared {
+            Text("ROOM CLEARED").font(.px(.callout, .bold)).foregroundStyle(Palette.ok).lineLimit(1)
+        } else if client.me?.life == .dead {
+            Text("YOU DIED · YOUR PARTY FIGHTS ON").font(.px(.callout, .bold)).foregroundStyle(Palette.blood)
+                .lineLimit(lines).minimumScaleFactor(0.6)
+        } else if let me = client.me, me.life == .unconscious {
+            Text("YOU'RE DOWN · \(Int((Double(me.downMs) / 1000).rounded(.up))) S FOR A TEAMMATE TO SAVE YOU")
+                .font(.px(.callout, .bold)).foregroundStyle(Palette.blood)
+                .lineLimit(lines).minimumScaleFactor(0.6)
+        } else if let dropReason, selectedCard == nil, selectedBeltSlot == nil {
+            Text(dropReason).font(.px(.callout, .bold)).foregroundStyle(Palette.warn)
+                .lineLimit(lines).minimumScaleFactor(0.6)
+        } else if selectedCard != nil || selectedBeltSlot != nil || reviveHint {
+            Text(selectedBeltSlot.flatMap { b in raid.belt.indices.contains(b) ? raid.belt[b] : nil }
+                    .map { "\(client.catalog?.lootNames[$0] ?? "Potion"): tap a party card or YOU" } ?? hint(for: selectedCard))
+                .font(.px(.callout, .bold)).foregroundStyle(Palette.gold)
+                .lineLimit(lines).minimumScaleFactor(0.6)
+        } else if client.lastHurt != nil || client.lastResult != nil {
+            VStack(alignment: .leading, spacing: 2) { feedback(latestOnly: oneLine) }
+                .lineLimit(1).minimumScaleFactor(0.6)
+        } else {
+            Text(hint(for: nil)).font(.px(.callout)).foregroundStyle(Palette.muted)
+                .lineLimit(lines).minimumScaleFactor(0.7)
+        }
+    }
+
+    /// The room's warning in the Message card: the full (compact) warning when it's on you (a slam: everyone), a line
+    /// when it's on a teammate; both carry the INTERRUPT button while your Interrupt is unused.
+    @ViewBuilder
+    private func telegraphBanner(_ raid: PlayerRaidView) -> some View {
+        if let (m, ability) = telegraphAbility(raid) {
+            // A slam hits everyone; a charge warns in full only on the phone it's aimed at. A heal (the monster healing
+            // itself) concerns everyone: every phone gets the full warning, with no hit.
+            let onMe = ability.kind == .slam || ability.kind == .heal || (m.abilityTarget != nil && m.abilityTarget == client.mySlot)
             let target = m.abilityTarget.flatMap { slot in raid.heroes.first { $0.slot == slot } }
             let alert = client.lastTargeted.flatMap { $0.monsterIndex == m.index ? $0 : nil }
             TelegraphBanner(monster: m, raid: raid, ability: ability, onMe: onMe,
@@ -364,151 +625,134 @@ public struct PlayerView: View {
                             damage: onMe ? alert?.damage : nil,
                             // Off while a tap is in flight (InterruptGate): a double tap sends one Cast.
                             interruptReady: raid.interruptReady && !client.interruptPending, canAct: client.me?.down == false,
-                            compact: compact,
+                            oneLine: true, bare: true,
                             pressed: { date in botGesture(now: BotClock.ms(at: date))?.kind == .interrupt },
                             onInterrupt: { client.interrupt(monster: m.index) },
                             onButtonFrame: { interruptFrame = $0 })
         }
     }
 
-    /// "P2 MIRA" (a teammate) for warnings.
+    /// "MIRA" (a teammate's hero name, else their class) or "YOU", for warnings; never "P<n>".
     private func heroLabel(_ h: PlayerHero) -> String {
-        h.slot == client.mySlot ? "YOU" : "P\(h.slot + 1)" + (h.name.isEmpty ? "" : " " + h.name.uppercased())
+        h.slot == client.mySlot ? "YOU" : client.playerName(slot: h.slot).uppercased()
     }
 
-    /// The monster row. Its art takes the spare height (all of it in the wide layout).
-    private func monsters(_ raid: PlayerRaidView, catalog: RaidCatalog?, selectedCard: RaidCard?, layout: PlayerLayout) -> some View {
+    /// The monsters standing in their room: the room's background art (the host's, by wing), the monsters larger at the
+    /// bottom (their feet on the floor) with their names, HP and status on a dark strip above them, as on the host. It
+    /// takes the spare height (it gives up height first on small screens), and all of the wide layout's left column.
+    private func monsterPanel(_ raid: PlayerRaidView, catalog: RaidCatalog?, selectedCard: RaidCard?, layout: PlayerLayout, size: CGSize) -> some View {
         MonsterList(raid: raid, catalog: catalog, isWarrior: client.classID == "warrior", mySlot: client.mySlot,
                     armed: selectedCard?.isAttack == true && selectedCard?.targetsAll == false,
-                    artMax: layout.wide ? .infinity : nil,
+                    // One column: up to 240 pt on a phone, more on a tall window (an iPad in portrait).
+                    artMax: layout.wide ? .infinity : max(240, size.height * 0.3),
+                    onBackdrop: true,
                     pops: client.pops,
                     onFrame: { index, frame in monsterFrames[index] = frame },
                     onRowFrame: { monsterRow = $0 }) { index in
             if let card = selectedCard, card.isAttack { client.cast(card, monster: index); selected = nil }
         }
+        // No bottom padding: the monsters' feet stand on the panel's bottom edge, the room's floor.
+        .padding(.horizontal, 6).padding(.top, 8)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+        .background { RoomBackdropView(wing: client.roomWing) }
+        .clipped()
+        // A tap anywhere in a monster's column of the panel (above its art too) aims the picked attack at it.
+        .contentShape(Rectangle())
+        .onTapGesture(coordinateSpace: .global) { p in
+            if let card = selectedCard, card.isAttack, let i = monsterUnder(p, raid: raid) { client.cast(card, monster: i); selected = nil }
+        }
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { monsterPanelFrame = $0 }
+        .overlay(Rectangle().strokeBorder(Color(red: 0.42, green: 0.29, blue: 0.16), lineWidth: 3))
+        .overlay(Rectangle().strokeBorder(Color.black, lineWidth: 1))
     }
 
-    /// The party: one row, or two to a row in the wide layout's side column.
-    private func party(_ raid: PlayerRaidView, selectedCard: RaidCard?, layout: PlayerLayout) -> some View {
-        // Compact cards for the whole room where warnings come (elite and boss rooms) or potions lie on the floor, so
-        // the monsters (and the boss) keep their art and the party doesn't jump with every telegraph.
-        PartyStrip(heroes: raid.heroes, mySlot: client.mySlot,
-                   compact: layout.tight || client.roomKind == .elite || client.roomKind == .boss || !raid.loot.isEmpty, columns: layout.wide ? 2 : nil, pops: client.pops,
-                   targetSlot: raid.telegraph.flatMap { m in client.catalog?.abilities[m.ability]?.kind == .charge ? m.abilityTarget : nil },
-                   armed: selectedBeltSlot != nil || (selectedCard.map { !$0.isAttack && $0.target != .self } ?? false),
+    /// The other players (you have the You card): one row, or a grid in the wide layout's side column. Tap one to play
+    /// the picked card or potion on them.
+    private func party(_ raid: PlayerRaidView, selectedCard: RaidCard?, layout: PlayerLayout, size: CGSize) -> some View {
+        // One column: the larger frames on normal portrait phones, compact on short windows (`FightSection.compactParty`;
+        // potions never lie on the floor during a fight now: they come with a Treasure room's results); the monster
+        // panel gives up the height. The side column: larger only for one or two others. A phone on its side keeps them
+        // in one row.
+        PartyStrip(heroes: client.teammates, mySlot: client.mySlot, catalog: client.catalog,
+                   compact: layout.wide ? (layout.tight || client.teammates.count > 2)
+                       : FightSection.compactParty(height: size.height, tight: layout.tight, lootOnFloor: false),
+                   columns: layout.wide && !layout.short ? 2 : nil, pops: client.pops,
+                   targetSlot: chargeTarget(raid),
+                   armed: FightArm.party(potionHeld: selectedBeltSlot != nil || draggingBelt != nil,
+                                         cardTarget: (selectedCard ?? dragging.flatMap { client.catalog?.card($0) })?.target.rawValue),
                    onFrame: { slot, frame in heroFrames[slot] = frame }) { slot in
-            if let b = selectedBeltSlot, b < raid.belt.count {
-                client.useItem(raid.belt[b], heroSlot: slot)
-                selectedBeltSlot = nil
-                return
-            }
-            guard let card = selectedCard, !card.isAttack else { return }
-            client.cast(card, heroSlot: slot == client.mySlot ? nil : slot)
-            selected = nil
+            tapHero(slot, raid: raid, selectedCard: selectedCard)
         }
     }
 
-    /// The potions on the floor. A Treasure room's floor (more than 4) as short chips, 4 to a row on a phone,
-    /// so the potions don't take the monsters' art height.
-    @ViewBuilder
-    private func loot(_ raid: PlayerRaidView, catalog: RaidCatalog?, chips: Bool = false) -> some View {
-        let full = raid.belt.count >= (catalog?.beltSlots ?? 2)
-        if chips && raid.loot.count > 4 {
-            let rows = stride(from: 0, to: raid.loot.count, by: 4).map { Array(raid.loot[$0..<min($0 + 4, raid.loot.count)]) }
-            VStack(spacing: 6) {
-                ForEach(rows.indices, id: \.self) { r in
-                    HStack(spacing: 6) {
-                        ForEach(rows[r], id: \.lootID) { loot in
-                            let name = (catalog?.lootNames[loot.itemID] ?? "Potion").replacingOccurrences(of: " Potion", with: "")
-                            lootButton(loot, full: full) {
-                                Text(full ? "FULL" : name.uppercased()).font(.px(.caption, .bold)).lineLimit(1).minimumScaleFactor(0.7)
-                                    .frame(maxWidth: .infinity)
-                            }
-                        }
-                        ForEach(0..<(4 - rows[r].count), id: \.self) { _ in Color.clear.frame(maxWidth: .infinity, maxHeight: 1) }
-                    }
-                }
-            }
-        } else {
-            ForEach(raid.loot, id: \.lootID) { loot in
-                lootButton(loot, full: full) {
-                    Label(full ? "BELT FULL" : "GRAB \((catalog?.lootNames[loot.itemID] ?? "POTION").uppercased())", systemImage: "flask.fill")
-                        .font(.px(.headline)).frame(maxWidth: .infinity)
-                }
-            }
+    /// The hero a charge is winding up on (their card, or the You card, gets a TARGET! tag).
+    private func chargeTarget(_ raid: PlayerRaidView) -> Int? {
+        raid.telegraph.flatMap { m in client.catalog?.abilities[m.ability]?.kind == .charge ? m.abilityTarget : nil }
+    }
+
+    /// A party card or the You card tapped: the picked potion or card goes on them.
+    private func tapHero(_ slot: Int, raid: PlayerRaidView, selectedCard: RaidCard?) {
+        if let b = selectedBeltSlot, b < raid.belt.count {
+            client.useItem(raid.belt[b], heroSlot: slot)
+            selectedBeltSlot = nil
+            return
         }
+        guard let card = selectedCard, !card.isAttack else { return }
+        // Only cards that go on yourself (`FightSection.canDropOnYou`) are played on the You card.
+        if slot == client.mySlot, !FightSection.canDropOnYou(target: card.target.rawValue) { return }
+        client.cast(card, heroSlot: slot == client.mySlot ? nil : slot)
+        selected = nil
     }
 
-    private func lootButton<L: View>(_ loot: (lootID: Int, itemID: UInt32), full: Bool, @ViewBuilder label: () -> L) -> some View {
-        Button { client.claimLoot(loot.lootID) } label: { label() }
-            .buttonStyle(.borderedProminent).tint(Palette.gold)
-            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { lootFrames[loot.lootID] = $0 }
-            .disabled(full || client.me?.down == true)
-    }
-
-    /// Your last cast and the last hit you took.
+    /// Your last cast and the last hit you took (the Message card, when nothing more urgent shows). `latestOnly`: just
+    /// whichever came last (`FeedbackLine`), for a one-line second row.
     @ViewBuilder
-    private var feedback: some View {
-        if let result = client.lastResult {
+    private func feedback(latestOnly: Bool = false) -> some View {
+        let latest = client.latestFeedback
+        if let result = client.lastResult, !latestOnly || latest == .cast {
             Text(result.text)
                 .font(result.combo ? .px(.title3, .bold) : .px(.callout, .bold))
                 .foregroundStyle(result.combo ? RaidElement.ice.color : (result.good ? Palette.gold : Palette.warn))
                 .id(result.id)
                 .transition(.opacity)
         }
-        if let hurt = client.lastHurt {
+        if let hurt = client.lastHurt, !latestOnly || latest == .hurt {
             Text(hurt.text).font(.px(.callout, .bold))
                 .foregroundStyle(hurt.protected ? RaidElement.holy.color : Palette.warn)
                 .id("hurt\(hurt.id)")
         }
     }
 
-    /// The squeezed layout's feedback: one line, whichever came last, the hit on you or your cast result (`FeedbackLine`).
+    /// You: your HP and power in the You card, the drop target for cards that go on yourself and for potions.
     @ViewBuilder
-    private var feedbackLine: some View {
-        if client.latestFeedback == .hurt, let hurt = client.lastHurt {
-            Text(hurt.text).font(.px(.callout, .bold)).lineLimit(1).minimumScaleFactor(0.7)
-                .foregroundStyle(hurt.protected ? RaidElement.holy.color : Palette.warn)
-                .id("hurt\(hurt.id)")
-        } else if client.latestFeedback == .cast, let result = client.lastResult {
-            Text(result.text).font(.px(.callout, .bold)).lineLimit(1).minimumScaleFactor(0.7)
-                .foregroundStyle(result.combo ? RaidElement.ice.color : (result.good ? Palette.gold : Palette.warn))
-                .id(result.id)
-        }
-    }
-
-    /// Your HP and power.
-    @ViewBuilder
-    private func vitals(_ catalog: RaidCatalog?, compact: Bool = false) -> some View {
-        let myClass = catalog?.heroClass(client.classID)
+    private func youCard(_ raid: PlayerRaidView, catalog: RaidCatalog?, selectedCard: RaidCard?, layout: PlayerLayout) -> some View {
         if let me = client.me {
-            HPBarView(hp: me.hp, maxHp: me.maxHp, downMs: me.downMs, compact: compact)
-            if me.life == .unconscious {
-                Text("You're down. \(Int((Double(me.downMs) / 1000).rounded(.up))) s for a teammate to save you.")
-                    .font(.px(.callout, .bold)).foregroundStyle(Palette.blood)
+            let dragged = dragging.flatMap { catalog?.card($0) }
+            let myClass = catalog?.heroClass(client.classID)
+            // A picked card and a dragged one each light it (FightArm).
+            let potion = selectedBeltSlot != nil || draggingBelt != nil
+            YouCard(hero: me, armed: FightArm.you(potionHeld: potion, cardTarget: selectedCard?.target.rawValue)
+                        || FightArm.you(potionHeld: false, cardTarget: dragged?.target.rawValue),
+                    targeted: chargeTarget(raid) == me.slot, compact: layout.tight, pops: client.pops) {
+                HPBarView(hp: me.hp, maxHp: me.maxHp, downMs: me.downMs, compact: true)
+                TimelineView(.periodic(from: .now, by: 0.1)) { context in
+                    // "+6" for a moment when a room starts after the results (balance `raid.betweenRoomPower`).
+                    let refill = client.powerRefill.flatMap { context.date.timeIntervalSince($0.at) < 2.5 ? $0.amount : nil }
+                    PowerBarView(value: client.predictedPower(at: context.date), max: catalog?.powerMax ?? 10,
+                                 name: myClass?.powerName ?? "Power", color: myClass?.powerColor ?? .orange, compact: true, refill: refill)
+                }
             }
-        }
-        TimelineView(.periodic(from: .now, by: 0.1)) { context in
-            // "+6" for a moment when a room starts after the results (balance `raid.betweenRoomPower`).
-            let refill = client.powerRefill.flatMap { context.date.timeIntervalSince($0.at) < 2.5 ? $0.amount : nil }
-            PowerBarView(value: client.predictedPower(at: context.date), max: catalog?.powerMax ?? 10,
-                         name: myClass?.powerName ?? "Power", color: myClass?.powerColor ?? .orange, compact: compact, refill: refill)
+            // The You card is your drop target: dragged cards and potions find it like a party card (`heroUnder`).
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { heroFrames[me.slot] = $0 }
+            .onTapGesture { tapHero(me.slot, raid: raid, selectedCard: selectedCard) }
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel("You, \(me.life == .up ? "\(NumberText.grouped(me.hp)) of \(NumberText.grouped(me.maxHp)) HP" : (me.life == .dead ? "dead" : "knocked down"))")
+            .accessibilityAddTraits(.isButton)
+            .accessibilityHint("Tap a card that goes on yourself, then this, to play it on you")
         }
     }
 
-    private func hintRow(_ selectedCard: RaidCard?) -> some View {
-        HStack {
-            Text(selectedBeltSlot.flatMap { b in client.raid.flatMap { b < $0.belt.count ? $0.belt[b] : nil } }
-                    .map { "\(client.catalog?.lootNames[$0] ?? "Potion"): tap a party card" } ?? hint(for: selectedCard))
-                .font(.px(.caption)).foregroundStyle(Palette.muted)
-            Spacer()
-            if let card = selectedCard, card.target == .self || card.target == .allyOrSelf {
-                Button("Cast on me") { client.cast(card); selected = nil }.font(.px(.caption, .bold))
-            }
-        }
-    }
-
-    /// Your hand, a row of 4, with the heal catch over it. Dead: "You died" (watch or leave) instead.
+    /// Your hand, a row of 4 trading cards (the heal catch is in the Message card). Dead: "You died" (watch or leave) instead.
     @ViewBuilder
     private func hand(_ raid: PlayerRaidView, catalog: RaidCatalog?, size: CGSize, layout: PlayerLayout) -> some View {
         if client.me?.life == .dead {
@@ -525,29 +769,27 @@ public struct PlayerView: View {
         HStack(spacing: 8) {
             handCards(raid: raid, catalog: catalog, size: size, layout: layout)
         }
+        // Room for the gem above the cards and the tag under them, and for a lifted card.
+        .padding(.top, 6).padding(.bottom, 4).padding(.horizontal, 4)
+        // Cards keep a card's shape on wide windows (`PlayingCard.maxWidth`): the row is centred.
+        .frame(maxWidth: .infinity)
         .animation(.easeOut(duration: 0.2), value: raid.hand)
         .disabled(client.me?.down == true)
         .opacity(client.me?.down == true ? 0.4 : 1)
-        .overlay {
-            if let pending = client.pendingCatch {
-                CatchOverlay(pending: pending, from: "P\(pending.fromSlot + 1)", hint: client.catalog?.healCatchText ?? "TAP OR SWIPE UP", compact: layout.tight) { success, accuracy in
-                    client.answerCatch(success: success, accuracy: accuracy)
-                }
-                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { catchFrame = $0 }
-            }
-        }
     }
 
-    /// Your belt: potions you grabbed, to use on anyone (tap one, then a party card, or drag it there).
+    /// Your belt: potions you grabbed, to use on anyone (tap one, then a party card or YOU, or drag it there).
     @ViewBuilder
-    private func belt(_ raid: PlayerRaidView, catalog: RaidCatalog?) -> some View {
+    private func belt(_ raid: PlayerRaidView, catalog: RaidCatalog?, compact: Bool = false) -> some View {
+        let slot = compact ? BeltPotion.compactSize : BeltPotion.size
         if client.me?.life != .dead {
-            HStack(spacing: 8) {
-                Text("BELT").font(.px(.caption, .bold)).foregroundStyle(Palette.muted)
+            HStack(spacing: 6) {
+                // A phone on its side: smaller slots and no label, beside the You card.
+                if !compact { Text("BELT").font(.px(.caption, .bold)).foregroundStyle(Palette.muted) }
                 ForEach(0..<(catalog?.beltSlots ?? 2), id: \.self) { i in
                     if i < raid.belt.count {
                         BeltPotion(name: catalog?.lootNames[raid.belt[i]] ?? "Potion", itemWireID: raid.belt[i],
-                                   selected: selectedBeltSlot == i)
+                                   selected: selectedBeltSlot == i, size: slot)
                             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { beltFrames[raid.belt[i]] = $0 }
                             .offset(draggingBelt == i ? beltOffset : .zero)
                             .zIndex(draggingBelt == i ? 2 : 0)
@@ -556,14 +798,16 @@ public struct PlayerView: View {
                                 DragGesture(minimumDistance: 8, coordinateSpace: .global)
                                     .onChanged { v in draggingBelt = i; beltOffset = v.translation }
                                     .onEnded { v in
+                                        // A party card or the You card.
                                         if let hero = heroUnder(v.location, raid: raid) { client.useItem(raid.belt[i], heroSlot: hero.slot) }
                                         withAnimation(.spring(duration: 0.2)) { beltOffset = .zero; draggingBelt = nil }
                                     }
                             )
                             .accessibilityAction(named: "Use on yourself") { client.useItem(raid.belt[i], heroSlot: nil) }
                     } else {
-                        RoundedRectangle(cornerRadius: 8).strokeBorder(Palette.muted.opacity(0.4), style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
-                            .frame(width: 40, height: 34)
+                        FramePanel("button_frame", pixelScale: 0.3)
+                            .opacity(0.4)
+                            .frame(width: slot.width, height: slot.height)
                             .accessibilityLabel("Empty belt slot")
                     }
                 }
@@ -584,8 +828,8 @@ public struct PlayerView: View {
                     let now = BotClock.ms(at: context.date)
                     let g = botGesture(now: now).flatMap { $0.kind == .card && $0.wireID == id ? $0 : nil }
                     let botDrag = g.flatMap { g in cardFrames[id].flatMap { BotFinger.drag(g, now: now, item: $0, to: botTarget(g)) } }
-                    CardView(card: card, affordable: Double(card.cost) <= client.predictedPower(at: context.date) + 0.001,
-                             lifted: selected == id || (g.map { BotFinger.pressing($0, now: now) } ?? false),
+                    PlayingCard(card: card, affordable: Double(card.cost) <= client.predictedPower(at: context.date) + 0.001,
+                             lifted: selected == id || dragging == id || (g.map { BotFinger.pressing($0, now: now) } ?? false),
                              glowMatch: card.element != nil && raid.monsters.contains { $0.alive && $0.glow == card.element },
                              comboHint: raid.frozen && card.element == .physical && card.isAttack,
                              minHeight: layout.cardMinHeight, maxHeight: layout.cardMaxHeight)
@@ -595,6 +839,7 @@ public struct PlayerView: View {
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { cardFrames[id] = $0 }
                 .zIndex(dragging == id || botGesture(now: BotClock.nowMs())?.wireID == id ? 1 : 0)
                 .onTapGesture {
+                    dropReason = nil
                     if card.name == "Revive", !client.teammates.contains(where: \.down) {
                         reviveHint = true
                         selected = nil
@@ -606,21 +851,34 @@ public struct PlayerView: View {
                 .gesture(
                     DragGesture(minimumDistance: 8, coordinateSpace: .global)
                         .onChanged { value in
+                            dropReason = nil
                             dragging = id
                             dragOffset = value.translation
                             client.aim(x: rowFraction(value.location.x), y: value.location.y / max(size.height, 1), card: id)
                         }
                         .onEnded { value in
-                            // A support card dropped on a party card is played on them (if it can be);
-                            // otherwise: dropped on a monster, dragged up past the line, or flicked up.
-                            if !card.isAttack, let hero = heroUnder(value.location, raid: raid) {
-                                if accepts(card, hero) {
-                                    client.cast(card, heroSlot: hero.slot == client.mySlot ? nil : hero.slot)
+                            // Today's rules (`FightDrop`), with the You card as one more hero: a support card dropped on a
+                            // party card or the You card is played on them if it can be; otherwise dropped on a monster,
+                            // dragged up past the line or flicked up releases it (a self card then goes on you).
+                            let hero = card.isAttack ? nil : heroUnder(value.location, raid: raid)
+                            switch FightDrop.outcome(isAttack: card.isAttack, overHero: hero != nil,
+                                                     heroAccepts: hero.map { accepts(card, $0) } ?? false,
+                                                     overLivingMonster: monsterUnder(value.location, raid: raid) != nil,
+                                                     draggedUp: value.translation.height < -90 || value.predictedEndTranslation.height < -260) {
+                            case .onHero:
+                                if let hero { client.cast(card, heroSlot: hero.slot == client.mySlot ? nil : hero.slot); selected = nil }
+                            case .release:
+                                // Let go over a monster, a support card goes on you when the rules allow it
+                                // (`FightDrop.result`); an ally card keeps today's rule (`release`).
+                                if !card.isAttack, monsterUnder(value.location, raid: raid) != nil,
+                                   FightDrop.result(target: card.target.rawValue, selfLegal: FightDrop.selfLegal(target: card.target.rawValue),
+                                                    zone: .monster) == .castOnYou {
+                                    client.cast(card)
                                     selected = nil
+                                } else {
+                                    release(card, at: value.location, raid: raid)
                                 }
-                            } else if (card.isAttack && monsterUnder(value.location, raid: raid) != nil)
-                                        || value.translation.height < -90 || value.predictedEndTranslation.height < -260 {
-                                release(card, at: value.location, raid: raid)
+                            case .refuse, .nothing: break
                             }
                             client.endAim()
                             withAnimation(.spring(duration: 0.2)) { dragOffset = .zero; dragging = nil }
@@ -638,19 +896,21 @@ public struct PlayerView: View {
         raid.heroes.first { heroFrames[$0.slot]?.contains(point) == true }
     }
 
-    /// Whether a support card can be played on `hero` (the same rule as picking them with a tap).
+    /// Whether a support card can be played on `hero` (the same rule as picking them with a tap, `FightDrop.heroAccepts`):
+    /// on you the cards that go on yourself; on a teammate Revive and Heal also go on a knocked-down one.
     private func accepts(_ card: RaidCard, _ hero: PlayerHero) -> Bool {
-        let isMe = hero.slot == client.mySlot
-        switch card.target {
-        case .monster: return false
-        case .self: return isMe
-        case .ally: return !isMe && (card.name == "Revive" ? hero.down : !hero.down)
-        case .allyOrSelf: return !hero.down
-        }
+        FightDrop.heroAccepts(target: card.target.rawValue, isMe: hero.slot == client.mySlot, up: hero.life == .up,
+                              unconscious: hero.life == .unconscious, revive: card.revive, healCatch: card.healCatch)
     }
 
+    /// The living monster whose column of the monster panel is under `point` (global): its whole column, top to bottom,
+    /// not just its art (`MonsterColumns`), so monsters are easy to hit.
     private func monsterUnder(_ point: CGPoint, raid: PlayerRaidView) -> Int? {
-        raid.monsters.first { $0.alive && monsterFrames[$0.index]?.contains(point) == true }?.index
+        let columns = raid.monsters.filter(\.alive).compactMap { m in
+            monsterFrames[m.index].map { MonsterColumns.Column(index: m.index, minX: Double($0.minX), maxX: Double($0.maxX)) }
+        }
+        return MonsterColumns.hit(x: Double(point.x), y: Double(point.y), columns: columns,
+                                  top: Double(monsterPanelFrame.minY), bottom: Double(monsterPanelFrame.maxY))
     }
 
     /// `x` (global) as a share of the monster row, 0…1. With one column the row spans the screen,
@@ -672,7 +932,10 @@ public struct PlayerView: View {
             client.cast(card, monster: card.targetsAll ? nil : index)
         } else if card.target == .ally {
             let mates = client.teammates.filter { card.name == "Revive" ? $0.down : !$0.down }
-            if mates.count == 1 { client.cast(card, heroSlot: mates[0].slot) } else { selected = card.wireID }
+            if mates.count == 1 { client.cast(card, heroSlot: mates[0].slot) }
+            // Nobody to give it to (it can't go on you): say why instead of doing nothing.
+            else if mates.isEmpty { dropReason = card.name == "Revive" ? "Revive: nobody is knocked down" : "\(card.name): no teammate to help" }
+            else { selected = card.wireID }
         } else {
             client.cast(card)
         }
@@ -680,7 +943,7 @@ public struct PlayerView: View {
 
     private func hint(for card: RaidCard?) -> String {
         if reviveHint, card == nil { return "Revive: nobody is knocked down right now" }
-        guard let card else { return "Drag a card up to cast · or tap a card, then its target" }
+        guard let card else { return FightHint.idle }
         return "\(card.name): tap \(card.targetHint)"
     }
 
@@ -789,6 +1052,21 @@ public struct PlayerView: View {
         return true
     }
 
+    /// The fight is on screen (not the Arena, the run's results or a room's results).
+    private var fighting: Bool {
+        mode != "arena" && !(connected && client.results != nil) && inRoom && client.roomResults == nil
+    }
+
+    /// The join screen is on screen (code, heroes).
+    private var joining: Bool {
+        guard mode != "arena", !(connected && client.results != nil), !inRoom else { return false }
+        if connected, case .connected = client.phase { return false }
+        return true
+    }
+
+    /// The join screen and the Arena lobby scroll this device's code and the RAID / ARENA tiles with the rest.
+    private var tilesInScroll: Bool { joining || (mode == "arena" && arena.phase == .lobby) }
+
     /// Playing a room (past the lobby).
     private var inRoom: Bool { connected && (client.raid?.monsterWireID != nil || client.roomIndex != nil) }
 
@@ -805,9 +1083,9 @@ public struct PlayerView: View {
         case .lookingUp(let code): return "Looking for table \(code)…"
         case .connecting:
             return connected ? "Connected, waiting for Welcome…" : "Found the host, connecting…"
-        case .connected(let slot):
+        case .connected:
             guard connected, let peer = hostPeer else { return "Reconnecting…" }
-            return "Player \(slot + 1) · \(peer.rttMs.map { "\($0) ms" } ?? "—") · \(LinkNames.describe(peer.transports))"
+            return "Connected · \(peer.rttMs.map { "\($0) ms" } ?? "—") · \(LinkNames.describe(peer.transports))"
         }
     }
 }
@@ -824,6 +1102,8 @@ struct MonsterList: View {
     /// Tallest the art may grow (nil: 170 for a lone monster, else 104; infinity: as big as fits, but
     /// never taller than wide). It shrinks when space is short.
     var artMax: CGFloat? = nil
+    /// Standing in the room's background art (the phone's monster panel): no tile panels, the text on a dark strip.
+    var onBackdrop = false
     /// Recent pops; each tile shows its own.
     var pops: [Pop] = []
     /// A boss room: the boss's art height as measured; the other monsters' art is sized from it.
@@ -842,14 +1122,17 @@ struct MonsterList: View {
             WeightedRow(spacing: 8, weights: raid.monsters.map { $0.boss && raid.monsters.count > 1 ? MonsterTile.bossWeight : 1 }) {
                 ForEach(raid.monsters) { m in
                     MonsterTile(monster: m, name: catalog?.monsterNames[m.wireID] ?? "—", isWarrior: isWarrior,
-                                armed: armed && m.alive, large: raid.monsters.count == 1 || m.boss,
+                                armed: armed && m.alive, large: raid.monsters.count == 1 || m.boss, onBackdrop: onBackdrop,
+                                // Narrow tiles (two or three to a row on a phone): two status rows, so "FROZEN · SHATTER IT"
+                                // and the like aren't cut. Set by the room's layout, never by what shows: one art size per room.
+                                statusRows: raid.monsters.count > 1 && artMax != .infinity ? 2 : 1,
                                 artMax: tileArtMax(m, bossRow: bossRow),
                                 artWireID: catalog?.monsterArt[m.wireID] ?? m.wireID,
                                 telegraph: telegraph(m),
-                                // Every tile keeps the telegraph line's height, so the one winding up (often the boss) keeps its art size.
-                                reserveTelegraphLine: raid.telegraph != nil,
+                                animated: MonsterAnimations.loaded(wireID: catalog?.monsterArt[m.wireID] ?? m.wireID),
+                                receivedAt: raid.receivedAt, catalog: catalog,
                                 onArtHeight: bossRow && m.boss ? { bossArtHeight = $0 } : nil)
-                        .overlay { PopLayer(pops: pops.filter { $0.target == .monster(index: m.index) }) }
+                        .overlay { PopLayer(pops: pops.filter { $0.target == .monster(index: m.index) }, soft: onBackdrop) }
                         .onTapGesture { if m.alive { onTap(m.index) } }
                         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { onFrame(m.index, $0) }
                         .accessibilityAddTraits(.isButton)
@@ -857,10 +1140,14 @@ struct MonsterList: View {
                 }
             }
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { onRowFrame($0) }
-            if raid.cleared {
-                Text("ROOM CLEARED").font(.px(.caption, .bold)).foregroundStyle(Palette.ok)
-            }
+            // ROOM CLEARED is in the Message card.
         }
+    }
+
+    /// A seat's hero name, else its class (`PlayerLabel`); never "P<n>".
+    private func heroName(_ slot: Int) -> String {
+        let hero = raid.heroes.first { $0.slot == slot }
+        return PlayerLabel.name(name: hero?.name, classTitle: hero.map { RaidCatalog.className($0.classID, in: catalog) })
     }
 
     /// How tall `m`'s art may grow (see `MonsterTile.artMax`).
@@ -873,8 +1160,8 @@ struct MonsterList: View {
     /// The ability `m` is winding up, for its tile: name, who it's aimed at, and the countdown.
     private func telegraph(_ m: PlayerMonster) -> MonsterTile.Telegraph? {
         guard m.telegraphing, let ability = catalog?.abilities[m.ability] else { return nil }
-        let target = ability.kind == .slam || m.abilityTarget == nil ? "ALL"
-            : (m.abilityTarget == mySlot ? "YOU" : "P\((m.abilityTarget ?? 0) + 1)")
+        let target = ability.kind == .heal ? "HEALS" : ability.kind == .slam || m.abilityTarget == nil ? "ALL"
+            : (m.abilityTarget == mySlot ? "YOU" : heroName(m.abilityTarget ?? 0).uppercased())
         let raid = raid
         return MonsterTile.Telegraph(name: ability.name.uppercased(), signature: ability.signature, target: target,
                                      msLeft: { raid.abilityMsLeft(m, at: $0) })
@@ -887,14 +1174,22 @@ struct MonsterTile: View {
     let isWarrior: Bool
     let armed: Bool
     let large: Bool
+    /// In the room's background art: no panel; the text block sits on a dark strip edged in the monster's colour.
+    var onBackdrop = false
+    /// Rows for the status tags (FROZEN, POISON, MARKED and their hints): 2 on narrow tiles. Fixed per room.
+    var statusRows = 1
     var artMax: CGFloat? = nil
     /// The sprite to draw: the monster's own (`monster_<wireId>`, castle and jungle monsters, Count Vharos, Gorrax, the Iron Tyrant),
     /// or for a boss still borrowing art (balance `art`) that elite's.
     var artWireID: UInt32? = nil
-    /// The ability it's winding up, if any.
+    /// The ability it's winding up, if any: the tile's warn outline and its accessibility label (the warning's text is
+    /// in the Message card).
     var telegraph: Telegraph? = nil
-    /// Another monster is winding up: keep an empty line where the telegraph would be.
-    var reserveTelegraphLine = false
+    /// An animated monster (Adam Fish), once its sheets are decoded: drawn frame by frame instead of the static sprite.
+    var animated: MonsterAnimations.Loaded? = nil
+    /// When the State with `monster` arrived (the clip's clock).
+    var receivedAt = Date()
+    var catalog: RaidCatalog? = nil
     /// The art's measured height, for the boss in a boss room (the others are sized from it).
     var onArtHeight: ((CGFloat) -> Void)? = nil
 
@@ -907,20 +1202,38 @@ struct MonsterTile: View {
     struct Telegraph {
         let name: String
         let signature: Bool
-        /// "YOU", "P2" or "ALL".
+        /// "YOU", a teammate's name ("MIRA") or "ALL".
         let target: String
         let msLeft: (Date) -> Int
     }
 
     private var accent: Color { monster.glow?.color ?? Palette.muted }
+    /// The fixed rows of the text block under the art (points).
+    static let nameRow: CGFloat = 20
+    static let textRow: CGFloat = 15
 
     var body: some View {
-        VStack(spacing: 4) {
-            ZStack {
+        VStack(spacing: onBackdrop ? 2 : 4) {
+            // In the room (the phone's monster panel), as the host's RaidScene: the name, BOSS tag, HP bar and status
+            // above the monster, its feet on the panel's bottom edge (the room's floor).
+            if onBackdrop { backdropText }
+            ZStack(alignment: onBackdrop ? .bottom : .center) {
                 if let glow = monster.glow, monster.alive {
-                    Circle().fill(glow.color.opacity(0.35)).blur(radius: 18).padding(10)
+                    if onBackdrop {
+                        // In the room: a soft halo behind the monster, not a tinted box over the room's art.
+                        GeometryReader { geo in
+                            RadialGradient(colors: [glow.color.opacity(0.45), glow.color.opacity(0)], center: .center,
+                                           startRadius: 0, endRadius: min(geo.size.width, geo.size.height) * 0.5)
+                        }
+                    } else {
+                        Circle().fill(glow.color.opacity(0.35)).blur(radius: 18).padding(10)
+                    }
                 }
-                if let cg = MonsterArt.cgImage(wireID: artWireID ?? monster.wireID) {
+                if let animated {
+                    AnimatedMonsterArt(monster: monster, receivedAt: receivedAt, loaded: animated, catalog: catalog)
+                        .colorMultiply(monster.frozen ? Color(red: 0.65, green: 0.88, blue: 1) : .white)
+                        .shadow(color: monster.glow?.color ?? .clear, radius: monster.alive ? 6 : 0)
+                } else if let cg = MonsterArt.cgImage(wireID: artWireID ?? monster.wireID) {
                     Image(decorative: cg, scale: 1)
                         .resizable()
                         .interpolation(.none)
@@ -932,69 +1245,112 @@ struct MonsterTile: View {
                 }
             }
             // Full size when there's room; shrinks (to 44) before anything else when the screen is short.
-            .frame(minHeight: 44, maxHeight: artMax ?? (large ? 170 : 104))
+            .frame(minHeight: 44, maxHeight: artMax ?? (large ? 170 : 104), alignment: onBackdrop ? .bottom : .center)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { onArtHeight?($0) }
             // Unbounded (wide layout): no taller than wide, so several monsters stay short tiles.
             .modifier(SquareAtMost(on: artMax == .infinity))
             .opacity(monster.alive ? 1 : 0.3)
             .grayscale(monster.alive ? 0 : 1)
 
-            // Beside the name, not on the art: the tag never covers the sprite or its damage numbers.
+            // The text under the art (a tile, not in the room): fixed rows, each always there (blank when empty), so the
+            // art keeps one size whatever shows (the weakness glowing or fading, a status). The room's warning lives in the
+            // Message card only, never on the tile.
+            if !onBackdrop {
+            VStack(spacing: 4) {
+                // Beside the name, not on the art: the tag never covers the sprite or its damage numbers.
+                HStack(spacing: 4) {
+                    if monster.boss { BossTag() }
+                    Text(name.uppercased()).font(.px(.caption2, .bold))
+                        .foregroundStyle(monster.alive ? (monster.boss ? Palette.gold : Palette.text) : Palette.muted)
+                        .lineLimit(1).minimumScaleFactor(0.6)
+                }
+                .frame(height: Self.nameRow)
+                GeometryReader { geo in
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(Color.black.opacity(0.5))
+                        Capsule().fill(Color(red: 0.85, green: 0.25, blue: 0.25))
+                            .frame(width: geo.size.width * CGFloat(monster.hpPercent) / 100)
+                    }
+                }
+                .frame(height: 6)
+                .animation(.easeOut(duration: 0.2), value: monster.hpPercent)
+                Group {
+                    if !monster.alive {
+                        Text("DEFEATED").font(.px(.caption2, .bold)).foregroundStyle(Palette.muted)
+                    } else if let glow = monster.glow {
+                        Label("WEAK: \(glow.label.uppercased())", systemImage: glow.symbol)
+                            .font(.px(.caption2, .bold)).foregroundStyle(glow.color).lineLimit(1).minimumScaleFactor(0.6)
+                    } else if !monster.boss {
+                        Text("no weakness showing").font(.px(.caption2)).foregroundStyle(Palette.muted).lineLimit(1).minimumScaleFactor(0.6)
+                    } else {
+                        Color.clear
+                    }
+                }
+                .frame(height: Self.textRow)
+                let tags = [monster.frozen ? (isWarrior ? "FROZEN · SHATTER IT" : "FROZEN") : nil,
+                            monster.poisoned ? "POISON · FIRE = FLARE" : nil,
+                            monster.marked ? "MARKED +50%" : nil].compactMap { $0 }
+                Text(monster.alive && !tags.isEmpty ? tags.joined(separator: " · ") : " ").font(.px(.caption2, .bold))
+                    .foregroundStyle(monster.frozen ? RaidElement.ice.color : (monster.marked ? RaidElement.holy.color : RaidElement.poison.color))
+                    .multilineTextAlignment(.center)
+                    .lineLimit(statusRows).minimumScaleFactor(0.7)
+                    .frame(height: Self.textRow * CGFloat(statusRows))
+            }
+            }
+        }
+        .padding(.horizontal, onBackdrop ? 3 : 8).padding(.top, onBackdrop ? 3 : 8).padding(.bottom, onBackdrop ? 0 : 8)
+        // In the room every monster stands on the same floor: the tile fills the row's height, its content at the bottom.
+        .frame(maxWidth: .infinity, maxHeight: onBackdrop ? .infinity : nil, alignment: .bottom)
+        .background { if !onBackdrop { RoundedRectangle(cornerRadius: 10).fill(Palette.panel) } }
+        // Each monster's own color (by position), matching the damage numbers it deals. In the room: an outline only
+        // while armed (a picked attack) or winding up.
+        .overlay(RoundedRectangle(cornerRadius: 10).stroke(armed ? Palette.gold : (telegraph != nil && monster.alive ? Palette.warn : (onBackdrop ? .clear : Palette.monster(monster.index))),
+                                                           lineWidth: armed || (telegraph != nil && monster.alive) ? 3 : 2))
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(monster.boss ? "Boss " : "")\(name), \(monster.hpPercent) percent\(monster.glow.map { ", weak to \($0.label)" } ?? "")\(telegraph.map { ", winding up \($0.name) on \($0.target)" } ?? "")")
+    }
+
+    /// In the room's art, above the monster (as the host draws it): a slim text block, so the monsters stand larger. The
+    /// name (and BOSS tag), the HP bar (edged in the monster's own colour, as its damage numbers), then the weakness and
+    /// status together on `statusRows` lines. Fixed rows, so the art keeps one size whatever shows. No wind-up line: the
+    /// warning is a message, and every message is in the Message card (the tile keeps its warn outline).
+    private var backdropText: some View {
+        let row: CGFloat = 13
+        let weak = monster.alive ? monster.glow.map { "WEAK: \($0.label.uppercased())" } : nil
+        let tags = [weak,
+                    monster.frozen ? (isWarrior ? "FROZEN · SHATTER IT" : "FROZEN") : nil,
+                    monster.poisoned ? "POISON · FIRE = FLARE" : nil,
+                    monster.marked ? "MARKED +50%" : nil].compactMap { $0 }
+        let status = !monster.alive ? "DEFEATED" : (tags.isEmpty ? " " : tags.joined(separator: " · "))
+        let statusColor = !monster.alive ? Palette.muted
+            : (monster.frozen ? RaidElement.ice.color : (monster.marked ? RaidElement.holy.color
+            : (monster.poisoned ? RaidElement.poison.color : (monster.glow?.color ?? Palette.muted))))
+        return VStack(spacing: 2) {
             HStack(spacing: 4) {
                 if monster.boss { BossTag() }
                 Text(name.uppercased()).font(.px(.caption2, .bold))
                     .foregroundStyle(monster.alive ? (monster.boss ? Palette.gold : Palette.text) : Palette.muted)
                     .lineLimit(1).minimumScaleFactor(0.6)
             }
-            if !(telegraph != nil && monster.alive) && reserveTelegraphLine {
-                Text(" ").font(.px(.caption2, .bold)).accessibilityHidden(true)
-            }
-            if let telegraph, monster.alive {
-                TimelineView(.periodic(from: .now, by: 0.1)) { context in
-                    Text("\(telegraph.name) \(TelegraphText.seconds(telegraph.msLeft(context.date))) · \(telegraph.target)")
-                        .font(.px(.caption2, .bold))
-                        .foregroundStyle(monster.frozen ? RaidElement.ice.color : (telegraph.signature ? Palette.gold : Palette.warn))
-                        .lineLimit(1).minimumScaleFactor(0.6)
-                }
-            }
+            .frame(height: 16)
             GeometryReader { geo in
                 ZStack(alignment: .leading) {
-                    Capsule().fill(Color.black.opacity(0.5))
-                    Capsule().fill(Color(red: 0.85, green: 0.25, blue: 0.25))
+                    Rectangle().fill(Color.black.opacity(0.7))
+                    Rectangle().fill(Color(red: 0.85, green: 0.25, blue: 0.25))
                         .frame(width: geo.size.width * CGFloat(monster.hpPercent) / 100)
                 }
+                .overlay(Rectangle().stroke(Palette.monster(monster.index), lineWidth: 1))
             }
             .frame(height: 6)
             .animation(.easeOut(duration: 0.2), value: monster.hpPercent)
-            if !monster.alive {
-                Text("DEFEATED").font(.px(.caption2, .bold)).foregroundStyle(Palette.muted)
-            } else if let glow = monster.glow {
-                Label("WEAK: \(glow.label.uppercased())", systemImage: glow.symbol)
-                    .font(.px(.caption2, .bold)).foregroundStyle(glow.color).lineLimit(1).minimumScaleFactor(0.7)
-            } else {
-                // The boss skips this line: its art gets the height.
-                if !monster.boss {
-                    Text("no weakness showing").font(.px(.caption2)).foregroundStyle(Palette.muted).lineLimit(1).minimumScaleFactor(0.7)
-                }
-            }
-            let tags = [monster.frozen ? (isWarrior ? "FROZEN · SHATTER IT" : "FROZEN") : nil,
-                        monster.poisoned ? "POISON · FIRE = FLARE" : nil,
-                        monster.marked ? "MARKED +50%" : nil].compactMap { $0 }
-            // The boss drops its combo hint while a warning is up: its art gets the height.
-            if monster.alive, !tags.isEmpty, !(monster.boss && reserveTelegraphLine) {
-                Text(tags.joined(separator: " · ")).font(.px(.caption2, .bold))
-                    .foregroundStyle(monster.frozen ? RaidElement.ice.color : (monster.marked ? RaidElement.holy.color : RaidElement.poison.color))
-                    .multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.7)
-            }
+            Text(status).font(.px(.caption2, .bold)).foregroundStyle(statusColor)
+                .multilineTextAlignment(.center)
+                .lineLimit(statusRows).minimumScaleFactor(0.6)
+                .frame(height: row * CGFloat(statusRows))
         }
-        .padding(8)
-        .frame(maxWidth: .infinity)
-        .background(Palette.panel, in: RoundedRectangle(cornerRadius: 10))
-        // Each monster's own color (by position), matching the damage numbers it deals.
-        .overlay(RoundedRectangle(cornerRadius: 10).stroke(armed ? Palette.gold : (telegraph != nil && monster.alive ? Palette.warn : Palette.monster(monster.index)),
-                                                           lineWidth: armed || (telegraph != nil && monster.alive) ? 3 : 2))
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(monster.boss ? "Boss " : "")\(name), \(monster.hpPercent) percent\(monster.glow.map { ", weak to \($0.label)" } ?? "")\(telegraph.map { ", winding up \($0.name) on \($0.target)" } ?? "")")
+        .shadow(color: .black, radius: 0, x: 1, y: 1)
+        .padding(.horizontal, 4).padding(.vertical, 2)
+        .background(Color.black.opacity(0.4), in: RoundedRectangle(cornerRadius: 4))
     }
 }
 
@@ -1003,6 +1359,8 @@ struct MonsterTile: View {
 struct PartyStrip: View {
     let heroes: [PlayerHero]
     let mySlot: Int?
+    /// Class names for the labels (`RaidCatalog.className`).
+    var catalog: RaidCatalog? = nil
     /// Short screens: one-line cards (small portrait, name, HP) in a thin frame.
     var compact = false
     /// Cards per row (the wide layout's side column uses 2); nil keeps everyone on one row.
@@ -1035,7 +1393,7 @@ struct PartyStrip: View {
     }
 
     private func card(_ h: PlayerHero) -> some View {
-        HeroCard(hero: h, isMe: h.slot == mySlot, armed: armed, compact: compact)
+        HeroCard(hero: h, isMe: h.slot == mySlot, armed: armed, compact: compact, className: RaidCatalog.className(h.classID, in: catalog))
             .overlay(alignment: .top) { if h.slot == targetSlot && !h.down { TargetTag() } }
             .overlay { PopLayer(pops: pops.filter { $0.target == .hero(slot: h.slot) }) }
             .onTapGesture { onTap(h.slot) }
@@ -1048,6 +1406,8 @@ struct HeroCard: View {
     let isMe: Bool
     let armed: Bool
     var compact = false
+    /// The class's name (`RaidCatalog.className`).
+    var className: String = ""
 
     var body: some View {
         Group {
@@ -1057,11 +1417,14 @@ struct HeroCard: View {
         .overlay(RoundedRectangle(cornerRadius: 10).stroke(armed ? Palette.gold : .clear, lineWidth: 3).shadow(color: Palette.gold, radius: armed ? 6 : 0))
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(isMe ? "You" : "Player \(hero.slot + 1)"), \(hero.classID), \(stateText)")
+        .accessibilityLabel("\(isMe ? "You" : name), \(hero.classID), \(stateText)")
         .accessibilityAddTraits(.isButton)
     }
 
     private var slotColor: Color { Palette.slots[hero.slot % Palette.slots.count] }
+    /// The hero's name (else the class), in the slot's colour: no "P<n>" tag.
+    private var name: String { isMe ? "YOU" : PlayerLabel.name(name: hero.name, classTitle: classTitle) }
+    private var classTitle: String { className.isEmpty ? PlayerLabel.classTitle(classID: hero.classID, catalogName: nil) : className }
 
     private var stateText: String {
         let secs = Int((Double(hero.downMs) / 1000).rounded(.up))
@@ -1103,7 +1466,7 @@ struct HeroCard: View {
                 }
                 VStack(alignment: .leading, spacing: 1) {
                     HStack(spacing: 2) {
-                        Text(isMe ? "YOU" : "P\(hero.slot + 1)").font(.px(.caption2, .bold)).foregroundStyle(slotColor)
+                        Text(name).font(.px(.caption2, .bold)).foregroundStyle(slotColor)
                         if hero.bot { BotTag() }
                         if hero.guarded { Image(systemName: "person.2.fill").foregroundStyle(.orange) }
                         if hero.taunting { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Palette.warn) }
@@ -1122,10 +1485,12 @@ struct HeroCard: View {
         .background(FramePanel("hero_card_frame", pixelScale: 0.28))
     }
 
+    /// The larger frame (normal portrait phones, the wide side column): portrait over name, class, HP. Kept short so the
+    /// monster panel above keeps its art: guard and taunt sit beside the name.
     private var fullBody: some View {
         VStack(spacing: 3) {
             ZStack(alignment: .bottomTrailing) {
-                PortraitBadge(id: hero.portraitID, size: 46)
+                PortraitBadge(id: hero.portraitID, size: 42)
                     .grayscale(hero.down ? 1 : 0)
                 if hero.shielded {
                     Image(systemName: "shield.fill").font(.px(.caption2)).foregroundStyle(RaidElement.holy.color)
@@ -1133,25 +1498,22 @@ struct HeroCard: View {
                 }
             }
             HStack(spacing: 3) {
-                Text(isMe ? "YOU" : "P\(hero.slot + 1)").font(.px(.caption2, .bold)).foregroundStyle(slotColor)
+                Text(name).font(.px(.caption2, .bold)).foregroundStyle(slotColor)
                 if hero.bot { BotTag() }
+                if hero.guarded { Image(systemName: "person.2.fill").font(.px(size: 9)).foregroundStyle(.orange) }
+                if hero.taunting { Image(systemName: "exclamationmark.triangle.fill").font(.px(size: 9)).foregroundStyle(Palette.warn) }
             }
-            Text(hero.classID.capitalized).font(.px(size: 9, .semibold)).foregroundStyle(Palette.muted)
+            .lineLimit(1).minimumScaleFactor(0.7)
+            Text(classTitle).font(.px(size: 9, .semibold)).foregroundStyle(Palette.muted)
             hpBar
             hpText
-            HStack(spacing: 3) {
-                if hero.guarded { Image(systemName: "person.2.fill").foregroundStyle(.orange) }
-                if hero.taunting { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Palette.warn) }
-            }
-            .font(.px(size: 9))
-            .frame(height: 10)
         }
-        // Clear of the frame's border (42 / 51 / 47 image px at 0.5 pt per pixel).
-        .padding(.horizontal, 26)
-        .padding(.top, 22)
-        .padding(.bottom, 26)
+        // Clear of the frame's border (42 / 51 / 47 image px at 0.38 pt per pixel).
+        .padding(.horizontal, 20)
+        .padding(.top, 19)
+        .padding(.bottom, 19)
         .frame(maxWidth: .infinity)
-        .background(FramePanel("hero_card_frame"))
+        .background(FramePanel("hero_card_frame", pixelScale: 0.38))
     }
 }
 
@@ -1207,54 +1569,111 @@ struct HPBarView: View {
     }
 }
 
-/// "Heal incoming": a timing bar with a sweet spot. Tap (or swipe up) while the marker is in the gold zone.
+/// The heal catch's timing: the marker runs across the window; tapping (or swiping up) in the gold zone is best.
+/// Accuracy `1 − |progress − 0.6| / 0.5`; a tap after the window (or none) is a miss (the host lands the 30 % heal).
+enum HealCatch {
+    /// Where the marker is perfect, as a share of the window (`HealCatchGrade.sweet`).
+    static let sweet = HealCatchGrade.sweet
+
+    /// How far the marker has run at `date`: 0 at the prompt, 1 when the window closes.
+    static func progress(_ pending: PendingCatch, at date: Date) -> Double {
+        date.timeIntervalSince(pending.receivedAt) * 1000 / Double(max(1, pending.windowMs))
+    }
+
+    /// A tap at `progress`: caught with its accuracy, or a miss once the window has closed (`HealCatchGrade`, tested).
+    static func resolve(_ progress: Double, answer: (Bool, Double) -> Void) {
+        let grade = HealCatchGrade.answer(progress: progress)
+        answer(grade.success, grade.accuracy)
+    }
+}
+
+/// The catch's timing bar: the gold sweet spot and the running marker.
+struct HealCatchBar: View {
+    let progress: Double
+    var height: CGFloat = 14
+
+    var body: some View {
+        GeometryReader { geo in
+            ZStack(alignment: .leading) {
+                Capsule().fill(Color.black.opacity(0.6))
+                Capsule().fill(Palette.gold.opacity(0.7))
+                    .frame(width: geo.size.width * 0.2).offset(x: geo.size.width * (HealCatch.sweet - 0.1))
+                Rectangle().fill(.white).frame(width: 4).offset(x: geo.size.width * min(1, progress))
+            }
+        }
+        .frame(height: height)
+    }
+}
+
+/// The heal catch in the Message card: "HEAL FROM MIRA" and the timing bar on one line (the timing hint is VoiceOver's
+/// hint only). The card itself takes the tap or swipe up (`HealCatch`); a window that runs out
+/// answers a miss.
+struct HealCatchRow: View {
+    let pending: PendingCatch
+    /// The healer's name (`TableClient.playerName`).
+    let from: String
+    /// "TAP OR SWIPE UP · MISS …% · CATCH …% · PERFECT …%" (RaidCatalog.healCatchText).
+    let hint: String
+    let answer: (Bool, Double) -> Void
+
+    var body: some View {
+        TimelineView(.animation) { context in
+            let progress = HealCatch.progress(pending, at: context.date)
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 8) {
+                    Image(systemName: "sparkles").font(.px(size: 13, .bold)).foregroundStyle(RaidElement.holy.color)
+                    Text("HEAL FROM \(from.uppercased())").font(.px(.callout, .bold)).foregroundStyle(Palette.ok)
+                        .lineLimit(1).minimumScaleFactor(0.6)
+                    HealCatchBar(progress: progress, height: 10).frame(minWidth: 70)
+                }
+            }
+            .frame(maxHeight: .infinity)
+            .onChange(of: progress >= 1) { _, done in if done { answer(false, 0) } }
+        }
+        // VoiceOver: the row is the button (it exists only while a catch is pending); a double-tap catches at the sweet spot.
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Heal incoming from \(from)")
+        // The timing hint left the card (two lines, 2026-11-22); VoiceOver still reads it.
+        .accessibilityHint("Double-tap to catch it. \(hint)")
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { HealCatch.resolve(HealCatch.sweet, answer: answer) }
+    }
+}
+
+/// "Heal incoming" on the results screen (no Message card there): a strip at the bottom with the timing bar. Tap
+/// (or swipe up) while the marker is in the gold zone (`HealCatch`).
 struct CatchOverlay: View {
     let pending: PendingCatch
     let from: String
     /// "TAP OR SWIPE UP · MISS …% · CATCH …% · PERFECT …%" (RaidCatalog.healCatchText, from balance `heal`).
     let hint: String
-    /// It covers the hand, which is short on a short screen: no sparkles, less padding.
+    /// A short screen: no sparkles, less padding.
     var compact = false
     let answer: (Bool, Double) -> Void
-    /// Where the marker is perfect, as a share of the window.
-    static let sweet = 0.6
 
     var body: some View {
         TimelineView(.animation) { context in
-            let progress = context.date.timeIntervalSince(pending.receivedAt) * 1000 / Double(max(1, pending.windowMs))
+            let progress = HealCatch.progress(pending, at: context.date)
             VStack(spacing: compact ? 6 : 10) {
                 Text("HEAL INCOMING FROM \(from)").font(.px(.headline)).foregroundStyle(Palette.ok)
                 if !compact {
                     Image(systemName: "sparkles").font(.px(size: 44)).foregroundStyle(RaidElement.holy.color)
                         .scaleEffect(1 + 0.15 * sin(progress * 12))
                 }
-                GeometryReader { geo in
-                    ZStack(alignment: .leading) {
-                        Capsule().fill(Color.black.opacity(0.6))
-                        Capsule().fill(Palette.gold.opacity(0.7))
-                            .frame(width: geo.size.width * 0.2).offset(x: geo.size.width * (Self.sweet - 0.1))
-                        Rectangle().fill(.white).frame(width: 4).offset(x: geo.size.width * min(1, progress))
-                    }
-                }
-                .frame(height: 14)
+                HealCatchBar(progress: progress)
                 Text(hint).font(.px(.caption2, .bold)).foregroundStyle(Palette.muted)
             }
             .padding(compact ? 10 : 16)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Palette.background.opacity(0.94), in: RoundedRectangle(cornerRadius: 14))
             .contentShape(Rectangle())
-            .onTapGesture { resolve(progress) }
-            .gesture(DragGesture(minimumDistance: 20).onEnded { v in if v.translation.height < -30 { resolve(progress) } })
+            .onTapGesture { HealCatch.resolve(progress, answer: answer) }
+            .gesture(DragGesture(minimumDistance: 20).onEnded { v in if v.translation.height < -30 { HealCatch.resolve(progress, answer: answer) } })
             .onChange(of: progress >= 1) { _, done in if done { answer(false, 0) } }
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isButton)
-            .accessibilityAction { resolve(Self.sweet) }
+            .accessibilityAction { HealCatch.resolve(HealCatch.sweet, answer: answer) }
         }
-    }
-
-    private func resolve(_ progress: Double) {
-        guard progress < 1 else { answer(false, 0); return }
-        answer(true, max(0, 1 - abs(progress - Self.sweet) / 0.5))
     }
 }
 
@@ -1317,43 +1736,6 @@ struct PowerBarView: View {
     }
 }
 
-struct CardView: View {
-    let card: RaidCard
-    let affordable: Bool
-    let lifted: Bool
-    let glowMatch: Bool
-    let comboHint: Bool
-    /// Shorter on short screens (PlayerLayout.tight) so the whole hand stays on screen.
-    var minHeight: CGFloat = 120
-    var maxHeight: CGFloat = 140
-
-    private var accent: Color { card.element?.color ?? Palette.gold }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack {
-                Text("\(card.cost)").font(.px(.headline)).foregroundStyle(Palette.background)
-                    .frame(width: 24, height: 24).background(Palette.gold, in: Circle())
-                Spacer()
-                Image(systemName: card.element?.symbol ?? (card.isAttack ? "star" : "plus.circle")).foregroundStyle(accent)
-            }
-            Text(card.name).font(.px(.caption, .bold)).foregroundStyle(Palette.text).lineLimit(2).minimumScaleFactor(0.8)
-            Spacer(minLength: 0)
-            Text(card.summary).font(.px(.caption2)).foregroundStyle(card.isAttack ? Palette.muted : accent)
-                .lineLimit(3).minimumScaleFactor(0.75)
-        }
-        .padding(8)
-        .frame(maxWidth: .infinity, minHeight: minHeight, maxHeight: maxHeight, alignment: .topLeading)
-        .background(Palette.panel, in: RoundedRectangle(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10).stroke(
-            lifted ? Palette.gold : (comboHint ? RaidElement.ice.color : (glowMatch ? accent : Palette.muted.opacity(0.4))),
-            lineWidth: lifted || comboHint || glowMatch ? 3 : 1))
-        .opacity(affordable ? 1 : 0.45)
-        .offset(y: lifted ? -12 : 0)
-        .accessibilityLabel("\(card.name), costs \(card.cost), \(card.summary)\(affordable ? "" : ", not enough power")")
-    }
-}
-
 /// Raid / Arena switch: two pixel-art tiles. The selected one gets the gold hero-card frame; the
 /// other stays readable on dark stone (light text, dimmed icon).
 struct ModeSwitch: View {
@@ -1384,6 +1766,7 @@ struct ModeSwitch: View {
                     Text(title).font(.px(size: 20, .heavy))
                         .foregroundStyle(selected ? Palette.gold : Palette.text)
                     Text(subtitle).font(.px(.caption, .semibold))
+                        .lineLimit(1).minimumScaleFactor(0.8)
                         .foregroundStyle(selected ? Palette.text : Palette.muted)
                 }
                 Spacer(minLength: 0)
@@ -1419,7 +1802,7 @@ private struct SquareAtMost: ViewModifier {
 /// A hero card's life state on top of the card: unconscious (grey, red filling from the top over the
 /// revive window, seconds left), dead (faded card under a big skull, red outline), disconnected
 /// (faded in a golden protection bubble, "DISCONNECTED", then "AWAY" when the bubble runs out).
-private struct HeroLifeLook: ViewModifier {
+struct HeroLifeLook: ViewModifier {
     let hero: PlayerHero
     let compact: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -1512,13 +1895,19 @@ struct BeltPotion: View {
     /// Health Potion red, Surge Potion gold (loot wire ids 601 / 602).
     private var color: Color { itemWireID == 601 ? Palette.blood : Palette.gold }
 
+    /// One belt slot (the empty ones too).
+    static let size = CGSize(width: 40, height: 36)
+    static let compactSize = CGSize(width: 32, height: 32)
+    var size = BeltPotion.size
+
     var body: some View {
         Image(systemName: "flask.fill")
-            .font(.px(size: 18, .bold))
+            .font(.px(size: 16, .bold))
             .foregroundStyle(color)
-            .frame(width: 40, height: 34)
-            .background(Palette.panel, in: RoundedRectangle(cornerRadius: 8))
-            .overlay(RoundedRectangle(cornerRadius: 8).stroke(selected ? Palette.gold : color.opacity(0.6), lineWidth: selected ? 3 : 1.5))
+            .shadow(color: .black, radius: 0, x: 1, y: 1)
+            .frame(width: size.width, height: size.height)
+            .background(FramePanel("button_frame", pixelScale: 0.3))
+            .overlay(RoundedRectangle(cornerRadius: 6).stroke(selected ? Palette.gold : .clear, lineWidth: 3).shadow(color: Palette.gold, radius: selected ? 5 : 0))
             .accessibilityElement()
             .accessibilityLabel(name)
             .accessibilityHint("Tap, then a party card, to use it on them. Or drag it onto a party card.")
@@ -1539,6 +1928,8 @@ struct DeadPanel: View {
             }
             Text("Nobody saved you in time. Watch the rest of the raid, or leave.").font(.px(.callout)).foregroundStyle(Palette.text)
                 .multilineTextAlignment(.center)
+                // Its full height: the monster panel gives up height first.
+                .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 12) {
                 PixelButton("WATCH", icon: "eye", compact: true, action: onWatch)
                 PixelButton("LEAVE", icon: "rectangle.portrait.and.arrow.right", compact: true, tint: Palette.blood, action: onLeave)
@@ -1558,25 +1949,60 @@ struct ResultsPanel: View {
     var claim: LocalClaim?
     var status: DittoStatus?
     var compact = false
+    /// A phone on its side: the outcome on the left, the prize code on the right, each scrolling (smaller text, so
+    /// LEAVE fits without scrolling). The caller doesn't wrap it in a scroll view.
+    var twoColumns = false
     let onLeave: () -> Void
 
     var body: some View {
-        VStack(spacing: compact ? 8 : 14) {
-            if results.victory { PixelCrown().frame(width: compact ? 48 : 72, height: compact ? 48 : 72) }
-            else if results.defeat { PixelSkull().frame(width: compact ? 48 : 72, height: compact ? 48 : 72) }
-            Text(results.title).font(.px(size: compact ? 30 : 40, .heavy))
-                .foregroundStyle(results.defeat ? Palette.blood : Palette.gold)
-            if results.victory {
-                Text("The boss is defeated!").font(.px(.title3, .bold)).foregroundStyle(Palette.gold)
+        if twoColumns {
+            HStack(alignment: .top, spacing: 16) {
+                ScrollView {
+                    VStack(spacing: 8) {
+                        outcome(small: true)
+                        waiting
+                        PixelButton("LEAVE", icon: "rectangle.portrait.and.arrow.right", compact: true, action: onLeave)
+                    }
+                    .frame(maxWidth: .infinity)
+                }
+                .scrollBounceBehavior(.basedOnSize)
+                ScrollView {
+                    if let claim, let status { ClaimCodeCard(claim: claim, status: status, compact: true) }
+                }
+                .scrollBounceBehavior(.basedOnSize)
+                .frame(maxWidth: .infinity)
             }
-            Text("Rooms cleared: \(results.roomsCleared)\(results.roomCount > 0 ? "/\(results.roomCount)" : "")").font(.px(.title3, .bold)).foregroundStyle(Palette.text)
-            Text("Score: \(NumberText.grouped(results.score))").font(.px(.title3, .bold)).foregroundStyle(Palette.gold)
-            if let claim, let status { ClaimCodeCard(claim: claim, status: status, compact: compact) }
-            Text("Waiting for the host to start the next raid…").font(.px(.callout)).foregroundStyle(Palette.muted)
-            PixelButton("LEAVE", icon: "rectangle.portrait.and.arrow.right", compact: true, action: onLeave)
+        } else {
+            VStack(spacing: compact ? 8 : 14) {
+                outcome(small: false)
+                if let claim, let status { ClaimCodeCard(claim: claim, status: status, compact: compact) }
+                waiting
+                PixelButton("LEAVE", icon: "rectangle.portrait.and.arrow.right", compact: true, action: onLeave)
+            }
+            .padding(20)
+            .frame(maxWidth: .infinity)
         }
-        .padding(20)
-        .frame(maxWidth: .infinity)
+    }
+
+    private var waiting: some View {
+        Text("Waiting for the host to start the next raid…").font(.px(.callout)).foregroundStyle(Palette.muted)
+            .multilineTextAlignment(.center)
+    }
+
+    /// Crown or skull, the title, rooms cleared and the score.
+    @ViewBuilder
+    private func outcome(small: Bool) -> some View {
+        let icon: CGFloat = small ? 36 : (compact ? 48 : 72)
+        let line: Font = small ? .px(size: 16, .bold) : .px(.title3, .bold)
+        if results.victory { PixelCrown().frame(width: icon, height: icon) }
+        else if results.defeat { PixelSkull().frame(width: icon, height: icon) }
+        Text(results.title).font(.px(size: small ? 26 : (compact ? 30 : 40), .heavy))
+            .foregroundStyle(results.defeat ? Palette.blood : Palette.gold)
+        if results.victory {
+            Text("The boss is defeated!").font(line).foregroundStyle(Palette.gold)
+        }
+        Text("Rooms cleared: \(results.roomsCleared)\(results.roomCount > 0 ? "/\(results.roomCount)" : "")").font(line).foregroundStyle(Palette.text)
+        Text("Score: \(NumberText.grouped(results.score))").font(line).foregroundStyle(Palette.gold)
     }
 }
 
@@ -1635,6 +2061,11 @@ struct TelegraphBanner: View {
     /// Short screens (PlayerLayout.tight, one column): the full warning in two short rows, so the monster
     /// art keeps its height. Android's twin is the `compact` TelegraphBanner in MainActivity.kt.
     var compact = false
+    /// The Message card's warning (2026-11-22): one line — ⚠ title, the counters and hit if they fit, countdown and a
+    /// compact INTERRUPT (32 pt tall) — with the sweep as a thin underline.
+    var oneLine = false
+    /// Inside the Message card: no panel or outline of its own (the card's frame is the chrome); the last second still flashes.
+    var bare = false
     /// The bot's finger is tapping the button (read every frame).
     var pressed: (Date) -> Bool = { _ in false }
     let onInterrupt: () -> Void
@@ -1644,11 +2075,13 @@ struct TelegraphBanner: View {
     var body: some View {
         TimelineView(.periodic(from: .now, by: 0.1)) { context in
             let ms = raid.abilityMsLeft(monster, at: context.date)
-            let color = monster.frozen ? RaidElement.ice.color : (ability.signature ? Palette.gold : Palette.warn)
+            let color = monster.frozen ? RaidElement.ice.color : (ability.kind == .heal ? Palette.ok : (ability.signature ? Palette.gold : Palette.warn))
             // The last second flashes.
             let flash = ms < 1000 && Int(context.date.timeIntervalSinceReferenceDate * 6) % 2 == 0
             let pressing = pressed(context.date)
-            if onMe {
+            if oneLine {
+                oneLineBody(ms: ms, color: color, flash: flash, pressing: pressing)
+            } else if onMe {
                 if compact { compactFull(ms: ms, color: color, flash: flash, pressing: pressing) }
                 else { full(ms: ms, color: color, flash: flash, pressing: pressing) }
             } else { line(ms: ms, color: color, pressing: pressing) }
@@ -1656,8 +2089,18 @@ struct TelegraphBanner: View {
     }
 
     private var title: String {
-        ability.kind == .slam ? "\(ability.name.uppercased()) · EVERYONE" : "\(ability.name.uppercased()) ON YOU"
+        switch ability.kind {
+        case .slam: "\(ability.name.uppercased()) · EVERYONE"
+        // The monster heals itself: no one is hit, but everyone can stop it.
+        case .heal: "\(ability.name.uppercased()) · IT HEALS"
+        case .charge: "\(ability.name.uppercased()) ON YOU"
+        }
     }
+
+    /// The compact warning's one-line title: a heal names only the move ("EXECUTIVE RECOVERY"), so a narrow phone
+    /// doesn't cut it to "… IT HEA…"; "IT HEALS" moves to the counters row (`compactCounters`).
+    private var compactTitle: String { ability.kind == .heal ? ability.name.uppercased() : title }
+    private var compactCounters: String { ability.kind == .heal ? "IT HEALS · \(ability.counters)" : ability.counters }
 
     private func full(ms: Int, color: Color, flash: Bool, pressing: Bool) -> some View {
         let fraction = monster.abilityWindupMs > 0 ? min(1, Double(ms) / Double(monster.abilityWindupMs)) : 0
@@ -1691,8 +2134,7 @@ struct TelegraphBanner: View {
         }
         .padding(10)
         .frame(maxWidth: .infinity)
-        .background((flash ? color.opacity(0.28) : Palette.panel), in: RoundedRectangle(cornerRadius: 12))
-        .overlay(RoundedRectangle(cornerRadius: 12).stroke(color, lineWidth: 3))
+        .modifier(BannerChrome(bare: bare, fill: flash ? color.opacity(0.28) : Palette.panel, stroke: color, lineWidth: 3, radius: 12))
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Warning: \(title), \(ms / 1000) seconds. Counters: \(ability.counters)")
     }
@@ -1705,7 +2147,8 @@ struct TelegraphBanner: View {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
                     Image(systemName: "exclamationmark.triangle.fill").font(.px(size: 14, .bold)).foregroundStyle(color)
-                    Text(title).font(.px(size: 15, .heavy)).foregroundStyle(color).lineLimit(1).minimumScaleFactor(0.6)
+                    // Shrinks to fit rather than lose its end ("ALWAYS ROCK ON YOU" on a narrow phone at a large size).
+                    Text(compactTitle).font(.px(size: 15, .heavy)).foregroundStyle(color).lineLimit(1).minimumScaleFactor(0.4)
                     Spacer(minLength: 4)
                     Text(monster.frozen ? "FROZEN" : TelegraphText.seconds(ms)).font(.px(size: 16, .heavy)).foregroundStyle(Palette.text)
                         .monospacedDigit()
@@ -1718,7 +2161,7 @@ struct TelegraphBanner: View {
                 }
                 .frame(height: 4)
                 HStack(spacing: 6) {
-                    Text(ability.counters).font(.px(.caption2, .bold)).foregroundStyle(Palette.gold).lineLimit(2).minimumScaleFactor(0.7)
+                    Text(compactCounters).font(.px(.caption2, .bold)).foregroundStyle(Palette.gold).lineLimit(2).minimumScaleFactor(0.7)
                     Spacer(minLength: 4)
                     if let damage, damage > 0 {
                         Text("-\(NumberText.grouped(damage)) HP").font(.px(.caption2, .bold)).foregroundStyle(Palette.muted).lineLimit(1)
@@ -1730,10 +2173,66 @@ struct TelegraphBanner: View {
         }
         .padding(.horizontal, 8).padding(.vertical, 5)
         .frame(maxWidth: .infinity)
-        .background((flash ? color.opacity(0.28) : Palette.panel), in: RoundedRectangle(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10).stroke(color, lineWidth: 2.5))
+        .modifier(BannerChrome(bare: bare, fill: flash ? color.opacity(0.28) : Palette.panel, stroke: color, lineWidth: 2.5, radius: 10))
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Warning: \(title), \(ms / 1000) seconds. Counters: \(ability.counters)")
+    }
+
+    /// One line: "⚠ ALWAYS ROCK ON YOU  SHIELD · DODGE · … -96 HP  1.8s [INTERRUPT]". The title shrinks to fit; the
+    /// counters and the hit show only when they fit at their size (else they're dropped); the sweep is an underline.
+    private func oneLineBody(ms: Int, color: Color, flash: Bool, pressing: Bool) -> some View {
+        let fraction = monster.abilityWindupMs > 0 ? min(1, Double(ms) / Double(monster.abilityWindupMs)) : 0
+        let text = onMe ? title : "\(ability.name.uppercased()) ON \(targetLabel)"
+        let details = onMe ? ability.counters + (damage.map { $0 > 0 ? " · -\(NumberText.grouped($0)) HP" : "" } ?? "") : ""
+        return HStack(spacing: 6) {
+            Image(systemName: "exclamationmark.triangle.fill").font(.px(size: 12, .bold)).foregroundStyle(color)
+            Text(text).font(.px(.callout, .heavy)).foregroundStyle(color).lineLimit(1).minimumScaleFactor(0.4)
+                .layoutPriority(1)
+            if !details.isEmpty {
+                ViewThatFits(in: .horizontal) {
+                    Text(details).font(.px(.caption2, .bold)).foregroundStyle(Palette.gold).lineLimit(1).fixedSize()
+                    Color.clear.frame(width: 0, height: 0)
+                }
+            }
+            Spacer(minLength: 2)
+            Text(monster.frozen ? "FROZEN" : TelegraphText.seconds(ms)).font(.px(.callout, .heavy)).foregroundStyle(Palette.text)
+                .monospacedDigit().lineLimit(1).fixedSize()
+            compactInterrupt(pressing)
+        }
+        .frame(maxHeight: .infinity)
+        .overlay(alignment: .bottom) {
+            GeometryReader { geo in
+                Capsule().fill(color).frame(width: geo.size.width * fraction, height: 2)
+            }
+            .frame(height: 2)
+            .offset(y: 1)
+        }
+        .background(flash ? color.opacity(0.28) : Color.clear)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Warning: \(text), \(ms / 1000) seconds. Counters: \(ability.counters)")
+    }
+
+    /// The one-line warning's INTERRUPT: compact but a comfortable tap (32 pt tall, reaching into the row's margins).
+    @ViewBuilder
+    private func compactInterrupt(_ pressing: Bool) -> some View {
+        if !interruptReady {
+            Text("USED").font(.px(.caption2, .bold)).foregroundStyle(Palette.muted).lineLimit(1).fixedSize()
+                .accessibilityLabel("Interrupt used")
+        } else if canAct {
+            Button(action: onInterrupt) {
+                Text("INTERRUPT").font(.px(size: 12, .bold)).foregroundStyle(Palette.warn).lineLimit(1).fixedSize()
+                    .padding(.horizontal, 10)
+                    .frame(minHeight: CGFloat(FightMessage.Layout.interruptHeight))
+                    .background { FramePanel("button_frame", pixelScale: 0.25) }
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .padding(.vertical, -CGFloat(FightMessage.Layout.interruptHeight - FightMessage.Layout.firstLine) / 2)
+            .scaleEffect(pressing ? 0.92 : 1)
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { onButtonFrame($0) }
+            .onDisappear { onButtonFrame(nil) }
+            .accessibilityHint("Cancels \(ability.name). Once per run.")
+        }
     }
 
     private func line(ms: Int, color: Color, pressing: Bool) -> some View {
@@ -1748,8 +2247,7 @@ struct TelegraphBanner: View {
         }
         .padding(.horizontal, 10).padding(.vertical, 4)
         .frame(maxWidth: .infinity)
-        .background(Palette.panel, in: RoundedRectangle(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10).stroke(color.opacity(0.6), lineWidth: 1.5))
+        .modifier(BannerChrome(bare: bare, fill: Palette.panel, stroke: color.opacity(0.6), lineWidth: 1.5, radius: 10))
     }
 
     @ViewBuilder
@@ -1763,6 +2261,25 @@ struct TelegraphBanner: View {
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { onButtonFrame($0) }
                 .onDisappear { onButtonFrame(nil) }
                 .accessibilityHint("Cancels \(ability.name). Once per run.")
+        }
+    }
+}
+
+/// A warning's own panel and outline, or none inside the Message card (`bare`), where only a flash fill stays.
+private struct BannerChrome: ViewModifier {
+    let bare: Bool
+    let fill: Color
+    let stroke: Color
+    let lineWidth: CGFloat
+    let radius: CGFloat
+
+    func body(content: Content) -> some View {
+        if bare {
+            content.background(fill == Palette.panel ? Color.clear : fill)
+        } else {
+            content
+                .background(fill, in: RoundedRectangle(cornerRadius: radius))
+                .overlay(RoundedRectangle(cornerRadius: radius).stroke(stroke, lineWidth: lineWidth))
         }
     }
 }

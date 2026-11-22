@@ -51,6 +51,166 @@
         "bottom": 64
       },
       "note": "Center is transparent (PixelLab removed the parchment as background): apps fill parchment behind it. Margin vines/runes erased by tools/art/clean_page.py from spellbook_page_original.png. 9-slice set by hand to the gold corner pieces."
+    },
+    {
+      "id": "card_frame_steel",
+      "name": "Steel card frame",
+      "width": 195,
+      "height": 300,
+      "seed": 7,
+      "style_image": "art/ui/hero_card_frame.png",
+      "color_palette": "steel grey, dark iron, silver",
+      "subject": "original fantasy game card frame, tall portrait playing card shape with slightly rounded corners, slim ornate polished steel and dark iron border about one eighth of the card width, decorated corner pieces with small silver rivets and engraved lines, plain flat dark charcoal empty center filling most of the card, no text, no picture, no symbols in the center",
+      "ui_asset_id": "2bee14b6-ae25-4d31-85b7-298964fddee3",
+      "nineSlice": {
+        "left": 27,
+        "right": 27,
+        "top": 26,
+        "bottom": 25
+      },
+      "note": "nineSlice re-measured with the improved make_ui measure (first measure gave top 0 / bottom 1).",
+      "approved": true,
+      "approvedOn": "2026-11-21",
+      "stretch": "Lengthened from the approved 164x203 (card_frame_steel_original.png) to 195x300 by tools/art/stretch_frames.py: plain border rows/columns repeated in 6 places each, corners and middle ornaments untouched, so the 9-slice barely stretches at 78x120 pt and pixelScale 0.4. No generation."
+    },
+    {
+      "id": "card_frame_fire",
+      "name": "Fire card frame",
+      "width": 195,
+      "height": 300,
+      "seed": 7,
+      "style_image": "art/ui/hero_card_frame.png",
+      "color_palette": "deep red, ember orange, blackened iron",
+      "subject": "original fantasy game card frame, tall portrait playing card shape with slightly rounded corners, slim ornate blackened iron with glowing red-orange ember border about one eighth of the card width, decorated corner pieces shaped like small curling flames, plain flat dark dark maroon empty center filling most of the card, no text, no picture, no symbols in the center",
+      "ui_asset_id": "a06e80ab-7a08-4e24-90f5-c0182434700b",
+      "nineSlice": {
+        "left": 27,
+        "right": 27,
+        "top": 30,
+        "bottom": 26
+      },
+      "approved": true,
+      "approvedOn": "2026-11-21",
+      "stretch": "Lengthened from the approved 164x207 (card_frame_fire_original.png) to 195x300 by tools/art/stretch_frames.py: plain border rows/columns repeated in 6 places each, corners and middle ornaments untouched, so the 9-slice barely stretches at 78x120 pt and pixelScale 0.4. No generation."
+    },
+    {
+      "id": "card_frame_ice",
+      "name": "Ice card frame",
+      "width": 195,
+      "height": 300,
+      "seed": 7,
+      "style_image": "art/ui/hero_card_frame.png",
+      "color_palette": "frost blue, cyan, white, dark steel",
+      "subject": "original fantasy game card frame, tall portrait playing card shape with slightly rounded corners, slim ornate frosted pale blue crystal and dark steel border about one eighth of the card width, decorated corner pieces with small icicle spikes and snowflake corner gems, plain flat dark dark navy empty center filling most of the card, no text, no picture, no symbols in the center",
+      "ui_asset_id": "c8aaf71e-f3a0-4115-aa51-733c3699682f",
+      "nineSlice": {
+        "left": 27,
+        "right": 27,
+        "top": 26,
+        "bottom": 25
+      },
+      "approved": true,
+      "approvedOn": "2026-11-21",
+      "stretch": "Lengthened from the approved 164x203 (card_frame_ice_original.png) to 195x300 by tools/art/stretch_frames.py: plain border rows/columns repeated in 6 places each, corners and middle ornaments untouched, so the 9-slice barely stretches at 78x120 pt and pixelScale 0.4. No generation."
+    },
+    {
+      "id": "card_frame_gold",
+      "name": "Holy gold card frame",
+      "width": 195,
+      "height": 300,
+      "seed": 7,
+      "style_image": "art/ui/hero_card_frame.png",
+      "color_palette": "bright gold, ivory white, warm amber",
+      "subject": "original fantasy game card frame, tall portrait playing card shape with slightly rounded corners, slim ornate bright gold and ivory border about one eighth of the card width, decorated corner pieces with small sun rays and white gem corners, plain flat dark dark warm brown empty center filling most of the card, no text, no picture, no symbols in the center",
+      "ui_asset_id": "6cce8068-4d36-41df-92df-11487c7faad1",
+      "nineSlice": {
+        "left": 19,
+        "right": 19,
+        "top": 19,
+        "bottom": 18
+      },
+      "approved": true,
+      "approvedOn": "2026-11-21",
+      "stretch": "Lengthened from the approved 164x203 (card_frame_gold_original.png) to 195x300 by tools/art/stretch_frames.py: plain border rows/columns repeated in 6 places each, corners and middle ornaments untouched, so the 9-slice barely stretches at 78x120 pt and pixelScale 0.4. No generation."
+    },
+    {
+      "id": "card_frame_poison",
+      "name": "Poison card frame",
+      "width": 195,
+      "height": 300,
+      "seed": 7,
+      "style_image": "art/ui/hero_card_frame.png",
+      "color_palette": "toxic green, dark purple, bone",
+      "subject": "original fantasy game card frame, tall portrait playing card shape with slightly rounded corners, slim ornate dark bronze with dripping toxic green border about one eighth of the card width, decorated corner pieces with small thorny vines and green gem corners, plain flat dark dark purple-black empty center filling most of the card, no text, no picture, no symbols in the center",
+      "ui_asset_id": "36516c13-6f61-4590-ad3a-2a4b21803e87",
+      "nineSlice": {
+        "left": 32,
+        "right": 31,
+        "top": 29,
+        "bottom": 32
+      },
+      "approved": true,
+      "approvedOn": "2026-11-21",
+      "stretch": "Lengthened from the approved 171x206 (card_frame_poison_original.png) to 195x300 by tools/art/stretch_frames.py: plain border rows/columns repeated in 6 places each, corners and middle ornaments untouched, so the 9-slice barely stretches at 78x120 pt and pixelScale 0.4. No generation."
+    },
+    {
+      "id": "card_frame_support",
+      "name": "Support card frame",
+      "width": 195,
+      "height": 300,
+      "seed": 7,
+      "style_image": "art/ui/hero_card_frame.png",
+      "color_palette": "deep purple, silver, teal",
+      "subject": "original fantasy game card frame, tall portrait playing card shape with slightly rounded corners, slim ornate deep purple stone with silver trim border about one eighth of the card width, decorated corner pieces with small teal gem corners and soft leaf flourishes, plain flat dark dark slate empty center filling most of the card, no text, no picture, no symbols in the center",
+      "ui_asset_id": "699bf09d-80ab-4582-8dc6-2f717a8bd965",
+      "nineSlice": {
+        "left": 27,
+        "right": 27,
+        "top": 26,
+        "bottom": 25
+      },
+      "approved": true,
+      "approvedOn": "2026-11-21",
+      "stretch": "Lengthened from the approved 164x211 (card_frame_support_original.png) to 195x300 by tools/art/stretch_frames.py: plain border rows/columns repeated in 6 places each, corners and middle ornaments untouched, so the 9-slice barely stretches at 78x120 pt and pixelScale 0.4. No generation."
+    },
+    {
+      "id": "message_frame",
+      "name": "Message frame",
+      "width": 361,
+      "height": 163,
+      "seed": 7,
+      "style_image": "art/ui/hero_card_frame.png",
+      "color_palette": "dark purple stone, bright gold, warning amber",
+      "subject": "wide short fantasy RPG message banner panel, dark purple stone with a slim ornate gold rim, small amber warning gems at the left and right ends, plain flat dark empty center for a line of text, no text",
+      "ui_asset_id": "b3cfd364-6a18-4a4c-b849-c57a9d5e0ccd",
+      "nineSlice": {
+        "left": 35,
+        "right": 35,
+        "top": 29,
+        "bottom": 29
+      },
+      "note": "9-slice set by hand to the inner dark line (the auto-measure tripped on the center's shading and the amber side gems).",
+      "approved": true,
+      "approvedOn": "2026-11-21"
+    },
+    {
+      "id": "you_card_frame",
+      "name": "You card frame",
+      "width": 375,
+      "height": 168,
+      "seed": 7,
+      "style_image": "art/ui/hero_card_frame.png",
+      "color_palette": "dark purple stone, bright gold, teal",
+      "subject": "wide short fantasy RPG player status plate, dark purple stone with a slim ornate gold rim and small teal gem corners, rune engravings only on the rim, plain flat dark empty center for a portrait and health bar, no text",
+      "ui_asset_id": "f64fd0f8-646e-4430-8230-f2207fa54f39",
+      "nineSlice": {
+        "left": 26,
+        "right": 25,
+        "top": 23,
+        "bottom": 23
+      },
+      "approved": true,
+      "approvedOn": "2026-11-21"
     }
   ]
 }

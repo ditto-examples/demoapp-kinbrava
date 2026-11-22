@@ -234,9 +234,9 @@ struct ArenaView<Shelf: View>: View {
         let glow = arena.opponent?.glow
         let cards = ForEach(me?.hand ?? [], id: \.self) { id in
                 if let card = arena.catalogCards?.card(id) {
-                    CardView(card: card, affordable: Double(card.cost) <= power + 0.001, lifted: selected == id,
+                    PlayingCard(card: card, affordable: Double(card.cost) <= power + 0.001, lifted: selected == id || dragging == id,
                              glowMatch: card.element != nil && glow == card.element, comboHint: false,
-                             minHeight: layout.cardMinHeight, maxHeight: layout.cardMaxHeight)
+                             minHeight: layout.cardMinHeight, maxHeight: layout.cardMaxHeight, arena: true)
                         .offset(dragging == id ? dragOffset : .zero)
                         .zIndex(dragging == id ? 1 : 0)
                         .onTapGesture { selected = selected == id ? nil : id }

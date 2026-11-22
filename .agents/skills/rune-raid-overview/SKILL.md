@@ -29,15 +29,16 @@ Android splits into `android/net` (Ditto, streams) and `android/app` (Compose sc
 
 | You want to change… | Edit | Then |
 | --- | --- | --- |
-| A stream message | `proto/runeraid/v1/messages.proto` only | Regenerate fixtures; bump the protocol version (6 today) if old builds would misread it; rebuild both platforms → `rune-raid-networking` |
+| A stream message | `proto/runeraid/v1/messages.proto` only | Regenerate fixtures; bump the protocol version (7 today) if old builds would misread it; rebuild both platforms → `rune-raid-networking` |
 | A game number (incl. a difficulty's run, abilities, bosses) | `balance/balance.json` only | Rebuild `:shared`; `./gradlew :shared:simulate` and the gates → `rune-raid-game-rules` |
 | A game rule | `shared/src/commonMain/.../rules/` only | `./gradlew :shared:jvmTest` → `rune-raid-game-rules` |
 | Ditto setup, streams, tables, presence metadata, transports | RRNet + `android/net`, both | → `rune-raid-networking` |
-| A screen (keep it working wide, tight and in one column: `PlayerLayout`) | RRNet view + Android composable, both | → [docs/guide/07-platform-map.md](../../../docs/guide/07-platform-map.md) |
+| A screen (keep it working wide, tight and in one column: `PlayerLayout`) | RRNet view + Android composable, both. The phone's fight screen: `PlayerView.swift` + `FightViews.swift` ↔ `MainActivity.kt` + `FightViews.kt`, pure choices twinned in `FightLayout`/`FightScreen` (RRFormat ↔ android/net) | → [docs/guide/07-platform-map.md](../../../docs/guide/07-platform-map.md), [06 §Raid battle](../../../docs/guide/06-game-flow-and-screens.md) |
 | A device setting (System Configuration: the cog) | `RRFormat/DeviceSettings.swift` + `android/net/.../DeviceSettings.kt` (model, saved, `RR_*` switches win for one launch), `SystemConfigView.swift` + `SystemConfig.kt` (screen) | Tests: `DeviceSettingsTests` (`swift test --package-path apple/Packages/RRNet --filter RRFormatTests`), `DeviceSettingsTest` (`:android:net:testDebugUnitTest`) |
 | Run/Arena records, prize codes, rankings, claims | Rules (code format and hash, document shapes, `Leaderboard`, `Claims`, `PhoneCodes`): `shared/.../stats/` only, with Swift twins in `RRFormat` (`Stats.*`). Sync: `StatsSync` in RRNet + `android/net`. Screens: `StatsViews.swift` / `ClaimViews.swift` + `StatsScreens.kt` | `./gradlew :shared:jvmTest`, `swift test --package-path apple/Packages/RRNet --filter RRFormatTests`; [docs/guide/10-records-leaderboard-claims.md](../../../docs/guide/10-records-leaderboard-claims.md) |
 | The mesh graph | `RRNet/MeshGraph/` + `android/app/.../presence/` | → `rune-raid-mesh-graph` |
 | Art | `art/<set>/<set>.json` + `tools/art/*.py`, never hand-copied | → `rune-raid-build-and-test` |
+| An animated monster (Adam Fish is the prototype) | its art set's approved frames + `native_playback` block, `ANIMATED_SETS` in `tools/art/install_art.py`; players are the twins `MonsterAnimation` (RRFormat / `android/net`) | Reinstall art, rebuild → [02 §Animated monsters](../../../docs/guide/02-tools-testing-and-art.md) |
 | Versions | `gradle/libs.versions.toml` and `apple/project.yml`/xcodeproj (same Ditto version) | |
 
 ## Rules that bite
@@ -47,6 +48,7 @@ Android splits into `android/net` (Ditto, streams) and `android/app` (Compose sc
 - **Parity:** the Swift and Kotlin StreamHubs, TableClients, ArenaClients and presence metadata must behave the same. Change both. Map: [07-platform-map.md](../../../docs/guide/07-platform-map.md).
 - **Ditto code is a test of Ditto's agent skills.** Load the Ditto skill first (`swift-sdk`, `kotlin-sdk`, `data-streams`, `ditto-mesh-networking`, `sync-subscriptions`, `write-dql`, `data-modeling`, `native-app-config`). If a skill is wrong or missing something, add `docs/skill-findings/SF-###.md`, a row in `FINDINGS.md`, a `// SKILL-FINDING SF-###:` marker at the workaround, and mention it in the commit. Don't edit the Ditto skills. Process: [docs/08-agent-skills-testing.md](../../../docs/08-agent-skills-testing.md).
 - **Small-peers mode** with the offline license is the default (Data Streams fail in server mode, SF-011). Every device at a table must use the same mode.
+- **Names, not slots:** player-facing text names players by hero name (fallback class), never "P<n>" (`PlayerLabel.name`, `TableClient.playerName`); developer logs may use slots.
 - **Look:** every visible string uses Pixelify Sans (`Font.px` / Android `Pixelify`) and the palette (`Palette` / `MainActivity.kt` colors). No system fonts in game UI.
 - **Secrets:** never commit `ditto.properties`, `apple/Config/Secrets.xcconfig`, `local.properties`.
 - **Art costs money:** PixelLab generations cost credits; ask before batches.

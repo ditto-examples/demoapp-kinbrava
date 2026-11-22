@@ -1,0 +1,12 @@
+{
+  "phase" : {
+    "difficulty" : "DIFFICULTY_HARD",
+    "phase" : "PHASE_ROOM",
+    "roomCount" : 1,
+    "roomKind" : "ROOM_KIND_BOSS",
+    "runId" : "run-0ff1-ce01",
+    "specialRun" : "ditto_office",
+    "wing" : "WING_OFFICE_CUBES"
+  },
+  "seq" : 54
+}

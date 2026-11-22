@@ -27,7 +27,10 @@ Files in `rules/`:
   started). Design: `docs/superpowers/specs/2026-11-18-hero-death-design.md`; tests in `DeathTest.kt`.
   Challenge engine (design `docs/superpowers/specs/2026-11-18-challenge-engine-design.md`; tests
   `RunTest.kt`, `AbilityTest.kt`): the run, boss and VICTORY, room clock + enrage, telegraphed
-  abilities and Interrupt (summary below).
+  abilities and Interrupt (summary below). Treasure rooms fight like normal rooms; their 10–12 potions
+  and 50 % party heal come with the clear (`dropTreasure`) and are taken on the results screen
+  (`claimLoot` works between rooms and adds its +50 to that results board's points and score; the next room
+  clears them; bots take them only in `BotBrain.resultsMove`; tests `TreasureAfterClearTest.kt`).
 - `Abilities.kt`: `Telegraph`, `AbilityText.counters`, internal `Abilities` (pick, interval, damage).
 - `Combat.kt`: `MonsterState`, `Combo`, `Combat.resolveHit` (weakness ×3 or `resistPct` 50 %, ≥ 1 per damaging hit) / `tickPoison`.
 - `Arena.kt`: `ArenaHero` (each phone's own hero), `ArenaRules` (`result`, `iConnect`).
@@ -38,6 +41,8 @@ Files in `rules/`:
 
 - **Runs are data per difficulty** (`balance.json` → `difficulties`, `DifficultyProfile`): `rooms` (wing + kind), `group` (`dungeon`, `castle` or `jungle`), `boss` (a boss monster of that group) and optional `bossWing` (the boss room's background; else the last room's wing). Easy = Morrowgrave castle: Great Hall → Chapel Crypt (elite) → Throne Room, Count Vharos (castle group, own art, signature Blood Tithe). Normal = Greenmaw jungle: Overgrown Trail → Ruin Crossing (treasure) → Temple Courtyard (elite) → Thunderjaw's Crater (`bossWing`), Gorrax the Thunderjaw (jungle group: 8 grunts, Crownhorn Trihorn + Bramblehide Clubtail elites; own art, signature Thunder Rush, a charge, not lethal; wings 9–12). Hard 4 rooms + Iron Tyrant (own art) in `lava_throne` (wing 8). Monsters are **drawn from the group, not the wing** (`rules/RunDraw.kt`): at run start a seeded Fisher–Yates grunt deck and elite deck, minus the boss and anything sharing the boss's art; each room takes the next cards, so no monster repeats in a run and the same seed gives the same run. Weaknesses come from `Balance.weaknessesOf` (own `weaknesses`, else the wing's; castle and jungle monsters have their own, none physical). Also per profile: `hpPct`, `damagePct`, `playerDamagePct`, `abilityEveryMs`, `firstAbilityMs`, `windupMs`, `roomClockMs`, `bossClockMs`, `enrageDamagePct`, `enrageAttackPct`, `lethalSignature`. `raid.roomCycle` / `startWing` no longer exist. Difficulty = lobby vote (majority, ties easier, none = Normal), fixed at the start.
 - **Abilities** (`abilities`: charge, slam, signatures): elites and bosses roll one from `abilities` `abilityEveryMs × bracket.abilityEveryPct` after their last one **ended** (landed, fizzled, interrupted or cancelled); a boss opens with its signature, then alternates. **At most one telegraph per room**, and after one ends the room stays quiet for at least the profile's `minQuietMs` (Easy 5 s, Normal 3.5 s, Hard 4 s; Hard `abilityEveryMs` 4.5 s; `AbilityTest.everyTelegraphIsFollowedBySeveralSecondsOfQuiet`); freeze pauses the wind-up. Charge: one named hero; taunter takes it; fizzles if the hero is no longer in the fight; block/dodge/guard (50 %) counter. Slam: every hero, own block/dodge only. Signature damage ≥ max HP only on Hard (`lethalSignature`); `AbilityTest.onlyAHardSignatureKnocksOutAFullHpHero` guards every other hit (largest: 198, Normal enraged Bone Storm and Hard enraged Charge, vs the 200-HP minimum). Ordinary attacks (`Combat.attackDamage`) stay ≤ 80 % of the smallest hero's HP for every monster × difficulty, enraged (`AbilityTest.noOrdinaryAttackComesCloseToKnockingOutAFullHpHero`; largest 160, the Glacial Scholar on Hard). The host's difficulty choice (System Configuration, or `RR_DIFFICULTY`) goes through `RaidRoom.setHostDifficulty(pick or null)`: a pick ignores votes and leavers, null is the players' vote; during a run it waits in `pendingHostDifficulty` and `reset()` applies it, so a run is never changed mid-way.
+- **Ditto Office** (hidden one-room run, Adam Fish 362 alone in `office_cubes`): `specialRuns.ditto_office` in balance.json, fixed numbers whatever the difficulty; host API `RaidRoom.requestDittoOffice()` / `clearDittoOffice()` (lobby only) / `dittoOffice` / `runLabel` ("ditto_office" in records); `reset()` clears it. Entry: the host presence viewer's secret search `adam_fish` + search icon (`SecretEntry` in RRFormat → `TableHost.secretSearch`, lobby only; host lobby banner with BACK TO NORMAL → `TableHost.backToNormal`; phones show a DITTO OFFICE card from `PhaseChange.special_run`); records label it via `RunLabel` (Swift `Stats.RunLabel`): "DITTO OFFICE"; the phones' room header uses `RunLabel.header(specialRun, difficulty)` ("BOSS · ROOM 1/1 · DITTO OFFICE"). Case and surrounding spaces are ignored, Return also submits, and the mode lasts one run (BACK TO NORMAL undoes it in the lobby). Adam is animated on host and phones (presentation only, from State; format in `docs/guide/02-tools-testing-and-art.md` §Animated monsters). Moves cycle Karate Chop 708 → Always Rock 709 → Vulcan Salute 710; Executive Recovery 711 (kind `heal`) once below 25 % after a 2 s beat (`quietBeforeMs`), 4.5 s wind-up (a freeze delays, never prevents it), heals to 75 % of max (rounded down), interruptible, then phase two (`phaseTwoGapPct`/`phaseTwoWindupPct`, wind-ups ≥ `raid.minWindupMs`). Solo/pair/trio/four HP via `partyHpPct` (with `hpPct` 180: {1: 96, 2: 132, 3: 129, 4: 185}, retuned 2026-11-21 for the self-Heal); a party of 4 is also paced by `partyAttackPct` {4: 300} / `partyAbilityPct` {4: 200} (Office-only, × the shared bracket via `DifficultyProfile.bracket`; normal difficulties set none; `OfficePaceTest`); Always Rock's beats via `AbilityCounts`. Events `MonsterRecovered`, `PhaseTwo`. Gates: Expert ×3 40–60 %, ×3 with the recovery noticed 50 % ≥ 20 %, solo 10–20 %, ×4 60–90 %, 1 < 2 < 3 < 4, and per skill (Casual/Good/Expert) never more than 3 points down from n to n+1 heroes. Details: `docs/guide/05-game-rules.md`, "Ditto Office".
+- **Heal can target yourself** (user decision 2026-11-21): Heal is `allyOrSelf`. On a teammate it is caught as before (`CatchPrompt`); on yourself (no target, or your own id) it lands at once for the card's `soloHealPct` (30 %, the 1v1 amount), no catch, healing but never a save (`RaidRoom.castSupport`; `validate()` needs `soloHealPct` on an `allyOrSelf` caught heal; tests `HealSelfTest`). Guard Ally, Mana Gift and Revive stay `ally` (never yourself). Phones need no special case: `canDropOnYou` / `FightDrop.selfLegal` read the target, so a Heal dropped on a monster or the You card heals you. Bots self-Heal under `healBelowPct` when no standing teammate is lower.
 - **Interrupt**: one per hero per run (`raid.interruptsPerRun`), a Cast with `raid.interruptWireId` 900; INVALID if used, KNOCKED_DOWN while down, NO_TARGET with no telegraph (the last two don't use it up).
 - **Room clock**: past `roomClockMs` (`bossClockMs`) the monsters enrage (×`enrageDamagePct`, attacks ×`enrageAttackPct`) until the clear; it keeps running while every hero is away.
 - **Ordinary attacks** go around a charge's hero while it winds up (unless nobody else is standing). Party scaling: HP × (0.1 + 0.65 × players); brackets set monsters (1 / 2 / 2 / 2), attack intervals and `abilityEveryPct`. Between rooms the **results phase** runs: per-hero damage / healing / saves are counted for the room and the run; the next room starts when every seated non-away player has continued, after `resultsTimeoutMs` (10 s), or when the host continues; all actions are refused meanwhile, power and revive windows stand still, and the next room adds `betweenRoomPower` (6) (`docs/guide/05-game-rules.md`, "Results phase").
@@ -79,8 +84,8 @@ parse; `Balance.validate()` rejects bad ids and ranges. **Rebuild after editing 
    power, results, name checks and card text all come from `shared/`.
 2. No Ditto, UI or platform APIs in `shared/` (only `kotlinx-serialization-json`).
 3. No game numbers in code. Exceptions to keep in sync by hand: `CardText` fixed strings
-   (`take their hit at half`, `×2 from behind`) and the catch overlay's 0.6 sweet spot (`CatchOverlay`
-   in `RRNet/PlayerView.swift` and `MainActivity.kt`). The heal numbers are read from `balance.heal`:
+   (`take their hit at half`, `×2 from behind`) and the heal catch's 0.6 sweet spot (`HealCatchGrade`
+   in RRFormat `FightMessage.swift` and android/net `FightMessage.kt`, same test vectors). The heal numbers are read from `balance.heal`:
    `CardText.summary(card, heal)` and `CardText.healCatch(heal)` (the overlay label; Swift via
    `RaidCatalog.healCatchText`), locked by `BalanceTest.theHealTextComesFromTheBalance`.
    Numbers players see (scores, HP, damage, heals) go through `NumberText.grouped` ("8,202", any
@@ -150,14 +155,37 @@ parse; `Balance.validate()` rejects bad ids and ranges. **Rebuild after editing 
 ### Change a screen
 - Host: `RRNet/HostLobbyView.swift` (split view: main view left, detail view right), `RRNet/RaidScene.swift`.
 - Player Raid: `RRNet/PlayerView.swift`, `RRNet/LobbyView.swift` ↔ `MainActivity.kt`
-  (`Battle`, `LobbyScreen`).
+  (`Battle`, `LobbyScreen`). The fight screen (2026-11-21) is Header · Message · Monsters (room background) ·
+  Party (others only) · Cards · Belt · You; wide: monsters left, the rest right. Its pieces (`PlayingCard`,
+  `KindFrame`, `MessageFrame`, `YouCard`, `RoomBackdropView`) are in `RRNet/FightViews.swift` ↔
+  `android/app/.../FightViews.kt`; the pure choices (`FightSection`, `CardKind`, `FightDrop`, `FightArm`,
+  `FightHint`) are twins in RRFormat `FightLayout.swift`/`FightScreen.swift` ↔ android/net
+  `FightLayout.kt`/`FightScreen.kt` with the same test vectors. Drop rules: attacks only on monsters; a
+  `self`/`allyOrSelf` card on the You card or let go over a monster casts on you (the user's rule: "if they drop a
+  healing or helping card on a monster it's a self cast"); `ally` cards only on a teammate; a Heal (or Revive) also on a knocked-down teammate (`FightDrop.heroAccepts`, the tap
+  rule). In the Arena an `allyOrSelf` card is tagged SELF. Card frames scale up on wide cards
+  (`CardKind.framePixelScale`). One class-name fallback for labels (`PlayerLabel.classTitle` via
+  `RaidCatalog.className` / `TableClient.className`). A new card needs its
+  picture in `art/cards` (approved) or it shows a stand-in. **Every fight message is in the Message card**
+  (2026-11-21), exactly two text lines (62 pt/dp, `FightMessage.Layout`; a warning is one line with a compact 32-tall
+  INTERRUPT; 2026-11-22), most urgent first (`FightMessage.rows` / `fightMessageRows`): a warning (with
+  INTERRUPT), a heal catch ("HEAL FROM <NAME>" + timing bar; tap or swipe up on the card; `HealCatchGrade`), then
+  the latest other message (ROOM CLEARED, dead/down, drop reason, hint, last cast/hit; `HealLine` hides a heal
+  of 0). Nothing overlays the cards, belt or You card. The fight header is one line (room · clock · score · ping · BOT · mesh ·
+  cog; 22-pt icons with 40-pt hit areas; 5 taps on the room label = System Configuration). A monster's drop/tap
+  target is its whole column of the panel (`MonsterColumns`). The monster panel draws each monster's name/BOSS tag, HP
+  bar and status above its art (no wind-up line), feet on the panel's bottom edge, as the host's `RaidScene`. No
+  loot in a fight: a Treasure room's potions are the TREASURE row on the results screen (`TreasureRow`, both
+  apps; the host's shows who took each; a phone keeps a taken potion greyed with "YOU" or the taker's name from
+  `LootDrop.claimed_by`, and shows "BELT n/N" — `TreasureLabel`). Heal-catch gesture: a tap or a drag ending
+  > 30 up; sideways/down does nothing (Android `HealCatchGesture`). Names: `PlayerLabel.name` / `TableClient.playerName`. Guide 06 §Raid battle.
 - Arena: `RRNet/ArenaView.swift` ↔ `MainActivity.kt` (`ArenaScreen`, `ArenaDuel`).
 - Heroes: `RRNet/CharacterViews.swift`, `RRNet/Characters.swift` ↔ `CharacterScreens.kt`,
   `android/net/.../Characters.kt`.
 
 ## Tests
 
-- `./gradlew :shared:jvmTest`: 348 tests (BalanceGatesTest included, under a minute), JVM only. Run after any rules or balance change.
+- `./gradlew :shared:jvmTest`: about 390 tests (BalanceGatesTest included, under a minute), JVM only. Run after any rules or balance change.
 - Then `tools/build-all.sh` (Android + both Apple apps) to catch Swift adapter breaks; Kotlin API
   changes surface as Swift compile errors in the two `*App.swift` files.
 - Play check: `RR_AUTOPLAY=1` / `--ez autoPlay true` (bot mode) or host bots; balance check: `./gradlew :shared:simulate` (see `rune-raid-build-and-test`).

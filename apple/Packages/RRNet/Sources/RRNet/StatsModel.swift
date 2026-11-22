@@ -178,8 +178,11 @@ public enum StatsText {
         return f.string(from: Date(timeIntervalSince1970: Double(ms) / 1000))
     }
 
-    /// "EASY" / "NORMAL" / "HARD" (or the stored word).
-    public static func difficulty(_ d: String) -> String { d.uppercased() }
+    /// "EASY" / "NORMAL" / "HARD", "DITTO OFFICE" for a Ditto Office run (`Stats.RunLabel`, twin of Kotlin `RunLabel`).
+    public static func difficulty(_ d: String) -> String { Stats.RunLabel.title(d) }
+
+    /// "Easy" / "Normal" / "Hard", "Ditto Office" in detail lines.
+    public static func difficultyWord(_ d: String) -> String { Stats.RunLabel.word(d) }
 
     /// "Mira · Bran · Tess".
     public static func team(_ names: [String]) -> String { names.joined(separator: " · ") }

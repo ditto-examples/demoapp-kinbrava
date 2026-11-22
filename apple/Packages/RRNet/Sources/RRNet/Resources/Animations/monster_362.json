@@ -1,0 +1,115 @@
+{
+ "monster": 362,
+ "canvas": 256,
+ "displayUnits": 220,
+ "idle": {
+  "sheet": "monster_362_idle.png",
+  "columns": 3,
+  "crop": [
+   85,
+   5,
+   83,
+   247
+  ],
+  "frames": [
+   [
+    0,
+    3250
+   ],
+   [
+    1,
+    83
+   ],
+   [
+    2,
+    84
+   ],
+   [
+    1,
+    83
+   ]
+  ]
+ },
+ "clips": [
+  {
+   "id": "karate_chop",
+   "ability": 708,
+   "sheet": "monster_362_karate_chop.png",
+   "columns": 5,
+   "frameCount": 25,
+   "fps": 12,
+   "crop": [
+    78,
+    5,
+    104,
+    247
+   ],
+   "mode": "warp",
+   "start": 0,
+   "hit": 6,
+   "loopFrom": -1,
+   "beats": []
+  },
+  {
+   "id": "always_rock",
+   "ability": 709,
+   "sheet": "monster_362_always_rock.png",
+   "columns": 5,
+   "frameCount": 34,
+   "fps": 12,
+   "crop": [
+    84,
+    3,
+    90,
+    249
+   ],
+   "mode": "warp",
+   "start": 0,
+   "hit": 20,
+   "loopFrom": -1,
+   "beats": [
+    0,
+    7,
+    12
+   ]
+  },
+  {
+   "id": "vulcan_salute",
+   "ability": 710,
+   "sheet": "monster_362_vulcan_salute.png",
+   "columns": 5,
+   "frameCount": 41,
+   "fps": 12,
+   "crop": [
+    75,
+    4,
+    93,
+    248
+   ],
+   "mode": "warp",
+   "start": 0,
+   "hit": 20,
+   "loopFrom": -1,
+   "beats": []
+  },
+  {
+   "id": "executive_recovery",
+   "ability": 711,
+   "sheet": "monster_362_executive_recovery.png",
+   "columns": 5,
+   "frameCount": 25,
+   "fps": 12,
+   "crop": [
+    59,
+    5,
+    140,
+    247
+   ],
+   "mode": "loop",
+   "start": 9,
+   "hit": 17,
+   "loopFrom": 10,
+   "beats": []
+  }
+ ]
+}

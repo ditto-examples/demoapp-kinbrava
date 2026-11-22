@@ -1,3 +1,4 @@
+import RRFormat
 import SpriteKit
 import SwiftUI
 
@@ -17,13 +18,18 @@ final class RaidScene: SKScene {
     /// VICTORY, big, once the boss has fallen.
     private let victoryLabel = RaidScene.label(size: 40)
     private let victoryScore = RaidScene.label(size: 14)
+    /// The lobby when the next run is Ditto Office (the secret entry): the level's name and the lobby line.
+    private let officeLabel = RaidScene.label(size: 24)
+    private let officeLine = RaidScene.label(size: 12)
+    /// A dark plate behind the two lines, so they read over the Office Cubes' busy wall. It sits under the wall's
+    /// Ditto logo (about y 212–254) and above the status line (y 140), so the logo stays in view.
+    private let officePlate = SKShapeNode(rectOf: CGSize(width: 320, height: 50), cornerRadius: 8)
     /// The room's one telegraph (name, countdown ring, target), over the monster winding it up.
     private let telegraphNode = TelegraphNode()
     private var monsterNodes: [MonsterNode] = []
     /// Where each monster stands this frame (boss in the middle), for the scene's text.
     private var monsterPoints: [CGPoint] = []
     private var slots: [SlotNode] = []
-    private var lootNodes: [Int: SKNode] = [:]
     private var reticles: [Int: SKShapeNode] = [:]
     private var lastEventID = 0
     /// Wing background (art/backgrounds), dimmed so monsters and labels stand out.
@@ -77,6 +83,20 @@ final class RaidScene: SKScene {
         scoreLabel.horizontalAlignmentMode = .right
         clockLabel.position = CGPoint(x: 240, y: 345)
         [statusLabel, roomLabel, scoreLabel, clockLabel].forEach(addChild)
+        officeLabel.position = CGPoint(x: 240, y: 186)
+        officeLabel.fontColor = SKColor(Palette.gold)
+        officeLabel.text = DittoOfficeText.title
+        officeLine.position = CGPoint(x: 240, y: 164)
+        officeLine.fontColor = SKColor(Palette.text)
+        officeLine.text = DittoOfficeText.lobbyLine
+        officePlate.position = CGPoint(x: 240, y: 177)
+        officePlate.fillColor = SKColor(white: 0, alpha: 0.6)
+        officePlate.strokeColor = SKColor(Palette.gold).withAlphaComponent(0.7)
+        officePlate.lineWidth = 1.5
+        officePlate.zPosition = 4
+        officePlate.isHidden = true
+        addChild(officePlate)
+        for l in [officeLabel, officeLine] { l.zPosition = 5; l.isHidden = true; addChild(l) }
         rageTint.position = CGPoint(x: 240, y: 180)
         rageTint.alpha = 0.14
         rageTint.zPosition = -18
@@ -111,6 +131,8 @@ final class RaidScene: SKScene {
         let y: CGFloat = bossRoom ? 218 : 230
         var order = Array(0..<count) // order[i] = which x a monster takes
         if count == 3, let b = monsters.firstIndex(where: \.boss), b != 1 { order.swapAt(b, 1) }
+        // An animated boss alone (Adam Fish) is drawn at its own size (220), standing lower: his feet go behind the lineup.
+        if count == 1, MonsterAnimations.hasAnimation(wireID: monsters[0].wireID) { return ([CGPoint(x: 240, y: 186)], 1) }
         let points = (0..<count).map { CGPoint(x: row[min(order[$0], row.count - 1)], y: y) }
         return (points, bossRoom || count >= 3 ? 0.78 : 1)
     }
@@ -158,6 +180,7 @@ final class RaidScene: SKScene {
                 node.isHidden = false
                 node.place(at: layout.points[i], scale: layout.scale)
                 node.update(monsters[i], artWire: table.catalog.monsterArt[monsters[i].wireID] ?? monsters[i].wireID)
+                node.animate(monsters[i], catalog: table.catalog, snapshotAtMs: table.snapshotAtMs, nowMs: table.nowMs)
             } else {
                 node.isHidden = true
             }
@@ -178,6 +201,8 @@ final class RaidScene: SKScene {
             scoreLabel.text = ""
             renderClock(nil, inRaid: false)
         }
+
+        for n in [officeLabel, officeLine, officePlate] as [SKNode] { n.isHidden = !table.dittoOfficeNext }
 
         let victory = table.results?.victory ?? false
         // The results table (HostResultsOverlay) covers the middle while it is up; it carries VICTORY itself.
@@ -215,7 +240,7 @@ final class RaidScene: SKScene {
                             powerColor: player.flatMap { table.catalog.heroClass($0.classID)?.powerColor } ?? .orange)
         }
 
-        renderLoot(snapshot?.loot ?? [])
+        // No loot in the room: a Treasure room's potions come with its results (HostResultsOverlay's TREASURE row).
 
         // Aim reticles: drag position on the phone → play area above the lineup.
         for i in 0..<4 {
@@ -285,34 +310,12 @@ final class RaidScene: SKScene {
         }
         telegraphNode.isHidden = false
         let p = monsterPoints[m.index]
-        telegraphNode.position = CGPoint(x: min(max(p.x, 70), 410), y: p.y + 6)
+        // Beside an animated monster, so its move stays in view; over a static one.
+        let beside = m.index < monsterNodes.count && monsterNodes[m.index].isAnimated
+        telegraphNode.position = beside ? CGPoint(x: min(p.x + 140, 410), y: p.y + 40) : CGPoint(x: min(max(p.x, 70), 410), y: p.y + 6)
         telegraphNode.update(name: (ability?.name ?? "Ability").uppercased(), signature: ability?.signature ?? false,
                              fraction: fraction, msLeft: left, frozen: m.frozen,
                              target: targetName, portraitID: portrait, targetColor: color)
-    }
-
-    private func renderLoot(_ loot: [RaidLootSnapshot]) {
-        let open = loot.filter { $0.claimedBy == nil }
-        for (id, node) in lootNodes where !open.contains(where: { $0.lootID == id }) {
-            node.run(.sequence([.group([.scale(to: 1.6, duration: 0.25), .fadeOut(withDuration: 0.25)]), .removeFromParent()]))
-            lootNodes[id] = nil
-        }
-        for (i, item) in open.enumerated() where lootNodes[item.lootID] == nil {
-            let node = SKNode()
-            let flask = SKSpriteNode(color: item.name.contains("Health") ? SKColor(red: 0.9, green: 0.25, blue: 0.3, alpha: 1)
-                                                                     : SKColor(red: 0.35, green: 0.6, blue: 1, alpha: 1),
-                                     size: CGSize(width: 16, height: 20))
-            let label = Self.label(size: 8)
-            label.text = "TAP ON YOUR PHONE"
-            label.position = CGPoint(x: 0, y: -18)
-            node.addChild(flask)
-            node.addChild(label)
-            node.position = CGPoint(x: 200 + CGFloat(i) * 80, y: 125)
-            node.zPosition = 15
-            node.run(.repeatForever(.sequence([.moveBy(x: 0, y: 4, duration: 0.4), .moveBy(x: 0, y: -4, duration: 0.4)])))
-            addChild(node)
-            lootNodes[item.lootID] = node
-        }
     }
 
     private func makeReticle(_ slot: Int) -> SKShapeNode {
@@ -355,7 +358,10 @@ final class RaidScene: SKScene {
             for (n, combo) in outcome.combos.enumerated() { banner(combo.title, color: SKColor(combo.color), delay: Double(n) * 0.5) }
         case let .attack(monsterIndex, slot, damage, blocked, dodged, guardSlot, knockedDown):
             // An ability's hits follow its big lunge; don't cut it short.
-            if monsterIndex < monsterNodes.count, !monsterNodes[monsterIndex].lunging { monsterNodes[monsterIndex].lunge() }
+            // An animated monster's own clip shows the move (no generic lunge).
+            if monsterIndex < monsterNodes.count, !monsterNodes[monsterIndex].lunging, !monsterNodes[monsterIndex].isAnimated {
+                monsterNodes[monsterIndex].lunge()
+            }
             let hurtSlot = guardSlot ?? slot
             let text = dodged ? "DODGE" : (blocked ? "BLOCK" : "-\(NumberText.grouped(damage))")
             let color: SKColor = dodged || blocked ? SKColor(RaidElement.holy.color) : SKColor(Palette.warn)
@@ -384,7 +390,7 @@ final class RaidScene: SKScene {
         case let .cleared(clean, points):
             if clean { banner("NO KNOCKDOWNS +\(points)", color: SKColor(Palette.ok), delay: 0.6) }
         case let .ability(monsterIndex, name, signature):
-            if monsterIndex < monsterNodes.count { monsterNodes[monsterIndex].lunge(big: true) }
+            if monsterIndex < monsterNodes.count, !monsterNodes[monsterIndex].isAnimated { monsterNodes[monsterIndex].lunge(big: true) }
             banner(name.uppercased() + "!", color: SKColor(signature ? Palette.gold : Palette.warn), delay: 0)
         case let .interrupted(monsterIndex, slot, name):
             if monsterIndex < monsterNodes.count { monsterNodes[monsterIndex].shake() }
@@ -395,6 +401,12 @@ final class RaidScene: SKScene {
             banner("ENRAGED!", color: SKColor(Palette.blood), delay: 0)
         case .victory:
             banner("THE BOSS FALLS!", color: SKColor(Palette.gold), delay: 0)
+        case let .recovered(monsterIndex, name, amount):
+            banner(name.uppercased() + "!", color: SKColor(Palette.ok), delay: 0)
+            floatText("+\(NumberText.grouped(amount))", at: monsterPosition(monsterIndex), size: 20, color: SKColor(Palette.ok),
+                      tag: "HEALED", tagColor: SKColor(Palette.ok))
+        case .phaseTwo:
+            banner("PHASE TWO!", color: SKColor(Palette.blood), delay: 1.2)
         }
     }
 
@@ -443,12 +455,40 @@ private final class MonsterNode: SKNode {
     private let hpLabel = RaidScene.label(size: 8)
     private let weakLabel = RaidScene.label(size: 9)
     private let statusLabel = RaidScene.label(size: 8)
-    /// The PixelLab sprite, plus a copy of it tinted in the weakness color as an outline glow.
+    /// The PixelLab sprite (its weakness glow is `outline`, below).
     private let sprite = SKSpriteNode()
-    private let spriteGlow = SKSpriteNode()
+    /// Every monster's weakness halo: eight silhouette copies of the current frame, a few units out in each
+    /// direction, behind the sprite (its children at z -1), so the halo is an even outline that hugs the silhouette and
+    /// never changes the monster's size. They share the frame's texture; a new frame only reassigns it.
+    private var outline: [SKSpriteNode] = []
+    /// Draws a copy as a solid silhouette in its node color: only the frame's alpha is used. `colorBlendFactor` alone
+    /// keeps dark pixels dark (Adam's black shirt and brown hair stayed dark), so the halo read as a shadow Adam.
+    /// One shader shared by every copy; the color comes from each node's `color`/`alpha` (`v_color_mix`).
+    private static let silhouetteShader = SKShader(source: """
+        void main() {
+            // v_color_mix is premultiplied (node color × alpha), so scaling it by the frame's alpha is the whole thing.
+            gl_FragColor = v_color_mix * texture2D(u_texture, v_tex_coord).a;
+        }
+        """)
+    private static let outlineOffsets: [CGPoint] = {
+        let d: CGFloat = 2.5, e = d * 0.7
+        return [CGPoint(x: d, y: 0), CGPoint(x: -d, y: 0), CGPoint(x: 0, y: d), CGPoint(x: 0, y: -d),
+                CGPoint(x: e, y: e), CGPoint(x: -e, y: e), CGPoint(x: e, y: -e), CGPoint(x: -e, y: -e)]
+    }()
     private var spriteWire: UInt32 = 0
     private var spriteBoss = false
     private var home = CGPoint.zero
+    /// Where the sprite rests (its frame's place on the canvas, for an animated monster).
+    private var spriteRest = CGPoint(x: 0, y: 4)
+    // An animated monster (Adam Fish): its side in scene units (0 = static art), textures (sub-rectangles of each clip's
+    // sheet, made once, nearest filtering) and the player that picks the frame from the snapshot.
+    private var animSide: CGFloat = 0
+    private var animator: MonsterAnimator?
+    private var idleTextures: [SKTexture] = []
+    private var clipTextures: [[SKTexture]] = []
+    private var lastPose = MonsterAnimator.Pose(clip: -2, cell: -1)
+    private let beatCache = BeatCache()
+    var isAnimated: Bool { animSide > 0 }
     /// The boss's gold crown + BOSS tag, on every boss (own art, like Count Vharos and the Iron Tyrant, or an
     /// elite's placeholder art drawn 1.4×). Sprites are never tinted for being a boss.
     private let crown = CrownTag()
@@ -458,11 +498,18 @@ private final class MonsterNode: SKNode {
         frost.isHidden = true
         eyes.position = CGPoint(x: 0, y: 16)
         [glow, body, eyes, frost].forEach(addChild)
-        spriteGlow.colorBlendFactor = 1
-        spriteGlow.isHidden = true
         sprite.isHidden = true
-        addChild(spriteGlow)
         addChild(sprite)
+        outline = Self.outlineOffsets.map { offset in
+            let copy = SKSpriteNode()
+            copy.colorBlendFactor = 1
+            copy.shader = Self.silhouetteShader
+            copy.position = offset
+            copy.zPosition = -1
+            sprite.addChild(copy)
+            return copy
+        }
+        setOutline(nil, size: .zero, alpha: 0)
         nameLabel.position = CGPoint(x: 0, y: 72)
         hpBack.position = CGPoint(x: 0, y: 58)
         hpFill.anchorPoint = CGPoint(x: 0, y: 0.5)
@@ -492,27 +539,45 @@ private final class MonsterNode: SKNode {
         guard artWire != spriteWire || m.boss != spriteBoss else { return }
         spriteWire = artWire
         spriteBoss = m.boss
+        animator = nil
+        idleTextures = []
+        clipTextures = []
+        lastPose = MonsterAnimator.Pose(clip: -2, cell: -1)
+        let animation = MonsterAnimations.description(wireID: artWire)
+        animSide = animation.map { CGFloat($0.displayUnits) } ?? 0
         if let cg = MonsterArt.cgImage(wireID: artWire) {
             let texture = SKTexture(cgImage: cg)
             texture.filteringMode = .nearest
-            let side: CGFloat = m.boss ? 150 * 1.4 : (m.elite ? 150 : 124)
+            // An animated monster's static sprite (its idle frame) shows until the sheets are decoded.
+            let side: CGFloat = animSide > 0 ? animSide : (m.boss ? 150 * 1.4 : (m.elite ? 150 : 124))
             sprite.texture = texture
             sprite.size = CGSize(width: side, height: side)
             sprite.position = CGPoint(x: 0, y: 4)
-            spriteGlow.texture = texture
-            spriteGlow.size = CGSize(width: side * 1.08, height: side * 1.08)
-            spriteGlow.position = sprite.position
+            spriteRest = sprite.position
             sprite.isHidden = false
-            spriteGlow.isHidden = false
+            // Every monster's weakness glow is the outline copies (a solid silhouette a few units out), never a scaled
+            // copy: a 1.08× copy, tinted with colorBlendFactor, kept dark pixels dark and read as a ghost behind it.
+            setOutline(texture, size: sprite.size, alpha: 0)
             [glow, body, eyes].forEach { $0.isHidden = true }
             nameLabel.position.y = side / 2 + 18
             hpBack.position.y = side / 2 + 4; hpFill.position.y = hpBack.position.y; hpLabel.position.y = hpBack.position.y
             weakLabel.position.y = -side / 2 - 2
             statusLabel.position.y = -side / 2 - 14
             crown.position.y = side / 2 + 36
+            for l in [weakLabel, statusLabel] { l.horizontalAlignmentMode = .center; l.position.x = 0 }
+            crown.position.x = 0
+            if animSide > 0 {
+                // Tall art: name and HP clear his hair, the crown sits beside the name (under the room clock), and the
+                // weakness and status read beside him (his feet stand behind the lineup).
+                nameLabel.position.y = side / 2 + 22
+                hpBack.position.y = side / 2 + 8; hpFill.position.y = hpBack.position.y; hpLabel.position.y = hpBack.position.y
+                weakLabel.position = CGPoint(x: -62, y: 0)
+                statusLabel.position = CGPoint(x: -62, y: -12)
+                for l in [weakLabel, statusLabel] { l.horizontalAlignmentMode = .right }
+                crown.position.y = nameLabel.position.y - 4
+            }
         } else {
             sprite.isHidden = true
-            spriteGlow.isHidden = true
             [glow, body, eyes].forEach { $0.isHidden = false }
             nameLabel.position.y = 72
             hpBack.position.y = 58; hpFill.position.y = 58; hpLabel.position.y = 58
@@ -529,6 +594,7 @@ private final class MonsterNode: SKNode {
         nameLabel.fontColor = m.boss ? SKColor(Palette.gold) : (m.elite ? SKColor(Palette.warn) : .white)
         crown.isHidden = !m.boss
         crown.alpha = alive ? 1 : 0.4
+        if isAnimated { crown.position.x = -nameLabel.frame.width / 2 - 30 }
         body.size = m.boss ? CGSize(width: 168, height: 140) : (m.elite ? CGSize(width: 120, height: 100) : CGSize(width: 100, height: 88))
         frost.size = body.size
         hpFill.xScale = CGFloat(m.hp) / CGFloat(max(1, m.maxHp))
@@ -543,8 +609,8 @@ private final class MonsterNode: SKNode {
         frost.isHidden = !(m.frozen && alive) || !sprite.isHidden
         if !sprite.isHidden {
             // Weakness glow as a colored halo around the silhouette; frozen = icy tint; dead = faded.
-            spriteGlow.color = color
-            spriteGlow.alpha = m.glowing && alive ? 0.85 : 0
+            let a: CGFloat = m.glowing && alive ? 0.85 : 0
+            for copy in outline where copy.alpha != a || copy.color != color { copy.color = color; copy.alpha = a }
             sprite.alpha = alive ? 1 : 0.25
             if sprite.action(forKey: "flash") == nil {
                 sprite.color = m.frozen && alive ? SKColor(red: 0.6, green: 0.85, blue: 1, alpha: 1) : .white
@@ -557,7 +623,7 @@ private final class MonsterNode: SKNode {
 
     func shake() {
         let target: SKNode = sprite.isHidden ? body : sprite
-        let rest = sprite.isHidden ? CGPoint.zero : CGPoint(x: 0, y: 4)
+        let rest = sprite.isHidden ? CGPoint.zero : spriteRest
         target.removeAction(forKey: "shake")
         target.position = rest // an interrupted shake must not leave the body off-centre
         target.run(.sequence([.moveBy(x: 4, y: 0, duration: 0.03), .moveBy(x: -8, y: 0, duration: 0.06), .moveBy(x: 4, y: 0, duration: 0.03)]), withKey: "shake")
@@ -566,6 +632,67 @@ private final class MonsterNode: SKNode {
             sprite.removeAction(forKey: "flash")
             sprite.run(.sequence([.colorize(with: .white, colorBlendFactor: 0.9, duration: 0.02),
                                   .wait(forDuration: 0.06), .colorize(withColorBlendFactor: 0, duration: 0.12)]), withKey: "flash")
+        }
+    }
+
+    /// An animated monster: the frame for this moment, from the snapshot's telegraph (the host's rules), on the host clock.
+    /// Only a changed frame touches the sprite.
+    func animate(_ m: RaidMonsterSnapshot, catalog: RaidCatalog, snapshotAtMs: Int64, nowMs: Int64) {
+        guard isAnimated, !sprite.isHidden else { return }
+        if animator == nil {
+            guard let loaded = MonsterAnimations.loaded(wireID: spriteWire) else { return }
+            idleTextures = textures(loaded.idleSheet, cells: loaded.idleFrames.count) { loaded.animation.idle.cell($0) }
+            clipTextures = loaded.animation.clips.enumerated().map { i, clip in
+                textures(loaded.clipSheets[i], cells: clip.frameCount) { clip.cell($0) }
+            }
+            animator = MonsterAnimator(loaded.animation)
+        }
+        guard let animator else { return }
+        let t = m.alive ? m.telegraph : nil
+        let ability = t?.abilityWireID ?? 0
+        let windup = t?.windupMs ?? 0
+        animator.observe(ability: ability, msLeft: t?.msLeft(snapshotAtMs) ?? 0, windupMs: windup, frozen: m.frozen,
+                         beatStartsMs: beatCache.beats(catalog, ability: ability, windupMs: windup), atMs: snapshotAtMs)
+        let pose = animator.pose(at: nowMs)
+        guard pose != lastPose else { return }
+        lastPose = pose
+        let a = animator.animation
+        let (texture, crop): (SKTexture, MonsterAnimation.Rect) = pose.clip >= 0
+            ? (clipTextures[pose.clip][min(pose.cell, clipTextures[pose.clip].count - 1)], a.clips[pose.clip].crop)
+            : (idleTextures[min(pose.cell, idleTextures.count - 1)], a.idle.crop)
+        let k = animSide / CGFloat(a.canvas)
+        let size = CGSize(width: CGFloat(crop.w) * k, height: CGFloat(crop.h) * k)
+        // The crop's place on the canvas (top-left origin), around the canvas centre at (0, 4).
+        let rest = CGPoint(x: (CGFloat(crop.x) + CGFloat(crop.w) / 2 - CGFloat(a.canvas) / 2) * k,
+                           y: 4 + (CGFloat(a.canvas) / 2 - CGFloat(crop.y) - CGFloat(crop.h) / 2) * k)
+        if sprite.action(forKey: "shake") == nil { sprite.position = rest }
+        spriteRest = rest
+        sprite.texture = texture
+        sprite.size = size
+        for copy in outline { copy.texture = texture; copy.size = size }
+    }
+
+    /// The animated outline's frame (nil hides it).
+    private func setOutline(_ texture: SKTexture?, size: CGSize, alpha: CGFloat) {
+        for copy in outline {
+            copy.texture = texture
+            copy.size = size
+            copy.alpha = alpha
+            copy.isHidden = texture == nil
+        }
+    }
+
+    /// Sub-textures of one sheet (SpriteKit's unit rectangles start at the bottom left), nearest filtering.
+    private func textures(_ sheet: CGImage, cells: Int, rect: (Int) -> MonsterAnimation.Rect) -> [SKTexture] {
+        let whole = SKTexture(cgImage: sheet)
+        whole.filteringMode = .nearest
+        let w = CGFloat(sheet.width), h = CGFloat(sheet.height)
+        return (0..<cells).map { i in
+            let r = rect(i)
+            let t = SKTexture(rect: CGRect(x: CGFloat(r.x) / w, y: 1 - CGFloat(r.y + r.h) / h, width: CGFloat(r.w) / w, height: CGFloat(r.h) / h),
+                              in: whole)
+            t.filteringMode = .nearest
+            return t
         }
     }
 

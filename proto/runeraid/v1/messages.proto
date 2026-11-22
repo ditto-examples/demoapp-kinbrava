@@ -21,6 +21,7 @@ enum Wing {
   WING_CASTLE_GREAT_HALL = 5; WING_CASTLE_CHAPEL_CRYPT = 6; WING_CASTLE_THRONE_ROOM = 7;
   WING_LAVA_THRONE = 8;
   WING_JUNGLE_TRAIL = 9; WING_JUNGLE_RUIN_CROSSING = 10; WING_JUNGLE_TEMPLE_COURTYARD = 11; WING_JUNGLE_BOSS_CRATER = 12;
+  WING_OFFICE_CUBES = 13;  // Ditto Office (hidden run, Adam Fish)
 }
 enum DoorType { DOOR_TYPE_UNSPECIFIED = 0; DOOR_TYPE_ELITE = 1; DOOR_TYPE_TREASURE = 2; DOOR_TYPE_MYSTERY = 3; }
 enum CastOutcome { CAST_OUTCOME_UNSPECIFIED = 0; CAST_OUTCOME_OK = 1; CAST_OUTCOME_NO_POWER = 2; CAST_OUTCOME_INVALID = 3; CAST_OUTCOME_NO_TARGET = 4; CAST_OUTCOME_KNOCKED_DOWN = 5; }
@@ -131,6 +132,7 @@ message PhaseChange {
   uint32 room_count = 10;  // rooms in the whole run, the boss room included
   bool difficulty_set_by_host = 11;  // the host fixed `difficulty` (System Configuration): votes don't count until it hands it back
   string run_id = 12;  // the run's id (its `runs` record), from the first room to the results; empty in the lobby
+  string special_run = 13;  // a hidden run's id (balance `specialRuns`: "ditto_office"), in the lobby once chosen and through the run; empty = a normal run
 }
 message JoinRefused { JoinRefusal reason = 1; }
 // A player's difficulty pick in the lobby; the table's difficulty (PhaseChange.difficulty) is the majority.
@@ -169,7 +171,9 @@ message HeroState {
   Difficulty vote = 16;  // this player's difficulty pick in the lobby (unspecified = none yet)
   bool bot = 17;         // a host bot (no phone): players show a BOT tag
 }
-message LootDrop { uint32 loot_id = 1; uint32 item_id = 2; bool claimed = 3; }
+// claimed_by: who took it, as the taker's slot + 1 (0 = on the floor, or the taker's seat is gone), so every phone's
+// TREASURE row can label a taken potion "YOU" or with the taker's name.
+message LootDrop { uint32 loot_id = 1; uint32 item_id = 2; bool claimed = 3; uint32 claimed_by = 4; }
 // A monster attacked you. guard_slot is the guard's slot + 1 (0 = no guard).
 message Hurt { uint32 monster_index = 1; uint32 damage = 2; bool blocked = 3; bool dodged = 4; uint32 guard_slot = 5; bool knocked_down = 6; uint32 ability = 7; }  // ability: the telegraphed ability wire id (0 = a plain attack)
 message Healed { uint32 from_slot = 1; uint32 to_slot = 2; uint32 amount = 3; CatchQuality quality = 4; }

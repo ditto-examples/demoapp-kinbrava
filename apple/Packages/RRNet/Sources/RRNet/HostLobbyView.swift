@@ -64,7 +64,8 @@ public struct HostLobbyView: View {
                 .frame(minWidth: 520, idealWidth: 640, minHeight: 600, idealHeight: 820)
                 #endif
         }
-        .meshGraphCover(isPresented: $showMesh, ditto: bootstrap.ditto)
+        // The secret entry: `adam_fish` + the search icon makes the next run Ditto Office (lobby only).
+        .meshGraphCover(isPresented: $showMesh, ditto: bootstrap.ditto) { [table] in table.secretSearch($0) }
         .statsCover(isPresented: $showBoard) {
             LeaderboardView(status: bootstrap.status, event: TableEvent(table.settings.effective.event).eventName, host: true) { showBoard = false }
         }
@@ -112,7 +113,7 @@ struct HostResultsOverlay: View {
                 // Designed for a 640-point-wide room; bigger on a big iPad, never smaller than a phone's.
                 let scale = min(1.8, max(1, geo.size.width / 640))
                 ScrollView {
-                    RoomResultsPanel(board: board, scale: scale, host: true, offer: board.lastRoom ? .none : .host,
+                    RoomResultsPanel(board: board, scale: scale, host: true, treasure: treasure(board), offer: board.lastRoom ? .none : .host,
                                      onContinue: { table.hostContinue() }) {
                         if board.lastRoom, table.results != nil {
                             PixelButton("BACK TO LOBBY", icon: "arrow.uturn.backward", compact: true) { table.backToLobby() }
@@ -127,6 +128,16 @@ struct HostResultsOverlay: View {
             .background(Color.black.opacity(0.35))
             .transition(.opacity)
         }
+    }
+
+    /// After a Treasure room: every potion its clear dropped and who took each (live: the snapshot follows the claims).
+    private func treasure(_ board: RoomResultsBoard) -> TreasureShelf? {
+        guard board.kind == .treasure, !board.lastRoom, let loot = table.snapshot?.loot else { return nil }
+        return TreasureShelf(potions: loot.map { l in
+            // A taker who has left keeps their name (`TableHost.nameBook`), not "HERO".
+            let taker = l.claimedBy.map { id in table.nameBook.label(id: id, live: table.players.values.first { $0.playerID == id }.map(table.label)) }
+            return TreasureShelf.Potion(id: l.lootID, itemWireID: l.itemWireID, name: l.name, takenBy: taker)
+        })
     }
 }
 
@@ -240,6 +251,7 @@ extension HostMainView {
                     Text("Everyone sees the results, then you can take the table back to the lobby.")
                 }
         } else {
+            if table.dittoOfficeNext { HostDittoOfficeBanner(table: table) }
             // The players vote on their phones; the majority wins (a tie goes to the easier).
             let votes = table.snapshot?.players.compactMap(\.vote) ?? []
             let fixed = table.lockedDifficulty != nil
@@ -252,6 +264,44 @@ extension HostMainView {
                     .font(.px(.caption2)).foregroundStyle(Palette.muted)
             }
         }
+    }
+}
+
+/// The host lobby's DITTO OFFICE banner (the secret entry, or `RR_DITTO_OFFICE`): the next run is the hidden level,
+/// with the lobby line and a small BACK TO NORMAL. The mode clears by itself when that run ends.
+struct HostDittoOfficeBanner: View {
+    let table: TableHost
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(DittoOfficeText.title).font(.px(size: 26, .heavy)).foregroundStyle(Palette.gold)
+                Spacer(minLength: 8)
+                Text("NEXT RUN").font(.px(.caption2, .bold)).foregroundStyle(Palette.background)
+                    .padding(.horizontal, 6).padding(.vertical, 2).background(Palette.gold, in: Capsule())
+            }
+            Text(DittoOfficeText.lobbyLine).font(.px(.callout, .bold)).foregroundStyle(Palette.text)
+            Text(table.dittoOfficeSwitch ? "Adam Fish, one room, his own numbers. Every run from this launch (RR_DITTO_OFFICE)."
+                                         : "Adam Fish, one room, his own numbers. The next run only; then the difficulty below again.")
+                .font(.px(.caption2)).foregroundStyle(Palette.muted)
+            Button { table.backToNormal() } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "arrow.uturn.backward").font(.px(.caption2, .bold))
+                    Text("BACK TO NORMAL").font(.px(.caption, .bold))
+                }
+                .foregroundStyle(Palette.muted)
+                .padding(.horizontal, 8).padding(.vertical, 5)
+                .overlay(RoundedRectangle(cornerRadius: 6).stroke(Palette.muted.opacity(0.5)))
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Back to normal: the next run is a normal run")
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Palette.panel, in: RoundedRectangle(cornerRadius: 10))
+        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Palette.gold, lineWidth: 2))
+        .accessibilityElement(children: .contain)
     }
 }
 

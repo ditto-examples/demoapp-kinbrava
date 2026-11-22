@@ -43,11 +43,16 @@ enum class RoomKind {
     @SerialName("boss") BOSS,
 }
 
-/** What a monster's telegraphed attack does: [CHARGE] is dodged (Shadowstep) or shielded, [SLAM] is a room-wide hit. */
+/**
+ * What a monster's telegraphed ability does: [CHARGE] is dodged (Shadowstep) or shielded, [SLAM] is a room-wide hit,
+ * [HEAL] heals the monster itself (a boss's recovery: hurts nobody; Interrupt cancels it; a freeze delays its wind-up
+ * but never stops it from starting).
+ */
 @Serializable
 enum class AbilityKind {
     @SerialName("charge") CHARGE,
     @SerialName("slam") SLAM,
+    @SerialName("heal") HEAL,
 }
 
 /** A telegraphed monster attack. Signature abilities belong to one boss. */
@@ -60,6 +65,16 @@ data class AbilityDef(
     val kind: AbilityKind,
     val damage: Int,
     val signature: Boolean = false,
+    /** Its own wind-up (0 = the run profile's `windupMs`); never under `raid.minWindupMs`. */
+    val windupMs: Long = 0,
+    /** Beats the wind-up is counted in (Always Rock's three-count; 0 = no count). The wind-up divides evenly into them. */
+    val counts: Int = 0,
+    /** HEAL: starts once the monster is alive and under this % of its max HP (once per fight). */
+    val belowPct: Int = 0,
+    /** HEAL: sets the monster's HP to this % of its max (rounded down, at least 1; never lowers it). */
+    val healToPct: Int = 0,
+    /** HEAL: starts no sooner than this after the room's last telegraph ended (a readable beat after a move). */
+    val quietBeforeMs: Long = 0,
 )
 
 /**
@@ -95,7 +110,33 @@ data class DifficultyProfile(
     val enrageAttackPct: Int,
     /** Signature abilities can kill outright (Hard only). */
     val lethalSignature: Boolean,
-)
+    /** The boss room holds the boss alone (no grunts beside it, whatever the party size). */
+    val bossAlone: Boolean = false,
+    /** How long an unconscious hero waits for a save (0 = `raid.reviveWindowMs` for the table's difficulty). */
+    val reviveWindowMs: Long = 0,
+    /** Per head count: monster HP × this % on top of [hpPct] (a missing size = 100). Ditto Office eases solo with it. */
+    val partyHpPct: Map<Int, Int> = emptyMap(),
+    /**
+     * Per head count: the monsters' ordinary-attack interval × this % (a missing size = 100, the shared bracket's pace).
+     * Ditto Office slows Adam against a full table with it; the normal difficulties leave it empty.
+     */
+    val partyAttackPct: Map<Int, Int> = emptyMap(),
+    /** Per head count: the ability interval × this % on top of the bracket's `abilityEveryPct` (a missing size = 100). */
+    val partyAbilityPct: Map<Int, Int> = emptyMap(),
+) {
+    /** The shared bracket for [players], with this profile's per-party pace applied (unchanged when it names no pace for that size). */
+    fun bracket(scaling: ScalingBalance, players: Int): BracketBalance {
+        val shared = scaling.bracket(players)
+        val attack = partyAttackPct[players] ?: 100
+        val ability = partyAbilityPct[players] ?: 100
+        if (attack == 100 && ability == 100) return shared
+        return shared.copy(
+            attackEveryMinMs = shared.attackEveryMinMs * attack / 100,
+            attackEveryMaxMs = shared.attackEveryMaxMs * attack / 100,
+            abilityEveryPct = shared.abilityEveryPct * ability / 100,
+        )
+    }
+}
 
 /** Power bar: 0..max, starts at [start], refills [refillPerSecond] per second. */
 @Serializable
@@ -181,6 +222,8 @@ data class RaidBalance(
     /** Interrupt is a button, not a card; its wire id must not collide with any card, monster, loot or ability. */
     val interruptWireId: Int,
     val interruptsPerRun: Int,
+    /** The shortest a telegraph's warning may be (readable on a phone): every wind-up, phase two included, is at least this. */
+    val minWindupMs: Long = 0,
 )
 
 @Serializable
@@ -320,7 +363,10 @@ data class CardDef(
     val partyHealPct: Int = 0,
     /** Heal: the teammate catches it (heal.perfectPct / catchPct / missPct). */
     val healCatch: Boolean = false,
-    /** Heal in 1v1 Arena, where there's no teammate: heal yourself this %. */
+    /**
+     * Heal on yourself, where nobody can catch it: heal yourself this % at once (1v1 Arena, and an `allyOrSelf`
+     * caught heal cast on yourself in the Raid).
+     */
     val soloHealPct: Int = 0,
     /** Arena self-heals. */
     val selfHealPct: Int = 0,
@@ -377,6 +423,14 @@ data class MonsterDef(
     val signature: String? = null,
     /** Id of the monster whose art this placeholder uses. */
     val art: String? = null,
+    /** Uses [abilities] in the listed order, round and round (no roll, no signature alternation). */
+    val cycleAbilities: Boolean = false,
+    /** A HEAL ability this boss uses once per fight when it drops under the ability's `belowPct`; it then enters phase two. */
+    val recovery: String? = null,
+    /** Phase two: the time between its abilities and the room's quiet gap, as a % of phase one's. */
+    val phaseTwoGapPct: Int = 100,
+    /** Phase two: each wind-up as a % of phase one's, never under `raid.minWindupMs`. */
+    val phaseTwoWindupPct: Int = 100,
 )
 
 /**
@@ -404,6 +458,11 @@ data class Balance(
     val abilities: List<AbilityDef> = emptyList(),
     /** Per difficulty: the run's rooms and the numbers (optional so minimal test balances can leave it out). */
     val difficulties: Map<Difficulty, DifficultyProfile> = emptyMap(),
+    /**
+     * Hidden runs the host turns on for the next run only (`ditto_office`), by id: their own rooms, boss and fixed
+     * numbers, whatever the table's difficulty. Their bosses' groups are never a difficulty's, so normal runs never draw them.
+     */
+    val specialRuns: Map<String, DifficultyProfile> = emptyMap(),
     val wings: List<WingDef>,
     val monsters: List<MonsterDef>,
 ) {
@@ -419,6 +478,12 @@ data class Balance(
     fun weaknessesOf(monsterId: String): List<Element> = weaknessesOf(monster(monsterId))
 
     fun weaknessesOf(def: MonsterDef): List<Element> = def.weaknesses.ifEmpty { def.wing?.let { wing(it).weaknesses } ?: emptyList() }
+
+    /** The hidden run whose boss has [monsterWireId] (bots read the run from the boss they see), or null. */
+    fun specialRunForBoss(monsterWireId: Int): DifficultyProfile? {
+        val m = monsters.firstOrNull { it.wireId == monsterWireId } ?: return null
+        return specialRuns.values.firstOrNull { it.boss == m.id }
+    }
 
     /** The art a monster is drawn with: the placeholder's ([MonsterDef.art]) or its own. */
     fun artOf(def: MonsterDef): String = def.art ?: def.id
@@ -469,6 +534,8 @@ data class Balance(
         cards.forEach {
             require(it.cost in 0..power.max && it.damage >= 0 && it.freezeMs >= 0 && it.poisonPerTick >= 0) { "Bad card: $it" }
             require(it.poisonPerTick == 0 || it.poisonMs > 0) { "Card ${it.id} poisons with no duration" }
+            // A caught heal you may cast on yourself lands at once for soloHealPct (you can't catch your own throw).
+            require(!it.healCatch || it.target != CardTarget.ALLY_OR_SELF || it.soloHealPct > 0) { "Card ${it.id} heals you with no soloHealPct" }
         }
         val wingIds = wings.map { it.id }.toSet()
         monsters.forEach {
@@ -476,31 +543,55 @@ data class Balance(
             require(weaknessesOf(it).isNotEmpty()) { "Monster ${it.id} has no weaknesses (its own or its home wing's)" }
         }
         val abilityIds = abilities.map { it.id }.toSet()
-        abilities.forEach { require(it.damage >= 0) { "Bad ability: $it" } }
+        abilities.forEach {
+            require(it.damage >= 0 && it.counts >= 0) { "Bad ability: $it" }
+            require(it.windupMs == 0L || it.windupMs >= raid.minWindupMs) { "Ability ${it.id} winds up under raid.minWindupMs (${raid.minWindupMs}): $it" }
+            require(it.counts == 0 || (it.windupMs > 0 && it.windupMs % it.counts == 0L)) { "Ability ${it.id}: its wind-up must split into its ${it.counts} counts" }
+            if (it.kind == AbilityKind.HEAL) {
+                require(it.belowPct in 1..99 && it.healToPct in (it.belowPct + 1)..100 && !it.signature && it.quietBeforeMs >= 0) { "Bad heal ability: $it" }
+            } else {
+                require(it.belowPct == 0 && it.healToPct == 0 && it.quietBeforeMs == 0L) { "Only a heal ability has belowPct / healToPct / quietBeforeMs: $it" }
+            }
+        }
         monsters.forEach { m ->
             m.abilities.forEach { require(it in abilityIds) { "Monster ${m.id} names unknown ability $it" } }
+            m.abilities.forEach { require(abilities.first { a -> a.id == it }.kind != AbilityKind.HEAL) { "Monster ${m.id}: heal $it is a recovery, not a pool ability" } }
             m.signature?.let { require(it in abilityIds && abilities.first { a -> a.id == it }.signature) { "Monster ${m.id} signature $it must be a signature ability" } }
+            m.recovery?.let { require(it in abilityIds && abilities.first { a -> a.id == it }.kind == AbilityKind.HEAL) { "Monster ${m.id} recovery $it must be a heal ability" } }
             m.art?.let { require(monsters.any { o -> o.id == it }) { "Monster ${m.id} art names unknown monster $it" } }
+            require(m.phaseTwoGapPct in 1..100 && m.phaseTwoWindupPct in 1..100) { "Monster ${m.id}: phase two can only be quicker: $m" }
+            require(!m.cycleAbilities || m.abilities.isNotEmpty()) { "Monster ${m.id} cycles no abilities" }
         }
         val maxMonsters = scaling.brackets.maxOf { it.monstersMax }
-        difficulties.forEach { (d, p) ->
-            require(p.rooms.isNotEmpty()) { "Difficulty $d has no rooms" }
-            p.rooms.forEach { require(it.wing in wingIds) { "Difficulty $d room names unknown wing ${it.wing}" } }
-            p.bossWing?.let { require(it in wingIds) { "Difficulty $d boss room names unknown wing $it" } }
+        fun checkRun(name: String, p: DifficultyProfile, hidden: Boolean) {
+            require(p.rooms.isNotEmpty() || (hidden && p.bossWing != null)) { "$name has no rooms" }
+            p.rooms.forEach { require(it.wing in wingIds) { "$name room names unknown wing ${it.wing}" } }
+            p.bossWing?.let { require(it in wingIds) { "$name boss room names unknown wing $it" } }
             // The boss room follows the listed rooms.
-            require(p.rooms.none { it.kind == RoomKind.BOSS }) { "Difficulty $d: the boss room is implicit, not listed" }
+            require(p.rooms.none { it.kind == RoomKind.BOSS }) { "$name: the boss room is implicit, not listed" }
             val boss = monsters.firstOrNull { it.id == p.boss }
             require(boss != null && boss.tier == MonsterTier.BOSS && boss.group == p.group) {
-                "Difficulty $d: boss ${p.boss} must be a boss of group ${p.group}"
+                "$name: boss ${p.boss} must be a boss of group ${p.group}"
             }
             // The run never repeats a monster, so the group must hold enough for the largest party.
             val pool = RunDraw.pool(this, p)
             val elites = p.rooms.count { it.kind == RoomKind.ELITE }
-            val grunts = p.rooms.sumOf { if (it.kind == RoomKind.ELITE) maxMonsters - 1 else maxMonsters } + (maxMonsters - 1)
-            require(pool.elites.size >= elites) { "Difficulty $d: group ${p.group} has ${pool.elites.size} elites for $elites elite rooms" }
-            require(pool.grunts.size >= grunts) { "Difficulty $d: group ${p.group} has ${pool.grunts.size} grunts, the largest party needs $grunts" }
-            require(p.hpPct > 0 && p.damagePct > 0 && p.playerDamagePct > 0 && p.enrageDamagePct > 0 && p.enrageAttackPct > 0) { "Bad difficulty $d: $p" }
-            require(p.abilityEveryMs > 0 && p.firstAbilityMs >= 0 && p.windupMs > 0 && p.minQuietMs >= 0 && p.roomClockMs > 0 && p.bossClockMs > 0) { "Bad difficulty $d: $p" }
+            val grunts = p.rooms.sumOf { if (it.kind == RoomKind.ELITE) maxMonsters - 1 else maxMonsters } + if (p.bossAlone) 0 else maxMonsters - 1
+            require(pool.elites.size >= elites) { "$name: group ${p.group} has ${pool.elites.size} elites for $elites elite rooms" }
+            require(pool.grunts.size >= grunts) { "$name: group ${p.group} has ${pool.grunts.size} grunts, the largest party needs $grunts" }
+            require(p.hpPct > 0 && p.damagePct > 0 && p.playerDamagePct > 0 && p.enrageDamagePct > 0 && p.enrageAttackPct > 0 && p.reviveWindowMs >= 0) { "Bad $name: $p" }
+            require(p.abilityEveryMs > 0 && p.firstAbilityMs >= 0 && p.windupMs > 0 && p.minQuietMs >= 0 && p.roomClockMs > 0 && p.bossClockMs > 0) { "Bad $name: $p" }
+            require(p.windupMs >= raid.minWindupMs) { "$name winds up under raid.minWindupMs (${raid.minWindupMs})" }
+            require(p.partyHpPct.all { (n, pct) -> n >= 1 && pct > 0 }) { "Bad $name partyHpPct: ${p.partyHpPct}" }
+            require(p.partyAttackPct.all { (n, pct) -> n >= 1 && pct > 0 }) { "Bad $name partyAttackPct: ${p.partyAttackPct}" }
+            require(p.partyAbilityPct.all { (n, pct) -> n >= 1 && pct > 0 }) { "Bad $name partyAbilityPct: ${p.partyAbilityPct}" }
+        }
+        difficulties.forEach { (d, p) -> checkRun("Difficulty $d", p, hidden = false) }
+        val normalGroups = difficulties.values.map { it.group }.toSet()
+        specialRuns.forEach { (id, p) ->
+            checkRun("Special run $id", p, hidden = true)
+            // Hidden: nothing of its group can turn up in a normal run.
+            require(p.group !in normalGroups) { "Special run $id: group ${p.group} is also a difficulty's" }
         }
         return this
     }

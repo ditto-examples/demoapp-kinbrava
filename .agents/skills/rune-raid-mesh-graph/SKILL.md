@@ -34,6 +34,10 @@ Android `ui/mainstudio/presence`). It always shows the **full mesh** — don't a
 - Keep metadata small; it travels with every presence update. `name` must stay (hosts read it).
 - `setPlace` re-publishes only on change; changes reach connected peers live (SF-012).
 
+## Secret entry (host only)
+
+The search icon (magnifying glass) is a button: it and Return run `submitSearch()`. On the host, `MeshGraphView(onSecretSearch:)` (via `meshGraphCover(…) { table.secretSearch($0) }` in `HostLobbyView`) gets the text first; `adam_fish` (trimmed, any case: `SecretEntry`) in the lobby closes the viewer and makes the next run Ditto Office. Phones pass no handler. Android's presence search is unchanged (no secret there).
+
 ## Recipes
 
 **Add a metadata field:** add it to `PlayerMetadata.dictionary` (Swift) and `PlayerMetadata.toMap()` (Kotlin); parse it in `MeshPeer.parse` and the Android snapshot builder; show it in `MeshPeerCard` and `PeerDetailCard`; update this skill and the guide table.

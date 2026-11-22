@@ -4,10 +4,12 @@ import SwiftUI
 /// the text (+21, -18, SHIELD, NO POWER) floats up and fades out. Twin of Android's `PopLayer`.
 struct PopLayer: View {
     let pops: [Pop]
+    /// A monster standing in the room's art: the flash is a soft glow, not a tinted box over the background.
+    var soft = false
 
     var body: some View {
         ZStack {
-            ForEach(pops) { PopView(pop: $0) }
+            ForEach(pops) { PopView(pop: $0, soft: soft) }
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true) // the side column's text says the same for VoiceOver
@@ -16,6 +18,7 @@ struct PopLayer: View {
 
 private struct PopView: View {
     let pop: Pop
+    var soft = false
     @State private var flashed = false
     @State private var risen = false
     @State private var faded = false
@@ -31,7 +34,14 @@ private struct PopView: View {
 
     var body: some View {
         ZStack {
-            RoundedRectangle(cornerRadius: 10).fill(color.opacity(flashed ? 0 : 0.45))
+            if soft {
+                GeometryReader { geo in
+                    RadialGradient(colors: [color.opacity(flashed ? 0 : 0.55), color.opacity(0)], center: .center,
+                                   startRadius: 0, endRadius: min(geo.size.width, geo.size.height) * 0.5)
+                }
+            } else {
+                RoundedRectangle(cornerRadius: 10).fill(color.opacity(flashed ? 0 : 0.45))
+            }
             if !pop.text.isEmpty {
                 Text(pop.text)
                     .font(.px(size: 24, .heavy))

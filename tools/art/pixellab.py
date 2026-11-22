@@ -69,6 +69,7 @@ class PixelLab:
             t = self.text(self.call('create_image_pixen', args))
             m = re.search(r'job_id: (\S+)', t)
             if m:
+                self.last_job = m.group(1)
                 return self.wait_image(m.group(1), out)
             if any(w in t.lower() for w in ('concurrent', 'busy', 'too many', 'slot')):
                 time.sleep(8)

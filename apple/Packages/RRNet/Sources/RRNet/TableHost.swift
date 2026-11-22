@@ -48,6 +48,10 @@ public struct SceneEvent: Identifiable, Sendable {
         case enraged
         /// The boss fell.
         case victory(score: Int)
+        /// A monster's recovery landed: it healed `amount` (Adam Fish's Executive Recovery).
+        case recovered(monsterIndex: Int, name: String, amount: Int)
+        /// A monster entered phase two after its recovery (landed or interrupted).
+        case phaseTwo(monsterIndex: Int)
     }
     public let id: Int
     public let kind: Kind
@@ -87,7 +91,14 @@ public final class TableHost {
 
     public let tableNo: Int
     public private(set) var joinCode: String
-    public private(set) var players: [Int: TablePlayer] = [:]
+    public private(set) var players: [Int: TablePlayer] = [:] {
+        // Every name that sat here, so a potion taker who left before CONTINUE still reads as themselves.
+        didSet { for p in players.values { nameBook.remember(p.playerID, label(p)) } }
+    }
+    /// Every player's label by player id, kept after they leave (the TREASURE row's takers, `NameBook`).
+    public private(set) var nameBook = NameBook()
+    /// A seated player's label: the hero name, else the class (`PlayerLabel`, `RaidCatalog.className`).
+    public func label(_ p: TablePlayer) -> String { PlayerLabel.name(name: p.deviceName, classTitle: catalog.className(p.classID)) }
     public private(set) var hub: StreamHub?
     public private(set) var error: String?
     public private(set) var tablePublished = false
@@ -163,6 +174,66 @@ public final class TableHost {
         rules.setHostDifficulty(settings.effective.difficulty.raid)
         sharedEvent = TableEvent(settings.effective.event)
         runEvent = sharedEvent
+        applyDittoOfficeSwitch()
+    }
+
+    /// `RR_DITTO_OFFICE=1` (test runs, until the secret entry exists): every run from this launch is Ditto Office, the
+    /// hidden one-room level with Adam Fish (asked for again in each lobby, since a run clears it). Never saved.
+    public let dittoOfficeSwitch = ProcessInfo.processInfo.environment["RR_DITTO_OFFICE"] == "1"
+
+    private func applyDittoOfficeSwitch() {
+        guard dittoOfficeSwitch, !rules.started, rules.specialRun == nil else { return }
+        if rules.requestDittoOffice() {
+            specialRun = rules.specialRun
+            snapshot = rules.snapshot(nowMs: nowMs)
+            snapshotAtMs = nowMs
+            AppLog.log("next run: Ditto Office (RR_DITTO_OFFICE)")
+        }
+    }
+
+    // MARK: Ditto Office (the hidden level)
+
+    /// The hidden run set for the next run or this one (`RaidSpecialRun.dittoOffice`), nil for a normal run. Mirrors
+    /// the rules so the screens update when it changes.
+    public private(set) var specialRun: String?
+
+    /// The lobby: no run started and no results screen up (the secret entry and "back to normal" only work here).
+    public var inLobby: Bool { !rules.started && results == nil }
+
+    /// The host lobby's DITTO OFFICE banner is up: the next run is Ditto Office.
+    public var dittoOfficeNext: Bool { inLobby && specialRun == RaidSpecialRun.dittoOffice }
+
+    /// The secret entry: the presence viewer's search (`SecretEntry`). `adam_fish` in the lobby makes the next run
+    /// Ditto Office and returns true (the viewer closes); during a run it does nothing. False for any other search.
+    @discardableResult
+    public func secretSearch(_ query: String) -> Bool {
+        switch SecretEntry.outcome(query, inLobby: inLobby) {
+        case .search:
+            return false
+        case .ignored:
+            AppLog.log("secret entry ignored: a run is in progress")
+            return false
+        case .dittoOffice:
+            guard rules.requestDittoOffice() else { return false }
+            dittoOfficeChanged()
+            AppLog.log("next run: Ditto Office (secret entry)")
+            return true
+        }
+    }
+
+    /// The banner's "back to normal": the next run is the table's normal run again. Lobby only.
+    public func backToNormal() {
+        guard inLobby, rules.clearDittoOffice() else { return }
+        dittoOfficeChanged()
+        AppLog.log("next run: back to normal")
+    }
+
+    /// The lobby's next run changed: the scene (the Office Cubes or the start wing) and every phone's lobby follow.
+    private func dittoOfficeChanged() {
+        specialRun = rules.specialRun
+        snapshot = rules.snapshot(nowMs: nowMs)
+        snapshotAtMs = nowMs
+        broadcastPhase()
     }
 
     // MARK: System Configuration
@@ -300,6 +371,8 @@ public final class TableHost {
             rules.removePlayer(id: player.playerID)
         }
         rules.reset(nowMs: nowMs)
+        specialRun = rules.specialRun // a hidden run is for one run only (the rules cleared it)
+        applyDittoOfficeSwitch()
         results = nil
         roomResults = nil
         runID = nil
@@ -377,7 +450,8 @@ public final class TableHost {
         guard let r = rules.results(nowMs: now) else { roomResults = nil; return }
         let rows: [RoomResultsBoard.Row] = r.heroes.compactMap { h in
             guard let p = players.values.first(where: { $0.playerID == h.id }) else { return nil }
-            return RoomResultsBoard.Row(slot: p.slot, name: p.deviceName, portraitID: p.portraitID, classID: h.classID, bot: p.isBot,
+            return RoomResultsBoard.Row(slot: p.slot, name: p.deviceName, portraitID: p.portraitID, classID: h.classID,
+                                        className: catalog.className(h.classID), bot: p.isBot,
                                         room: h.room, run: h.run, continued: h.continued, away: h.away)
         }.sorted { $0.slot < $1.slot }
         roomResults = RoomResultsBoard(roomIndex: r.roomIndex, kind: r.kind, wingName: catalog.wingName(r.wing), roomCount: r.roomCount,
@@ -434,6 +508,7 @@ public final class TableHost {
             envelope.phase.phase = rules.started ? .room : .lobby
         }
         if rules.started, let runID { envelope.phase.runID = runID }
+        envelope.phase.specialRun = rules.specialRun ?? "" // Ditto Office: the lobby (once chosen) and its run
         envelope.phase.roomIndex = UInt32(view.roomIndex)
         envelope.phase.wing = view.wingProto // each room's own wing (the lobby: the run's first room's)
         envelope.phase.roomKind = view.kind.proto
@@ -548,13 +623,26 @@ public final class TableHost {
             case let .abilityTelegraph(monsterIndex, telegraph):
                 targeted(monsterIndex: monsterIndex, telegraph)
                 let ability = catalog.abilities[telegraph.abilityWireID]
-                AppLog.log("\(ability?.name ?? "ability") winding up on \(telegraph.targetID.flatMap { slot(of: $0) }.map { "P\($0 + 1)" } ?? "everyone")")
+                if ability?.kind == .heal {
+                    AppLog.log("\(ability?.name ?? "recovery") winding up: the monster heals itself unless it is interrupted")
+                } else {
+                    AppLog.log("\(ability?.name ?? "ability") winding up on \(telegraph.targetID.flatMap { slot(of: $0) }.map { "P\($0 + 1)" } ?? "everyone")")
+                }
             case let .abilityLanded(monsterIndex, abilityWireID, hits):
                 // Each hero the ability reached gets a Hurt with the ability's id (and their guard, as for an attack).
                 let ability = catalog.abilities[abilityWireID]
+                // A heal hits nobody: its effect follows as `.monsterRecovered` (no lunge, nothing fizzled).
+                guard ability?.kind != .heal else { continue }
                 addScene(.ability(monsterIndex: monsterIndex, name: ability?.name ?? "Ability", signature: ability?.signature ?? false))
                 hits.forEach { hurt($0, ability: abilityWireID) }
                 if hits.isEmpty { AppLog.log("\(ability?.name ?? "ability") fizzled") }
+            case let .monsterRecovered(monsterIndex, abilityWireID, amount, hp):
+                let name = catalog.abilities[abilityWireID]?.name ?? "Recovery"
+                addScene(.recovered(monsterIndex: monsterIndex, name: name, amount: amount))
+                AppLog.log("\(name) landed: monster \(monsterIndex + 1) healed \(amount) to \(hp) HP")
+            case let .phaseTwo(monsterIndex):
+                addScene(.phaseTwo(monsterIndex: monsterIndex))
+                AppLog.log("monster \(monsterIndex + 1) enters phase two")
             case let .abilityInterrupted(monsterIndex, abilityWireID, byID):
                 let name = catalog.abilities[abilityWireID]?.name ?? "Ability"
                 addScene(.interrupted(monsterIndex: monsterIndex, slot: slot(of: byID), name: name))
@@ -639,7 +727,8 @@ public final class TableHost {
     /// A telegraph: Targeted to the named hero's phone (a slam: every phone), with the hit it would take uncountered.
     /// A charge goes to the hero it names even under a taunt (the rules decide who it lands on).
     private func targeted(monsterIndex: Int, _ telegraph: RaidTelegraphSnapshot) {
-        guard let ability = catalog.abilities[telegraph.abilityWireID] else { return }
+        // A heal is aimed at nobody (the monster heals itself): no hero is warned of a hit; phones show it from the State.
+        guard let ability = catalog.abilities[telegraph.abilityWireID], ability.kind != .heal else { return }
         let now = nowMs
         let seats = rules.snapshot(nowMs: now).players
         let targets = ability.kind == .slam || telegraph.targetID == nil ? seats : seats.filter { $0.id == telegraph.targetID }
@@ -703,6 +792,7 @@ public final class TableHost {
             d.lootID = UInt32(l.lootID)
             d.itemID = l.itemWireID
             d.claimed = l.claimedBy != nil
+            d.claimedBy = l.claimedBy.flatMap { slot(of: $0) }.map { UInt32($0 + 1) } ?? 0 // the TREASURE row's taker
             return d
         }
         for player in bySlot where player.connected {

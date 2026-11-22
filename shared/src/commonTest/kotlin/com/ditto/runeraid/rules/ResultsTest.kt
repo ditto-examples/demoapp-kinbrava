@@ -118,7 +118,10 @@ class ResultsTest {
         val slots = b.raid.beltSlots
         val bal = harmless.copy(loot = listOf(b.lootItem("health_potion")), treasure = b.treasure.copy(lootMin = slots, lootMax = slots))
         val r = room("c" to "cleric", "w" to "warrior", "m" to "mage", balance = bal, kind = RoomKind.TREASURE)
-        r.view(0).loot.forEach { assertTrue(r.claimLoot("w", it.lootId, 10)) }
+        // Potions come with the Treasure room's clear; the saves are counted in the next room.
+        r.clearRoomForTest(5)
+        r.view(5).loot.forEach { assertTrue(r.claimLoot("w", it.lootId, 10)) }
+        r.startRoom(15, RoomKind.NORMAL)
         // Heal on an unconscious teammate: a save (and the HP it restored is healing).
         r.knockOutForTest("m", 20)
         assertTrue(r.cast("c", wire("heal"), 30, targetPlayerId = "m").ok)
@@ -167,8 +170,9 @@ class ResultsTest {
         assertTrue(r.continueRoom("m", 0, 30))
         assertTrue(r.tick(40))
         assertEquals(RoomKind.TREASURE, r.view(40).kind)
-        assertEquals(HeroLife.UP, r.me("m", 40).life) // the treasure room healed them up
+        assertEquals(HeroLife.UNCONSCIOUS, r.me("m", 40).life) // the treasure heal comes with the clear
         r.clearRoomForTest(50)
+        assertEquals(HeroLife.UP, r.me("m", 50).life) // the treasure room's clear healed them up
         val res = assertNotNull(r.results(50))
         assertTrue(res.heroes.all { it.room == RaidStats() && it.run == RaidStats() }, "$res")
     }
@@ -555,9 +559,13 @@ class ResultsTest {
     fun everyActionIsRefusedDuringTheResultsAndNothingIsSpent() {
         val bal = harmless.copy(loot = listOf(b.lootItem("health_potion"), b.lootItem("surge_potion")),
             treasure = b.treasure.copy(lootMin = 4, lootMax = 4))
+        // A Treasure room's potions: one taken on its results, the rest left there; then the next room is cleared.
         val r = room("c" to "cleric", "w" to "warrior", "m" to "mage", "r" to "rogue", balance = bal, kind = RoomKind.TREASURE)
-        val loot = r.view(0).loot
+        r.clearRoomForTest(5)
+        val loot = r.view(5).loot
         assertTrue(r.claimLoot("w", loot[0].lootId, 10))
+        r.startRoom(20, RoomKind.NORMAL)
+        assertTrue(r.view(20).loot.isEmpty(), "the untaken potions are gone")
         r.setHeroHpForTest("m", 10)
         r.clearRoomForTest(1_000)
         r.drainEvents()
@@ -575,7 +583,7 @@ class ResultsTest {
             r.cast("w", b.raid.interruptWireId, 5_000),                           // Interrupt
         )
         refused.forEach { assertEquals(CastStatus.NO_TARGET, it.status, "$it") }
-        assertFalse(r.claimLoot("r", loot[1].lootId, 5_000), "no loot pickup between rooms")
+        assertFalse(r.claimLoot("r", loot[1].lootId, 5_000), "no loot after an ordinary room's clear")
         assertEquals(before, snapshot(), "no power, card, potion or Interrupt spent; nothing changed")
         assertTrue(r.drainEvents().isEmpty())
         val res = assertNotNull(r.results(5_000))

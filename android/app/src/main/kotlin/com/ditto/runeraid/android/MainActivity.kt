@@ -28,7 +28,14 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.exclude
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -50,6 +57,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.zIndex import androidx.compose.ui.graphics.graphicsLayer
@@ -62,7 +70,13 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInRoot
@@ -88,6 +102,14 @@ import com.ditto.runeraid.net.PlayerMetadata
 import com.ditto.runeraid.android.presence.PresenceScreen
 import com.ditto.runeraid.net.StreamTopic
 import com.ditto.runeraid.net.TableClient
+import com.ditto.runeraid.net.CardKind
+import com.ditto.runeraid.net.FightArm
+import com.ditto.runeraid.net.FightDrop
+import com.ditto.runeraid.net.FightHint
+import com.ditto.runeraid.net.FightSection
+import com.ditto.runeraid.net.canDropOnYou
+import com.ditto.runeraid.net.compactParty
+import com.ditto.runeraid.net.shown
 import com.ditto.runeraid.net.TransportMode
 import com.ditto.runeraid.net.describeLinks
 import com.ditto.runeraid.rules.CardDef
@@ -152,7 +174,10 @@ val MutedPublic get() = Muted
 val TextColorPublic get() = TextColor
 val BackgroundPublic get() = Background
 val PixelifyPublic get() = Pixelify
-@Composable fun FramePanelPublic(id: String, modifier: Modifier, pixelDp: Float = 0.5f) = FramePanel(id, modifier, pixelDp)
+@Composable fun FramePanelPublic(id: String, modifier: Modifier, pixelDp: Float = 0.5f,
+                                  colorFilter: androidx.compose.ui.graphics.ColorFilter? = null) = FramePanel(id, modifier, pixelDp, colorFilter)
+val IcePublic get() = Ice
+fun elementColorPublic(e: Element): Color = e.color()
 @Composable fun PortraitDotPublic(id: Int, sizeDp: Int) = PortraitDot(id, sizeDp)
 
 private fun Element.color(): Color = when (this) {
@@ -318,6 +343,21 @@ class MainActivity : ComponentActivity() {
                     else -> PlayerMetadata.Place.MENU
                 }
                 LaunchedEffect(place) { app.dittoService.setPlace(place) }
+                // A fight (or its room results) on a window too short to play sideways (the Fold5's cover screen) is held
+                // in portrait; everywhere else, and on any other window, the phone turns freely. Goes by the window's
+                // shorter side, which turning doesn't change, so the lock can't flip with the rotation it causes; folding,
+                // unfolding and leaving the room re-decide it (ScreenFit.lockPortrait).
+                val smallestWidthDp = androidx.compose.ui.platform.LocalConfiguration.current.smallestScreenWidthDp
+                val holdPortrait = com.ditto.runeraid.net.ScreenFit.lockPortrait(
+                    inRoom = place == PlayerMetadata.Place.RAID && table.results == null, smallestWidthDp = smallestWidthDp)
+                LaunchedEffect(holdPortrait) {
+                    val want = if (holdPortrait) android.content.pm.ActivityInfo.SCREEN_ORIENTATION_USER_PORTRAIT
+                    else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                    if (requestedOrientation != want) {
+                        requestedOrientation = want
+                        android.util.Log.i("RuneRaid", "orientation: " + if (holdPortrait) "portrait held (a fight on a $smallestWidthDp dp window)" else "free")
+                    }
+                }
                 // At a table (lobby, raid, Arena) the screen stays on: you may watch for a while without
                 // touching it (waiting for the host, watching after you fall). Menus sleep as usual.
                 val view = androidx.compose.ui.platform.LocalView.current
@@ -385,8 +425,14 @@ private data class PlayerLayout(
     /** Not much height for this arrangement: compact party cards and shorter hand cards. */
     val tight: Boolean,
 ) {
+    /**
+     * Wide but short: a phone on its side, a cover screen in landscape. The title row moves into a column, screens
+     * split into two columns that each scroll, and the fight's side column puts you first.
+     */
+    val short get() = wide && tight
     val cardMinHeight get() = if (tight) 92.dp else 120.dp
-    val cardMaxHeight get() = if (tight) 116.dp else 140.dp
+    /** A phone on its side gets the shortest cards: the monster art above the hand needs every dp. */
+    val cardMaxHeight get() = if (short) 100.dp else if (tight) 116.dp else 140.dp
     /** The right-hand column in the wide layout: you and the party. */
     fun sideWidth(width: androidx.compose.ui.unit.Dp) = minOf(380.dp, width * 0.34f)
 
@@ -426,17 +472,30 @@ private fun PlayerScreen(
     // System Configuration: the cog; also 5 taps on the title within 3 s (the old BOT MODE shortcut) and the BOT badge.
     var showConfig by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(openConfigAtLaunch) }
     var titleTaps by remember { mutableStateOf(emptyList<Long>()) }
-    BoxWithConstraints(Modifier.fillMaxSize().background(Background).safeDrawingPadding()) {
+    // Safe areas without the keyboard: only the join screen's scroll column makes room for it (imePadding), so the
+    // keyboard neither resizes the layout (a short window flipping layouts mid-typing) nor is padded twice.
+    // A fight sits on the charcoal gradient (FightBackgroundBrush); every other screen on the plain background.
+    val fightScreen = !arenaMode && connected && table.results == null && table.roomResults == null &&
+        (table.raid?.monsters?.isNotEmpty() == true || table.roomIndex != null)
+    BoxWithConstraints(Modifier.fillMaxSize().then(if (fightScreen) Modifier.background(FightBackgroundBrush) else Modifier.background(Background))
+        .windowInsetsPadding(WindowInsets.safeDrawing.exclude(WindowInsets.ime))) {
         val screenW = constraints.maxWidth.toFloat()
         val screenH = constraints.maxHeight.toFloat()
         val layout = PlayerLayout.of(maxWidth, maxHeight)
         val width = maxWidth
-        Column(
-            modifier = Modifier.fillMaxSize().padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
+        val inRoomNow = connected && (table.raid?.monsters?.isNotEmpty() == true || table.roomIndex != null)
+        val fighting = !arenaMode && !(connected && table.results != null) && inRoomNow && table.roomResults == null
+        val joining = !arenaMode && !(connected && table.results != null) && !inRoomNow && !(connected && table.phase is TableClient.Phase.Connected)
+        // A phone on its side (or a cover screen in landscape): the title row moves into a column (the join screen's
+        // left column, the fight's side column) so the content gets the full height.
+        val titleInColumn = layout.short && joining
+        val showModeTiles = arena.phase == ArenaClient.Phase.Lobby && !(connected && !arenaMode)
+
+        // RUNE RAID (5 taps: System Configuration), the BOT badge, the ping, LEAVE in the lobby, the mesh graph and the cog.
+        @Composable
+        fun TitleRow() {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("RUNE RAID", color = Gold, style = MaterialTheme.typography.titleLarge,
+                Text("RUNE RAID", color = Gold, style = MaterialTheme.typography.titleLarge, maxLines = 1, softWrap = false,
                     modifier = Modifier.pointerInput(Unit) {
                         detectTapGestures {
                             val now = SystemClock.elapsedRealtime()
@@ -454,17 +513,42 @@ private fun PlayerScreen(
                 if (!arenaMode && connected && !inRoom && table.phase is TableClient.Phase.Connected) {
                     PixelButton("LEAVE", compact = true, tint = Color(0xFFFF7366), onClick = client::leave)
                 }
-                PresenceButton(onOpenPresence)
+                PresenceButton(onClick = onOpenPresence)
                 CogButton { showConfig = true }
             }
-            if (arena.phase == ArenaClient.Phase.Lobby && !(connected && !arenaMode)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    ModeTile(!arenaMode, "RAID", "with a host", "mode_raid", Modifier.weight(1f)) { onMode(false) }
-                    ModeTile(arenaMode, "ARENA", "1v1 · no host", "mode_arena", Modifier.weight(1f)) { onMode(true) }
-                }
+        }
+
+        @Composable
+        fun ModeTiles() {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                ModeTile(!arenaMode, "RAID", "with a host", "mode_raid", Modifier.weight(1f)) { onMode(false) }
+                ModeTile(arenaMode, "ARENA", "1v1 · no host", "mode_arena", Modifier.weight(1f)) { onMode(true) }
             }
+        }
+
+        @Composable
+        fun JoinProblems() {
+            (table.error ?: status.error)?.let { Text(it, color = Warn) }
+            if (missingPermissions.isNotEmpty()) {
+                Text("Missing: " + missingPermissions.joinToString { it.substringAfterLast('.') }, color = Warn)
+                Button(onClick = onRequestPermissions) { Text("Grant Bluetooth & nearby Wi-Fi") }
+            }
+        }
+
+        Column(
+            // Less padding top and bottom on a short window: every dp goes to the content.
+            modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = if (layout.short) 8.dp else 16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            // The fight has its own one-line header (room, clock, score, ping, BOT, mesh, cog), so the monsters get the
+            // height; the RUNE RAID title row stays on every other screen.
+            if (!titleInColumn && !fighting) TitleRow()
+            // The join screen scrolls its tiles with the rest (they'd take the whole height of a phone on its side).
+            if (showModeTiles && !joining && !arenaMode) ModeTiles()
             if (arenaMode) {
-                ArenaScreen(arena, arenaClient, table, layout, width, Modifier.weight(1f), shelf, hasHero)
+                // The Arena lobby scrolls the tiles with the heroes, as the join screen does.
+                ArenaScreen(arena, arenaClient, table, layout, width, Modifier.weight(1f), shelf, hasHero,
+                    lobbyHeader = { if (showModeTiles) ModeTiles() })
             } else if (connected && table.results != null) {
                 val board = table.roomResults
                 if (table.results!!.victory && board != null && board.lastRoom) {
@@ -476,23 +560,55 @@ private fun PlayerScreen(
                         PixelButton("LEAVE", compact = true, onClick = client::leave)
                     }
                 } else {
-                    ResultsPanel(table.results!!, Modifier.weight(1f), claim = table.runClaim, compact = layout.tight, onLeave = client::leave)
+                    ResultsPanel(table.results!!, Modifier.weight(1f), claim = table.runClaim, compact = layout.tight,
+                        twoColumns = layout.short, onLeave = client::leave)
                 }
-            } else if (connected && table.roomResults != null && (table.raid?.monsters?.isNotEmpty() == true || table.roomIndex != null)) {
+            } else if (inRoomNow && table.roomResults != null) {
                 RoomResultsScreen(table.roomResults!!, table, client, layout, Modifier.weight(1f)) {}
-            } else if (connected && (table.raid?.monsters?.isNotEmpty() == true || table.roomIndex != null)) {
-                Battle(table, client, screenH, layout, width, Modifier.weight(1f))
+            } else if (inRoomNow) {
+                Battle(table, client, screenH, layout, width, Modifier.weight(1f),
+                    headerIcons = {
+                        // The fight's one-line header (RoomHeader): ping, BOT, mesh graph and cog, 22 dp drawn, 40 dp to tap.
+                        host?.rttMs?.let { Text("$it ms", color = Muted, fontFamily = Pixelify, fontSize = 10.sp, maxLines = 1, softWrap = false) }
+                        table.bot?.let { BotBadge(it.skill, compact = true) { showConfig = true } }
+                        PresenceButton(drawn = 22.dp, onClick = onOpenPresence)
+                        CogButton(drawn = 22.dp) { showConfig = true }
+                    },
+                    // RUNE RAID isn't shown in a fight: 5 taps on the room label open System Configuration.
+                    onRoomLabelTap = {
+                        val now = SystemClock.elapsedRealtime()
+                        titleTaps = (titleTaps + now).filter { now - it <= 3_000 }
+                        if (titleTaps.size >= 5) { titleTaps = emptyList(); showConfig = true }
+                    })
             } else if (connected && table.phase is TableClient.Phase.Connected) {
                 LobbyScreen(table, host, layout.wide, Modifier.weight(1f), client.balance, onVote = client::voteDifficulty, onLeave = client::leave)
-            } else {
-                // Scrolls when the screen is short (cover screen, phone in landscape).
-                Column(Modifier.weight(1f).verticalScroll(androidx.compose.foundation.rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    JoinPanel(status, table, client, connected, host, shelf, hasHero)
-                    (table.error ?: status.error)?.let { Text(it, color = Warn) }
-                    if (missingPermissions.isNotEmpty()) {
-                        Text("Missing: " + missingPermissions.joinToString { it.substringAfterLast('.') }, color = Warn)
-                        Button(onClick = onRequestPermissions) { Text("Grant Bluetooth & nearby Wi-Fi") }
+            } else if (layout.short) {
+                // A phone on its side: two columns that each scroll. The title, tiles and code on the left (the keyboard
+                // shrinks only this one, and the CODE field scrolls into view), your heroes on the right.
+                Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    Column(Modifier.weight(1f).fillMaxHeight().imePadding().verticalScroll(androidx.compose.foundation.rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        TitleRow()
+                        if (showModeTiles) ModeTiles()
+                        JoinCode(status, table, client, connected, host, hasHero)
                     }
+                    Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(androidx.compose.foundation.rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        shelf()
+                        if (connected) Text("Waiting for the host to start the room…", color = Muted)
+                        JoinProblems()
+                    }
+                }
+            } else {
+                // Tiles, code and heroes scroll together; the keyboard shrinks the scroll (imePadding) and the CODE
+                // field scrolls into view.
+                Column(Modifier.weight(1f).imePadding().verticalScroll(androidx.compose.foundation.rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    if (showModeTiles) ModeTiles()
+                    JoinCode(status, table, client, connected, host, hasHero)
+                    shelf()
+                    if (connected) Text("Waiting for the host to start the room…", color = Muted)
+                    JoinProblems()
                 }
             }
         }
@@ -519,10 +635,17 @@ private fun PlayerScreen(
     }
 }
 
+/** The CODE field and JOIN, the status line and this device's code. The heroes go under it (or beside it on a phone on its side). */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun JoinPanel(status: DittoStatus, table: TableClient.UiState, client: TableClient, connected: Boolean, host: HubPeer?,
-                      shelf: @Composable () -> Unit, hasHero: Boolean) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+private fun JoinCode(status: DittoStatus, table: TableClient.UiState, client: TableClient, connected: Boolean, host: HubPeer?,
+                     hasHero: Boolean) {
+    // Typing the code: keep the field in view as the keyboard comes up (each step of its animation shrinks the scroll).
+    val requester = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
+    var focused by remember { mutableStateOf(false) }
+    val imeBottom = WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current)
+    LaunchedEffect(focused, imeBottom) { if (focused && imeBottom > 0) requester.bringIntoView() }
+    Row(Modifier.bringIntoViewRequester(requester), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         OutlinedTextField(
             value = table.code,
             onValueChange = client::setCode,
@@ -531,7 +654,7 @@ private fun JoinPanel(status: DittoStatus, table: TableClient.UiState, client: T
             textStyle = MaterialTheme.typography.headlineMedium.copy(color = Gold, fontFamily = Pixelify, fontWeight = FontWeight.Black),
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, autoCorrectEnabled = false, imeAction = ImeAction.Go),
             keyboardActions = KeyboardActions(onGo = { client.join() }),
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.weight(1f).onFocusChanged { focused = it.isFocused },
         )
         PixelButton("JOIN", enabled = table.code.length == 4 && status.started && hasHero, compact = true, onClick = client::join)
     }
@@ -540,8 +663,6 @@ private fun JoinPanel(status: DittoStatus, table: TableClient.UiState, client: T
         Text("THIS DEVICE · #${status.deviceCode}", color = Muted, fontFamily = Pixelify, fontSize = 11.sp,
             modifier = Modifier.semantics { contentDescription = "This device's code: ${status.deviceCode.toList().joinToString(" ")}" })
     }
-    shelf()
-    if (connected) Text("Waiting for the host to start the room…", color = Muted)
 }
 
 @Composable
@@ -627,18 +748,52 @@ private fun Choice(selected: Boolean, color: Color, onClick: () -> Unit, modifie
 }
 
 /**
- * One column on a phone in portrait (and on a cover screen). When [layout] is wide, two columns: the
- * battlefield on the left, your side (feedback, HP, power, hand) on the right. Twin of
- * `PlayerView.battle` in RRNet.
+ * The fight, as a game screen (`FightSection`): one column on a phone in portrait (and a closed foldable's cover), top to
+ * bottom Header · Message · Monsters · Party · Cards · Belt · You, so drags to the monsters, a teammate or yourself stay
+ * short. When wide, two columns: the monsters in their room on the left; Message, Party, Cards, Belt and You on the right.
+ * The party shows only the others; solo has no party row. Twin of RRNet's `PlayerView.battle`.
  */
 @Composable
 private fun Battle(table: TableClient.UiState, client: TableClient, screenH: Float, layout: PlayerLayout,
-                   width: androidx.compose.ui.unit.Dp, modifier: Modifier) {
+                   width: androidx.compose.ui.unit.Dp, modifier: Modifier,
+                   /** The fight header's ping, BOT badge, mesh graph and cog (RoomHeader). */
+                   headerIcons: @Composable () -> Unit = {},
+                   /** A tap on the room label (5 in 3 s: System Configuration). */
+                   onRoomLabelTap: () -> Unit = {}) {
+    // Text grows with the system font scale up to 1.3 here (RRNet caps Dynamic Type for the fight), so the hand, belt and
+    // You card stay on screen on the smallest windows; menus keep the full range.
+    val outer = androidx.compose.ui.platform.LocalDensity.current
+    androidx.compose.runtime.CompositionLocalProvider(
+        androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(outer.density, outer.fontScale.coerceAtMost(FIGHT_FONT_SCALE_MAX)),
+    ) {
+        BattleContent(table, client, screenH, layout, width, modifier, headerIcons, onRoomLabelTap)
+    }
+}
+
+/** The largest font scale the fight screen uses (Review: the Fold5 cover at 1.3 keeps everything on screen). */
+private const val FIGHT_FONT_SCALE_MAX = 1.3f
+
+/**
+ * The largest font scale the Message card uses: it is always two rows tall, so at 1.3 it took the monster panel's height
+ * (Adam at about a third of his size) and cut the warning title on the Fold5 cover. RRNet's `messageTextCap`.
+ */
+private const val MESSAGE_FONT_SCALE_MAX = 1.15f
+
+@Composable
+private fun BattleContent(table: TableClient.UiState, client: TableClient, screenH: Float, layout: PlayerLayout,
+                          width: androidx.compose.ui.unit.Dp, modifier: Modifier, headerIcons: @Composable () -> Unit,
+                          onRoomLabelTap: () -> Unit) {
     val raid = table.raid
     var selected by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<Int?>(null) }
     var reviveHint by remember { mutableStateOf(false) }
-    // A belt potion picked (by slot): the next party card tapped gets it.
+    // Why a dropped card did nothing ("Heal: no teammate to help"), in the Message card until the next tap or drag.
+    var dropReason by remember { mutableStateOf<String?>(null) }
+    // A belt potion picked (by slot): the next party card (or the You card) tapped gets it.
     var selectedBelt by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<Int?>(null) }
+    // The card being dragged (wire id), so the You card and the party light up for it.
+    var draggingCard by remember { mutableStateOf<Int?>(null) }
+    // A belt potion being dragged (by slot): the party and the You card light up, as for a picked one (FightArm).
+    var draggingBelt by remember { mutableStateOf<Int?>(null) }
     // Dead: the player chose to keep watching (no "You died" panel).
     var watching by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     // Alive again (a new raid): the next death asks again.
@@ -649,28 +804,32 @@ private fun Battle(table: TableClient.UiState, client: TableClient, screenH: Flo
     val power = client.predictedPower(now)
     val isWarrior = table.classId == "warrior"
     val selectedCard = selected?.let { client.balance.cardByWireId(it) }
-    // Short screens (a closed foldable) in one column, in rooms where warnings come: one feedback line and no idle
-    // hint, for the whole room (so the hand doesn't jump with each telegraph); the monster art gets the height.
-    val squeeze = layout.tight && !layout.wide && (table.roomKind == "elite" || table.roomKind == "boss")
+    // For the monster panel's tap handler (it lives as long as the panel and reads the latest pick).
+    val currentSelectedCard = androidx.compose.runtime.rememberUpdatedState(selectedCard)
     val me = table.me
+    val mySlot = table.mySlot
     val down = me?.down == true
+    val mates = table.teammates
+    val density = androidx.compose.ui.platform.LocalDensity.current.density
+    val heightDp = screenH / density
     // Where each monster tile and the monster row are (root pixels): a card dropped on a monster hits it.
     val monsterFrames = remember { androidx.compose.runtime.mutableStateMapOf<Int, androidx.compose.ui.geometry.Rect>() }
     var monsterRow by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
+    // The monster panel (root px): each monster's target is its column of it (MonsterColumns).
+    var monsterPanel by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
     // A boss room: the boss's art height as measured (px); the other monsters' art is sized from it.
     var bossArtPx by remember { mutableStateOf(0) }
-    // Where each party card is (root pixels, by slot): a support card dropped on one is played on them.
+    // Where each party card and the You card are (root pixels, by slot): a support card or potion dropped on one goes on them.
     val heroFrames = remember { androidx.compose.runtime.mutableStateMapOf<Int, androidx.compose.ui.geometry.Rect>() }
-    // Bot mode: where the hand cards, belt potions, loot buttons and the catch bar are (root px), so the
-    // bot's finger can act its moves out on them; and a frame clock for a smooth finger.
+    // Bot mode: where the hand cards, belt potions and the Message card (the heal catch) are (root px), so the bot's
+    // finger can act its moves out on them; and a frame clock for a smooth finger. Potions are taken on the results
+    // screen (RoomResultsScreen has their frames), never in a fight.
     val cardFrames = remember { androidx.compose.runtime.mutableStateMapOf<Int, androidx.compose.ui.geometry.Rect>() }
     val beltFrames = remember { androidx.compose.runtime.mutableStateMapOf<Int, androidx.compose.ui.geometry.Rect>() }
-    val lootFrames = remember { androidx.compose.runtime.mutableStateMapOf<Int, androidx.compose.ui.geometry.Rect>() }
     var catchFrame by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
     var interruptFrame by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
     var battleOrigin by remember { mutableStateOf(Offset.Zero) }
     var frameNow by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
-    val density = androidx.compose.ui.platform.LocalDensity.current.density
     LaunchedEffect(table.botActive) {
         while (table.botActive) { androidx.compose.runtime.withFrameMillis { }; frameNow = SystemClock.elapsedRealtime() }
     }
@@ -682,38 +841,43 @@ private fun Battle(table: TableClient.UiState, client: TableClient, screenH: Flo
     fun gestureSource(g: com.ditto.runeraid.bot.BotGesture): androidx.compose.ui.geometry.Rect? = when (g.kind) {
         com.ditto.runeraid.bot.BotGesture.Kind.CARD -> cardFrames[g.wireId]
         com.ditto.runeraid.bot.BotGesture.Kind.POTION -> beltFrames[g.wireId]
-        com.ditto.runeraid.bot.BotGesture.Kind.LOOT -> lootFrames[g.wireId]
         com.ditto.runeraid.bot.BotGesture.Kind.CATCH -> catchFrame
         com.ditto.runeraid.bot.BotGesture.Kind.INTERRUPT -> interruptFrame
-        // The results screen's CONTINUE is drawn by RoomResultsScreen (its own finger), not here.
-        com.ditto.runeraid.bot.BotGesture.Kind.CONTINUE_ROOM -> null
+        // The results screen's CONTINUE and potions are drawn by RoomResultsScreen (its own finger), not here.
+        com.ditto.runeraid.bot.BotGesture.Kind.CONTINUE_ROOM, com.ditto.runeraid.bot.BotGesture.Kind.LOOT -> null
     }
 
+    /** The party card or the You card under [p] (root px), if any. */
     fun heroUnder(p: Offset): TableClient.HeroView? =
         raid?.heroes?.firstOrNull { heroFrames[it.slot]?.contains(p) == true }
 
-    /** Whether a support card can be played on [h] (the same rule as picking them with a tap). */
-    fun accepts(card: CardDef, h: TableClient.HeroView): Boolean {
-        val isMe = h.slot == table.mySlot
-        return when (card.target) {
-            CardTarget.MONSTER -> false
-            CardTarget.CASTER -> isMe
-            CardTarget.ALLY -> !isMe && (if (card.revive) h.down else !h.down)
-            CardTarget.ALLY_OR_SELF -> !h.down
-        }
-    }
+    /**
+     * Whether a support card can be played on [h] (the same rule as picking them with a tap, [FightDrop.heroAccepts]): on
+     * you the cards that go on yourself; on a teammate Revive and Heal also go on a knocked-down one.
+     */
+    fun accepts(card: CardDef, h: TableClient.HeroView): Boolean =
+        FightDrop.heroAccepts(card.target.balanceName, isMe = h.slot == mySlot, up = h.life == HeroLife.UP,
+            unconscious = h.life == HeroLife.UNCONSCIOUS, revive = card.revive, healCatch = card.healCatch)
 
-    fun monsterUnder(p: Offset): Int? =
-        raid?.monsters?.firstOrNull { it.alive && monsterFrames[it.index]?.contains(p) == true }?.index
+    /**
+     * The living monster whose column of the monster panel is under [p] (root px): its whole column, top to bottom, not
+     * just its art ([com.ditto.runeraid.net.MonsterColumns]), so monsters are easy to hit.
+     */
+    fun monsterUnder(p: Offset): Int? {
+        val columns = raid?.monsters.orEmpty().filter { it.alive }.mapNotNull { m ->
+            monsterFrames[m.index]?.let { com.ditto.runeraid.net.MonsterColumns.Column(m.index, it.left, it.right) }
+        }
+        return com.ditto.runeraid.net.MonsterColumns.hit(p.x, p.y, columns, monsterPanel.top, monsterPanel.bottom, gap = 12f * density)
+    }
 
     /** [x] (root px) as a share of the monster row, 0…1; clamped to the row in the wide layout. */
     fun rowFraction(x: Float): Float =
         if (monsterRow.width > 0f) ((x - monsterRow.left) / monsterRow.width).coerceIn(0f, 1f) else 0.5f
 
     /**
-     * A card released at [p] (root px; unspecified for the accessibility action): attacks go to the
-     * monster dropped on, else the one under the finger's place across the row; teammate cards need a
-     * pick unless there's one teammate.
+     * A card released at [p] (root px; unspecified for the accessibility action): attacks go to the monster dropped on,
+     * else the one under the finger's place across the row; teammate cards need a pick unless there's one teammate, and
+     * with nobody to give one to the Message card says why; self cards just go.
      */
     fun release(card: CardDef, p: Offset) {
         val living = raid?.monsters?.filter { it.alive }.orEmpty()
@@ -725,298 +889,502 @@ private fun Battle(table: TableClient.UiState, client: TableClient, screenH: Flo
                 client.cast(card, monster = index)
             }
             card.target == CardTarget.ALLY -> {
-                val mates = table.teammates.filter { if (card.revive) it.down else !it.down }
-                if (mates.size == 1) client.cast(card, heroSlot = mates[0].slot) else selected = card.wireId
+                val eligible = mates.filter { if (card.revive) it.down else !it.down }
+                when {
+                    eligible.size == 1 -> client.cast(card, heroSlot = eligible[0].slot)
+                    eligible.isEmpty() -> dropReason = if (card.revive) "Revive: nobody is knocked down" else "${card.name}: no teammate to help"
+                    else -> selected = card.wireId
+                }
             }
             else -> client.cast(card)
         }
     }
 
-    // "ROOM 2/3 · ELITE · NORMAL" (the boss room: "BOSS · ROOM 3/3 · NORMAL"), the room clock (or ENRAGED!) and the score.
-    @Composable
-    fun RoomHeader() {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            val room = "ROOM ${(table.roomIndex ?: 0) + 1}" + (if (table.roomCount > 0) "/${table.roomCount}" else "")
-            val boss = table.roomKind == "boss"
-            val difficulty = table.difficulty?.let { " · ${it.name}" } ?: ""
-            val title = (if (boss) "BOSS · $room" else room + (if (table.roomKind == "normal") "" else " · ${table.roomKind.uppercase()}")) + difficulty
-            Text(title, color = if (boss) Gold else if (table.roomKind == "elite") Warn else Muted,
-                fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1, modifier = Modifier.weight(1f))
-            raid?.let { RoomClock(it, now) }
-            Text("SCORE ${NumberText.grouped(raid?.score ?: 0)}", color = Gold, fontFamily = Pixelify, fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1)
+    /**
+     * A card let go (FightDrop: today's rules, with the You card as one more hero): a support card dropped on a party card
+     * or the You card is played on them if it can be; otherwise dropped on a monster, dragged up past the line or flicked
+     * up releases it. A support card let go over a monster goes on you when the rules allow it ("if they drop a healing or
+     * helping card on a monster it's a self cast"); an ally card keeps today's rule.
+     */
+    fun drop(card: CardDef, p: Offset, draggedUp: Boolean) {
+        if (down) return
+        val hero = if (!card.isAttack && p.isSpecified) heroUnder(p) else null
+        val overMonster = p.isSpecified && monsterUnder(p) != null
+        when (FightDrop.outcome(card.isAttack, overHero = hero != null, heroAccepts = hero?.let { accepts(card, it) } ?: false,
+            overLivingMonster = overMonster, draggedUp = draggedUp)) {
+            FightDrop.OnHero -> { client.cast(card, heroSlot = if (hero!!.slot == mySlot) null else hero.slot); selected = null }
+            FightDrop.Release -> {
+                val target = card.target.balanceName
+                if (!card.isAttack && overMonster &&
+                    FightDrop.result(target, FightDrop.selfLegal(target), FightDrop.Zone.Monster) == FightDrop.Result.CastOnYou) {
+                    client.cast(card); selected = null
+                } else release(card, p)
+            }
+            FightDrop.Refuse, FightDrop.Nothing -> {}
         }
     }
 
-    // The room's telegraph: a full-width warning when it's on you (a slam: everyone), a thin line when
-    // it's on a teammate; both carry the INTERRUPT button while your Interrupt is unused.
+    /** A party card or the You card tapped: the picked potion or card goes on them. */
+    fun tapHero(slot: Int) {
+        val b = selectedBelt
+        val belt = raid?.belt.orEmpty()
+        if (b != null && b < belt.size) { client.useItem(belt[b], slot); selectedBelt = null; return }
+        val card = selectedCard ?: return
+        if (card.isAttack) return
+        // Only cards that go on yourself are played on the You card.
+        if (slot == mySlot && !canDropOnYou(card.target.balanceName)) return
+        client.cast(card, heroSlot = if (slot == mySlot) null else slot)
+        selected = null
+    }
+
+    /** The hero a charge is winding up on (their card, or the You card, gets a TARGET! tag). */
+    val chargeTarget = raid?.telegraph?.takeIf { client.balance.ability(it.ability)?.kind == com.ditto.runeraid.rules.AbilityKind.CHARGE }?.abilityTarget
+
+    // The fight's one-line header (2026-11-22): "ROOM 2/3 · ELITE · NORMAL" (the boss room: "BOSS · ROOM 3/3 · NORMAL";
+    // Ditto Office: "BOSS · ROOM 1/1 · DITTO OFFICE"), the room clock (or ENRAGED!) and the score, then the ping, BOT,
+    // the mesh graph and the cog. The room label shrinks first; 5 taps on it open System Configuration.
+    @Composable
+    fun RoomHeader() {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            val room = "ROOM ${(table.roomIndex ?: 0) + 1}" + (if (table.roomCount > 0) "/${table.roomCount}" else "")
+            val boss = table.roomKind == "boss"
+            val difficulty = com.ditto.runeraid.stats.RunLabel.header(table.specialRun, table.difficulty?.name)?.let { " · $it" } ?: ""
+            val title = (if (boss) "BOSS · $room" else room + (if (table.roomKind == "normal") "" else " · ${table.roomKind.uppercase()}")) + difficulty
+            Text(title, color = if (boss) Gold else if (table.roomKind == "elite") Warn else Muted,
+                fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(7.sp, 12.sp, 0.5.sp),
+                modifier = Modifier.weight(1f).pointerInput(Unit) { detectTapGestures { onRoomLabelTap() } })
+            raid?.let { RoomClock(it, now) }
+            Text("SCORE ${NumberText.grouped(raid?.score ?: 0)}", color = Gold, fontFamily = Pixelify, fontWeight = FontWeight.Bold, fontSize = 12.sp,
+                maxLines = 1, softWrap = false)
+            headerIcons()
+        }
+    }
+
+    // The room's telegraph in the Message card: the compact warning when it's on you (a slam: everyone), a line when it's
+    // on a teammate; both carry the INTERRUPT button while your Interrupt is unused.
     @Composable
     fun Telegraph() {
         val r = raid ?: return
         val m = r.telegraph ?: return
         val ability = client.balance.ability(m.ability) ?: return
         val slam = ability.kind == com.ditto.runeraid.rules.AbilityKind.SLAM
-        // A slam hits everyone; a charge warns in full only on the phone it's aimed at.
-        val onMe = slam || (m.abilityTarget != null && m.abilityTarget == table.mySlot)
+        val heal = ability.kind == com.ditto.runeraid.rules.AbilityKind.HEAL
+        // A slam hits everyone; a charge warns in full only on the phone it's aimed at. A heal (the monster healing itself)
+        // concerns everyone: every phone gets the full warning, with no hit.
+        val onMe = slam || heal || (m.abilityTarget != null && m.abilityTarget == mySlot)
         val target = m.abilityTarget?.let { slot -> r.heroes.firstOrNull { it.slot == slot } }
         val alert = table.lastTargeted?.takeIf { it.monsterIndex == m.index }
         TelegraphBanner(m, r, ability.name, slam, ability.signature, com.ditto.runeraid.rules.AbilityText.counters(ability), onMe,
-            targetLabel = target?.let { heroLabel(it, table.mySlot) } ?: "A HERO",
+            targetLabel = target?.let { heroLabel(it, mySlot) } ?: "A HERO",
             damage = if (onMe) alert?.damage else null,
             // Off while a tap is in flight (InterruptGate): a double tap sends one Cast.
             interruptReady = r.interruptReady && !table.interruptPending, canAct = me?.down == false, now = now,
             pressed = gesture?.kind == com.ditto.runeraid.bot.BotGesture.Kind.INTERRUPT,
             onInterrupt = { client.interrupt(m.index) },
             onButtonFrame = { interruptFrame = it },
-            // Short screens (a closed foldable's cover screen): the compact warning, so the monster art keeps its height.
-            compact = layout.tight && !layout.wide)
+            compact = true, heal = heal, bare = true, oneLine = true)
     }
 
-    // The monster row; its art takes the spare height (all of it in the wide layout).
+    /** Something for the Message card's "other" row besides the idle hint. */
+    val hasOther = raid?.cleared == true || down || dropReason != null || selectedCard != null || selectedBelt != null || reviveHint ||
+        table.lastHurt != null || table.lastResult != null
+
+    /** The pending heal catch answered now (a tap or swipe up on the Message card); nothing pending, nothing happens. */
+    fun catchNow() {
+        val pending = table.pendingCatch ?: return
+        val (success, accuracy) = com.ditto.runeraid.net.HealCatchGrade.answer(com.ditto.runeraid.net.HealCatchGrade.progress(pending, SystemClock.elapsedRealtime()))
+        client.answerCatch(success, accuracy)
+    }
+
+    /**
+     * The Message card: every fight message, in a framed card between the header and the monsters. Up to two rows, most
+     * urgent first ([fightMessageRows]): the room's warning (with its countdown, counters and the INTERRUPT button), a
+     * heal catch ("HEAL FROM MIRA" and its timing bar), then the latest other message (ROOM CLEARED, dead or down, why a
+     * drop did nothing, what to do with the pick, your last cast or the last hit on you). With nothing to say it teaches
+     * how to play. One row keeps one height; a second row adds one line (the monster panel gives up the height). While
+     * a heal catch is up the whole card is the tap / swipe-up target (the INTERRUPT button keeps its own taps). Twin of
+     * RRNet's `messageCard`.
+     */
     @Composable
-    fun androidx.compose.foundation.layout.ColumnScope.Monsters() {
+    fun MessageCard() {
+        val m = raid?.telegraph
+        val ability = m?.let { client.balance.ability(it.ability) }
+        val warning = m != null && ability != null
+        val pending = table.pendingCatch
+        val rows = com.ditto.runeraid.net.fightMessageRows(warning, pending != null, hasOther)
+        val accent = if (m != null && ability != null) {
+            if (m.frozen) Ice else if (ability.kind == com.ditto.runeraid.rules.AbilityKind.HEAL) Ok else if (ability.signature) Gold else Warn
+        } else if (pending != null) Ok else Color(0xFFE0A13B)
+        // Grows with the text (capped for the fight at FIGHT_FONT_SCALE_MAX), so two lines never clip.
+        val scale = androidx.compose.ui.platform.LocalDensity.current.fontScale.coerceAtLeast(1f)
+        val auto = androidx.compose.foundation.text.TextAutoSize.StepBased(minFontSize = 9.sp, maxFontSize = 15.sp, stepSize = 0.5.sp)
+        // Exactly two text lines (the user, 2026-11-22; FightMessageLayout): a one-line warning, heal catch or message each.
+        val firstRow = com.ditto.runeraid.net.FightMessageLayout.FIRST_LINE.dp * scale
+        val secondRow = com.ditto.runeraid.net.FightMessageLayout.SECOND_LINE.dp * scale
+        @Composable
+        fun Line(text: String, color: Color, bold: Boolean = true, lines: Int = 2) {
+            Text(text, color = color, fontFamily = Pixelify, fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal, maxLines = lines,
+                autoSize = auto, lineHeight = 17.sp, modifier = Modifier.fillMaxWidth())
+        }
+        // The latest other message; `oneLine` as a second row (feedback: only whichever came last, FeedbackLine).
+        @Composable
+        fun Other(oneLine: Boolean) {
+            val lines = if (oneLine) 1 else 2
+            val beltItem = selectedBelt?.let { raid?.belt?.getOrNull(it) }
+            when {
+                raid?.cleared == true -> Line("ROOM CLEARED", Ok, lines = 1)
+                me?.life == HeroLife.DEAD -> Line("YOU DIED · YOUR PARTY FIGHTS ON", Blood, lines = lines)
+                me?.life == HeroLife.UNCONSCIOUS -> Line("YOU'RE DOWN · ${(me.downMs + 999) / 1000} S FOR A TEAMMATE TO SAVE YOU", Blood, lines = lines)
+                dropReason != null && selectedCard == null && beltItem == null -> Line(dropReason!!, Warn, lines = lines)
+                beltItem != null -> Line("${client.balance.loot.firstOrNull { it.wireId == beltItem }?.name ?: "Potion"}: tap a party card or YOU", Gold, lines = lines)
+                selectedCard != null -> Line("${selectedCard.name}: tap ${CardText.targetHint(selectedCard)}", Gold, lines = lines)
+                reviveHint -> Line("Revive: nobody is knocked down right now", Gold, lines = lines)
+                table.lastResult != null || table.lastHurt != null -> Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                    val latest = if (oneLine) com.ditto.runeraid.net.FeedbackLine.latest(table.lastHurt, table.lastResult) else null
+                    val result = table.lastResult?.takeIf { !oneLine || latest is com.ditto.runeraid.net.FeedbackLine.Line.Cast }
+                    val hurt = table.lastHurt?.takeIf { !oneLine || latest is com.ditto.runeraid.net.FeedbackLine.Line.Hurt }
+                    result?.let {
+                        Text(it.text, color = if (it.combo) Ice else if (it.good) Gold else Warn, fontFamily = Pixelify, fontWeight = FontWeight.Bold,
+                            maxLines = 1, autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(9.sp, if (it.combo && !oneLine) 19.sp else 15.sp, 0.5.sp))
+                    }
+                    hurt?.let {
+                        Text(it.text, color = if (it.protected) Gold else Warn, fontFamily = Pixelify, fontWeight = FontWeight.Bold,
+                            maxLines = 1, autoSize = auto)
+                    }
+                }
+                else -> Line(FightHint.IDLE, Muted, bold = false, lines = lines)
+            }
+        }
+        Box(Modifier.fillMaxWidth().padding(end = 3.dp, bottom = 3.dp)
+            // The bot's finger catches the heal on the card.
+            .onGloballyPositioned { catchFrame = it.boundsInRootCompat() }
+            // A heal catch: tap or swipe up anywhere on the card (HealCatchGrade: same timing, grading and accuracy). A tap the
+            // INTERRUPT button took (consumed) isn't a catch.
+            .then(if (pending == null) Modifier else Modifier.healCatchGesture(pending.catchId) { catchNow() })) {
+            // The frame's drop shadow.
+            Box(Modifier.matchParentSize().offset(3.dp, 3.dp).background(Color.Black.copy(alpha = 0.6f)))
+            MessageFrame(accent, Modifier.matchParentSize())
+            // Inside the frame's accent border (5 dp in, 2 dp wide) and clear of its corner ornaments.
+            Column(Modifier.fillMaxWidth().padding(horizontal = MESSAGE_INSET_H, vertical = MESSAGE_INSET_V),
+                verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                if (rows.isEmpty()) {
+                    // Nothing to say: the idle hint may use both lines.
+                    Box(Modifier.fillMaxWidth().height(firstRow + 2.dp + secondRow).padding(horizontal = 4.dp), contentAlignment = Alignment.CenterStart) {
+                        Line(FightHint.IDLE, Muted, bold = false)
+                    }
+                }
+                rows.forEachIndexed { i, row ->
+                    val first = i == 0
+                    Box(Modifier.fillMaxWidth().height(if (first) firstRow else secondRow)
+                        .padding(horizontal = if (row == com.ditto.runeraid.net.FightMessageRow.WARNING) 0.dp else 4.dp),
+                        contentAlignment = Alignment.CenterStart) {
+                        when (row) {
+                            com.ditto.runeraid.net.FightMessageRow.WARNING -> Telegraph()
+                            com.ditto.runeraid.net.FightMessageRow.HEAL_CATCH -> pending?.let {
+                                HealCatchRow(it, from = client.playerName(it.fromSlot), hint = CardText.healCatch(client.balance.heal),
+                                    onMiss = { client.answerCatch(false, 0f) },
+                                    onCatchAtSweetSpot = {
+                                        val (success, accuracy) = com.ditto.runeraid.net.HealCatchGrade.answer(com.ditto.runeraid.net.HealCatchGrade.SWEET)
+                                        client.answerCatch(success, accuracy)
+                                    })
+                            }
+                            com.ditto.runeraid.net.FightMessageRow.OTHER -> Other(oneLine = true)
+                        }
+                    }
+                }
+                // Always two rows tall (the user: "hard set at 2 lines"): an empty second row keeps the card, and the
+                // monster panel under it, from growing and shrinking as warnings and heal catches come and go.
+                if (rows.size in 1..1) Spacer(Modifier.fillMaxWidth().height(secondRow))
+            }
+        }
+    }
+
+    // The monsters, larger, at the bottom of their room. Art at most max(240, 30 % of the height) for a lone monster or
+    // the boss in one column, as big as fits (never taller than wide) in the wide layout's left column.
+    @Composable
+    fun Monsters() {
         val monsters = raid?.monsters.orEmpty()
-        // The boss's tile is wider (and its art taller): drawn larger, as the host does.
-        // In a boss room on a phone (one column), the others' art is capped at [BESIDE_BOSS] of the boss's
-        // measured art, so the boss is drawn larger in every state, warnings included, whatever height is left.
         val bossRow = !layout.wide && monsters.size > 1 && monsters.any { it.boss }
-        val density = androidx.compose.ui.platform.LocalDensity.current
+        val big = maxOf(240f, heightDp * 0.3f).dp
+        val localDensity = androidx.compose.ui.platform.LocalDensity.current
         fun artMax(m: TableClient.MonsterView) = when {
             layout.wide -> androidx.compose.ui.unit.Dp.Infinity
-            bossRow && !m.boss -> if (bossArtPx > 0) with(density) { bossArtPx.toDp() } * BESIDE_BOSS else BOSS_ART * BESIDE_BOSS
-            monsters.size == 1 || m.boss -> 170.dp
-            else -> 104.dp
+            bossRow && !m.boss -> if (bossArtPx > 0) with(localDensity) { bossArtPx.toDp() } * BESIDE_BOSS else BOSS_ART * BESIDE_BOSS
+            monsters.size == 1 || m.boss -> big
+            else -> big * 0.65f
         }
+        // Every monster stands on the same floor: the row's tiles are bottom-aligned.
         Row(
-            Modifier.weight(1f, fill = false).onGloballyPositioned { monsterRow = it.boundsInRootCompat() },
+            Modifier.onGloballyPositioned { monsterRow = it.boundsInRootCompat() },
             horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.Bottom,
         ) {
             monsters.forEach { m ->
                 Box(Modifier.weight(if (m.boss && monsters.size > 1) BOSS_WEIGHT else 1f).onGloballyPositioned { monsterFrames[m.index] = it.boundsInRootCompat() }) {
                     val def = client.balance.monsters.firstOrNull { it.wireId == m.wireId }
                     val ability = if (m.telegraphing) client.balance.ability(m.ability) else null
                     val telegraph = ability?.let { a ->
-                        val target = if (a.kind == com.ditto.runeraid.rules.AbilityKind.SLAM || m.abilityTarget == null) "ALL"
-                        else if (m.abilityTarget == table.mySlot) "YOU" else "P${(m.abilityTarget ?: 0) + 1}"
+                        val target = if (a.kind == com.ditto.runeraid.rules.AbilityKind.HEAL) "HEALS"
+                        else if (a.kind == com.ditto.runeraid.rules.AbilityKind.SLAM || m.abilityTarget == null) "ALL"
+                        else if (m.abilityTarget == mySlot) "YOU" else client.playerName(m.abilityTarget ?: 0).uppercase()
                         TileTelegraph(a.name.uppercase(), a.signature, target, raid?.abilityMsLeft(m, now) ?: 0)
                     }
                     MonsterTile(m, def?.name ?: "—", isWarrior,
                         armed = selectedCard?.isAttack == true && !selectedCard.targetsAll && m.alive,
+                        // Narrow tiles (two or three to a row on a phone): two status rows, so "FROZEN · SHATTER IT" and
+                        // the like aren't cut. Set by the room's layout, never by what shows: one art size per room.
+                        statusRows = if (monsters.size > 1 && !layout.wide) 2 else 1,
                         artMax = artMax(m),
                         onArtHeight = if (bossRow && m.boss) { px -> bossArtPx = px } else null,
-                        // Own art (monster_<wireId>: castle and jungle monsters, Count Vharos, Gorrax, the Iron Tyrant), or a boss's borrowed art (balance `art`).
+                        onBackdrop = true,
+                        // Own art (monster_<wireId>), or a boss's borrowed art (balance `art`).
                         artWireId = def?.art?.let { client.balance.monster(it).wireId } ?: m.wireId,
                         telegraph = telegraph,
-                        // Every tile keeps the telegraph line's height, so the one winding up (often the boss) keeps its art size.
-                        reserveTelegraphLine = raid?.telegraph != null,
+                        receivedAtMs = raid?.receivedAtMs ?: 0L,
+                        // Always Rock's three-count for the animated monster (shared AbilityCounts).
+                        beatStartsMs = { ability, windup ->
+                            client.balance.ability(ability)?.let { com.ditto.runeraid.rules.AbilityCounts.beatStartsMs(it, windup) } ?: emptyList()
+                        },
                         modifier = Modifier.fillMaxWidth()) {
                         val card = selectedCard
                         if (card != null && card.isAttack && m.alive) { client.cast(card, monster = m.index); selected = null }
                     }
-                    PopLayer(table.pops.filter { it.target == TableClient.PopTarget.Monster(m.index) }, Modifier.matchParentSize())
+                    PopLayer(table.pops.filter { it.target == TableClient.PopTarget.Monster(m.index) }, Modifier.matchParentSize(), soft = true)
                 }
             }
         }
-        if (raid?.cleared == true) Text("ROOM CLEARED", color = Ok, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+        // ROOM CLEARED is in the Message card.
     }
 
-    // The party (one row; two to a row in the wide layout's side column) and any loot.
+    // The monsters standing in their room: the room's background art (the host's, by wing), the monsters larger at the
+    // bottom (their feet on the floor) with their names, HP and status on a dark strip above them, as on the host. It
+    // takes the spare height (it gives up height first on small screens).
     @Composable
-    fun PartyAndLoot() {
-        // Compact cards for the whole room where warnings come (elite and boss rooms) or potions lie on the floor, so
-        // the monsters (and the boss) keep their art and the party doesn't jump with every telegraph.
-        val compactParty = layout.tight || table.roomKind == "elite" || table.roomKind == "boss" || raid?.loot?.isNotEmpty() == true
-        PartyStrip(raid?.heroes.orEmpty(), table.mySlot, compact = compactParty, columns = if (layout.wide) 2 else null,
+    fun MonsterPanel(modifier: Modifier) {
+        Box(modifier.fillMaxWidth().clipToBounds()
+            .border(3.dp, Color(0xFF6B4A29)).border(1.dp, Color.Black)
+            .onGloballyPositioned { monsterPanel = it.boundsInRootCompat() }
+            // A tap anywhere in a monster's column of the panel (above its art too) aims the picked attack at it.
+            .pointerInput(Unit) {
+                detectTapGestures { local ->
+                    val card = currentSelectedCard.value ?: return@detectTapGestures
+                    if (!card.isAttack) return@detectTapGestures
+                    monsterUnder(local + monsterPanel.topLeft)?.let { client.cast(card, monster = it); selected = null }
+                }
+            }) {
+            RoomBackdropView(table.roomWing, Modifier.matchParentSize())
+            Column(Modifier.fillMaxSize().padding(start = 6.dp, end = 6.dp, top = 8.dp),
+                verticalArrangement = Arrangement.Bottom, horizontalAlignment = Alignment.CenterHorizontally) {
+                Monsters()
+            }
+        }
+    }
+
+    // The other players (you have the You card): one row, or two to a row in the wide layout's side column. Tap one to
+    // play the picked card or potion on them.
+    @Composable
+    fun Party() {
+        // One column: the larger frames on normal portrait phones, compact on short windows (FightSection.compactParty;
+        // potions never lie on the floor during a fight now: they come with a Treasure room's results); the side column:
+        // larger only for one or two others.
+        val compact = if (layout.wide) layout.tight || mates.size > 2
+            else FightSection.compactParty(heightDp, layout.tight, lootOnFloor = false)
+        val armCard = selectedCard ?: draggingCard?.let { client.balance.cardByWireId(it) }
+        PartyStrip(mates, mySlot, compact = compact, slim = layout.short,
+            columns = if (layout.wide && !layout.short) 2 else null,
             pops = table.pops,
-            targetSlot = raid?.telegraph?.takeIf { client.balance.ability(it.ability)?.kind == com.ditto.runeraid.rules.AbilityKind.CHARGE }?.abilityTarget,
-            armed = selectedBelt != null || (selectedCard != null && !selectedCard.isAttack && selectedCard.target != CardTarget.CASTER),
-            onFrame = { slot, r -> heroFrames[slot] = r }) { slot ->
-            val b = selectedBelt
-            val belt = raid?.belt.orEmpty()
-            if (b != null && b < belt.size) { client.useItem(belt[b], slot); selectedBelt = null; return@PartyStrip }
-            val card = selectedCard ?: return@PartyStrip
-            if (!card.isAttack) { client.cast(card, heroSlot = if (slot == table.mySlot) null else slot); selected = null }
-        }
-        val full = raid?.belt.orEmpty().size >= client.balance.raid.beltSlots
-        // Two to a row; a Treasure room's floor (more than 4 potions) as short chips, 4 to a row, so the
-        // potions don't take the monsters' art height on a phone.
-        val loot = raid?.loot.orEmpty()
-        val chips = !layout.wide && loot.size > 4
-        val perRow = if (chips) 4 else 2
-        loot.chunked(perRow).forEach { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(if (chips) 6.dp else 8.dp)) {
-                row.forEach { item ->
-                    Button(onClick = { client.claimLoot(item.lootId) }, enabled = !full && !down,
-                        contentPadding = if (chips) androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp) else androidx.compose.material3.ButtonDefaults.ContentPadding,
-                        modifier = Modifier.weight(1f).then(if (chips) Modifier.height(36.dp) else Modifier)
-                            .onGloballyPositioned { lootFrames[item.lootId] = it.boundsInRootCompat() }) {
-                        val label = if (chips) item.name.removeSuffix(" Potion").uppercase() else "GRAB ${item.name.uppercase()}"
-                        Text(if (full) (if (chips) "FULL" else "BELT FULL") else label, fontWeight = FontWeight.Black, maxLines = 1,
-                            fontSize = if (chips) 11.sp else androidx.compose.ui.unit.TextUnit.Unspecified,
-                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                    }
-                }
-                repeat(perRow - row.size) { Spacer(Modifier.weight(1f)) }
-            }
-        }
+            targetSlot = chargeTarget,
+            armed = FightArm.party(potionHeld = selectedBelt != null || draggingBelt != null, cardTarget = armCard?.target?.balanceName),
+            onFrame = { slot, r -> heroFrames[slot] = r }) { slot -> tapHero(slot) }
     }
 
-    // Your belt: potions you grabbed, to use on anyone (tap one, then a party card, or drag it there).
+    // Your belt: potions you grabbed, to use on anyone (tap one, then a party card or YOU, or drag it there).
     @Composable
-    fun Belt() {
+    fun Belt(compact: Boolean) {
+        if (me?.life == HeroLife.DEAD) return
         val belt = raid?.belt.orEmpty()
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+        val slot = if (compact) BELT_SLOT_COMPACT else BELT_SLOT
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
             modifier = Modifier.zIndex(1f).graphicsLayer { alpha = if (down) 0.4f else 1f }) {
-            Text("BELT", color = Muted, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+            // A phone on its side: smaller slots and no label, beside the You card.
+            if (!compact) Text("BELT", color = Muted, fontWeight = FontWeight.Bold, fontSize = 12.sp)
             repeat(client.balance.raid.beltSlots) { i ->
                 if (i < belt.size) {
                     val item = belt[i]
                     Box(Modifier.onGloballyPositioned { beltFrames[item] = it.boundsInRootCompat() }) {
-                    BeltPotion(
-                        name = client.balance.loot.firstOrNull { it.wireId == item }?.name ?: "Potion",
-                        itemWireId = item, selected = selectedBelt == i, enabled = !down,
-                        onTap = { selectedBelt = if (selectedBelt == i) null else i; selected = null },
-                        onDrop = { p -> heroUnder(p)?.let { client.useItem(item, it.slot) } },
-                        onUseOnSelf = { client.useItem(item, null) },
-                    )
+                        BeltPotion(
+                            name = client.balance.loot.firstOrNull { it.wireId == item }?.name ?: "Potion",
+                            itemWireId = item, selected = selectedBelt == i, enabled = !down,
+                            onTap = { selectedBelt = if (selectedBelt == i) null else i; selected = null; dropReason = null },
+                            // A party card or the You card.
+                            onDrop = { p -> heroUnder(p)?.let { client.useItem(item, it.slot) } },
+                            onUseOnSelf = { client.useItem(item, null) },
+                            compact = compact,
+                            onDragging = { on -> draggingBelt = if (on) i else if (draggingBelt == i) null else draggingBelt },
+                        )
                     }
                 } else {
-                    Box(Modifier.size(width = 40.dp, height = 34.dp).border(1.5.dp, Muted.copy(alpha = 0.4f), RoundedCornerShape(8.dp))
-                        .semantics { contentDescription = "Empty belt slot" })
+                    FramePanel("button_frame", Modifier.size(slot).alpha(0.4f).semantics { contentDescription = "Empty belt slot" }, 0.3f)
                 }
             }
         }
     }
 
-    // The last cast and hit, HP and power.
+    // You: your HP and power in a small pixel-art card, the drop target for cards that go on yourself and for potions.
     @Composable
-    fun Vitals() {
-        val hurt = table.lastHurt
-        if (squeeze) {
-            // One feedback line: whichever came last, the hit on you or your cast result (FeedbackLine).
-            when (val line = com.ditto.runeraid.net.FeedbackLine.latest(hurt, table.lastResult)) {
-                is com.ditto.runeraid.net.FeedbackLine.Line.Hurt -> Text(line.feedback.text, color = if (line.feedback.protected) Gold else Warn,
-                    fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                is com.ditto.runeraid.net.FeedbackLine.Line.Cast -> Text(line.feedback.text,
-                    color = if (line.feedback.combo) Ice else if (line.feedback.good) Gold else Warn,
-                    fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                null -> {}
-            }
-        } else {
-            table.lastResult?.let {
-                Text(it.text, color = if (it.combo) Ice else if (it.good) Gold else Warn, fontWeight = FontWeight.Bold, fontSize = if (it.combo) 20.sp else 15.sp)
-            }
-            hurt?.let { Text(it.text, color = if (it.protected) Gold else Warn, fontWeight = FontWeight.Bold, fontSize = 14.sp) }
+    fun You() {
+        val hero = me ?: return
+        val armCard = selectedCard ?: draggingCard?.let { client.balance.cardByWireId(it) }
+        val armed = FightArm.you(potionHeld = selectedBelt != null || draggingBelt != null, cardTarget = armCard?.target?.balanceName)
+        val compact = layout.tight
+        val state = when (hero.life) {
+            HeroLife.UP -> "${NumberText.grouped(hero.hp)} of ${NumberText.grouped(hero.maxHp)} HP"
+            HeroLife.DEAD -> "dead"
+            HeroLife.UNCONSCIOUS -> "knocked down"
         }
-        me?.let { HeroHp(it, compact = squeeze) }
-        if (me?.life == HeroLife.UNCONSCIOUS) {
-            Text("You're down. ${(me.downMs + 999) / 1000} s for a teammate to save you.", color = Blood, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+        Box(
+            Modifier.fillMaxWidth()
+                // The You card is your drop target: dragged cards and potions find it like a party card (heroUnder).
+                .onGloballyPositioned { heroFrames[hero.slot] = it.boundsInRootCompat() }
+                .then(if (armed) Modifier.dashedOutline(Ok) else Modifier)
+                .clickable(onClickLabel = "Play the picked card or potion on yourself") { tapHero(hero.slot) }
+                .semantics { contentDescription = "You, $state" },
+        ) {
+            Box(Modifier.heroLifeFilter(hero)) {
+                FramePanel("you_card_frame", Modifier.matchParentSize(), 0.28f)
+                Row(Modifier.fillMaxWidth().padding(horizontal = 13.dp, vertical = if (layout.short) 7.dp else if (compact) 9.dp else 11.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Box(contentAlignment = Alignment.BottomEnd) {
+                        PortraitDot(hero.portraitId, if (compact) 30 else 38)
+                        if (hero.shielded) Text("◆", color = Element.HOLY.color(), fontSize = 9.sp)
+                    }
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text("YOU" + (if (hero.name.isEmpty()) "" else " · " + hero.name.uppercase()), color = SlotColors[hero.slot % 4],
+                                fontWeight = FontWeight.Bold, fontSize = 11.sp, maxLines = 1,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                            if (hero.bot) BotTag()
+                            Spacer(Modifier.weight(1f))
+                            if (hero.shielded) YouChip("SHIELD", Element.HOLY.color())
+                            if (hero.guarded) YouChip("GUARDED", Action)
+                            if (hero.taunting) YouChip("TAUNT", Warn)
+                        }
+                        HeroHp(hero, compact = true)
+                        // "+6" for a moment when a room starts after the results (balance `raid.betweenRoomPower`).
+                        val refill = table.powerRefill?.takeIf { now - it.second < 2_500 }?.first
+                        PowerBar(power, client.balance.power.max, client.balance.heroClass(table.classId).powerName, powerColor(table.classId),
+                            compact = true, refill = refill)
+                    }
+                }
+            }
+            HeroLifeOverlay(hero, compact = true)
+            if (chargeTarget == hero.slot && !hero.down) TargetTag(Modifier.align(Alignment.TopCenter))
+            PopLayer(table.pops.filter { it.target == TableClient.PopTarget.Hero(hero.slot) }, Modifier.matchParentSize())
         }
-        // "+6" for a moment when a room starts after the results (balance `raid.betweenRoomPower`).
-        val refill = table.powerRefill?.takeIf { now - it.second < 2_500 }?.first
-        PowerBar(power, client.balance.power.max, client.balance.heroClass(table.classId).powerName, powerColor(table.classId), compact = squeeze, refill = refill)
-        if (me?.life != HeroLife.DEAD) Belt()
     }
 
-    // The hint and the hand, a row of 4.
+    // Your hand, a straight row of 4 trading cards (the heal catch is in the Message card). Dead: "You died" (watch or leave) instead.
     @Composable
     fun Hand() {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            if (me?.life == HeroLife.DEAD) {
-                if (!watching) DeadPanel(onWatch = { watching = true }, onLeave = client::leave)
-                return@Row
-            }
-            val beltItem = selectedBelt?.let { raid?.belt?.getOrNull(it) }
-            // Squeezed: no idle hint (it comes back while a card or potion is picked).
-            if (squeeze && beltItem == null && selectedCard == null && !reviveHint) return@Row
-            Text(
-                beltItem?.let { item -> "${client.balance.loot.firstOrNull { it.wireId == item }?.name ?: "Potion"}: tap a party card" }
-                    ?: selectedCard?.let { "${it.name}: tap ${CardText.targetHint(it)}" }
-                    ?: if (reviveHint) "Revive: nobody is knocked down right now"
-                    else "Drag a card up to cast · or tap a card, then its target",
-                color = Muted, fontSize = 12.sp, modifier = Modifier.weight(1f),
-            )
-            val card = selectedCard
-            if (card != null && (card.target == CardTarget.CASTER || card.target == CardTarget.ALLY_OR_SELF)) {
-                Text("Cast on me", color = Gold, fontWeight = FontWeight.Bold, fontSize = 12.sp,
-                    modifier = Modifier.clickable { client.cast(card); selected = null }.padding(6.dp))
-            }
+        if (me?.life == HeroLife.DEAD) {
+            if (!watching) DeadPanel(onWatch = { watching = true }, onLeave = client::leave)
+            return
         }
-        if (me?.life == HeroLife.DEAD) return
         val hand = raid?.hand.orEmpty().mapNotNull { id -> client.balance.cardByWireId(id)?.let { id to it } }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = if (down) Modifier.semantics { contentDescription = "Knocked down" } else Modifier) {
-            hand.forEach { (id, card) ->
-                val botG = gesture?.takeIf { it.kind == com.ditto.runeraid.bot.BotGesture.Kind.CARD && it.wireId == id }
-                val botDrag = botG?.let { g -> cardFrames[id]?.let { botCardDrag(g, frameNow, it, gestureTarget(g), density) } }
-                CastableCard(
-                    card = card,
-                    summary = CardText.summary(card, client.balance.heal),
-                    affordable = !down && card.cost <= power + 0.001,
-                    lifted = selected == id || (botG != null && botPressing(botG, frameNow)),
-                    botDrag = botDrag,
-                    onFrame = { cardFrames[id] = it },
-                    glowMatch = card.element != null && raid!!.monsters.any { it.alive && it.glow == card.element },
-                    comboHint = raid!!.frozen && card.isAttack && card.element == Element.PHYSICAL,
-                    minHeight = layout.cardMinHeight, maxHeight = layout.cardMaxHeight,
-                    onTap = {
-                        if (!down) {
-                            if (card.revive && table.teammates.none { it.down }) { reviveHint = true; selected = null }
-                            else { reviveHint = false; selected = if (selected == id) null else id }
-                        }
-                    },
-                    dropTarget = { p -> if (card.isAttack) monsterUnder(p) != null else heroUnder(p) != null },
-                    onCast = { p, _ ->
-                        // A support card dropped on a party card is played on them (if it can be);
-                        // anything else (a monster, a drag up or flick) goes through release().
-                        val hero = if (!card.isAttack && p.isSpecified) heroUnder(p) else null
-                        when {
-                            down -> {}
-                            hero == null -> release(card, p)
-                            accepts(card, hero) -> { client.cast(card, heroSlot = if (hero.slot == table.mySlot) null else hero.slot); selected = null }
-                        }
-                    },
-                    onAim = { x, y -> client.aim(rowFraction(x), y / screenH, card.wireId) },
-                    onAimEnd = client::endAim,
-                    modifier = Modifier.weight(1f),
-                )
+        Box(Modifier.fillMaxWidth()) {
+            // Room for the gem above the cards and the tag under them (less on a phone on its side).
+            val pad = if (layout.short) 4.dp else 6.dp
+            // Knocked down: dimmed. The layer comes before the padding, so it holds the gems and tags that stick out.
+            Row(Modifier.fillMaxWidth().graphicsLayer { alpha = if (down) 0.4f else 1f }
+                .padding(top = pad, bottom = pad, start = 4.dp, end = 4.dp)
+                .then(if (down) Modifier.semantics { contentDescription = "Knocked down" } else Modifier),
+                // Cards keep a card's shape on wide windows (MAX_CARD_WIDTH): the row is centred.
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
+                hand.forEach { (id, card) ->
+                    val botG = gesture?.takeIf { it.kind == com.ditto.runeraid.bot.BotGesture.Kind.CARD && it.wireId == id }
+                    val botDrag = botG?.let { g -> cardFrames[id]?.let { botCardDrag(g, frameNow, it, gestureTarget(g), density) } }
+                    CastableCard(
+                        card = card,
+                        summary = CardText.summary(card, client.balance.heal),
+                        affordable = card.cost <= power + 0.001,
+                        lifted = selected == id || (botG != null && botPressing(botG, frameNow)),
+                        botDrag = botDrag,
+                        onFrame = { cardFrames[id] = it },
+                        glowMatch = card.element != null && raid!!.monsters.any { it.alive && it.glow == card.element },
+                        comboHint = raid!!.frozen && card.isAttack && card.element == Element.PHYSICAL,
+                        minHeight = layout.cardMinHeight, maxHeight = layout.cardMaxHeight,
+                        onTap = {
+                            if (!down) {
+                                dropReason = null
+                                if (card.revive && mates.none { it.down }) { reviveHint = true; selected = null }
+                                else { reviveHint = false; selected = if (selected == id) null else id }
+                            }
+                        },
+                        dropTarget = { p -> if (card.isAttack) monsterUnder(p) != null else heroUnder(p) != null || monsterUnder(p) != null },
+                        onCast = { p, draggedUp -> drop(card, p, draggedUp) },
+                        onAim = { x, y ->
+                            draggingCard = card.wireId
+                            dropReason = null
+                            client.aim(rowFraction(x), y / screenH, card.wireId)
+                        },
+                        onAimEnd = { draggingCard = null; client.endAim() },
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                }
             }
         }
     }
 
-    // One column on a phone in portrait (and on a cover screen). Wide: the monsters with your hand
-    // right under them on the left (drag up to cast, as on a phone), you and the party on the right.
+    @Composable
+    fun androidx.compose.foundation.layout.ColumnScope.Section(s: FightSection) {
+        when (s) {
+            FightSection.Header -> RoomHeader()
+            // The Message card's rows stop growing at MESSAGE_FONT_SCALE_MAX (the rest of the fight at
+            // FIGHT_FONT_SCALE_MAX): it is always two rows tall, so at the largest sizes it took the monster panel's
+            // height (RRNet's `messageTextCap`).
+            FightSection.Message -> {
+                val outer = androidx.compose.ui.platform.LocalDensity.current
+                androidx.compose.runtime.CompositionLocalProvider(
+                    androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(outer.density, outer.fontScale.coerceAtMost(MESSAGE_FONT_SCALE_MAX)),
+                ) { MessageCard() }
+            }
+            FightSection.Monsters -> MonsterPanel(Modifier.weight(1f))
+            FightSection.Party -> Party()
+            FightSection.Cards -> Hand()
+            FightSection.Belt -> Belt(compact = layout.short)
+            FightSection.You -> You()
+        }
+    }
+
     Box(modifier.onGloballyPositioned { battleOrigin = it.positionInRoot() }) {
         if (layout.wide) {
             Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                // zIndex: a card dragged to the party passes over the right column, not under it.
-                Column(Modifier.weight(1f).fillMaxHeight().zIndex(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    // The monsters take what they need of the space above the hand (art at most
-                    // square); the rest stays background, and the hand sits at the bottom.
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        RoomHeader()
-                        Telegraph()
-                        Monsters()
-                    }
-                    Hand()
+                Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    RoomHeader()
+                    FightSection.shown(FightSection.wideLeft, mates.size).forEach { Section(it) }
                 }
-                Column(Modifier.width(layout.sideWidth(width)).fillMaxHeight().verticalScroll(androidx.compose.foundation.rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Vitals()
-                    PartyAndLoot()
+                // The fight's right-hand column: wider than the results' side column, since it holds the hand of four cards
+                // (a phone on its side also fits the belt and you side by side under the hand). zIndex: a card dragged to the
+                // monsters passes over them, not under.
+                val side = minOf(460.dp, maxOf(layout.sideWidth(width), width * (if (layout.short) 0.5f else 0.46f)))
+                Column(Modifier.width(side).fillMaxHeight().zIndex(1f), verticalArrangement = Arrangement.spacedBy(if (layout.short) 6.dp else 8.dp)) {
+                    FightSection.shown(FightSection.wideRight, mates.size).forEach { s ->
+                        // The hand, belt and you sit at the bottom of the column, under the message and the party.
+                        if (s == FightSection.Cards) Spacer(Modifier.weight(1f))
+                        if (layout.short && s == FightSection.Belt) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Belt(compact = true)
+                                Box(Modifier.weight(1f)) { You() }
+                            }
+                        } else if (!(layout.short && s == FightSection.You)) Section(s)
+                    }
                 }
             }
         } else {
             Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                RoomHeader()
-                Telegraph()
-                Monsters()
-                PartyAndLoot()
-                Vitals()
-                Hand()
+                FightSection.shown(FightSection.portrait, mates.size).forEach { Section(it) }
             }
-        }
-        table.pendingCatch?.let { pending ->
-            Box(Modifier.fillMaxSize().onGloballyPositioned { catchFrame = it.boundsInRootCompat() }) { CatchOverlay(pending, now, client) }
         }
         // Bot mode: the finger acting out the bot's current move.
         gesture?.let { g ->
@@ -1026,6 +1394,13 @@ private fun Battle(table: TableClient.UiState, client: TableClient, screenH: Flo
             BotFingerLayer(finger, pressed, missed = !g.hit && frameNow >= g.releaseMs, modifier = Modifier.zIndex(5f))
         }
     }
+}
+
+/** A status chip on the You card (SHIELD, GUARDED, TAUNT). */
+@Composable
+private fun YouChip(text: String, color: Color) {
+    Text(text, color = Background, fontFamily = Pixelify, fontWeight = FontWeight.Bold, fontSize = 8.sp, maxLines = 1, softWrap = false,
+        modifier = Modifier.background(color, RoundedCornerShape(3.dp)).padding(horizontal = 4.dp, vertical = 1.dp))
 }
 
 /**
@@ -1062,6 +1437,11 @@ private fun RoomResultsScreen(board: com.ditto.runeraid.net.RoomResultsBoard, ta
     val gesture = if (table.botActive) table.botGestures.lastOrNull { frameNow in it.startMs..(it.releaseMs + FADE_MS) } else null
     // A card in mid-drag when the room ended: it's gone with the hand; stop aiming.
     LaunchedEffect(board.roomIndex) { client.endAim() }
+    // Each potion's frame on the TREASURE row (root px), for the bot's finger.
+    val lootFrames = remember { androidx.compose.runtime.mutableStateMapOf<Int, androidx.compose.ui.geometry.Rect>() }
+
+    /** A row's hero name, else its class ([PlayerLabel]); never "P<n>". */
+    fun rowName(row: com.ditto.runeraid.net.RoomResultsBoard.Row): String = client.playerName(row.slot)
 
     @Composable
     fun Stat(value: Int, star: Boolean, w: androidx.compose.ui.unit.Dp) {
@@ -1072,19 +1452,13 @@ private fun RoomResultsScreen(board: com.ditto.runeraid.net.RoomResultsBoard, ta
         }
     }
 
-    Box(modifier.fillMaxWidth().onGloballyPositioned { origin = it.positionInRoot() }) {
-        Column(
-            Modifier.fillMaxWidth().verticalScroll(androidx.compose.foundation.rememberScrollState()),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Column(
-                Modifier.widthIn(max = 640.dp).fillMaxWidth()
-                    .background(Panel.copy(alpha = 0.94f), RoundedCornerShape(12.dp))
-                    .border(2.dp, Gold.copy(alpha = 0.7f), RoundedCornerShape(12.dp))
-                    .padding(if (compact) 10.dp else 16.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 10.dp),
-            ) {
+    val panel = Modifier.background(Panel.copy(alpha = 0.94f), RoundedCornerShape(12.dp))
+        .border(2.dp, Gold.copy(alpha = 0.7f), RoundedCornerShape(12.dp))
+        .padding(if (compact) 10.dp else 16.dp)
+
+    // The title, the points and the table.
+    @Composable
+    fun Board() {
                 if (board.lastRoom) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         PixelCrown(Modifier.size(if (compact) 30.dp else 44.dp))
@@ -1121,14 +1495,14 @@ private fun RoomResultsScreen(board: com.ditto.runeraid.net.RoomResultsBoard, ta
                                 .then(if (mine) Modifier.border(1.5.dp, color, RoundedCornerShape(6.dp)) else Modifier)
                                 .padding(horizontal = 6.dp, vertical = if (compact) 2.dp else 4.dp)
                                 .semantics(mergeDescendants = true) {
-                                    contentDescription = "${if (mine) "You, " else ""}${seat?.name ?: "P${row.slot + 1}"}${if (seat?.bot == true) ", bot" else ""}: ${st.damage} damage, ${st.healing} healing, ${st.saves} saves"
+                                    contentDescription = "${if (mine) "You, " else ""}${rowName(row)}${if (seat?.bot == true) ", bot" else ""}: ${st.damage} damage, ${st.healing} healing, ${st.saves} saves"
                                 },
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 PortraitDot(seat?.portraitId ?: 1, if (compact) 22 else 26)
-                                Text(seat?.name?.takeIf { it.isNotEmpty() } ?: "P${row.slot + 1}", color = color, fontFamily = Pixelify,
+                                Text(rowName(row), color = color, fontFamily = Pixelify,
                                     fontWeight = FontWeight.Bold, fontSize = if (compact) 13.sp else 15.sp, maxLines = 1,
                                     overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                             }
@@ -1146,6 +1520,35 @@ private fun RoomResultsScreen(board: com.ditto.runeraid.net.RoomResultsBoard, ta
                             }
                         }
                     }
+                }
+    }
+
+    // The treasure (after a Treasure room), the clock and combos, your ranks, who's ready, CONTINUE, and the footer
+    // (VICTORY: the prize code and LEAVE).
+    @Composable
+    fun Rest() {
+                if (board.kind == "treasure" && !board.lastRoom) {
+                    val raid = table.raid
+                    val slots = client.balance.raid.beltSlots
+                    val beltCount = raid?.belt.orEmpty().size
+                    TreasureRow(
+                        // Taken potions stay, labelled "YOU" or with the taker's name, so your claim shows.
+                        potions = raid?.treasure.orEmpty().map { l ->
+                            val taker = l.takenBySlot?.let { s -> raid?.heroes?.firstOrNull { it.slot == s } }
+                            TreasurePotion(l, com.ditto.runeraid.net.TreasureLabel.taker(l.claimed, l.takenBySlot, table.mySlot, taker?.name,
+                                taker?.let { client.className(it.classId) }),
+                                mine = com.ditto.runeraid.net.TreasureLabel.mine(l.claimed, l.takenBySlot, table.mySlot))
+                        },
+                        // A phone that rejoins during the results gets them before the first State: no potions yet.
+                        stateArrived = raid != null,
+                        full = com.ditto.runeraid.net.TreasureLabel.full(beltCount, slots),
+                        header = com.ditto.runeraid.net.TreasureLabel.header(beltCount, slots),
+                        // Knocked down or dead (or no seat yet): dimmed; the host would refuse the claim.
+                        disabled = table.me?.down != false,
+                        compact = compact,
+                        onClaim = { client.claimLoot(it) },
+                        onFrame = { id, r -> lootFrames[id] = r },
+                    )
                 }
                 Text("${if (board.lastRoom) "RUN TIME" else "ROOM TIME"} ${roomClockText(if (board.lastRoom) board.runMs else board.roomMs)} · " +
                     "COMBOS ${NumberText.grouped(if (board.lastRoom) board.runCombos else board.combos)}",
@@ -1169,24 +1572,61 @@ private fun RoomResultsScreen(board: com.ditto.runeraid.net.RoomResultsBoard, ta
                         forwardIcon = !waiting) { client.continueRoom() }
                 }
                 footer()
+    }
+
+    Box(modifier.fillMaxWidth().onGloballyPositioned { origin = it.positionInRoot() }) {
+        if (layout.short) {
+            // A phone on its side: the table on the left, CONTINUE (or the prize code) on the right, each scrolling,
+            // instead of one panel in a strip under the title row.
+            Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(Modifier.weight(1.5f).verticalScroll(androidx.compose.foundation.rememberScrollState()).then(panel),
+                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) { Board() }
+                Column(Modifier.weight(1f).verticalScroll(androidx.compose.foundation.rememberScrollState()).then(panel),
+                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) { Rest() }
+            }
+        } else {
+            Column(
+                Modifier.fillMaxWidth().verticalScroll(androidx.compose.foundation.rememberScrollState()),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Column(
+                    Modifier.widthIn(max = 640.dp).fillMaxWidth().then(panel),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 10.dp),
+                ) {
+                    Board()
+                    Rest()
+                }
             }
         }
         table.pendingCatch?.let { pending ->
             Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(if (compact) 120.dp else 160.dp)
                 .onGloballyPositioned { catchFrame = it.boundsInRootCompat() }) {
-                CatchOverlay(pending, now, client)
+                CatchOverlay(pending, now, client, from = client.playerName(pending.fromSlot).uppercase(), compact = compact)
             }
         }
         gesture?.let { g ->
             val from = when (g.kind) {
                 com.ditto.runeraid.bot.BotGesture.Kind.CONTINUE_ROOM -> continueFrame
                 com.ditto.runeraid.bot.BotGesture.Kind.CATCH -> catchFrame
+                com.ditto.runeraid.bot.BotGesture.Kind.LOOT -> lootFrames[g.wireId]
                 else -> null
             }
             val finger = from?.let { botFingerAt(g, frameNow, it, null, density) }?.minus(origin)
             BotFingerLayer(finger, pressed = frameNow in g.startMs..g.releaseMs, missed = !g.hit && frameNow >= g.releaseMs, modifier = Modifier.zIndex(5f))
         }
     }
+}
+
+/**
+ * The largest square that fits, at the bottom centre (a monster's canvas standing on the room's floor). An unbounded
+ * side takes the other's size ([com.ditto.runeraid.net.SquareAtBottom], unit tested); neither bounded: the boss art's.
+ */
+private fun Modifier.squareAtBottom(): Modifier = layout { measurable, c ->
+    val fit = com.ditto.runeraid.net.SquareAtBottom.of(if (c.hasBoundedWidth) c.maxWidth else null,
+        if (c.hasBoundedHeight) c.maxHeight else null, fallback = BOSS_ART.roundToPx())
+    val placeable = measurable.measure(androidx.compose.ui.unit.Constraints.fixed(fit.side, fit.side))
+    layout(fit.width, fit.height) { placeable.place(fit.x, fit.y) }
 }
 
 /** Bounds in root pixels (a Rect the drop test can use). */
@@ -1198,93 +1638,186 @@ private fun androidx.compose.ui.layout.LayoutCoordinates.boundsInRootCompat(): a
 /** A monster tile: art (with a glow in the weakness color), name, HP, weakness and status. Tap to aim the selected card. */
 @Composable
 private fun MonsterTile(m: TableClient.MonsterView, name: String, isWarrior: Boolean, armed: Boolean,
+                        /** Rows for the status tags (FROZEN, POISON, MARKED and their hints): 2 on narrow tiles. Fixed per room. */
+                        statusRows: Int = 1,
                         /** Tallest the art may grow; it shrinks (to 44 dp) when the screen is short. */
                         artMax: androidx.compose.ui.unit.Dp,
                         /** The sprite to draw: its own, or for a boss still borrowing art (balance `art`) that elite's. */
                         artWireId: Int = m.wireId,
                         /** The ability it's winding up, if any. */
                         telegraph: TileTelegraph? = null,
-                        /** Another monster is winding up: keep an empty line where the telegraph would be. */
-                        reserveTelegraphLine: Boolean = false,
                         /** The art's measured height (px), for the boss in a boss room (the others are sized from it). */
                         onArtHeight: ((Int) -> Unit)? = null,
+                        /** Standing in the room's background art (the monster panel): no tile panel, the text on a dark strip. */
+                        onBackdrop: Boolean = false,
+                        /** When the State with [m] arrived (elapsedRealtime): an animated monster's clip clock. */
+                        receivedAtMs: Long = 0L,
+                        /** Shared `AbilityCounts.beatStartsMs` for an ability wire id and wind-up. */
+                        beatStartsMs: (Int, Long) -> List<Long> = { _, _ -> emptyList() },
                         modifier: Modifier, onTap: () -> Unit) {
     val glow = m.glow
     val art = remember(artWireId) { Portraits.monster(artWireId) }
+    // An animated monster (Adam Fish): its clips instead of the static sprite (MonsterAnimationArt.kt).
+    val animation = remember(artWireId) { MonsterAnimations.description(artWireId) }
     val winding = telegraph != null && m.alive
     Column(
         modifier = modifier
-            .background(Panel, RoundedCornerShape(10.dp))
-            // Each monster's own color (by position), matching the damage numbers it deals; orange while it winds up.
-            .border(if (armed || winding) 3.dp else 2.dp, if (armed) Gold else if (winding) Warn else monsterColor(m.index), RoundedCornerShape(10.dp))
+            .then(if (onBackdrop) Modifier else Modifier.background(Panel, RoundedCornerShape(10.dp)))
+            // Each monster's own color (by position), matching the damage numbers it deals; orange while it winds up. In
+            // the room: an outline only while armed (a picked attack) or winding up.
+            .then(if (onBackdrop && !armed && !winding) Modifier
+                else Modifier.border(if (armed || winding) 3.dp else 2.dp, if (armed) Gold else if (winding) Warn else monsterColor(m.index), RoundedCornerShape(10.dp)))
             .clickable(onClickLabel = "Cast the selected card at it", onClick = onTap)
-            .padding(8.dp),
+            // In the room: no bottom padding, so the monster's feet stand on the panel's bottom edge (the room's floor).
+            .then(if (onBackdrop) Modifier.padding(start = 3.dp, end = 3.dp, top = 3.dp) else Modifier.padding(8.dp)),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+        verticalArrangement = if (onBackdrop) Arrangement.spacedBy(2.dp, Alignment.Bottom) else Arrangement.spacedBy(4.dp),
     ) {
+        // In the room (the monster panel), as the host's RaidScene: the name, BOSS tag, HP bar and status above the
+        // monster, its feet on the panel's bottom edge.
+        if (onBackdrop) BackdropText(m, name, isWarrior, statusRows)
         val alpha = if (m.alive) 1f else 0.3f
         // Unbounded (wide layout): no taller than wide, so several monsters stay short tiles.
         val square = artMax == androidx.compose.ui.unit.Dp.Infinity
         Box(Modifier.fillMaxWidth().weight(1f, fill = false).heightIn(min = 44.dp, max = artMax)
             .then(if (onArtHeight != null) Modifier.onSizeChanged { onArtHeight(it.height) } else Modifier)
-            .then(if (square) Modifier.aspectRatio(1f) else Modifier), contentAlignment = Alignment.Center) {
+            // At most square, never more than the height there is: `aspectRatio` falls back to ignoring the constraints
+            // (a short landscape row got a full-width square that overflowed the tile, the warning and the hand).
+            .then(if (square) Modifier.layout { measurable, c ->
+                val side = minOf(c.maxWidth, if (c.hasBoundedHeight) c.maxHeight else c.maxWidth).coerceIn(c.minHeight, c.maxHeight)
+                val placeable = measurable.measure(androidx.compose.ui.unit.Constraints.fixed(c.maxWidth, side))
+                layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+            } else Modifier)
+            .clipToBounds(), contentAlignment = if (onBackdrop) Alignment.BottomCenter else Alignment.Center) {
             if (glow != null && m.alive) {
-                Box(Modifier.fillMaxHeight(0.77f).aspectRatio(1f).background(
+                // In the room: a soft halo behind the monster (RRNet's), not a tinted box over the room's art.
+                if (onBackdrop) SoftHalo(glow.color().copy(alpha = 0.45f), Modifier.matchParentSize())
+                else Box(Modifier.fillMaxHeight(0.77f).aspectRatio(1f).background(
                     androidx.compose.ui.graphics.Brush.radialGradient(listOf(glow.color().copy(alpha = 0.55f), Color.Transparent)), CircleShape))
             }
-            if (art != null) {
+            val frost = remember(m.frozen && m.alive) {
+                if (m.frozen && m.alive) androidx.compose.ui.graphics.ColorFilter.tint(Ice.copy(alpha = 0.35f), androidx.compose.ui.graphics.BlendMode.SrcAtop) else null
+            }
+            if (animation != null) {
+                // In the room its square canvas stands on the floor (the animation itself is unchanged).
+                AnimatedMonsterArt(m, receivedAtMs, animation, artWireId, fallback = art, alpha = alpha, colorFilter = frost,
+                    beatStartsMs = beatStartsMs, modifier = if (onBackdrop) Modifier.squareAtBottom() else Modifier.fillMaxSize())
+            } else if (art != null) {
                 androidx.compose.foundation.Image(
                     bitmap = art, contentDescription = null, filterQuality = androidx.compose.ui.graphics.FilterQuality.None,
-                    colorFilter = if (m.frozen && m.alive) androidx.compose.ui.graphics.ColorFilter.tint(Ice.copy(alpha = 0.35f), androidx.compose.ui.graphics.BlendMode.SrcAtop) else null,
+                    colorFilter = frost,
+                    alignment = if (onBackdrop) Alignment.BottomCenter else Alignment.Center,
                     alpha = alpha, modifier = Modifier.fillMaxSize(),
                 )
             } else {
                 Box(Modifier.fillMaxSize().padding(14.dp).background(Color.Gray.copy(alpha = 0.4f), RoundedCornerShape(8.dp)))
             }
         }
-        // Beside the name, not on the art: the tag never covers the sprite and stays when the art shrinks.
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            if (m.boss) BossTag()
-            Text(name.uppercase(), color = (if (m.boss) Gold else TextColor).copy(alpha = if (m.alive) 1f else 0.5f), fontWeight = FontWeight.Bold,
-                fontSize = 11.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-        }
-        if (!(telegraph != null && m.alive) && reserveTelegraphLine) {
-            Text(" ", fontFamily = Pixelify, fontWeight = FontWeight.Bold, fontSize = 10.sp, maxLines = 1)
-        }
-        if (telegraph != null && m.alive) {
-            Text("${telegraph.name} ${telegraphSeconds(telegraph.msLeft)} · ${telegraph.target}",
-                color = if (m.frozen) Ice else if (telegraph.signature) Gold else Warn, fontFamily = Pixelify,
-                fontWeight = FontWeight.Bold, fontSize = 10.sp, maxLines = 1)
-        }
-        val hp by animateFloatAsState(m.hpPercent / 100f, label = "hp")
-        Box(Modifier.fillMaxWidth().height(6.dp).background(Color.Black.copy(alpha = 0.5f), RoundedCornerShape(50))) {
-            Box(Modifier.fillMaxWidth(hp).fillMaxHeight().background(Color(0xFFD94040), RoundedCornerShape(50)))
-        }
-        when {
-            !m.alive -> Text("DEFEATED", color = Muted, fontWeight = FontWeight.Bold, fontSize = 10.sp)
-            glow != null -> Text("WEAK: ${glow.label().uppercase()}", color = glow.color(), fontWeight = FontWeight.Bold, fontSize = 10.sp, maxLines = 1)
-            // The boss skips this line: its art gets the height.
-            !m.boss -> Text("no weakness showing", color = Muted, fontSize = 10.sp, maxLines = 1)
-        }
-        val tags = listOfNotNull(
-            if (m.frozen) (if (isWarrior) "FROZEN · SHATTER IT" else "FROZEN") else null,
-            if (m.poisoned) "POISON · FIRE = FLARE" else null,
-            if (m.marked) "MARKED +50%" else null,
-        )
-        // The boss drops its combo hint while a warning is up: its art gets the height.
-        if (m.alive && tags.isNotEmpty() && !(m.boss && reserveTelegraphLine)) {
-            Text(tags.joinToString(" · "), color = if (m.frozen) Ice else if (m.marked) Gold else Element.POISON.color(),
-                fontWeight = FontWeight.Bold, fontSize = 10.sp, maxLines = 2, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        // The text under the art: fixed rows, each always there (blank when empty), so the art keeps one size whatever
+        // shows (a warning, the weakness glowing or fading, a status). The room's warning lives in the Message card.
+        if (onBackdrop) return@Column
+        Column(Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            // Beside the name, not on the art: the tag never covers the sprite and stays when the art shrinks.
+            Row(Modifier.height(20.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (m.boss) BossTag()
+                Text(name.uppercase(), color = (if (m.boss) Gold else TextColor).copy(alpha = if (m.alive) 1f else 0.5f), fontWeight = FontWeight.Bold,
+                    fontSize = 11.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            }
+            Box(Modifier.height(TEXT_ROW), contentAlignment = Alignment.Center) {
+                if (telegraph != null && m.alive) {
+                    Text("${telegraph.name} ${telegraphSeconds(telegraph.msLeft)} · ${telegraph.target}",
+                        color = if (m.frozen) Ice else if (telegraph.signature) Gold else Warn, fontFamily = Pixelify,
+                        fontWeight = FontWeight.Bold, fontSize = 10.sp, maxLines = 1)
+                }
+            }
+            val hp by animateFloatAsState(m.hpPercent / 100f, label = "hp")
+            Box(Modifier.fillMaxWidth().height(6.dp).background(Color.Black.copy(alpha = 0.5f), RoundedCornerShape(50))) {
+                Box(Modifier.fillMaxWidth(hp).fillMaxHeight().background(Color(0xFFD94040), RoundedCornerShape(50)))
+            }
+            Box(Modifier.height(TEXT_ROW), contentAlignment = Alignment.Center) {
+                when {
+                    !m.alive -> Text("DEFEATED", color = Muted, fontWeight = FontWeight.Bold, fontSize = 10.sp, maxLines = 1)
+                    glow != null -> Text("WEAK: ${glow.label().uppercase()}", color = glow.color(), fontWeight = FontWeight.Bold, fontSize = 10.sp, maxLines = 1)
+                    !m.boss -> Text("no weakness showing", color = Muted, fontSize = 10.sp, maxLines = 1)
+                }
+            }
+            val tags = listOfNotNull(
+                if (m.frozen) (if (isWarrior) "FROZEN · SHATTER IT" else "FROZEN") else null,
+                if (m.poisoned) "POISON · FIRE = FLARE" else null,
+                if (m.marked) "MARKED +50%" else null,
+            )
+            Box(Modifier.height(TEXT_ROW * statusRows), contentAlignment = Alignment.Center) {
+                if (m.alive && tags.isNotEmpty()) {
+                    Text(tags.joinToString(" · "), color = if (m.frozen) Ice else if (m.marked) Gold else Element.POISON.color(),
+                        fontWeight = FontWeight.Bold, fontSize = 10.sp, lineHeight = 12.sp, maxLines = statusRows,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                }
+            }
         }
     }
 }
+
+/**
+ * In the room's art, above the monster (as the host draws it): a slim text block, so the monsters stand larger. The name
+ * (and BOSS tag), the HP bar edged in the monster's own colour (as its damage numbers), then the weakness and status
+ * together on [statusRows] lines. No wind-up line: the warning lives in the Message card. Fixed rows, so the art keeps
+ * one size whatever shows. Twin of RRNet's `MonsterTile.backdropText`.
+ */
+@Composable
+private fun BackdropText(m: TableClient.MonsterView, name: String, isWarrior: Boolean, statusRows: Int) {
+    val glow = m.glow
+    val tags = listOfNotNull(
+        if (m.alive) glow?.let { "WEAK: ${it.label().uppercase()}" } else null,
+        if (m.frozen) (if (isWarrior) "FROZEN · SHATTER IT" else "FROZEN") else null,
+        if (m.poisoned) "POISON · FIRE = FLARE" else null,
+        if (m.marked) "MARKED +50%" else null,
+    )
+    val status = if (!m.alive) "DEFEATED" else tags.joinToString(" · ")
+    val statusColor = when {
+        !m.alive -> Muted
+        m.frozen -> Ice
+        m.marked -> Element.HOLY.color()
+        m.poisoned -> Element.POISON.color()
+        else -> glow?.color() ?: Muted
+    }
+    val shadow = androidx.compose.material3.LocalTextStyle.current.copy(fontFamily = Pixelify,
+        shadow = androidx.compose.ui.graphics.Shadow(Color.Black, Offset(2f, 2f), 0f))
+    Column(
+        Modifier.fillMaxWidth().background(Color.Black.copy(alpha = 0.4f), RoundedCornerShape(4.dp)).padding(horizontal = 4.dp, vertical = 2.dp),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Row(Modifier.height(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (m.boss) BossTag()
+            Text(name.uppercase(), color = if (!m.alive) Muted else if (m.boss) Gold else TextColor, fontWeight = FontWeight.Bold,
+                fontSize = 11.sp, maxLines = 1, style = shadow, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+        }
+        val hp by animateFloatAsState(m.hpPercent / 100f, label = "hp")
+        Box(Modifier.fillMaxWidth().height(6.dp).background(Color.Black.copy(alpha = 0.7f)).border(1.dp, monsterColor(m.index))) {
+            Box(Modifier.fillMaxWidth(hp).fillMaxHeight().padding(1.dp).background(Color(0xFFD94040)))
+        }
+        Box(Modifier.height(13.dp * statusRows), contentAlignment = Alignment.Center) {
+            if (status.isNotEmpty()) {
+                Text(status, color = statusColor, fontWeight = FontWeight.Bold, fontSize = 10.sp, lineHeight = 12.sp, maxLines = statusRows,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center, style = shadow,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            }
+        }
+    }
+}
+
+/** A text row of the monster tile's fixed text block. */
+private val TEXT_ROW = 15.dp
 
 /**
  * A PixelLab frame stretched to fill [modifier]'s size; corners and borders keep their pixels (9-slice).
  * [pixelDp] = dp per image pixel.
  */
 @Composable
-private fun FramePanel(id: String, modifier: Modifier, pixelDp: Float = 0.5f) {
+private fun FramePanel(id: String, modifier: Modifier, pixelDp: Float = 0.5f,
+                       /** Drawn through this (a dimmed card's grey), without an offscreen layer. */
+                       colorFilter: androidx.compose.ui.graphics.ColorFilter? = null) {
     val panel = remember(id) { Portraits.panel(id) }
     if (panel == null) {
         Box(modifier.background(Panel, RoundedCornerShape(8.dp)))
@@ -1307,6 +1840,7 @@ private fun FramePanel(id: String, modifier: Modifier, pixelDp: Float = 0.5f) {
                 srcOffset = IntOffset(srcX[col], srcY[row]), srcSize = androidx.compose.ui.unit.IntSize(sw, sh),
                 dstOffset = IntOffset(dstX[col].roundToInt(), dstY[row].roundToInt()), dstSize = androidx.compose.ui.unit.IntSize(dw, dh),
                 filterQuality = androidx.compose.ui.graphics.FilterQuality.None,
+                colorFilter = colorFilter,
             )
         }
     }
@@ -1315,6 +1849,8 @@ private fun FramePanel(id: String, modifier: Modifier, pixelDp: Float = 0.5f) {
 /** Teammates (and you) as small character sheets in the PixelLab frame. Tap one to play the selected support card on them. */
 @Composable
 private fun PartyStrip(heroes: List<TableClient.HeroView>, mySlot: Int?, compact: Boolean = false,
+                       /** A phone on its side: compact cards with less padding, so the hand, belt and You card fit. */
+                       slim: Boolean = false,
                        /** Cards per row (the wide layout's side column uses 2); null keeps everyone on one row. */
                        columns: Int? = null,
                        /** Recent pops; each card shows its own. */
@@ -1330,7 +1866,7 @@ private fun PartyStrip(heroes: List<TableClient.HeroView>, mySlot: Int?, compact
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 row.forEach { h ->
                     Box(Modifier.weight(1f).onGloballyPositioned { onFrame(h.slot, it.boundsInRootCompat()) }) {
-                        HeroCard(h, h.slot == mySlot, armed, compact, Modifier.fillMaxWidth()) { onTap(h.slot) }
+                        HeroCard(h, h.slot == mySlot, armed, compact, Modifier.fillMaxWidth(), slim) { onTap(h.slot) }
                         if (h.slot == targetSlot && !h.down) TargetTag(Modifier.align(Alignment.TopCenter))
                         PopLayer(pops.filter { it.target == TableClient.PopTarget.Hero(h.slot) }, Modifier.matchParentSize())
                     }
@@ -1344,7 +1880,7 @@ private fun PartyStrip(heroes: List<TableClient.HeroView>, mySlot: Int?, compact
 
 /** [compact]: short screens get a one-line card (small portrait, name, HP) in a thin frame. */
 @Composable
-private fun HeroCard(h: TableClient.HeroView, isMe: Boolean, armed: Boolean, compact: Boolean, modifier: Modifier, onTap: () -> Unit) {
+private fun HeroCard(h: TableClient.HeroView, isMe: Boolean, armed: Boolean, compact: Boolean, modifier: Modifier, slim: Boolean = false, onTap: () -> Unit) {
     val state = when (h.life) {
         HeroLife.DEAD -> "dead"
         HeroLife.UNCONSCIOUS -> "unconscious, ${(h.downMs + 999) / 1000} seconds to save"
@@ -1360,62 +1896,78 @@ private fun HeroCard(h: TableClient.HeroView, isMe: Boolean, armed: Boolean, com
         modifier
             .border(3.dp, outline, RoundedCornerShape(10.dp))
             .clickable(onClickLabel = "Play the selected card on them", onClick = onTap)
-            .semantics { contentDescription = "${if (isMe) "You" else "Player ${h.slot + 1}"}, ${h.classId}, $state" },
+            .semantics { contentDescription = "${if (isMe) "You" else heroName(h)}, ${h.classId}, $state" },
     ) {
         Box(Modifier.heroLifeFilter(h)) {
         if (compact) {
-            FramePanel("hero_card_frame", Modifier.matchParentSize(), pixelDp = 0.2f)
-            // Four to a row on a phone: a small portrait beside the slot and tags, then the HP on its own
-            // full-width line ("213/360", "DYING 12s"), so nothing clips.
-            Column(Modifier.fillMaxWidth().padding(horizontal = 9.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+            FramePanel("hero_card_frame", Modifier.matchParentSize(), pixelDp = 0.28f)
+            // About 60 dp tall (RRNet's compactBody): a small portrait beside the slot, tags and HP, the HP bar under.
+            Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = if (slim) 8.dp else 12.dp), verticalArrangement = Arrangement.spacedBy(if (slim) 2.dp else 4.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                     Box(contentAlignment = Alignment.BottomEnd) {
-                        PortraitDot(h.portraitId, 20)
-                        if (h.shielded) Text("◆", color = Gold, fontSize = 7.sp)
+                        PortraitDot(h.portraitId, 26)
+                        if (h.shielded) Text("◆", color = Gold, fontSize = 8.sp)
                     }
-                    Text(if (isMe) "YOU" else "P${h.slot + 1}", color = SlotColors[h.slot % 4], fontWeight = FontWeight.Bold, fontSize = 10.sp,
-                        maxLines = 1, softWrap = false)
-                    if (h.bot) BotTag()
-                    if (h.guarded) Text("⛨", color = Action, fontSize = 9.sp)
-                    if (h.taunting) Text("!", color = Warn, fontWeight = FontWeight.Black, fontSize = 9.sp)
+                    Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                            // The hero's name (never "P<n>"): it shrinks before it's cut on narrow frames (Fold cover, large text).
+                            Text(if (isMe) "YOU" else heroName(h), color = SlotColors[h.slot % 4], fontWeight = FontWeight.Bold,
+                                maxLines = 1, softWrap = false, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(6.sp, 10.sp, 0.5.sp),
+                                modifier = Modifier.weight(1f, fill = false))
+                            if (h.bot) BotTag()
+                            if (h.guarded) Text("⛨", color = Action, fontSize = 9.sp)
+                            if (h.taunting) Text("!", color = Warn, fontWeight = FontWeight.Black, fontSize = 9.sp)
+                        }
+                        Text(heroHpText(h), color = if (h.down) Warn else TextColor,
+                            fontFamily = Pixelify, fontWeight = FontWeight.Bold, fontSize = 9.sp, maxLines = 1, softWrap = false)
+                    }
                 }
-                Text(when (h.life) { HeroLife.DEAD -> "DEAD"; HeroLife.UNCONSCIOUS -> "DYING ${(h.downMs + 999) / 1000}s"; else -> "${NumberText.grouped(h.hp)}/${NumberText.grouped(h.maxHp)}" }, color = if (h.down) Warn else TextColor,
-                    fontFamily = Pixelify, fontWeight = FontWeight.Bold, fontSize = 10.sp, maxLines = 1, softWrap = false,
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.fillMaxWidth())
-                Box(Modifier.fillMaxWidth().height(5.dp).background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(50))) {
-                    Box(Modifier.fillMaxWidth(h.hpFraction.coerceIn(0f, 1f)).fillMaxHeight().background(if (h.hpFraction < 0.3f) Warn else Ok, RoundedCornerShape(50)))
-                }
+                HeroHpBar(h)
             }
         } else {
-        FramePanel("hero_card_frame", Modifier.matchParentSize())
+        FramePanel("hero_card_frame", Modifier.matchParentSize(), pixelDp = 0.38f)
         Column(
-            // Clear of the frame's border (42 / 51 / 47 image px at 0.5 dp per pixel).
-            Modifier.fillMaxWidth().padding(start = 26.dp, end = 26.dp, top = 22.dp, bottom = 26.dp),
+            // Clear of the frame's border (42 / 51 / 47 image px at 0.38 dp per pixel). Kept short so the monster panel
+            // above keeps its art: guard and taunt sit beside the name (RRNet's fullBody).
+            Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 19.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(3.dp),
         ) {
             Box(contentAlignment = Alignment.BottomEnd) {
-                PortraitDot(h.portraitId, 46)
+                PortraitDot(h.portraitId, 42)
                 if (h.shielded) Text("◆", color = Gold, fontSize = 11.sp, modifier = Modifier.background(Background.copy(alpha = 0.85f), CircleShape).padding(2.dp))
             }
             Row(horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(if (isMe) "YOU" else "P${h.slot + 1}", color = SlotColors[h.slot % 4], fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                Text(if (isMe) "YOU" else heroName(h), color = SlotColors[h.slot % 4], fontWeight = FontWeight.Bold, maxLines = 1,
+                    softWrap = false, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(6.sp, 11.sp, 0.5.sp),
+                    modifier = Modifier.weight(1f, fill = false))
                 if (h.bot) BotTag()
-            }
-            Text(h.classId.replaceFirstChar { it.uppercase() }, color = Muted, fontSize = 9.sp)
-            Box(Modifier.fillMaxWidth().height(5.dp).background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(50))) {
-                Box(Modifier.fillMaxWidth(h.hpFraction.coerceIn(0f, 1f)).fillMaxHeight().background(if (h.hpFraction < 0.3f) Warn else Ok, RoundedCornerShape(50)))
-            }
-            Text(when (h.life) { HeroLife.DEAD -> "DEAD"; HeroLife.UNCONSCIOUS -> "DYING ${(h.downMs + 999) / 1000}s"; else -> "${NumberText.grouped(h.hp)}/${NumberText.grouped(h.maxHp)}" }, color = if (h.down) Warn else TextColor,
-                fontFamily = Pixelify, fontWeight = FontWeight.Bold, fontSize = 9.sp)
-            Row(horizontalArrangement = Arrangement.spacedBy(3.dp), modifier = Modifier.height(12.dp)) {
                 if (h.guarded) Text("⛨", color = Action, fontSize = 9.sp)
                 if (h.taunting) Text("!", color = Warn, fontWeight = FontWeight.Black, fontSize = 9.sp)
             }
+            Text(TableClient.className(com.ditto.runeraid.rules.Balance.default, h.classId), color = Muted, fontSize = 9.sp, maxLines = 1)
+            HeroHpBar(h)
+            Text(heroHpText(h), color = if (h.down) Warn else TextColor, fontFamily = Pixelify, fontWeight = FontWeight.Bold, fontSize = 9.sp, maxLines = 1)
         }
         }
         }
         HeroLifeOverlay(h, compact)
+    }
+}
+
+/** "213/360", "DYING 12s", "DEAD". */
+private fun heroHpText(h: TableClient.HeroView): String = when (h.life) {
+    HeroLife.DEAD -> "DEAD"
+    HeroLife.UNCONSCIOUS -> "DYING ${(h.downMs + 999) / 1000}s"
+    else -> "${NumberText.grouped(h.hp)}/${NumberText.grouped(h.maxHp)}"
+}
+
+@Composable
+private fun HeroHpBar(h: TableClient.HeroView) {
+    Box(Modifier.fillMaxWidth().height(5.dp).background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(50))) {
+        Box(Modifier.fillMaxWidth(h.hpFraction.coerceIn(0f, 1f)).fillMaxHeight().background(if (h.hpFraction < 0.3f) Warn else Ok, RoundedCornerShape(50)))
     }
 }
 
@@ -1453,32 +2005,220 @@ private fun HeroHp(me: TableClient.HeroView, compact: Boolean = false) {
     }
 }
 
-/** "Heal incoming": a timing bar with a sweet spot. Tap (or swipe up) while the marker is in the gold zone. */
+/** The rows sit inside the frame (message_frame's 9-slice is about 10.5 × 8.7 dp): 13 × 8 dp (the warning row 9 dp from the sides). RRNet's `messageInset`. */
+private val MESSAGE_INSET_H = 9.dp // + 4 dp per row except the warning: 13 dp, as RRNet
+private val MESSAGE_INSET_V = com.ditto.runeraid.net.FightMessageLayout.INSET.dp
+
+/**
+ * The heal catch in the Message card: "HEAL FROM MIRA" and the timing bar on one line ([tall], as the card's only or first
+ * row: the hint under it). The card itself takes the tap or swipe up ([HealCatchGrade]); a window that runs out answers a
+ * miss. The marker moves in the draw phase only (a frame clock read in the bar's draw), so the catch never recomposes
+ * the fight screen per frame. Twin of RRNet's `HealCatchRow`.
+ */
 @Composable
-private fun CatchOverlay(pending: TableClient.PendingCatch, now: Long, client: TableClient) {
-    val sweet = 0.6f
-    val progress = (now - pending.receivedAtMs).toFloat() / maxOf(1, pending.windowMs)
+private fun HealCatchRow(pending: TableClient.PendingCatch, from: String, hint: String,
+                         onMiss: () -> Unit, onCatchAtSweetSpot: () -> Unit) {
+    val miss by androidx.compose.runtime.rememberUpdatedState(onMiss)
+    // The window ran out: a miss (the host lands the 30 % heal).
+    LaunchedEffect(pending.catchId) {
+        delay((pending.windowMs - (SystemClock.elapsedRealtime() - pending.receivedAtMs)).coerceAtLeast(0))
+        miss()
+    }
+    val frameMs = remember(pending.catchId) { androidx.compose.runtime.mutableLongStateOf(SystemClock.elapsedRealtime()) }
+    LaunchedEffect(pending.catchId) { while (true) androidx.compose.runtime.withFrameMillis { frameMs.longValue = SystemClock.elapsedRealtime() } }
+    Column(
+        Modifier.fillMaxWidth().semantics(mergeDescendants = true) {
+            // The timing hint left the card (two lines, 2026-11-22); TalkBack still reads it.
+            contentDescription = "Heal incoming from $from. Tap the message card to catch it. $hint"
+            this.role = Role.Button
+            this.onClick(label = "Catch the heal") { onCatchAtSweetSpot(); true }
+        },
+        verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("✦", color = Element.HOLY.color(), fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1)
+            Text("HEAL FROM ${from.uppercase()}", color = Ok, fontFamily = Pixelify, fontWeight = FontWeight.Bold, maxLines = 1,
+                autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(9.sp, 15.sp, 0.5.sp),
+                modifier = Modifier.weight(1f, fill = false))
+            HealCatchBar({ com.ditto.runeraid.net.HealCatchGrade.progress(pending, frameMs.longValue) },
+                Modifier.weight(1f).widthIn(min = 70.dp).height(10.dp))
+        }
+    }
+}
+
+/** The catch's timing bar: the gold sweet spot (0.5–0.7) and the white marker, drawn from [progress] at draw time. */
+@Composable
+private fun HealCatchBar(progress: () -> Float, modifier: Modifier) {
+    Canvas(modifier) {
+        val r = androidx.compose.ui.geometry.CornerRadius(size.height / 2)
+        drawRoundRect(Color.Black.copy(alpha = 0.6f), cornerRadius = r)
+        val sweet = com.ditto.runeraid.net.HealCatchGrade.SWEET
+        drawRoundRect(Gold.copy(alpha = 0.7f), topLeft = Offset(size.width * (sweet - 0.1f), 0f),
+            size = androidx.compose.ui.geometry.Size(size.width * 0.2f, size.height), cornerRadius = r)
+        val x = size.width * progress().coerceIn(0f, 1f)
+        drawRect(Color.White, topLeft = Offset(minOf(x, size.width - 4.dp.toPx()), 0f), size = androidx.compose.ui.geometry.Size(4.dp.toPx(), size.height))
+    }
+}
+
+/**
+ * The TREASURE row on a Treasure room's results: the potions its clear dropped (balance `treasure.lootMin…lootMax`), each
+ * with its taker label ([com.ditto.runeraid.net.TreasureLabel.taker]; null = on the floor). Tap one to put it in your belt
+ * (+50; first tap wins); a taken one stays, greyed, reading "YOU" (green) or the taker's name. FULL when your belt is
+ * full; dimmed while you're down; [header] shows the belt ("BELT 2/4 · TAP ONE · +50"). Untaken potions are gone when
+ * the next room starts. Twin of RRNet's `TreasureRow` (RoomResultsView.swift).
+ */
+@Composable
+private fun TreasureRow(potions: List<TreasurePotion>, full: Boolean, header: String, disabled: Boolean, compact: Boolean,
+                        onClaim: (Int) -> Unit, onFrame: (Int, androidx.compose.ui.geometry.Rect) -> Unit, stateArrived: Boolean = true) {
+    Column(
+        Modifier.fillMaxWidth().background(Color.Black.copy(alpha = 0.18f), RoundedCornerShape(6.dp))
+            .border(1.dp, Gold.copy(alpha = 0.45f), RoundedCornerShape(6.dp)).padding(if (compact) 6.dp else 8.dp),
+        verticalArrangement = Arrangement.spacedBy(if (compact) 5.dp else 7.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("TREASURE", color = Gold, fontFamily = Pixelify, fontWeight = FontWeight.Black, fontSize = if (compact) 13.sp else 15.sp, maxLines = 1)
+            Spacer(Modifier.weight(1f))
+            Text(header, color = if (full) Warn else Muted, fontFamily = Pixelify,
+                fontWeight = FontWeight.Bold, maxLines = 1,
+                autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(7.sp, if (compact) 10.sp else 12.sp, 0.5.sp))
+        }
+        if (potions.isEmpty()) {
+            Text(com.ditto.runeraid.net.TreasureLabel.emptyLine(stateArrived), color = Muted, fontFamily = Pixelify, fontWeight = FontWeight.Bold, fontSize = if (compact) 12.sp else 14.sp)
+        } else {
+            // An adaptive grid: as many columns of at least 72 dp (66 compact) as fit.
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val gap = 6.dp
+                val min = if (compact) 66.dp else 72.dp
+                val columns = maxOf(1, ((maxWidth + gap) / (min + gap)).toInt())
+                Column(verticalArrangement = Arrangement.spacedBy(gap)) {
+                    potions.chunked(columns).forEach { row ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
+                            row.forEach { (p, taker, mine) ->
+                                val name = p.name
+                                val short = name.removeSuffix(" Potion").uppercase()
+                                if (taker != null) {
+                                    TakenPotion(name, taker, mine, compact, Modifier.weight(1f))
+                                    return@forEach
+                                }
+                                Box(
+                                    Modifier.weight(1f)
+                                        .onGloballyPositioned { onFrame(p.lootId, it.boundsInRootCompat()) }
+                                        // Knocked down: dimmed like the hand and the belt.
+                                        .graphicsLayer { alpha = if (disabled) 0.4f else 1f }
+                                        .clickable(enabled = !full && !disabled, role = Role.Button,
+                                            onClickLabel = if (full) "$name, belt full" else "Take $name") { onClaim(p.lootId) },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    FramePanel("button_frame", Modifier.matchParentSize(), 0.3f)
+                                    Row(Modifier.padding(horizontal = 6.dp, vertical = if (compact) 8.dp else 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        PixelFlask(if (full) Muted else if (p.itemId == 601) Blood else Gold, Modifier.size(13.dp))
+                                        Text(if (full) "FULL" else short, color = if (full) Muted else Gold, fontFamily = Pixelify,
+                                            fontWeight = FontWeight.Bold, maxLines = 1,
+                                            autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(7.sp, 12.sp, 0.5.sp))
+                                    }
+                                }
+                            }
+                            repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** One potion on the TREASURE row: its taker's label (null = on the floor) and whether this phone took it (by seat). */
+private data class TreasurePotion(val loot: TableClient.LootView, val taker: String?, val mine: Boolean)
+
+/** A taken potion in the TREASURE row: greyed, with "YOU" (green: your claim landed, by seat) or the taker's name. */
+@Composable
+private fun TakenPotion(name: String, taker: String, mine: Boolean, compact: Boolean, modifier: Modifier) {
+    Box(
+        modifier.graphicsLayer { alpha = if (mine) 0.9f else 0.55f }
+            .semantics(mergeDescendants = true) { contentDescription = if (mine) "$name, in your belt" else "$name, taken by $taker" },
+        contentAlignment = Alignment.Center,
+    ) {
+        FramePanel("button_frame", Modifier.matchParentSize().graphicsLayer { alpha = 0.45f }, 0.3f)
+        Row(Modifier.padding(horizontal = 6.dp, vertical = if (compact) 8.dp else 10.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            PixelFlask(Muted, Modifier.size(13.dp))
+            Text(taker.uppercase(), color = if (mine) Ok else Muted, fontFamily = Pixelify, fontWeight = FontWeight.Bold, maxLines = 1,
+                autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(7.sp, 12.sp, 0.5.sp))
+        }
+    }
+}
+
+/**
+ * The heal catch's gesture (the Message card and the results strip): a tap, or a drag that ends more than 30 dp up
+ * ([com.ditto.runeraid.net.HealCatchGesture], as iOS). A sideways or downward drag does nothing. A release a child (the
+ * INTERRUPT button) consumed isn't a catch. Every gesture's up is consumed so nothing under it sees a click.
+ */
+private fun Modifier.healCatchGesture(key: Any, onCatch: () -> Unit): Modifier = pointerInput(key) {
+    val swipe = 30.dp.toPx()
+    val slop = viewConfiguration.touchSlop
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false)
+        var maxMove = 0f
+        while (true) {
+            val event = awaitPointerEvent()
+            val c = event.changes.firstOrNull { it.id == down.id } ?: break
+            maxMove = maxOf(maxMove, (c.position - down.position).getDistance())
+            if (!c.pressed) {
+                if (!c.isConsumed) {
+                    c.consume()
+                    if (com.ditto.runeraid.net.HealCatchGesture.catches(maxMove, c.position.y - down.position.y, slop, swipe)) onCatch()
+                }
+                break
+            }
+        }
+    }
+}
+
+/**
+ * "Heal incoming" on the results screen (no Message card there): a strip at the bottom with the timing bar. Tap (or
+ * swipe up) while the marker is in the gold zone ([HealCatchGrade]). Twin of RRNet's `CatchOverlay`.
+ */
+@Composable
+private fun CatchOverlay(pending: TableClient.PendingCatch, now: Long, client: TableClient,
+                         /** The healer's name, uppercased (`TableClient.playerName`). */
+                         from: String,
+                         /** A short screen: no sparkle, less padding. */
+                         compact: Boolean = false) {
+    val sweet = com.ditto.runeraid.net.HealCatchGrade.SWEET
+    val progress = com.ditto.runeraid.net.HealCatchGrade.progress(pending, now)
     LaunchedEffect(progress >= 1f) { if (progress >= 1f) client.answerCatch(false, 0f) }
+    /** Grades at the moment of the release, from the clock: the gesture is keyed by the catch, so a `progress` read here
+     *  would be the one its first composition captured (a stale, early grade). */
     fun resolve() {
-        if (progress >= 1f) client.answerCatch(false, 0f)
-        else client.answerCatch(true, (1f - kotlin.math.abs(progress - sweet) / 0.5f).coerceIn(0f, 1f))
+        val (success, accuracy) = com.ditto.runeraid.net.HealCatchGrade.answer(
+            com.ditto.runeraid.net.HealCatchGrade.progress(pending, SystemClock.elapsedRealtime()))
+        client.answerCatch(success, accuracy)
     }
     Column(
         Modifier.fillMaxSize().background(Background.copy(alpha = 0.94f), RoundedCornerShape(14.dp))
-            .clickable(onClickLabel = "Catch the heal") { resolve() }
-            .pointerInput(pending.catchId) { detectDragGestures(onDragEnd = { resolve() }) { change, _ -> change.consume() } }
-            .padding(16.dp),
+            // TalkBack: catches at the sweet spot, as the Message card's row and iOS's strip do.
+            .semantics(mergeDescendants = true) {
+                role = Role.Button
+                onClick("Catch the heal") {
+                    val (s, a) = com.ditto.runeraid.net.HealCatchGrade.answer(sweet); client.answerCatch(s, a); true
+                }
+            }
+            // A tap or a swipe up (HealCatchGesture), graded at release.
+            .healCatchGesture(pending.catchId) { resolve() }
+            .padding(if (compact) 10.dp else 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
+        verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 8.dp, Alignment.CenterVertically),
     ) {
-        Text("HEAL INCOMING FROM P${pending.fromSlot + 1}", color = Ok, fontWeight = FontWeight.Black, fontSize = 18.sp)
-        Text("✦", color = Gold, fontSize = 48.sp)
+        Text("HEAL INCOMING FROM $from", color = Ok, fontWeight = FontWeight.Black, fontSize = if (compact) 15.sp else 17.sp, maxLines = 1)
+        if (!compact) Text("✦", color = Gold, fontSize = 32.sp, lineHeight = 34.sp)
         BoxWithConstraints(Modifier.fillMaxWidth().height(14.dp).background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(50))) {
             val w = maxWidth
             Box(Modifier.offset(x = w * (sweet - 0.1f)).size(w * 0.2f, 14.dp).background(Gold.copy(alpha = 0.7f), RoundedCornerShape(50)))
             Box(Modifier.offset(x = w * progress.coerceIn(0f, 1f)).size(4.dp, 14.dp).background(Color.White))
         }
-        Text(CardText.healCatch(client.balance.heal), color = Muted, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+        Text(CardText.healCatch(client.balance.heal), color = Muted, fontWeight = FontWeight.Bold, fontSize = 11.sp, maxLines = 2,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center)
     }
 }
 
@@ -1534,8 +2274,8 @@ private fun CastableCard(
     comboHint: Boolean,
     onTap: () -> Unit,
     /**
-     * Called with the finger's position in root pixels (Offset.Unspecified from the accessibility
-     * action) and whether it was released on a [dropTarget].
+     * Called when a drag ends on a [dropTarget] or went up past the line / was flicked up, with the finger's position in
+     * root pixels (Offset.Unspecified from the accessibility action) and whether it went up (`FightDrop`'s draggedUp).
      */
     onCast: (Offset, Boolean) -> Unit,
     onAim: (Float, Float) -> Unit,
@@ -1550,6 +2290,8 @@ private fun CastableCard(
     botDrag: Offset? = null,
     /** The card's bounds in root px, for the bot's finger. */
     onFrame: (androidx.compose.ui.geometry.Rect) -> Unit = {},
+    /** The PvP Arena (1v1): a card for an ally or yourself is tagged SELF. */
+    arena: Boolean = false,
 ) {
     // The drag gesture below lives as long as the card's slot, so it reads the latest callbacks
     // (the monsters alive now, not when the card was first drawn).
@@ -1563,21 +2305,13 @@ private fun CastableCard(
     var lastTime by remember { mutableLongStateOf(0L) }
     var velocityY by remember { mutableStateOf(0f) }
     val castThresholdPx = with(androidx.compose.ui.platform.LocalDensity.current) { 90.dp.toPx() }
-    val borderColor = when {
-        lifted -> Gold
-        comboHint -> Ice
-        glowMatch -> card.element?.color() ?: Gold
-        else -> Muted.copy(alpha = 0.4f)
-    }
-    val accent = card.element?.color() ?: Gold
-    Column(
+    // Read in composition only as "is it being dragged", so a moving card doesn't recompose every frame.
+    val dragging by remember { androidx.compose.runtime.derivedStateOf { drag != Offset.Zero } }
+    Box(
         modifier = modifier
-            .zIndex(if (drag != Offset.Zero || botDrag != null) 1f else 0f) // the dragged card passes over its neighbours
+            .zIndex(if (dragging || botDrag != null) 1f else 0f) // the dragged card passes over its neighbours
             .onGloballyPositioned { onFrame(it.boundsInRootCompat()) }
-            .offset { val d = botDrag ?: drag; IntOffset(d.x.roundToInt(), (d.y + if (lifted && botDrag == null) -36f else 0f).roundToInt()) }
-            .heightIn(min = minHeight, max = maxHeight)
-            .background(Panel, RoundedCornerShape(10.dp))
-            .border(if (lifted || comboHint || glowMatch) 3.dp else 1.dp, borderColor, RoundedCornerShape(10.dp))
+            .offset { val d = botDrag ?: drag; IntOffset(d.x.roundToInt(), d.y.roundToInt()) }
             .onGloballyPositioned { origin = it.positionInRoot() }
             .pointerInput(card.wireId) {
                 var aiming = false
@@ -1596,11 +2330,11 @@ private fun CastableCard(
                         currentOnAim(lastPointer.x, lastPointer.y)
                     },
                     onDragEnd = {
-                        // Dropped on a target, or dragged up past the line / flicked up (onCast decides
-                        // whether that's enough on its own).
+                        // Dropped on a target, or dragged up past the line / flicked up: onCast decides what that does
+                        // (it gets whether the card went up, FightDrop's `draggedUp`).
                         val onTarget = currentDropTarget(lastPointer)
                         val flung = drag.y < -castThresholdPx || velocityY < -1500f
-                        if (onTarget || flung) currentOnCast(lastPointer, onTarget)
+                        if (onTarget || flung) currentOnCast(lastPointer, flung)
                         drag = Offset.Zero
                         aiming = false
                         currentOnAimEnd()
@@ -1618,21 +2352,12 @@ private fun CastableCard(
                 contentDescription = "${card.name}, costs ${card.cost}, ${summary}" +
                     if (affordable) "" else ", not enough power"
                 customActions = listOf(CustomAccessibilityAction("Cast") { onCast(Offset.Unspecified, true); true })
-            }
-            .padding(8.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+            },
+        contentAlignment = Alignment.BottomCenter,
     ) {
-        val alpha = if (affordable) 1f else 0.45f
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(24.dp).background(Gold.copy(alpha = alpha), CircleShape), contentAlignment = Alignment.Center) {
-                Text("${card.cost}", color = Background, fontWeight = FontWeight.Black, fontSize = 13.sp)
-            }
-            Spacer(Modifier.weight(1f))
-            Text(card.element?.label()?.take(4) ?: if (card.isAttack) "Any" else "Aid", color = accent.copy(alpha = alpha), fontSize = 10.sp, fontWeight = FontWeight.Bold)
-        }
-        Text(card.name, color = TextColor.copy(alpha = alpha), fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 2)
-        Spacer(Modifier.weight(1f))
-        Text(summary, color = (if (card.isAttack) Muted else accent).copy(alpha = alpha), fontSize = 10.sp, maxLines = 3)
+        // The trading card (FightViews.kt): it lifts while picked or dragged.
+        PlayingCardFace(card, summary, affordable, lifted = lifted || dragging, glowMatch = glowMatch, comboHint = comboHint,
+            minHeight = minHeight, maxHeight = maxHeight, modifier = Modifier.fillMaxWidth(), arena = arena)
     }
 }
 
@@ -1643,7 +2368,7 @@ private fun phaseText(status: DittoStatus, table: TableClient.UiState, host: Hub
         is TableClient.Phase.Connecting -> if (connected) "Connected, waiting for Welcome…" else "Found the host, connecting…"
         is TableClient.Phase.Connected ->
             if (!connected || host == null) "Reconnecting…"
-            else "Player ${phase.slot + 1} · ${host.rttMs?.let { "$it ms" } ?: "—"} · ${describeLinks(host.transports)}"
+            else "Connected · ${host.rttMs?.let { "$it ms" } ?: "—"} · ${describeLinks(host.transports)}"
     }
 
 /** Four big buttons: All / Wi-Fi / P2P Wi-Fi / Bluetooth, plus what the selected one means. */
@@ -1726,7 +2451,9 @@ private fun EventLog(events: List<String>) {
 
 @Composable
 private fun ArenaScreen(arena: ArenaClient.UiState, client: ArenaClient, table: TableClient.UiState, layout: PlayerLayout,
-                        width: androidx.compose.ui.unit.Dp, modifier: Modifier, shelf: @Composable () -> Unit, hasHero: Boolean) {
+                        width: androidx.compose.ui.unit.Dp, modifier: Modifier, shelf: @Composable () -> Unit, hasHero: Boolean,
+                        /** The RAID / ARENA tiles, at the top of the lobby's scroll. */
+                        lobbyHeader: @Composable () -> Unit = {}) {
     var now by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
     LaunchedEffect(Unit) { while (true) { delay(100); now = SystemClock.elapsedRealtime() } }
     // The lobby scrolls when the screen is short (cover screen, phone in landscape).
@@ -1734,7 +2461,7 @@ private fun ArenaScreen(arena: ArenaClient.UiState, client: ArenaClient, table: 
     Column(modifier.then(if (arena.phase == ArenaClient.Phase.Lobby) Modifier.verticalScroll(lobbyScroll) else Modifier),
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
         when (val phase = arena.phase) {
-            ArenaClient.Phase.Lobby -> ArenaLobby(arena, client, shelf, hasHero)
+            ArenaClient.Phase.Lobby -> { lobbyHeader(); ArenaLobby(arena, client, shelf, hasHero) }
             is ArenaClient.Phase.Waiting -> WaitingCard("Match ${phase.matchId}", "Waiting for an opponent to join…", client::leave)
             is ArenaClient.Phase.Connecting -> WaitingCard("Opponent: ${arena.opponent?.name ?: "…"}", "Connecting peer to peer… (no host)", client::leave)
             is ArenaClient.Phase.Countdown -> {
@@ -1907,7 +2634,8 @@ private fun ArenaDuel(arena: ArenaClient.UiState, client: ArenaClient, table: Ta
         Text(if (selected != null) "Now tap your opponent" else "Drag a card up at your opponent · or tap a card, then them",
             color = Muted, fontSize = 12.sp)
         val power = me.powerMilli / 1000.0
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        // The same trading cards as the Raid (PlayingCardFace), centred when they hit their widest.
+        Row(Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
             me.hand.mapNotNull { id -> client.balance.cardByWireId(id)?.let { id to it } }.forEach { (id, card) ->
                 CastableCard(
                     card = card, summary = CardText.summary(card, client.balance.heal),
@@ -1915,11 +2643,12 @@ private fun ArenaDuel(arena: ArenaClient.UiState, client: ArenaClient, table: Ta
                     glowMatch = card.element != null && arena.opponent?.glow == card.element, comboHint = false,
                     minHeight = layout.cardMinHeight, maxHeight = layout.cardMaxHeight,
                     onTap = { selected = if (selected == id) null else id },
+                    arena = true,
                     dropTarget = { p -> opponentFrame.contains(p) },
                     onCast = { _, _ -> client.cast(card) },
                     onAim = { _, _ -> client.aim(card.wireId, 1f) },
                     onAimEnd = client::endAim,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f, fill = false),
                 )
             }
         }
@@ -1956,6 +2685,27 @@ private fun ArenaDuel(arena: ArenaClient.UiState, client: ArenaClient, table: Ta
  * After joining, before the host starts the room: everyone at the table, your live connection to
  * the host, and a way out. Your hero is locked in (no shelf here). Twin of RRNet's LobbyView.
  */
+/** Ditto Office's words in the lobby (twin of the Swift `DittoOfficeText`). */
+private object DittoOfficeText {
+    const val TITLE = "DITTO OFFICE"
+    /** The lobby line (user, 2026-11-20). */
+    const val LOBBY_LINE = "It takes a team to beat the CEO."
+}
+
+/** "Ditto Office" in a joined phone's lobby: the host picked the hidden level for the next run. Twin of the Swift `DittoOfficeLobbyBanner`. */
+@Composable
+private fun DittoOfficeLobbyBanner() {
+    Column(
+        Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(10.dp)).border(2.dp, Gold, RoundedCornerShape(10.dp)).padding(12.dp)
+            .semantics(mergeDescendants = true) { contentDescription = "Ditto Office. ${DittoOfficeText.LOBBY_LINE}" },
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text(DittoOfficeText.TITLE, color = Gold, fontFamily = Pixelify, fontWeight = FontWeight.Black, fontSize = 24.sp)
+        Text(DittoOfficeText.LOBBY_LINE, color = TextColor, fontFamily = Pixelify, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+        Text("The host opened the hidden level: Adam Fish, one room.", color = Muted, fontFamily = Pixelify, fontSize = 12.sp)
+    }
+}
+
 @Composable
 private fun LobbyScreen(table: TableClient.UiState, host: HubPeer?, wide: Boolean, modifier: Modifier,
                         balance: com.ditto.runeraid.rules.Balance, onVote: (Difficulty) -> Unit, onLeave: () -> Unit) {
@@ -1969,6 +2719,9 @@ private fun LobbyScreen(table: TableClient.UiState, host: HubPeer?, wide: Boolea
             table.tableEventText?.let { Text(it, color = TextColor, fontWeight = FontWeight.Bold, fontSize = 15.sp) }
             Text("Waiting for the host to start" + ".".repeat(((now / 500) % 4).toInt()), color = Muted, fontSize = 15.sp)
         }
+        // The host picked the hidden level for the next run (PhaseChange.special_run).
+        val dittoOffice = table.specialRun == com.ditto.runeraid.rules.RaidRoom.DITTO_OFFICE
+        if (dittoOffice) DittoOfficeLobbyBanner()
         @Composable
         fun Adventurers() {
             Text("ADVENTURERS · ${heroes.size}", color = Muted, fontWeight = FontWeight.Bold, fontSize = 12.sp)
@@ -2006,7 +2759,8 @@ private fun LobbyScreen(table: TableClient.UiState, host: HubPeer?, wide: Boolea
                     }
                 }
             }
-            Text(if (fixed) "The host set this raid to ${table.difficulty?.name ?: "NORMAL"}; votes don't count."
+            Text(if (dittoOffice) "Ditto Office has its own numbers; the difficulty counts from the run after."
+                 else if (fixed) "The host set this raid to ${table.difficulty?.name ?: "NORMAL"}; votes don't count."
                  else "The raid will be ${table.difficulty?.name ?: "NORMAL"}. Most votes wins; a tie goes to the easier.", color = TextColor, fontSize = 12.sp)
         }
         @Composable
@@ -2107,7 +2861,7 @@ private const val BOSS_WEIGHT = 1.4f
 private val BOSS_ART = 124.dp
 private const val BESIDE_BOSS = 0.7f
 
-/** A monster tile's telegraph line: the ability, its countdown, and who it's aimed at ("YOU", "P2" or "ALL"). */
+/** A monster tile's telegraph line: the ability, its countdown, and who it's aimed at ("YOU", a teammate's name or "ALL"). */
 private data class TileTelegraph(val name: String, val signature: Boolean, val target: String, val msLeft: Int)
 
 /** "2.4s". */
@@ -2119,9 +2873,13 @@ private fun roomClockText(ms: Int): String {
     return "${s / 60}:" + "%02d".format(s % 60)
 }
 
-/** "P2 MIRA" (a teammate) for warnings. */
+/** "MIRA" (a teammate's hero name, else their class) or "YOU", for warnings and the tile line; never a slot number. */
 private fun heroLabel(h: TableClient.HeroView, mySlot: Int?): String =
-    if (h.slot == mySlot) "YOU" else "P${h.slot + 1}" + if (h.name.isEmpty()) "" else " " + h.name.uppercase()
+    if (h.slot == mySlot) "YOU" else heroName(h).uppercase()
+
+/** A hero's name, else their class ([PlayerLabel], the one class-name fallback [TableClient.className]); never "P<n>". */
+private fun heroName(h: TableClient.HeroView): String =
+    com.ditto.runeraid.net.PlayerLabel.name(h.name, TableClient.className(com.ditto.runeraid.rules.Balance.default, h.classId))
 
 /** The room clock in the room header, orange in the last 10 s; "ENRAGED!" (pulsing, blood red) once it ran out. */
 @Composable
@@ -2146,9 +2904,21 @@ private fun RoomClock(raid: TableClient.RaidView, now: Long) {
 private fun TelegraphBanner(m: TableClient.MonsterView, raid: TableClient.RaidView, name: String, slam: Boolean, signature: Boolean,
                             counters: String, onMe: Boolean, targetLabel: String, damage: Int?, interruptReady: Boolean, canAct: Boolean,
                             now: Long, pressed: Boolean, onInterrupt: () -> Unit, onButtonFrame: (androidx.compose.ui.geometry.Rect?) -> Unit,
-                            compact: Boolean = false) {
+                            compact: Boolean = false,
+                            /** The monster heals itself (Executive Recovery): no one is hit, everyone can stop it. */
+                            heal: Boolean = false,
+                            /** Inside the Message card: no panel or outline of its own (the card's frame is the chrome); the last second still flashes. */
+                            bare: Boolean = false,
+                            /**
+                             * The Message card's warning (2026-11-22): one line — ⚠ title, the counters and hit if they fit,
+                             * countdown and a compact INTERRUPT (32 dp tall) — with the sweep as a thin underline.
+                             */
+                            oneLine: Boolean = false) {
+    /** A warning's own panel and outline, or none inside the Message card, where only a flash fill stays. */
+    fun Modifier.chrome(fill: Color, stroke: Color, width: androidx.compose.ui.unit.Dp, radius: androidx.compose.ui.unit.Dp): Modifier =
+        if (bare) (if (fill == Panel) this else background(fill)) else background(fill, RoundedCornerShape(radius)).border(width, stroke, RoundedCornerShape(radius))
     val ms = raid.abilityMsLeft(m, now)
-    val color = if (m.frozen) Ice else if (signature) Gold else Warn
+    val color = if (m.frozen) Ice else if (heal) Ok else if (signature) Gold else Warn
     val countdown = if (m.frozen) "FROZEN" else telegraphSeconds(ms)
     @Composable
     fun InterruptButton() {
@@ -2164,22 +2934,84 @@ private fun TelegraphBanner(m: TableClient.MonsterView, raid: TableClient.RaidVi
             DisposableEffect(Unit) { onDispose { onButtonFrame(null) } }
         }
     }
-    if (onMe && compact) {
-        // Short screens (PlayerLayout.tight, one column): two short rows with the INTERRUPT button beside both, so the
-        // banner is no taller than the button. Twin of the Swift TelegraphBanner's compactFull.
-        val title = if (slam) "${name.uppercase()} · EVERYONE" else "${name.uppercase()} ON YOU"
+    if (oneLine) {
+        val title = if (!onMe) "${name.uppercase()} ON $targetLabel"
+            else if (heal) "${name.uppercase()} · IT HEALS" else if (slam) "${name.uppercase()} · EVERYONE" else "${name.uppercase()} ON YOU"
+        val details = if (onMe) counters + (damage?.takeIf { it > 0 }?.let { " · -${NumberText.grouped(it)} HP" } ?: "") else ""
         val flash = ms < 1000 && (now / 83) % 2 == 0L
         val fraction = if (m.abilityWindupMs > 0) (ms.toFloat() / m.abilityWindupMs).coerceIn(0f, 1f) else 0f
         Row(
-            Modifier.fillMaxWidth().background(if (flash) color.copy(alpha = 0.28f) else Panel, RoundedCornerShape(10.dp))
-                .border(2.5.dp, color, RoundedCornerShape(10.dp)).padding(horizontal = 8.dp, vertical = 5.dp)
+            Modifier.fillMaxWidth().fillMaxHeight().background(if (flash) color.copy(alpha = 0.28f) else Color.Transparent)
+                .then(Modifier.drawWithContent { drawContent(); drawRect(color, Offset(0f, size.height - 1.dp.toPx()), androidx.compose.ui.geometry.Size(size.width * fraction, 2.dp.toPx())) })
+                .semantics(mergeDescendants = true) { contentDescription = "Warning: $title, ${ms / 1000} seconds. Counters: $counters" },
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            WarnTriangle(color, 12)
+            // The title shrinks to fit (down to 6 sp: "ALWAYS ROCK ON YOU" on the Fold5 cover at the largest font scale); the
+            // counters and the hit follow it only when both fit at full size, otherwise they're dropped.
+            androidx.compose.foundation.layout.BoxWithConstraints(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+                val titleStyle = androidx.compose.ui.text.TextStyle(fontFamily = Pixelify, fontWeight = FontWeight.Black, fontSize = 15.sp)
+                val detailStyle = androidx.compose.ui.text.TextStyle(fontFamily = Pixelify, fontWeight = FontWeight.Bold, fontSize = 9.sp)
+                val gapPx = with(androidx.compose.ui.platform.LocalDensity.current) { 6.dp.roundToPx() }
+                val showDetails = details.isNotEmpty() && remember(title, details, constraints.maxWidth) {
+                    measurer.measure(title, titleStyle, softWrap = false).size.width + gapPx +
+                        measurer.measure(details, detailStyle, softWrap = false).size.width <= constraints.maxWidth
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(title, color = color, fontFamily = Pixelify, fontWeight = FontWeight.Black, maxLines = 1, softWrap = false,
+                        autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(6.sp, 15.sp, 0.5.sp),
+                        modifier = if (showDetails) Modifier else Modifier.weight(1f, fill = false))
+                    if (showDetails) Text(details, color = Gold, style = detailStyle, maxLines = 1, softWrap = false)
+                }
+            }
+            Text(countdown, color = TextColor, fontFamily = Pixelify, fontWeight = FontWeight.Black, fontSize = 15.sp, maxLines = 1, softWrap = false)
+            if (!interruptReady) {
+                Text("USED", color = Muted, fontFamily = Pixelify, fontWeight = FontWeight.Bold, fontSize = 10.sp, maxLines = 1,
+                    modifier = Modifier.semantics { contentDescription = "Interrupt used" })
+            } else if (canAct) {
+                // Compact but a comfortable tap: 32 dp tall, reaching into the line's margins (it doesn't make the line taller).
+                val tall = com.ditto.runeraid.net.FightMessageLayout.INTERRUPT_HEIGHT.dp
+                Box(
+                    Modifier.layout { measurable, c ->
+                        val p = measurable.measure(c.copy(minHeight = tall.roundToPx(), maxHeight = tall.roundToPx()))
+                        val h = minOf(p.height, if (c.hasBoundedHeight) c.maxHeight else p.height)
+                        layout(p.width, h) { p.place(0, (h - p.height) / 2) }
+                    }
+                        .graphicsLayer { val k = if (pressed) 0.92f else 1f; scaleX = k; scaleY = k }
+                        .onGloballyPositioned { onButtonFrame(it.boundsInRootCompat()) }
+                        .clickable(role = Role.Button, onClickLabel = "Interrupt", onClick = onInterrupt),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    FramePanel("button_frame", Modifier.matchParentSize(), 0.25f)
+                    Text("INTERRUPT", color = Warn, fontFamily = Pixelify, fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1,
+                        softWrap = false, modifier = Modifier.padding(horizontal = 10.dp))
+                }
+                DisposableEffect(Unit) { onDispose { onButtonFrame(null) } }
+            }
+        }
+    } else if (onMe && compact) {
+        // Short screens (PlayerLayout.tight, one column): two short rows with the INTERRUPT button beside both, so the
+        // banner is no taller than the button. Twin of the Swift TelegraphBanner's compactFull.
+        val title = if (heal) "${name.uppercase()} · IT HEALS" else if (slam) "${name.uppercase()} · EVERYONE" else "${name.uppercase()} ON YOU"
+        // A heal names only the move on its one line, so a narrow phone doesn't cut "IT HEALS"; it leads the counters row.
+        val shortTitle = if (heal) name.uppercase() else title
+        val shortCounters = if (heal) "IT HEALS · $counters" else counters
+        val flash = ms < 1000 && (now / 83) % 2 == 0L
+        val fraction = if (m.abilityWindupMs > 0) (ms.toFloat() / m.abilityWindupMs).coerceIn(0f, 1f) else 0f
+        Row(
+            Modifier.fillMaxWidth().chrome(if (flash) color.copy(alpha = 0.28f) else Panel, color, 2.5.dp, 10.dp)
+                .padding(horizontal = 8.dp, vertical = if (bare) 0.dp else 5.dp)
                 .semantics(mergeDescendants = true) { contentDescription = "Warning: $title, ${ms / 1000} seconds. Counters: $counters" },
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     WarnTriangle(color, 14)
-                    Text(title, color = color, fontFamily = Pixelify, fontWeight = FontWeight.Black, fontSize = 15.sp, maxLines = 1,
+                    // In the Message card the title shrinks to fit (RRNet's minimumScaleFactor) rather than lose its end.
+                    // Down to 6 sp so a long move ("ALWAYS ROCK ON YOU") fits the Fold5 cover at the largest font scale.
+                    Text(shortTitle, color = color, fontFamily = Pixelify, fontWeight = FontWeight.Black, maxLines = 1, softWrap = false,
+                        autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(6.sp, 15.sp, 0.5.sp),
                         overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                     Text(countdown, color = TextColor, fontFamily = Pixelify, fontWeight = FontWeight.Black, fontSize = 16.sp, maxLines = 1)
                 }
@@ -2187,8 +3019,10 @@ private fun TelegraphBanner(m: TableClient.MonsterView, raid: TableClient.RaidVi
                     Box(Modifier.fillMaxWidth(fraction).fillMaxHeight().background(color, RoundedCornerShape(50)))
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(counters, color = Gold, fontFamily = Pixelify, fontWeight = FontWeight.Bold, fontSize = 10.sp, maxLines = 2,
-                        lineHeight = 12.sp, modifier = Modifier.weight(1f))
+                    // One line in the Message card (its height is fixed), shrinking to fit; two elsewhere.
+                    Text(shortCounters, color = Gold, fontFamily = Pixelify, fontWeight = FontWeight.Bold, maxLines = if (bare) 1 else 2,
+                        softWrap = !bare, autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(7.sp, 10.sp, 0.5.sp),
+                        lineHeight = 12.sp, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                     if (damage != null && damage > 0) {
                         Text("-${NumberText.grouped(damage)} HP", color = Muted, fontFamily = Pixelify, fontWeight = FontWeight.Bold, fontSize = 10.sp, maxLines = 1)
                     }
@@ -2197,14 +3031,13 @@ private fun TelegraphBanner(m: TableClient.MonsterView, raid: TableClient.RaidVi
             InterruptButton()
         }
     } else if (onMe) {
-        val title = if (slam) "${name.uppercase()} · EVERYONE" else "${name.uppercase()} ON YOU"
+        val title = if (heal) "${name.uppercase()} · IT HEALS" else if (slam) "${name.uppercase()} · EVERYONE" else "${name.uppercase()} ON YOU"
         // The last second flashes.
         val flash = ms < 1000 && (now / 83) % 2 == 0L
         val fraction = if (m.abilityWindupMs > 0) (ms.toFloat() / m.abilityWindupMs).coerceIn(0f, 1f) else 0f
         // The title row spans the banner; the sweep, counters and the hit sit beside the INTERRUPT button.
         Column(
-            Modifier.fillMaxWidth().background(if (flash) color.copy(alpha = 0.28f) else Panel, RoundedCornerShape(12.dp))
-                .border(3.dp, color, RoundedCornerShape(12.dp)).padding(10.dp)
+            Modifier.fillMaxWidth().chrome(if (flash) color.copy(alpha = 0.28f) else Panel, color, 3.dp, 12.dp).padding(10.dp)
                 .semantics(mergeDescendants = true) { contentDescription = "Warning: $title, ${ms / 1000} seconds. Counters: $counters" },
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
@@ -2230,12 +3063,11 @@ private fun TelegraphBanner(m: TableClient.MonsterView, raid: TableClient.RaidVi
         }
     } else {
         Row(
-            Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(10.dp))
-                .border(1.5.dp, color.copy(alpha = 0.6f), RoundedCornerShape(10.dp)).padding(horizontal = 10.dp, vertical = 4.dp),
+            Modifier.fillMaxWidth().chrome(Panel, color.copy(alpha = 0.6f), 1.5.dp, 10.dp).padding(horizontal = if (bare) 6.dp else 10.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             WarnTriangle(color, 12)
-            // Up to two lines, so a long name ("GLACIAL CRUSH ON P2 BOT ROGUE") fits beside the button.
+            // Up to two lines, so a long one ("GLACIAL CRUSH ON BOT ROGUE") fits beside the button.
             Text("${name.uppercase()} ON $targetLabel", color = color, fontFamily = Pixelify, fontWeight = FontWeight.Bold, fontSize = 14.sp,
                 maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             Text(countdown, color = TextColor, fontFamily = Pixelify, fontWeight = FontWeight.Bold, fontSize = 15.sp, maxLines = 1)

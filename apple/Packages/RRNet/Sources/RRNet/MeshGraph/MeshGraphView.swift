@@ -4,8 +4,10 @@ import SwiftUI
 
 /// Pixel-art button (PixelLab `presence` icon) that opens the mesh graph. Sits next to the cog.
 public struct MeshGraphButton: View {
+    /// The drawn size (the fight's one-line header: 22); the tap area stays at least 40 × 40.
+    var drawn: CGFloat = 40
     let action: () -> Void
-    public init(action: @escaping () -> Void) { self.action = action }
+    public init(drawn: CGFloat = 40, action: @escaping () -> Void) { self.drawn = drawn; self.action = action }
 
     public var body: some View {
         Button(action: action) {
@@ -16,8 +18,11 @@ public struct MeshGraphButton: View {
                     Image(systemName: "point.3.connected.trianglepath.dotted").font(.title2).foregroundStyle(Palette.gold)
                 }
             }
-            .frame(width: 40, height: 40)
+            .frame(width: drawn, height: drawn)
+            // An invisible hit area: at least 40 × 40 however small it's drawn (it doesn't take layout room).
+            .padding(max(0, (40 - drawn) / 2))
             .contentShape(Rectangle())
+            .padding(-max(0, (40 - drawn) / 2))
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Mesh graph")
@@ -30,14 +35,29 @@ public struct MeshGraphButton: View {
 public struct MeshGraphView: View {
     private let ditto: () -> Ditto?
     private let onClose: () -> Void
+    /// The host's secret entry (`TableHost.secretSearch`): given the search text when the search icon is tapped (or
+    /// the search is submitted); true closes the viewer. Nil on phones, whose search is only a search.
+    private let onSecretSearch: ((String) -> Bool)?
     @State private var model = MeshGraphViewModel()
     @State private var scene: MeshGraphScene?
     @FocusState private var searchFocused: Bool
 
     /// `ditto` is read lazily: the screen can open before Ditto has started (it waits for it).
-    public init(ditto: @escaping @autoclosure () -> Ditto?, onClose: @escaping () -> Void) {
+    public init(ditto: @escaping @autoclosure () -> Ditto?, onSecretSearch: ((String) -> Bool)? = nil, onClose: @escaping () -> Void) {
         self.ditto = ditto
+        self.onSecretSearch = onSecretSearch
         self.onClose = onClose
+    }
+
+    /// The search icon (or Return / the keyboard's Search key): the host's secret entry first, else the first match.
+    private func submitSearch() {
+        if let onSecretSearch, onSecretSearch(model.searchQuery) {
+            model.searchQuery = ""
+            searchFocused = false
+            onClose()
+            return
+        }
+        model.focusFirstSearchResult()
     }
 
     public var body: some View {
@@ -123,7 +143,13 @@ public struct MeshGraphView: View {
 
     private var searchField: some View {
         HStack(spacing: 6) {
-            Image(systemName: "magnifyingglass").font(.px(.caption)).foregroundStyle(Palette.muted)
+            Button(action: submitSearch) {
+                Image(systemName: "magnifyingglass").font(.px(.caption)).foregroundStyle(Palette.muted)
+                    .frame(minWidth: 28, minHeight: 28)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Search")
             TextField("", text: $model.searchQuery, prompt: Text("Find a hero, #code or device").foregroundStyle(Palette.muted.opacity(0.7)))
                 .textFieldStyle(.plain)
                 .font(.px(.callout))
@@ -134,7 +160,7 @@ public struct MeshGraphView: View {
                 .textInputAutocapitalization(.never)
                 .submitLabel(.search)
                 #endif
-                .onSubmit { model.focusFirstSearchResult() }
+                .onSubmit { submitSearch() }
                 .onKeyPress(.escape) { model.handleEscape() ? .handled : .ignored }
                 .accessibilityLabel("Search peers in the mesh")
             if model.searchIsActive {
@@ -516,15 +542,17 @@ extension View {
     /// Shows the mesh graph over the whole screen: a full-screen cover on iPhone/iPad, and on the
     /// Mac an overlay that fills the window below its title bar and toolbar (a sheet there is a small fixed-size
     /// panel). CLOSE or Escape (`.cancelAction`) dismisses it.
-    public func meshGraphCover(isPresented: Binding<Bool>, ditto: @escaping @autoclosure () -> Ditto?) -> some View {
+    /// `onSecretSearch`: the host's secret entry (nil on phones).
+    public func meshGraphCover(isPresented: Binding<Bool>, ditto: @escaping @autoclosure () -> Ditto?,
+                               onSecretSearch: ((String) -> Bool)? = nil) -> some View {
         #if os(iOS)
         fullScreenCover(isPresented: isPresented) {
-            MeshGraphView(ditto: ditto()) { isPresented.wrappedValue = false }
+            MeshGraphView(ditto: ditto(), onSecretSearch: onSecretSearch) { isPresented.wrappedValue = false }
         }
         #else
         overlay {
             if isPresented.wrappedValue {
-                MeshGraphOverlay(ditto: ditto) { isPresented.wrappedValue = false }
+                MeshGraphOverlay(ditto: ditto, onSecretSearch: onSecretSearch) { isPresented.wrappedValue = false }
                     .transition(.opacity)
             }
         }
@@ -538,13 +566,14 @@ extension View {
 /// to MeshGraphView's own `onExitCommand` (in an overlay the window's cancel shortcut doesn't).
 private struct MeshGraphOverlay: View {
     let ditto: () -> Ditto?
+    let onSecretSearch: ((String) -> Bool)?
     let onClose: () -> Void
     @FocusState private var focused: Bool
 
     var body: some View {
         // Stays inside the safe area: below the title bar and toolbar (window buttons, sidebar and
         // inspector toggles), filling the rest of the window.
-        MeshGraphView(ditto: ditto(), onClose: onClose)
+        MeshGraphView(ditto: ditto(), onSecretSearch: onSecretSearch, onClose: onClose)
             .focusable()
             .focusEffectDisabled()
             .focused($focused)

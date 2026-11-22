@@ -67,7 +67,7 @@ data class RunRecord(
     val tableLabel: String,
     /** The host's event label, or null for no event. A label only: discovery isn't split by it. */
     val eventName: String?,
-    /** Difficulty id: "easy", "normal" or "hard" (`Difficulty` serial names). */
+    /** Difficulty id: "easy", "normal" or "hard" (`Difficulty` serial names), or a hidden run's id ("ditto_office", `RaidRoom.runLabel`). */
     val difficulty: String,
     val outcome: RunOutcome,
     val score: Int,
@@ -144,3 +144,22 @@ data class ClaimRecord(
     val hostCode: String,
     val claimedAtMs: Long,
 )
+
+/**
+ * How a run record's difficulty ([RunRecord.difficulty]) reads on the boards and in lookups: "HARD" or
+ * "DITTO OFFICE" ([title]), "Hard" or "Ditto Office" ([word]). A hidden run's id ("ditto_office") reads as words.
+ * Swift twin: `Stats.RunLabel` in RRFormat (same vectors).
+ */
+object RunLabel {
+    fun title(difficulty: String): String = difficulty.replace('_', ' ').uppercase()
+
+    fun word(difficulty: String): String =
+        difficulty.split('_').filter { it.isNotEmpty() }.joinToString(" ") { w -> w.lowercase().replaceFirstChar { it.uppercase() } }
+
+    /**
+     * The last word of a phone's room header ("BOSS · ROOM 1/1 · DITTO OFFICE"): a hidden run ([specialRun], e.g.
+     * "ditto_office") has its own numbers, so it names the run in place of the table's difficulty title.
+     */
+    fun header(specialRun: String, difficultyTitle: String?): String? =
+        if (specialRun.isNotEmpty()) title(specialRun) else difficultyTitle
+}

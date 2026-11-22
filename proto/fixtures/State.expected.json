@@ -57,6 +57,7 @@
     "loot" : [
       {
         "claimed" : true,
+        "claimedBy" : 2,
         "itemId" : 601,
         "lootId" : 3
       },

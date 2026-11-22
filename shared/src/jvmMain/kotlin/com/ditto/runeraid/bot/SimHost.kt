@@ -67,6 +67,10 @@ data class SimResult(
     val roomWings: List<com.ditto.runeraid.proto.Wing> = emptyList(),
     /** How long each room's results screen stayed up (clear to the next room's start), in order; none for the boss room. */
     val resultsMs: List<Long> = emptyList(),
+    /** A boss's recovery (Adam's Executive Recovery): started / landed (healed him) / interrupted. */
+    val recoveries: Int = 0,
+    val recovered: Int = 0,
+    val recoveriesInterrupted: Int = 0,
 )
 
 /**
@@ -82,7 +86,16 @@ class SimHost(
     private val difficulty: Difficulty,
     private val party: List<Pair<String, BotSkill>>,
     private val seed: Long,
+    /** Play the hidden Ditto Office run (Adam Fish alone; the host's `requestDittoOffice`) instead of the difficulty's. */
+    private val dittoOffice: Boolean = false,
+    /**
+     * A human-like table: the chance (%) that a boss's recovery is noticed at all. Rolled once per recovery for the
+     * whole table; unnoticed, no bot interrupts or freezes it (100 = bots always see it).
+     */
+    private val recoveryNoticedPct: Int = 100,
 ) {
+    /** Only rolled when a recovery comes up, so runs without one are unchanged. */
+    private val noticeRng = SeededRng(seed xor 0x0FF1CE)
     private class Msg(val atMs: Long, val slot: Int, val bytes: ByteArray)
 
     private val rng = SeededRng(seed xor 0x5EED)
@@ -109,6 +122,9 @@ class SimHost(
     private val damageTaken = sortedMapOf<Int, Int>()
     private var stateTick = 0
     private var telegraphs = 0
+    private var recoveries = 0
+    private var recovered = 0
+    private var recoveriesInterrupted = 0
     private var countered = 0
     private var fizzled = 0
     private val byAbility = sortedMapOf<Int, Pair<Int, Int>>()
@@ -130,6 +146,7 @@ class SimHost(
     fun run(maxMs: Long = MAX_RUN_MS): SimResult {
         party.forEachIndexed { i, (cls, _) -> require(room.addPlayer(ids[i], cls, 0)) { "unknown class $cls" } }
         room.difficulty = difficulty
+        if (dittoOffice) require(room.requestDittoOffice()) { "no Ditto Office in this balance" }
         party.indices.forEach { send(it, Envelope(welcome = Welcome(slot = it, player_count = party.size)), 0) }
         room.startRoom(0)
         roomStarted(0)
@@ -160,7 +177,8 @@ class SimHost(
 
     private fun result(victory: Boolean, ms: Long, timedOut: Boolean = false) =
         SimResult(victory, cleared, ms, falls, deaths, saves, telegraphs, countered, fizzled, timedOut, byAbility.toMap(), roomMs.toList(),
-            damageTaken.toMap(), quietGaps.toList(), roomMonsters.toList(), roomWings.toList(), resultsMs.toList())
+            damageTaken.toMap(), quietGaps.toList(), roomMonsters.toList(), roomWings.toList(), resultsMs.toList(),
+            recoveries, recovered, recoveriesInterrupted)
 
     private inline fun deliver(queue: MutableList<Msg>, now: Long, f: (Msg) -> Unit) {
         val due = queue.filter { it.atMs <= now }.sortedBy { it.atMs }
@@ -201,19 +219,29 @@ class SimHost(
         for (ev in room.drainEvents()) when (ev) {
             is RaidEvent.MonsterAttack -> hurt(ev, now, ability = 0)
             is RaidEvent.AbilityTelegraph -> {
+                if (balance.ability(ev.telegraph.abilityWireId)?.kind == AbilityKind.HEAL) {
+                    recoveries++
+                    val missed = recoveryNoticedPct < 100 && noticeRng.nextInt(100) >= recoveryNoticedPct
+                    bots.forEach { it.ignoreRecovery = missed }
+                }
                 lastTelegraphEndMs?.let { quietGaps += now - it }
                 lastTelegraphEndMs = null
                 targeted(ev, now)
             }
             // Each hero an ability reached gets a Hurt with the ability's id.
             is RaidEvent.AbilityLanded -> {
-                // No hits: the charge fizzled (its hero was down or gone), not a counter.
-                if (ev.hits.isEmpty()) fizzled++
+                // No hits: the charge fizzled (its hero was down or gone), not a counter. A recovery has none anyway.
+                val heal = balance.ability(ev.abilityWireId)?.kind == AbilityKind.HEAL
+                if (ev.hits.isEmpty() && !heal) fizzled++
                 resolved(ev.abilityWireId, ev.hits.isNotEmpty() && ev.hits.all { it.blocked || it.dodged || it.guardId != null })
                 lastTelegraphEndMs = now
                 ev.hits.forEach { hurt(it, now, ability = ev.abilityWireId) }
             }
-            is RaidEvent.AbilityInterrupted -> { resolved(ev.abilityWireId, true); lastTelegraphEndMs = now }
+            is RaidEvent.AbilityInterrupted -> {
+                if (balance.ability(ev.abilityWireId)?.kind == AbilityKind.HEAL) recoveriesInterrupted++
+                resolved(ev.abilityWireId, true); lastTelegraphEndMs = now
+            }
+            is RaidEvent.MonsterRecovered -> recovered++
             is RaidEvent.CatchPrompt -> slotOf(ev.toId)?.let { s ->
                 send(s, Envelope(catch_prompt = CatchPrompt(catch_id = ev.catchId, kind = CatchKind.CATCH_KIND_HEAL,
                     from_slot = slotOf(ev.fromId) ?: 0, window_ms = ev.windowMs.toInt())), now)
@@ -272,6 +300,7 @@ class SimHost(
         phase = Phase.PHASE_ROOM, room_index = room.roomIndex, wing = wingOf(room.wing), difficulty = difficultyOf(difficulty),
         room_count = room.roomCount,
         room_kind = roomKindOf(room.kind),
+        special_run = if (room.dittoOffice) com.ditto.runeraid.rules.RaidRoom.DITTO_OFFICE else "",
     ))
 
     private fun sendStates(now: Long) {
@@ -291,7 +320,8 @@ class SimHost(
                 shielded = p.blocking || p.dodging, guarded = p.guardedBy != null, taunting = p.taunting, life = lifeOf(p.life),
                 revive_window_ms = p.reviveWindowMs.toInt(), away = p.away)
         }
-        val loot = v.loot.map { LootDrop(loot_id = it.lootId, item_id = it.itemWireId, claimed = it.claimedBy != null) }
+        val loot = v.loot.map { LootDrop(loot_id = it.lootId, item_id = it.itemWireId, claimed = it.claimedBy != null,
+            claimed_by = slotOf(it.claimedBy)?.plus(1) ?: 0) }
         v.players.forEach { p ->
             val s = slotOf(p.id) ?: return@forEach
             send(s, Envelope(state = State(tick = stateTick, monsters = monsters, heroes = heroes, your_power_tenths = p.powerMilli / 100,
@@ -317,6 +347,7 @@ class SimHost(
             "jungle_ruin_crossing" -> com.ditto.runeraid.proto.Wing.WING_JUNGLE_RUIN_CROSSING
             "jungle_temple_courtyard" -> com.ditto.runeraid.proto.Wing.WING_JUNGLE_TEMPLE_COURTYARD
             "jungle_boss_crater" -> com.ditto.runeraid.proto.Wing.WING_JUNGLE_BOSS_CRATER
+            "office_cubes" -> com.ditto.runeraid.proto.Wing.WING_OFFICE_CUBES
             else -> com.ditto.runeraid.proto.Wing.WING_UNSPECIFIED
         }
         private fun roomKindOf(k: com.ditto.runeraid.rules.RoomKind) = when (k) {

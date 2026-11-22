@@ -66,7 +66,8 @@ extension RaidCatalog {
                          element: c.element.flatMap { RaidElement(kotlinName: $0.name) }, damage: Int(c.damage),
                          freezes: c.freezeMs > 0, shatters: c.shatters, targetsAll: c.targetsAll,
                          target: RaidCardTarget(kotlinName: c.target.name),
-                         summary: CardText.shared.summary(card: c, heal: balance.heal), targetHint: CardText.shared.targetHint(card: c))
+                         summary: CardText.shared.summary(card: c, heal: balance.heal), targetHint: CardText.shared.targetHint(card: c), cardID: c.id,
+                         revive: c.revive, healCatch: c.healCatch)
             },
             classes: balance.classes.map { RaidClass(id: $0.id, name: $0.name, powerName: $0.powerName, role: $0.role) },
             monsterNames: Dictionary(uniqueKeysWithValues: balance.monsters.map { (UInt32($0.wireId), $0.name) }),
@@ -80,8 +81,9 @@ extension RaidCatalog {
             }),
             // Telegraph names, kinds and counters text (shared AbilityText), and the Interrupt button's wire id.
             abilities: Dictionary(uniqueKeysWithValues: balance.abilities.map { a in
-                (UInt32(a.wireId), RaidAbility(wireID: UInt32(a.wireId), name: a.name, kind: a.kind == .slam ? .slam : .charge,
-                                               signature: a.signature, counters: AbilityText.shared.counters(def: a)))
+                (UInt32(a.wireId), RaidAbility(wireID: UInt32(a.wireId), name: a.name,
+                                               kind: a.kind == .slam ? .slam : (a.kind == .heal ? .heal : .charge),
+                                               signature: a.signature, counters: AbilityText.shared.counters(def: a), counts: Int(a.counts)))
             }),
             // Placeholder art: a boss is drawn with its wing's elite (balance `art`).
             monsterArt: Dictionary(uniqueKeysWithValues: balance.monsters.compactMap { m in
@@ -91,7 +93,13 @@ extension RaidCatalog {
             healCatchText: CardText.shared.healCatch(heal: balance.heal),
             // Room results: the wing's name in the title, and the power the next room starts with.
             wingNames: Dictionary(uniqueKeysWithValues: balance.wings.map { ($0.id, $0.name) }),
-            betweenRoomPower: Int(balance.raid.betweenRoomPower)
+            betweenRoomPower: Int(balance.raid.betweenRoomPower),
+            // Always Rock's three-count (shared AbilityCounts), for the animated monster's beats.
+            beatStartsMs: { wireID, windupMs in
+                guard let def = Balance.companion.default_.abilities.first(where: { $0.wireId == Int32(truncatingIfNeeded: wireID) })
+                else { return [] }
+                return AbilityCounts.shared.beatStartsMs(def: def, windupMs: windupMs).map { $0.int64Value }
+            }
         )
     }
 }

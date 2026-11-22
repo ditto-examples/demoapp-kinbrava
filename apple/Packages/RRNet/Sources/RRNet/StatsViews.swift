@@ -186,7 +186,7 @@ private struct MyCodeRow: View {
             if let o = claim.opponentName ?? s.hit?.opponentName, !o.isEmpty { parts[0] += " vs \(o)" }
             if let d = claim.damage { parts.append("\(NumberText.grouped(d)) damage") }
         } else {
-            if let d = s.hit?.difficulty, !d.isEmpty { parts.append(d.capitalized) }
+            if let d = s.hit?.difficulty, !d.isEmpty { parts.append(StatsText.difficultyWord(d)) }
             if let score = claim.score ?? s.hit?.score { parts.append("score \(NumberText.grouped(score))") }
             if let t = claim.tableLabel, !t.isEmpty { parts.append(t) }
         }
@@ -259,7 +259,7 @@ struct LeaderboardView: View {
 
     private func playerRow(_ p: StatsPlayerRow) -> some View {
         BoardRow(rank: p.rank, portrait: p.portraitID, title: p.name, value: NumberText.grouped(p.value),
-                 detail: [StatsText.when(p.playedAtMs), p.tableLabel, p.difficulty.capitalized].filter { !$0.isEmpty }.joined(separator: " · "))
+                 detail: [StatsText.when(p.playedAtMs), p.tableLabel, StatsText.difficultyWord(p.difficulty)].filter { !$0.isEmpty }.joined(separator: " · "))
     }
 }
 

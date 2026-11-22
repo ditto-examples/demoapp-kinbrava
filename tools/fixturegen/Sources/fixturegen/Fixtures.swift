@@ -54,7 +54,7 @@ enum Fixtures {
             $0.phase = .doors; $0.roomIndex = 4; $0.wing = .frozenLibrary; $0.doors = [.elite, .treasure, .mystery]
             $0.roomKind = .boss
             $0.difficulty = .hard; $0.outcome = .victory; $0.roomsCleared = 3; $0.score = 2150; $0.roomCount = 5; $0.difficultySetByHost = true
-            $0.runID = "run-7f3a-0001"
+            $0.runID = "run-7f3a-0001"; $0.specialRun = "ditto_office"
         })))
         add("PhaseChange_Castle", envelope(seq: 51, .phase(.with {
             $0.phase = .room; $0.roomIndex = 2; $0.wing = .castleThroneRoom; $0.roomKind = .boss
@@ -67,6 +67,11 @@ enum Fixtures {
         add("PhaseChange_Jungle", envelope(seq: 53, .phase(.with {
             $0.phase = .room; $0.roomIndex = 3; $0.wing = .jungleBossCrater; $0.roomKind = .boss
             $0.difficulty = .normal; $0.roomCount = 4
+        })))
+        // Ditto Office (hidden run): its one boss room, in the Office Cubes, with the run's id in special_run.
+        add("PhaseChange_DittoOffice", envelope(seq: 54, .phase(.with {
+            $0.phase = .room; $0.roomIndex = 0; $0.wing = .officeCubes; $0.roomKind = .boss
+            $0.difficulty = .hard; $0.roomCount = 1; $0.runID = "run-0ff1-ce01"; $0.specialRun = "ditto_office"
         })))
         add("JoinRefused", envelope(seq: 50, .joinRefused(.with { $0.reason = .raidInProgress })))
         add("DifficultyVote", envelope(seq: 22, slot: 1, .difficultyVote(.with { $0.difficulty = .easy })))
@@ -90,7 +95,7 @@ enum Fixtures {
                 .with { $0.slot = 1; $0.heroClass = .mage; $0.portraitID = 7; $0.maxHp = 80; $0.life = .dead },
             ]
             $0.belt = [601, 602]
-            $0.loot = [.with { $0.lootID = 3; $0.itemID = 601; $0.claimed = true }, .with { $0.lootID = 4; $0.itemID = 602 }]
+            $0.loot = [.with { $0.lootID = 3; $0.itemID = 601; $0.claimed = true; $0.claimedBy = 2 }, .with { $0.lootID = 4; $0.itemID = 602 }]
             $0.score = 1375
             $0.roomMsLeft = 45_000; $0.enraged = true; $0.interruptReady = true
         })))

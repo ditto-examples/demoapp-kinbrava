@@ -69,7 +69,7 @@ extension Stats {
         public var tableLabel: String
         /// The host's event label, or nil for no event.
         public var eventName: String?
-        /// "easy", "normal" or "hard".
+        /// "easy", "normal" or "hard", or a hidden run's id ("ditto_office").
         public var difficulty: String
         public var outcome: RunOutcome
         public var score: Int
@@ -333,4 +333,25 @@ enum Doc {
     }
 
     static func int(_ v: Any??) -> Int? { int64(v).flatMap { Int(exactly: $0) } }
+}
+
+extension Stats {
+    /// How a run record's difficulty reads on the boards and in lookups: "HARD" or "DITTO OFFICE" (`title`), "Hard"
+    /// or "Ditto Office" (`word`). A hidden run's id ("ditto_office") reads as words. Kotlin twin: `RunLabel` in
+    /// shared/…/stats/Records.kt (same vectors).
+    public enum RunLabel {
+        public static func title(_ difficulty: String) -> String {
+            difficulty.replacingOccurrences(of: "_", with: " ").uppercased()
+        }
+
+        public static func word(_ difficulty: String) -> String {
+            difficulty.split(separator: "_").map { w in w.prefix(1).uppercased() + w.dropFirst().lowercased() }.joined(separator: " ")
+        }
+
+        /// The last word of a phone's room header ("BOSS · ROOM 1/1 · DITTO OFFICE"): a hidden run (`specialRun`,
+        /// e.g. "ditto_office") has its own numbers, so it names the run in place of the table's difficulty title.
+        public static func header(specialRun: String, difficulty: String?) -> String? {
+            specialRun.isEmpty ? difficulty : title(specialRun)
+        }
+    }
 }

@@ -24,6 +24,8 @@ dependencies {
     api(enforcedPlatform(libs.opentelemetry.bom))
     api(libs.ditto.kotlin)
     implementation(libs.kotlinx.coroutines.android)
+    // Animated monster descriptions (MonsterAnimation.parse): the JSON tree API only, no compiler plugin.
+    implementation(libs.kotlinx.serialization.json)
     // Card costs and names for the player screen and autoplay (balance/balance.json).
     api(project(":shared"))
     // Plain JVM unit tests (./gradlew :android:net:testDebugUnitTest).

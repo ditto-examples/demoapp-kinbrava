@@ -25,6 +25,7 @@ class RuneRaidApp : Application() {
     override fun onCreate() {
         super.onCreate()
         Portraits.init(this)
+        MonsterAnimations.init(this)
         // SKILL-FINDING SF-011: Data Streams fail in server mode (no NGN X.509 identity from our
         // Ditto server), so use small peers + the offline license whenever one is configured.
         // dittoUseServer=true in ditto.properties opts back into the server.
@@ -41,6 +42,8 @@ class RuneRaidApp : Application() {
         val saved = getSharedPreferences("runeraid", MODE_PRIVATE).getInt("portraitId", 0)
         if (saved !in Portraits.ids) tableClient.setPortrait(Portraits.ids.random())
         arenaClient = ArenaClient(this, appScope, tableClient)
+        // The fight screen's card pictures and frames, decoded once off the main thread.
+        appScope.launch(kotlinx.coroutines.Dispatchers.IO) { Portraits.preloadFightArt(tableClient.balance.cards.map { it.id }) }
         // The selected hero drives the class, portrait, Arena name and Ditto presence metadata.
         roster = com.ditto.runeraid.net.CharacterRoster(this).also { r ->
             r.onSelect = { hero ->

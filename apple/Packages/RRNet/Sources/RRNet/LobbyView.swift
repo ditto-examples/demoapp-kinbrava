@@ -25,6 +25,8 @@ struct LobbyView: View {
                     }
                 }
 
+                if dittoOffice { DittoOfficeLobbyBanner() }
+
                 if wide {
                     HStack(alignment: .top, spacing: 16) {
                         VStack(alignment: .leading, spacing: 14) { adventurers; difficulty }.frame(maxWidth: .infinity)
@@ -78,7 +80,8 @@ struct LobbyView: View {
                 .accessibilityLabel("\(d.title), \(client.catalog?.reviveText(d) ?? "")\(mine == d ? ", your vote" : "")")
             }
         }
-        Text(fixed ? "The host set this raid to \(client.difficulty?.title ?? "NORMAL"); votes don't count."
+        Text(dittoOffice ? "Ditto Office has its own numbers; the difficulty counts from the run after."
+             : fixed ? "The host set this raid to \(client.difficulty?.title ?? "NORMAL"); votes don't count."
                    : "The raid will be \(client.difficulty?.title ?? "NORMAL"). Most votes wins; a tie goes to the easier.")
             .font(.px(.caption)).foregroundStyle(Palette.text)
     }
@@ -90,6 +93,27 @@ struct LobbyView: View {
     }
 
     private var heroes: [PlayerHero] { (client.raid?.heroes ?? []).sorted { $0.slot < $1.slot } }
+
+    /// The host picked the hidden level for the next run (PhaseChange.special_run).
+    private var dittoOffice: Bool { client.specialRun == RaidSpecialRun.dittoOffice }
+}
+
+/// "Ditto Office" in a joined phone's lobby: the host picked the hidden level for the next run.
+/// Android's twin is `DittoOfficeLobbyBanner` in MainActivity.kt.
+struct DittoOfficeLobbyBanner: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(DittoOfficeText.title).font(.px(size: 24, .heavy)).foregroundStyle(Palette.gold)
+            Text(DittoOfficeText.lobbyLine).font(.px(.callout, .bold)).foregroundStyle(Palette.text)
+            Text("The host opened the hidden level: Adam Fish, one room.").font(.px(.caption)).foregroundStyle(Palette.muted)
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Palette.panel, in: RoundedRectangle(cornerRadius: 10))
+        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Palette.gold, lineWidth: 2))
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Ditto Office. \(DittoOfficeText.lobbyLine)")
+    }
 }
 
 /// A player in the lobby: framed portrait, name, class emblem.

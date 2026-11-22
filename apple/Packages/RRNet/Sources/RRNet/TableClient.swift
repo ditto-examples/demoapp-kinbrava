@@ -113,11 +113,22 @@ public struct PlayerHero: Sendable, Equatable, Identifiable {
     public var hpFraction: Double { maxHp == 0 ? 0 : Double(hp) / Double(maxHp) }
 }
 
+/// A potion in the State's loot: `takenBySlot` is who took it (nil while it's on the floor, or when the taker's seat is gone).
+public struct TreasurePotion: Sendable, Equatable {
+    public var lootID: Int
+    public var itemID: UInt32
+    public var claimed: Bool
+    public var takenBySlot: Int?
+}
+
 /// What the phone shows of the room, from the host's State (10 Hz, rr_live).
 public struct PlayerRaidView: Sendable, Equatable {
     public var monsters: [PlayerMonster] = []
     public var heroes: [PlayerHero] = []
+    /// The potions nobody took yet (what a claim, or a bot, can still take).
     public var loot: [(lootID: Int, itemID: UInt32)] = []
+    /// Every potion on a Treasure room's results, taken ones included (the TREASURE row labels each with its taker).
+    public var treasure: [TreasurePotion] = []
     public var score = 0
     public var powerTenths = 0
     public var hand: [UInt32] = []
@@ -155,7 +166,7 @@ public struct PlayerRaidView: Sendable, Equatable {
     public var cleared: Bool { !monsters.isEmpty && monsters.allSatisfy { !$0.alive } }
 
     public static func == (a: PlayerRaidView, b: PlayerRaidView) -> Bool {
-        a.monsters == b.monsters && a.heroes == b.heroes && a.loot.map(\.lootID) == b.loot.map(\.lootID)
+        a.monsters == b.monsters && a.heroes == b.heroes && a.loot.map(\.lootID) == b.loot.map(\.lootID) && a.treasure == b.treasure
             && a.score == b.score && a.powerTenths == b.powerTenths && a.hand == b.hand && a.belt == b.belt && a.receivedAt == b.receivedAt
             && a.roomMsLeft == b.roomMsLeft && a.enraged == b.enraged && a.interruptReady == b.interruptReady
     }
@@ -275,6 +286,9 @@ public final class TableClient {
     public private(set) var lastResult: CastFeedback?
     public private(set) var roomIndex: Int?
     public private(set) var roomKind: RaidRoomKind = .normal
+    /// The wing (balance id, "fungal_cavern") the host draws this room in, from PhaseChange: the phone's monster panel shows
+    /// the same background (`BackgroundArt`). Keeps the last known wing (`RoomBackdrop`); "" before the first.
+    public private(set) var roomWing = ""
     /// Rooms in the run, the boss room included (PhaseChange.room_count; 0 = unknown).
     public private(set) var roomCount = 0
     /// The last telegraph the host warned this phone about (Targeted).
@@ -288,6 +302,8 @@ public final class TableClient {
     public private(set) var difficulty: RaidDifficulty?
     /// The host fixed the difficulty (System Configuration): votes don't count (PhaseChange.difficulty_set_by_host).
     public private(set) var difficultySetByHost = false
+    /// A hidden run chosen for the next run or this one ("ditto_office"; PhaseChange.special_run), "" for a normal run.
+    public private(set) var specialRun = ""
     /// The table's event name and label, from the host's `tables` document (empty when the host has no event).
     public private(set) var hostEvent = TableEvent()
     /// This phone's System Configuration (event); `RR_EVENT` wins for this launch without being saved.
@@ -328,12 +344,14 @@ public final class TableClient {
                 let seat = heroes.first { $0.slot == Int(h.slot) }
                 func stats(_ s: RRHeroStats) -> RaidHeroStats { RaidHeroStats(damage: Int(s.damage), healing: Int(s.healing), saves: Int(s.saves)) }
                 return RoomResultsBoard.Row(slot: Int(h.slot), name: seat?.name ?? "", portraitID: seat?.portraitID ?? 1,
-                                            classID: seat?.classID ?? "warrior", bot: seat?.bot ?? false,
+                                            classID: seat?.classID ?? "warrior", className: seat.map { RaidCatalog.className($0.classID, in: catalog) } ?? "",
+                                            bot: seat?.bot ?? false,
                                             room: stats(h.room), run: stats(h.run), continued: h.continued, away: h.away)
             },
             ready: Int(r.ready), needed: Int(r.needed), msLeft: Int(r.msLeft), lastRoom: r.lastRoom, receivedAt: at)
     }
-    /// Between rooms (results up, not the boss room's): cards, potions, loot and Interrupt are off; the host refuses them.
+    /// Between rooms (results up, not the boss room's): cards, potions and Interrupt are off; the host refuses them. A
+    /// Treasure room's potions are claimed here (`claimLoot`).
     public var betweenRooms: Bool { continueGate.betweenRooms }
     /// The CONTINUE button is live (this phone hasn't continued yet).
     public var canContinue: Bool { continueGate.canContinue }
@@ -358,6 +376,11 @@ public final class TableClient {
     public var mySlot: Int? { if case .connected(let s) = phase { return s } else { return nil } }
     public var me: PlayerHero? { raid?.heroes.first { $0.slot == mySlot } }
     public var teammates: [PlayerHero] { raid?.heroes.filter { $0.slot != mySlot } ?? [] }
+    /// A seat's player-facing name: the hero name, else the class name (`PlayerLabel`); never "P<n>".
+    public func playerName(slot: Int) -> String {
+        let hero = raid?.heroes.first { $0.slot == slot }
+        return PlayerLabel.name(name: hero?.name, classTitle: hero.map { RaidCatalog.className($0.classID, in: catalog) })
+    }
     /// Seated in a raid in progress (a room has started; the results aren't up).
     public var inRaid: Bool { mySlot != nil && results == nil && (roomIndex != nil || raid?.monsterWireID != nil) }
     /// Starts at a random value so a restarted app never reuses a recent cast id (the host dedupes by id).
@@ -585,9 +608,10 @@ public final class TableClient {
         pendingCatch = nil
     }
 
-    /// Tap a potion in a Treasure room; the host gives it to the first tap it receives.
+    /// Tap a potion on a Treasure room's results screen (the TREASURE row; bots too); the host gives it to the first
+    /// tap it receives. Potions only lie there between rooms, so this works between rooms.
     public func claimLoot(_ lootID: Int) {
-        guard let hub, let host = hostPeerKey, !betweenRooms else { return }
+        guard let hub, let host = hostPeerKey else { return }
         var envelope = RREnvelope()
         envelope.itemClaim.itemID = UInt32(lootID)
         envelope.itemClaim.tapTimeMs = Int64(Date().timeIntervalSince1970 * 1000)
@@ -821,6 +845,8 @@ public final class TableClient {
         results = nil
         difficulty = nil
         difficultySetByHost = false
+        specialRun = ""
+        roomWing = ""
         hostEvent = TableEvent()
         lastTargeted = nil
         interruptGate.reset()
@@ -944,6 +970,10 @@ public final class TableClient {
                            vote: RaidDifficulty(proto: h.vote), bot: h.bot)
             }
             view.loot = state.loot.filter { !$0.claimed }.map { (Int($0.lootID), $0.itemID) }
+            view.treasure = state.loot.map {
+                TreasurePotion(lootID: Int($0.lootID), itemID: $0.itemID, claimed: $0.claimed,
+                               takenBySlot: $0.claimedBy > 0 ? Int($0.claimedBy) - 1 : nil)
+            }
             view.score = Int(state.score)
             view.powerTenths = Int(state.yourPowerTenths)
             view.hand = state.hand
@@ -975,7 +1005,7 @@ public final class TableClient {
             if hurt.dodged { text = ability.map { "Dodged \($0)!" } ?? "Dodged!" }
             else if hurt.blocked { text = ability.map { "Blocked \($0)!" } ?? "Blocked!" }
             else if iGuarded { text = "You took \(ability ?? "a hit") for a teammate: -\(NumberText.grouped(hurt.damage))" }
-            else if guarded { text = "P\(hurt.guardSlot) took \(ability ?? "the hit") for you" }
+            else if guarded { text = "\(playerName(slot: Int(hurt.guardSlot) - 1)) took \(ability ?? "the hit") for you" }
             else if let ability { text = hurt.knockedDown ? "\(ability) knocked you down!" : "\(ability)! -\(NumberText.grouped(hurt.damage))" }
             else { text = hurt.knockedDown ? "Knocked down!" : "Hit! -\(NumberText.grouped(hurt.damage))" }
             lastHurt = HurtFeedback(id: nextHurtID, text: text, damage: Int(hurt.damage),
@@ -994,14 +1024,18 @@ public final class TableClient {
             pendingCatch = PendingCatch(id: prompt.catchID, fromSlot: Int(prompt.fromSlot), windowMs: Int(prompt.windowMs), receivedAt: Date())
             Haptics.hit(heavy: false)
         case .healed(let healed):
-            let quality = switch healed.quality {
-            case .perfect: " · PERFECT"
-            case .missed: " · missed"
-            default: ""
+            let quality: HealLine.Quality = switch healed.quality {
+            case .perfect: .perfect
+            case .missed: .missed
+            case .caught: .caught
+            default: .none
             }
-            let text = Int(healed.toSlot) == mySlot ? "Healed +\(NumberText.grouped(healed.amount))\(quality)" : "Your heal on P\(healed.toSlot + 1): +\(NumberText.grouped(healed.amount))\(quality)"
-            lastResult = CastFeedback(id: UInt32.max - UInt32(nextHurtID), text: text, good: true, combo: false, seq: feedbackSeq())
-            nextHurtID += 1
+            // A heal that restored nothing (a party heal on a full-HP hero) has no line: never "Healed +0".
+            if let text = HealLine.text(amount: Int(healed.amount), onYou: Int(healed.toSlot) == mySlot,
+                                        targetName: playerName(slot: Int(healed.toSlot)), quality: quality) {
+                lastResult = CastFeedback(id: UInt32.max - UInt32(nextHurtID), text: text, good: true, combo: false, seq: feedbackSeq())
+                nextHurtID += 1
+            }
         case .itemAwarded(let award):
             let mine = award.playerID == playerID
             let name = catalog?.lootNames[award.itemType] ?? "the potion"
@@ -1048,6 +1082,8 @@ public final class TableClient {
         case .phase(let phase):
             difficulty = RaidDifficulty(proto: phase.difficulty)
             difficultySetByHost = phase.difficultySetByHost
+            specialRun = phase.specialRun
+            roomWing = RoomBackdrop.wing(current: roomWing, incoming: RaidSnapshot.wingID(phase.wing))
             if phase.roomCount > 0 { roomCount = Int(phase.roomCount) }
             switch phase.phase {
             case .lobby:

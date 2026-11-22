@@ -26,6 +26,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
@@ -44,31 +45,44 @@ private val Ok = Color(0xFF73D98C)
 private val Warn = Color(0xFFFF7A45)
 private val PanelColor = Color(0xFF21192E)
 
+/**
+ * An icon button's size: [drawn] in the layout (the fight header: 22 dp; elsewhere 40) but at least 44 dp to tap, an
+ * invisible hit area centred on it that takes no layout room.
+ */
+private fun Modifier.hitArea(drawn: androidx.compose.ui.unit.Dp, hit: androidx.compose.ui.unit.Dp = 44.dp): Modifier =
+    this.then(Modifier.layout { measurable, _ ->
+        val d = drawn.roundToPx()
+        val h = maxOf(hit.roundToPx(), d)
+        val p = measurable.measure(androidx.compose.ui.unit.Constraints.fixed(h, h))
+        val box = if (d >= 40.dp.roundToPx()) h else d
+        layout(box, box) { p.place((box - h) / 2, (box - h) / 2) }
+    })
+
 /** Pixel-art cog (PixelLab cog icon) that opens System Configuration. */
 @Composable
-fun CogButton(onClick: () -> Unit) {
+fun CogButton(drawn: androidx.compose.ui.unit.Dp = 40.dp, onClick: () -> Unit) {
     val image = remember { Portraits.icon("cog") }
     Box(
-        Modifier.size(44.dp).clickable(onClickLabel = "System configuration", role = Role.Button, onClick = onClick)
+        Modifier.hitArea(drawn).clickable(onClickLabel = "System configuration", role = Role.Button, onClick = onClick)
             .semantics { contentDescription = "System configuration" },
         contentAlignment = Alignment.Center,
     ) {
-        if (image != null) Image(image, null, filterQuality = FilterQuality.None, modifier = Modifier.size(40.dp))
-        else Text("⚙", color = GoldPublic, fontSize = 26.sp)
+        if (image != null) Image(image, null, filterQuality = FilterQuality.None, modifier = Modifier.size(drawn))
+        else Text("⚙", color = GoldPublic, fontSize = (drawn.value * 0.65f).sp)
     }
 }
 
 /** Pixel-art presence icon (art/icons/presence.png) that opens the full-screen presence graph. */
 @Composable
-fun PresenceButton(onClick: () -> Unit) {
+fun PresenceButton(drawn: androidx.compose.ui.unit.Dp = 40.dp, onClick: () -> Unit) {
     val image = remember { Portraits.icon("presence") }
     Box(
-        Modifier.size(44.dp).clickable(onClickLabel = "Presence graph", role = Role.Button, onClick = onClick)
+        Modifier.hitArea(drawn).clickable(onClickLabel = "Presence graph", role = Role.Button, onClick = onClick)
             .semantics { contentDescription = "Presence graph" },
         contentAlignment = Alignment.Center,
     ) {
-        if (image != null) Image(image, null, filterQuality = FilterQuality.None, modifier = Modifier.size(40.dp))
-        else Text("◉", color = GoldPublic, fontSize = 26.sp)
+        if (image != null) Image(image, null, filterQuality = FilterQuality.None, modifier = Modifier.size(drawn))
+        else Text("◉", color = GoldPublic, fontSize = (drawn.value * 0.65f).sp)
     }
 }
 

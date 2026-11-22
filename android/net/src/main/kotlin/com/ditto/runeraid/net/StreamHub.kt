@@ -564,8 +564,10 @@ class StreamHub(
          * 4: themed runs (castle Wing values, castle monster and Blood Tithe wire ids old builds don't know).
          * 5: room results (RoomResults / ContinueRoom): an older phone never continues, so every room would wait out the timeout for it.
          * 6: the Greenmaw jungle (Normal): jungle Wing values, jungle monster and Thunder Rush wire ids old builds don't know.
+         * 7: Ditto Office (hidden run): the Office Cubes Wing, Adam Fish (362) and his moves 708–711 (a new heal kind), which an
+         *    older phone can't name, warn about or draw; PhaseChange.special_run.
          */
-        const val PROTOCOL_VERSION = 6
+        const val PROTOCOL_VERSION = 7
         private const val SILENCE_LIMIT_MS = 3_000L
         /**
          * One stream quiet while its peer still talks on the other topic ([StreamLiveness]). 5 s = 4 lost Pings in a

@@ -32,6 +32,94 @@
     "top": 64,
     "bottom": 64
    }
+  },
+  {
+   "id": "card_frame_steel",
+   "width": 195,
+   "height": 300,
+   "nineSlice": {
+    "left": 27,
+    "right": 27,
+    "top": 26,
+    "bottom": 25
+   }
+  },
+  {
+   "id": "card_frame_fire",
+   "width": 195,
+   "height": 300,
+   "nineSlice": {
+    "left": 27,
+    "right": 27,
+    "top": 30,
+    "bottom": 26
+   }
+  },
+  {
+   "id": "card_frame_ice",
+   "width": 195,
+   "height": 300,
+   "nineSlice": {
+    "left": 27,
+    "right": 27,
+    "top": 26,
+    "bottom": 25
+   }
+  },
+  {
+   "id": "card_frame_gold",
+   "width": 195,
+   "height": 300,
+   "nineSlice": {
+    "left": 19,
+    "right": 19,
+    "top": 19,
+    "bottom": 18
+   }
+  },
+  {
+   "id": "card_frame_poison",
+   "width": 195,
+   "height": 300,
+   "nineSlice": {
+    "left": 32,
+    "right": 31,
+    "top": 29,
+    "bottom": 32
+   }
+  },
+  {
+   "id": "card_frame_support",
+   "width": 195,
+   "height": 300,
+   "nineSlice": {
+    "left": 27,
+    "right": 27,
+    "top": 26,
+    "bottom": 25
+   }
+  },
+  {
+   "id": "message_frame",
+   "width": 361,
+   "height": 163,
+   "nineSlice": {
+    "left": 35,
+    "right": 35,
+    "top": 29,
+    "bottom": 29
+   }
+  },
+  {
+   "id": "you_card_frame",
+   "width": 375,
+   "height": 168,
+   "nineSlice": {
+    "left": 26,
+    "right": 25,
+    "top": 23,
+    "bottom": 23
+   }
   }
  ]
 }

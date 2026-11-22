@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.BitmapFactory
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import com.ditto.runeraid.net.frameArt
 import org.json.JSONObject
 import java.util.concurrent.ConcurrentHashMap
 
@@ -57,6 +58,24 @@ object Portraits {
         return image to slice
     }
 
+    /** A card's picture (art/cards, `card_<balance id>.png`), or null if it isn't installed. */
+    fun card(cardId: String): ImageBitmap? = if (cardId.isEmpty()) null else load("cards/card_$cardId.png", 400_000 + cardId.hashCode())
+
+    /** The card's picture if it's already decoded, else null (never decodes: safe on the main thread). */
+    fun cardIfLoaded(cardId: String): ImageBitmap? = if (cardId.isEmpty()) null else images[400_000 + cardId.hashCode()]
+
+    /**
+     * Decodes the fight screen's card pictures and frames once, off the main thread (the app calls it at start on an IO
+     * thread), so the first hand drawn never decodes on the main thread. They stay cached for the process, as every
+     * panel and portrait does (about 4 MB).
+     */
+    fun preloadFightArt(cardIds: List<String>) {
+        val started = android.os.SystemClock.elapsedRealtime()
+        for (id in listOf("message_frame", "you_card_frame", "button_frame", "hero_card_frame") +
+            com.ditto.runeraid.net.CardKind.entries.map { it.frameArt }) panel(id)?.first?.prepareToDraw()
+        cardIds.forEach { card(it)?.prepareToDraw() }
+        android.util.Log.i("RuneRaid", "fight art: ${cardIds.size} cards + frames decoded in ${android.os.SystemClock.elapsedRealtime() - started} ms")
+    }
     /** Menu icon (art/icons, 128×128), or null if it isn't installed. */
     fun icon(id: String): ImageBitmap? = load("icons/$id.png", 300_000 + id.hashCode())
 

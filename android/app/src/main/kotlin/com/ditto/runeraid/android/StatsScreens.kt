@@ -57,6 +57,7 @@ import com.ditto.runeraid.stats.ClaimStatus
 import com.ditto.runeraid.stats.LocalClaim
 import com.ditto.runeraid.stats.LocalClaims
 import com.ditto.runeraid.stats.PlayerRank
+import com.ditto.runeraid.stats.RunLabel
 import io.nayuki.qrcodegen.QrCode
 
 // Event stats screens on the phone (spec project 2): the prize code card on the results, MY CODES and the
@@ -215,7 +216,7 @@ fun LeaderboardScreen(event: String?, onClose: () -> Unit) {
             Text("No ranked runs or matches yet.", color = MutedPublic, fontFamily = PixelifyPublic, fontSize = 15.sp, modifier = Modifier.padding(vertical = 20.dp))
         }
         boards.teams.forEach { b ->
-            Board("TOP TEAMS · ${b.difficulty.uppercase()}") {
+            Board("TOP TEAMS · ${RunLabel.title(b.difficulty)}") {
                 b.teams.take(top).forEach { t ->
                     BoardRow(t.rank, null, StatsModels.team(t.names), NumberText.grouped(t.score),
                         listOf(StatsModels.whenText(t.playedAtMs), t.tableLabel).filter { it.isNotEmpty() }.joinToString(" · "))
@@ -235,7 +236,7 @@ fun LeaderboardScreen(event: String?, onClose: () -> Unit) {
 
 @Composable
 private fun PlayerBoardRow(p: PlayerRank) = BoardRow(p.rank, p.portraitId, p.name, NumberText.grouped(p.value),
-    listOf(StatsModels.whenText(p.playedAtMs), p.tableLabel, p.difficulty.replaceFirstChar { it.uppercase() }).filter { it.isNotEmpty() }.joinToString(" · "))
+    listOf(StatsModels.whenText(p.playedAtMs), p.tableLabel, RunLabel.word(p.difficulty)).filter { it.isNotEmpty() }.joinToString(" · "))
 
 @Composable
 private fun Board(title: String, content: @Composable () -> Unit) {

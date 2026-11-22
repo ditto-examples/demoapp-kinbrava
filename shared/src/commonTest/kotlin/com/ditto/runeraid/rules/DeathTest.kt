@@ -96,7 +96,8 @@ class RaidDeathTest {
         val slots = b.raid.beltSlots
         val bal = harmless.copy(loot = listOf(b.lootItem("health_potion")), treasure = b.treasure.copy(lootMin = slots + 1, lootMax = slots + 1))
         val r = room("w" to "warrior", "m" to "mage", balance = bal, kind = RoomKind.TREASURE)
-        val drops = r.view(0).loot
+        r.clearRoomForTest(5) // the potions come with the Treasure room's clear
+        val drops = r.view(5).loot
         assertEquals(slots + 1, drops.size)
         for (i in 0 until slots) assertTrue(r.claimLoot("w", drops[i].lootId, 10L + i))
         assertFalse(r.claimLoot("w", drops[slots].lootId, 30)) // belt full: it stays on the floor
@@ -104,6 +105,8 @@ class RaidDeathTest {
 
         r.knockOutForTest("m", 40)
         assertFalse(r.claimLoot("m", drops[slots].lootId, 50)) // unconscious heroes can't grab loot
+        r.startRoom(55, RoomKind.NORMAL) // the next fight, where the belt is used
+        r.knockOutForTest("m", 55)
         r.drainEvents()
         val out = r.cast("w", healthPotion, 60, targetPlayerId = "m")
         assertTrue(out.ok)
@@ -119,7 +122,9 @@ class RaidDeathTest {
     fun aSurgePotionDoesntSaveTheUnconscious() {
         val bal = harmless.copy(loot = listOf(b.lootItem("surge_potion")), treasure = b.treasure.copy(lootMin = 1, lootMax = 1))
         val r = room("w" to "warrior", "m" to "mage", balance = bal, kind = RoomKind.TREASURE)
-        assertTrue(r.claimLoot("w", r.view(0).loot.single().lootId, 10))
+        r.clearRoomForTest(5)
+        assertTrue(r.claimLoot("w", r.view(5).loot.single().lootId, 10))
+        r.startRoom(15, RoomKind.NORMAL)
         r.knockOutForTest("m", 20)
         assertEquals(CastStatus.NO_TARGET, r.cast("w", surgePotion, 30, targetPlayerId = "m").status)
         assertEquals(listOf(surgePotion), r.me("w", 30).belt) // not used up
