@@ -77,6 +77,8 @@ object Portraits {
         android.util.Log.i("RuneRaid", "fight art: ${cardIds.size} cards + frames decoded in ${android.os.SystemClock.elapsedRealtime() - started} ms")
     }
     /** Menu icon (art/icons, 128×128), or null if it isn't installed. */
+    fun branding(id: String): ImageBitmap? = load("branding/$id.png", 700_000 + id.hashCode())
+
     fun icon(id: String): ImageBitmap? = load("icons/$id.png", 300_000 + id.hashCode())
 
     /** Monster sprite (256×256, transparent) by monster wire id, or null if it isn't installed. */

@@ -26,7 +26,7 @@ let package = Package(
             ],
             // Generated art (art/portraits, art/monsters, art/backgrounds, art/cards, art/ui, art/icons, art/fonts) and animated monsters
             // (Animations: art/hidden_boss_adam), copied in by tools/art/install_art.py.
-            resources: [.copy("Resources/Portraits"), .copy("Resources/Monsters"), .copy("Resources/Cards"), .copy("Resources/Animations"), .copy("Resources/Backgrounds"), .copy("Resources/UI"), .copy("Resources/Icons"), .copy("Resources/Fonts")]
+            resources: [.copy("Resources/Portraits"), .copy("Resources/Monsters"), .copy("Resources/Cards"), .copy("Resources/Animations"), .copy("Resources/Backgrounds"), .copy("Resources/UI"), .copy("Resources/Icons"), .copy("Resources/Fonts"), .copy("Resources/Branding")]
         ),
         // Pure helpers with no Ditto dependency (NumberText, FeedbackLine, FightScreen…), so they can be unit tested on the Mac.
         .target(name: "RRFormat"),

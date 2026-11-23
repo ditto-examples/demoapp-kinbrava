@@ -5,7 +5,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
-	<string>Rune Raid Host</string>
+	<string>Kinbrava Mesh Host</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -29,9 +29,9 @@
 	<key>DittoDevelopmentToken</key>
 	<string>$(DITTO_DEVELOPMENT_TOKEN)</string>
 	<key>NSCameraUsageDescription</key>
-	<string>Rune Raid Host scans the prize code QR on a player's phone to look up the run and mark the prize claimed.</string>
+	<string>Kinbrava Mesh Host scans the prize code QR on a player's phone to look up the run and mark the prize claimed.</string>
 	<key>NSBluetoothAlwaysUsageDescription</key>
-	<string>Rune Raid uses Bluetooth to play with nearby players without the internet.</string>
+	<string>Kinbrava Mesh uses Bluetooth to play with nearby players without the internet.</string>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_http-alt._tcp.</string>
@@ -39,7 +39,7 @@
 		<string>_http-alt._udp.</string>
 	</array>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Rune Raid uses your local network to play with nearby players.</string>
+	<string>Kinbrava Mesh uses your local network to play with nearby players.</string>
 	<key>UILaunchScreen</key>
 	<dict/>
 	<key>UISupportedInterfaceOrientations~ipad</key>

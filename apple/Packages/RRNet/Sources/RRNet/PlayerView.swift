@@ -318,8 +318,8 @@ public struct PlayerView: View {
     private var header: some View {
         VStack(alignment: .leading, spacing: 8) {
         HStack {
-            Text("RUNE RAID").font(.px(.headline)).foregroundStyle(Palette.gold)
-                .lineLimit(1).fixedSize()
+            GameBrand()
+                .fixedSize()
                 .onTapGesture { titleTapped() }
             if let bot = client.bot { BotBadge(level: bot.level) { showConfig = true } }
             Spacer()
@@ -351,6 +351,7 @@ public struct PlayerView: View {
         }
         if arena.phase == .lobby && !(connected && mode == "raid") {
             ModeSwitch(mode: $mode)
+            DittoCredit()
         }
     }
 

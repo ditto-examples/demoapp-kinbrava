@@ -356,3 +356,7 @@ Building the app also tests Ditto's agent skills (`docs/08-agent-skills-testing.
 6. At the end of each phase, add a phase summary to `FINDINGS.md`, or "none found".
 
 Current markers: SF-003 (`DittoService.kt`), SF-006 (`proguard-rules.pro`), SF-009 (`tools/build-all.sh`, `project.yml`), SF-010 (both `Info.plist`), SF-011 (`DittoSettings.swift`, `RuneRaidApp.kt`, `android/app/build.gradle.kts`), SF-013 (`MeshGraphViewModel.swift`), SF-014 (`MeshPresence.kt`). Findings logged: SF-001 to SF-014.
+
+## Kinbrava Mesh branding
+
+Approved sources: `art/branding/kinbrava` and `art/ditto-logo`. Run `tools/art/install_kinbrava_branding.py` to refresh the native logo/credit resources and launcher icons; the full `install_art.py` includes it. Apple RRNet copies `Resources/Branding`, both Xcode targets compile `apple/Branding/KinbravaMesh.icon`; Android loads `assets/branding` and references the adaptive/theme-aware launcher resources in its manifest. Details, store exports and validation: [branding guide](../kinbrava-branding.md).

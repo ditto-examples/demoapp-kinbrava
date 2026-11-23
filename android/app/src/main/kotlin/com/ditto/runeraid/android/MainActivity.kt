@@ -495,8 +495,7 @@ private fun PlayerScreen(
         @Composable
         fun TitleRow() {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("RUNE RAID", color = Gold, style = MaterialTheme.typography.titleLarge, maxLines = 1, softWrap = false,
-                    modifier = Modifier.pointerInput(Unit) {
+                GameBrand(modifier = Modifier.pointerInput(Unit) {
                         detectTapGestures {
                             val now = SystemClock.elapsedRealtime()
                             titleTaps = (titleTaps + now).filter { now - it <= 3_000 }
@@ -524,6 +523,7 @@ private fun PlayerScreen(
                 ModeTile(!arenaMode, "RAID", "with a host", "mode_raid", Modifier.weight(1f)) { onMode(false) }
                 ModeTile(arenaMode, "ARENA", "1v1 · no host", "mode_arena", Modifier.weight(1f)) { onMode(true) }
             }
+            DittoCredit()
         }
 
         @Composable
