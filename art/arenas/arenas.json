@@ -1,0 +1,109 @@
+{
+  "model": "pixen",
+  "width": 576,
+  "height": 432,
+  "seed": 11,
+  "outline": "lineless",
+  "detail": "highly detailed",
+  "no_background": false,
+  "style": "pixel art game background, an empty deserted arena seen straight on from the front, wide empty open ground in the middle and lower half, completely empty of people, no characters, no figures, no fighters, no warriors, no creatures, no animals, no text, dramatic atmospheric lighting, ",
+  "note": "PvP Arena backdrops (docs/superpowers/specs/2026-11-22-pvp-arena-look-design.md). All 16 approved by the user 2026-11-22 (second batch; first batch had figures and is in build/art/arenas_v1).",
+  "items": [
+    {
+      "id": "colosseum",
+      "name": "Roman Colosseum",
+      "subject": "the sand floor of a grand Roman colosseum, tiered weathered marble stands and arches curving around the back, red and gold banners, bright afternoon sun and long shadows, the whole center is flat raked golden sand, completely empty",
+      "approved": "2026-11-22"
+    },
+    {
+      "id": "jungle_colosseum",
+      "name": "Jungle Colosseum",
+      "subject": "an ancient stone colosseum swallowed by jungle, crumbling mossy tiers and arches wrapped in vines and giant leaves, a stepped temple behind, golden sunbeams through the canopy, the whole center is a clear flat mossy stone floor, completely empty",
+      "approved": "2026-11-22"
+    },
+    {
+      "id": "frozen_lake",
+      "name": "Frozen Lake",
+      "subject": "a frozen mountain lake ringed by snowy pine trees and icy cliffs, pale blue dawn sky, drifting snow, the whole center is a wide flat sheet of cracked blue-white ice, completely empty",
+      "approved": "2026-11-22"
+    },
+    {
+      "id": "lava_bridge",
+      "name": "Lava Bridge",
+      "subject": "a single wide flat stone bridge crossing straight from the left edge to the right edge over a deep chasm, a glowing river of bright orange lava flowing far below the bridge, black basalt cliffs, embers and heat haze rising, the bridge deck fills the lower half and is empty",
+      "approved": "2026-11-22"
+    },
+    {
+      "id": "storm_rooftop",
+      "name": "Storm Rooftop",
+      "subject": "the flat stone rooftop of a castle tower in a thunderstorm, battlements and gargoyles along the edges, dark purple clouds, a bolt of lightning, rain streaks, the whole center is wet flat flagstones, completely empty",
+      "approved": "2026-11-22"
+    },
+    {
+      "id": "sunken_temple",
+      "name": "Sunken Temple",
+      "subject": "a half-flooded ancient temple hall, carved teal stone pillars, shafts of light from cracks in the ceiling, shallow clear water and ripples at the edges, the whole center is a raised flat stone platform, completely empty",
+      "approved": "2026-11-22"
+    },
+    {
+      "id": "desert_ruins",
+      "name": "Desert Ruins",
+      "subject": "broken sandstone pillars and a toppled statue head among golden dunes, blazing sun and heat haze, the whole center is flat packed sand and cracked flagstones, completely empty",
+      "approved": "2026-11-22"
+    },
+    {
+      "id": "spider_nest",
+      "name": "Spider Nest",
+      "subject": "a dark cave draped with thick white spider webs across the walls and ceiling, hanging egg sacs, dim sickly green light, the whole center is a flat rocky cave floor, completely empty",
+      "approved": "2026-11-22"
+    },
+    {
+      "id": "haunted_graveyard",
+      "name": "Haunted Graveyard",
+      "subject": "an old graveyard at night, crooked tombstones and a stone mausoleum at the back, twisted dead trees, low rolling fog, a big pale moon, the whole center is flat open grass and dirt, completely empty",
+      "approved": "2026-11-22"
+    },
+    {
+      "id": "mushroom_grove",
+      "name": "Mushroom Grove",
+      "subject": "a forest grove of giant glowing mushrooms in violet, cyan and pink along the left, right and back, floating glowing spores, the whole center is a clear flat mossy clearing, completely empty",
+      "approved": "2026-11-22"
+    },
+    {
+      "id": "clockwork_forge",
+      "name": "Clockwork Forge",
+      "subject": "a vast clockwork workshop with huge brass gears turning on the back wall, copper pipes venting steam, glowing furnace light, the whole center is a flat riveted iron floor, completely empty",
+      "approved": "2026-11-22"
+    },
+    {
+      "id": "sky_bridge",
+      "name": "Sky Bridge",
+      "subject": "a wide flat stone bridge high above a sea of clouds, floating islands with waterfalls in the distance, bright blue sky and sunlight, the bridge deck fills the lower half and is clear, completely empty",
+      "approved": "2026-11-22"
+    },
+    {
+      "id": "dragons_hoard",
+      "name": "Dragon's Hoard",
+      "subject": "a huge cave heaped with gold coins, jewels and treasure chests along the back and sides, the coiled tail of a sleeping dragon at one edge, warm golden glow, the whole center is flat stone floor with a few scattered coins and nothing else on it",
+      "approved": "2026-11-22"
+    },
+    {
+      "id": "volcano_crater",
+      "name": "Volcano Crater",
+      "subject": "the floor of a volcano crater, jagged black rock walls, pools of glowing lava at the edges, falling ash and red sky above, the whole center is flat cracked dark rock, completely empty",
+      "approved": "2026-11-22"
+    },
+    {
+      "id": "moonlit_shrine",
+      "name": "Moonlit Shrine",
+      "subject": "a hilltop shrine courtyard at night, a wooden shrine with glowing paper lanterns at the back, cherry blossom trees with drifting petals, a big full moon, the whole center is flat stone tiles, completely empty",
+      "approved": "2026-11-22"
+    },
+    {
+      "id": "pirate_deck",
+      "name": "Pirate Ship Deck",
+      "subject": "the main deck of a pirate ship at sea, masts, sails and rigging rising at the back, the ship's wheel and rails at the edges, ocean waves and sunset sky, the whole center is flat wooden deck planks, completely empty",
+      "approved": "2026-11-22"
+    }
+  ]
+}

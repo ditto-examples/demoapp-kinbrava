@@ -118,6 +118,10 @@ public final class ArenaClient {
     public private(set) var hub: StreamHub?
     public private(set) var matchID: String?
     public private(set) var error: String?
+    /// The match document's `seed` (1…1,000,000, written by `create`); both phones read the same one, so
+    /// `ArenaStage.forSeed` gives them the same arena. 0 until the document is read, when it has no seed (an older
+    /// client), and after `leave()`. Kotlin twin: `ArenaClient.UiState.seed`.
+    public private(set) var seed: Int = 0
     public private(set) var liveSince: Date?
     /// The selected hero's name (CharacterRoster), shown to opponents in the lobby.
     public var playerName: String?
@@ -261,7 +265,7 @@ public final class ArenaClient {
         if case .waiting(let id) = phase { write(["_id": ["eventId": Self.eventID, "matchId": id], "status": "cancelled"]) }
         opponent = nil; me = nil; hero = nil; matchID = nil; liveSince = nil
         lastResult = nil; lastHitTaken = nil; resultsWritten = false; pending = [:]; seenCasts = []
-        opponentHeroID = ""; opponentBot = false; lastClaim = nil
+        opponentHeroID = ""; opponentBot = false; lastClaim = nil; seed = 0
         phase = .lobby
     }
 
@@ -284,8 +288,13 @@ public final class ArenaClient {
             query: "SELECT * FROM arenaMatches WHERE _id.eventId = :eventId AND _id.matchId = :matchId",
             arguments: ["eventId": Self.eventID, "matchId": id]
         ) { @Sendable [weak self] result in
-            guard let v = result.items.first?.value,
-                  let players = (v["players"] ?? nil) as? [String: Any?] else { return }
+            guard let v = result.items.first?.value else { return }
+            let seed = ((v["seed"] ?? nil) as? NSNumber)?.intValue ?? 0
+            Task { @MainActor [weak self] in
+                guard let self, self.matchID == id, self.seed != seed else { return }
+                self.seed = seed
+            }
+            guard let players = (v["players"] ?? nil) as? [String: Any?] else { return }
             let others: [(String, String, String, String, Int)] = players.compactMap { key, value in
                 guard key != myID, let p = value as? [String: Any?], let peer = (p["peerKey"] ?? nil) as? String else { return nil }
                 return (key, peer, (p["name"] ?? nil) as? String ?? "?", (p["heroClass"] ?? nil) as? String ?? "warrior",

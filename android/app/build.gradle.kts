@@ -56,6 +56,16 @@ android {
     testOptions { unitTests.isReturnDefaultValues = true }
 }
 
+// Flat android/net view classes count as stable (see the file's header for the rules).
+composeCompiler {
+    stabilityConfigurationFiles.add(layout.projectDirectory.file("compose-stability.conf"))
+    // Compiler reports (stability of every class and composable): ./gradlew :android:app:assembleDebug -PcomposeReports
+    if (project.hasProperty("composeReports")) {
+        reportsDestination.set(layout.buildDirectory.dir("compose-reports"))
+        metricsDestination.set(layout.buildDirectory.dir("compose-reports"))
+    }
+}
+
 dependencies {
     implementation(project(":shared"))
     // Ditto setup, StreamHub and the table client (brings in Ditto and the Wire messages).

@@ -21,9 +21,13 @@ class RuneRaidApp : Application() {
     lateinit var arenaClient: ArenaClient
     lateinit var roster: com.ditto.runeraid.net.CharacterRoster
         private set
+    /** This app's Game Mode (performance = full effects), read again on every resume (MainActivity.onResume). */
+    lateinit var gameMode: GameModeMonitor
+        private set
 
     override fun onCreate() {
         super.onCreate()
+        gameMode = GameModeMonitor(this)
         Portraits.init(this)
         MonsterAnimations.init(this)
         // SKILL-FINDING SF-011: Data Streams fail in server mode (no NGN X.509 identity from our

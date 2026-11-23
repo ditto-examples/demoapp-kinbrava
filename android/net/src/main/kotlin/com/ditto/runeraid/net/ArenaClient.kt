@@ -90,16 +90,45 @@ class ArenaClient(
         val error: String? = null,
         /** This phone's prize code for the match just played (null for a bot); the result screen shows it once the record holds it. */
         val claim: com.ditto.runeraid.stats.LocalClaim? = null,
+        /**
+         * The match document's `seed` (1…1,000,000, written by [create]); both phones read the same one, so
+         * `ArenaStage.forSeed` gives them the same arena. 0 until the document is read, when it has no seed (an older
+         * client), and after [leave]. Swift twin: `ArenaClient.seed`.
+         */
+        val seed: Int = 0,
+        /**
+         * More opponents after [opponent], and your teammates (you are [me], always last in the party). Real matches are
+         * 1v1 and leave both empty; only the `--es arenaMock 2v2` look-only mock fills them ([ArenaMock]).
+         */
+        val otherOpponents: List<Opponent> = emptyList(),
+        val teammates: List<Teammate> = emptyList(),
     )
+
+    /** A teammate in the party area (2v2; today only [ArenaMock]). */
+    data class Teammate(val name: String, val classId: String, val portraitId: Int, val hp: Int, val maxHp: Int, val powerMilli: Int)
 
     private val _state = MutableStateFlow(UiState())
     val state: StateFlow<UiState> = _state.asStateFlow()
     val balance: Balance = Balance.default
 
-    @Volatile var hub: StreamHub? = null
-        private set
+    private val _hub = MutableStateFlow<StreamHub?>(null)
+    /**
+     * The match's hub as a flow: it's made just after the phase moves to Connecting ([found]), so a screen that reads it
+     * once on the phase change would miss it; collecting this, the ping and the opponent card fill in when it appears.
+     */
+    val hubState: StateFlow<StreamHub?> = _hub.asStateFlow()
+    var hub: StreamHub?
+        get() = _hub.value
+        private set(value) { _hub.value = value }
+    private val _playerName = MutableStateFlow<String?>(null)
+    /** The selected hero's name as a flow: the party card follows a rename mid-match. */
+    val playerNameState: StateFlow<String?> = _playerName.asStateFlow()
     /** The selected hero's name (CharacterRoster), shown to opponents in the lobby. */
-    @Volatile var playerName: String? = null
+    var playerName: String?
+        get() = _playerName.value
+        set(value) { _playerName.value = value }
+    /** The order of this client's feedbacks (the last hit on me, my last cast result): `CastFeedback.seq`. */
+    private val nextFeedbackSeq = java.util.concurrent.atomic.AtomicLong(1)
     private var ditto: Ditto? = null
     private var subscription: DittoSyncSubscription? = null
     private var lobbyObserver: DittoStoreObserver? = null
@@ -115,6 +144,11 @@ class ArenaClient(
     @Volatile private var stopsToSend = 0
     private var resultsWritten = false
     @Volatile var autoPlay = false
+    /**
+     * The `--es arenaStage <id>` test switch: the arena every match shows for this launch (`ArenaStage.pick`; an unknown id
+     * is ignored and the seed picks). Read once at launch, never saved. Swift twin: `RR_ARENA_STAGE`.
+     */
+    @Volatile var stageOverride: String? = null
     private var lastAutoCastMs = 0L
     /** The opponent's hero id and bot mode, from their ArenaHello. */
     @Volatile private var opponentHeroId = ""
@@ -200,6 +234,22 @@ class ArenaClient(
         _state.update { it.copy(phase = Phase.Connecting(match.matchId)) }
     }
 
+    /** The look-only mock's ticker: [startMock] starts it, [leave] stops it. */
+    private val mockRunner = ArenaMockRunner(scope, _state, ::now) { balance.arena.matchMs }
+
+    /** True while the look-only mock runs ([startMock] until [leave]): no Ditto, no streams, no records. */
+    val mock: Boolean get() = mockRunner.running
+
+    /**
+     * The `--es arenaMock 2v2` test switch (for one launch, never saved): the duel screen at once with static mock state
+     * ([ArenaMock.state2v2]), for looking at only. No networking: casts and aims go nowhere. The power and HP tick
+     * slowly so it looks alive, until [leave] stops the ticker ([ArenaMockRunner]).
+     */
+    fun startMock(kind: String) {
+        if (kind != "2v2") return
+        mockRunner.start(ArenaMock.state2v2(now(), table.state.value.classId))
+    }
+
     /** Debug/test runs: "create" or "join" (the first open match). */
     fun autoStart(mode: String) {
         when (mode) {
@@ -214,6 +264,8 @@ class ArenaClient(
     }
 
     fun leave() {
+        // The mock's ticker first: a real match later in this process must never get mock ticks.
+        mockRunner.stop()
         matchObserver?.close(); matchObserver = null
         jobs.forEach { it.cancel() }; jobs.clear()
         hub?.close(); hub = null
@@ -244,6 +296,8 @@ class ArenaClient(
         ) { result ->
             try {
                 val v = result.items.firstOrNull()?.let { JSONObject(it.jsonString()) } ?: return@registerObserver
+                val seed = v.optInt("seed", 0)
+                if (_state.value.seed != seed && matchId == id) _state.update { it.copy(seed = seed) }
                 val players = v.optJSONObject("players") ?: return@registerObserver
                 val other = players.keys().asSequence().filter { it != playerId }.sorted().firstOrNull() ?: return@registerObserver
                 val p = players.getJSONObject(other)
@@ -440,7 +494,7 @@ class ArenaClient(
             val text = if (hit.blocked) "Blocked ${opponent.name}'s $name!"
             else "${opponent.name} hit you with $name: ${NumberText.grouped(hit.damage)}" + (if (hit.weakness) " · WEAKNESS" else "") +
                 (if (hit.reflected > 0) " · reflected ${hit.reflected}" else "")
-            _state.update { it.copy(lastHitTaken = TableClient.CastFeedback(cast.cast_id, text, hit.blocked, hit.weakness)) }
+            _state.update { it.copy(lastHitTaken = TableClient.CastFeedback(cast.cast_id, text, hit.blocked, hit.weakness, seq = nextFeedbackSeq.getAndIncrement())) }
             if (hit.knockedOut) {
                 hub.send(Envelope(arena_ko = ArenaKo(knocked_out_by = opponent.playerId.encodeToByteArray().toByteString())), opponent.peerKey, StreamTopic.CTRL)
                 finish()
@@ -454,7 +508,7 @@ class ArenaClient(
             val text = if (hit.blocked) "${card?.name ?: "Cast"}: blocked!"
             else "${card?.name ?: "Cast"} ${NumberText.grouped(damage)}" + (if (hit.weakness) " · WEAKNESS ×3" else "") +
                 (if (hit.reflected > 0) " · ${hit.reflected} reflected back" else "") + (if (hit.knocked_out) " · KO!" else "")
-            _state.update { it.copy(me = hero.view(now()), lastResult = TableClient.CastFeedback(hit.cast_id, text, !hit.blocked, hit.weakness)) }
+            _state.update { it.copy(me = hero.view(now()), lastResult = TableClient.CastFeedback(hit.cast_id, text, !hit.blocked, hit.weakness, seq = nextFeedbackSeq.getAndIncrement())) }
             if (hit.knocked_out) {
                 _state.update { it.copy(opponent = it.opponent?.copy(knockedOut = true)) }
                 finish()
@@ -477,13 +531,13 @@ class ArenaClient(
         when (hero.prepareCast(card.wireId, now())) {
             CastStatus.OK -> if (!hero.sendsToOpponent(card.wireId)) {
                 // Shields, dodges, taunts and heals land on me; nothing to send.
-                _state.update { it.copy(me = hero.view(now()), lastResult = TableClient.CastFeedback(0, "${card.name}!", true, false)) }
+                _state.update { it.copy(me = hero.view(now()), lastResult = TableClient.CastFeedback(0, "${card.name}!", true, false, seq = nextFeedbackSeq.getAndIncrement())) }
             } else {
                 val id = synchronized(pending) { nextCastId++ }
                 if (hub.send(Envelope(arena_cast = ArenaCast(cast_id = id, card_id = card.wireId, multiplier = 1f)), opponent.peerKey, StreamTopic.CTRL)) pending[id] = card
                 _state.update { it.copy(me = hero.view(now())) }
             }
-            CastStatus.NO_POWER -> _state.update { it.copy(lastResult = TableClient.CastFeedback(0, "${card.name}: not enough power", false, false)) }
+            CastStatus.NO_POWER -> _state.update { it.copy(lastResult = TableClient.CastFeedback(0, "${card.name}: not enough power", false, false, seq = nextFeedbackSeq.getAndIncrement())) }
             else -> {}
         }
     }

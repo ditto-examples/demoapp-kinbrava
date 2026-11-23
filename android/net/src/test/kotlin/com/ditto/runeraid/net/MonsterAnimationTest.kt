@@ -194,4 +194,118 @@ class MonsterAnimationTest {
         assertEquals(1, MonsterAnimator.clipOf(f))
         assertEquals(7, MonsterAnimator.cellOf(f))
     }
+    // msUntilNextChange: how long the pose loop may sleep. Checked against frameAt: the pose holds for every ms before it
+    // and changes at it (Long.MAX_VALUE: it never changes until the next State).
+
+    /** Asserts [MonsterAnimator.msUntilNextChange] at [now] against [MonsterAnimator.frameAt], scanning ms by ms. */
+    private fun MonsterAnimator.checkNextChange(now: Long, expected: Long) {
+        val d = msUntilNextChange(now)
+        assertEquals(expected, d, "msUntilNextChange($now)")
+        val f = frameAt(now)
+        val horizon = if (d == Long.MAX_VALUE) 10_000L else d
+        for (k in 1 until horizon) assertEquals(f, frameAt(now + k), "pose changed early at ${now + k} (expected at ${now + d})")
+        if (d != Long.MAX_VALUE) assertTrue(frameAt(now + d) != f, "pose unchanged at ${now + d}")
+    }
+
+    @Test
+    fun theIdleSleepsToItsNextCell() {
+        // open 3250, half 83, closed 84, half 83 (3500 cycle)
+        MonsterAnimator(anim).checkNextChange(0, 3250) // the whole "eyes open" cell
+        MonsterAnimator(anim).checkNextChange(1000, 2250)
+        MonsterAnimator(anim).checkNextChange(3249, 1)
+        MonsterAnimator(anim).checkNextChange(3250, 83)
+        MonsterAnimator(anim).checkNextChange(3333, 84)
+        MonsterAnimator(anim).checkNextChange(3416, 1)
+        MonsterAnimator(anim).checkNextChange(3417, 83)
+        MonsterAnimator(anim).checkNextChange(3499, 1) // half -> open across the cycle's end
+        MonsterAnimator(anim).checkNextChange(3500L * 9 + 10, 3240)
+    }
+
+    @Test
+    fun aWarpWindupSleepsToItsNextFrame() {
+        val a = MonsterAnimator(anim)
+        a.observe(708, msLeft = 2600, windupMs = 2600, frozen = false, beatStartsMs = emptyList(), atMs = 1000)
+        // 7 frames (0..6) over 2600 ms: frame k from ceil(k * 2600 / 6).
+        a.checkNextChange(1000, 434)
+        a.checkNextChange(1434, 433)
+        a.checkNextChange(1000 + 2599, 1) // the hit lands at the end of the wind-up
+        // Holding the hit until the next State.
+        a.checkNextChange(1000 + 2600, Long.MAX_VALUE)
+        a.checkNextChange(1000 + 9000, Long.MAX_VALUE)
+    }
+
+    @Test
+    fun alwaysRocksBeatsAreChanges() {
+        val a = MonsterAnimator(anim)
+        a.observe(709, 3600, 3600, false, listOf(0L, 1200L, 2400L), atMs = 0)
+        // 0..7 over the first beat (1200 ms): frame 1 at ceil(1200 / 7) = 172.
+        a.checkNextChange(0, 172)
+        a.checkNextChange(1100, 100) // frame 6 until the second beat starts on frame 7 at 1200
+        a.checkNextChange(1200, 240) // 7..12 over 1200: next at 240
+        a.checkNextChange(2399, 1) // the third count's beat
+        a.checkNextChange(3599, 1)
+        a.checkNextChange(3600, Long.MAX_VALUE)
+    }
+
+    @Test
+    fun aLoopWindupSleepsAFrameAtItsRate() {
+        val a = MonsterAnimator(anim)
+        a.observe(711, 4500, 4500, false, emptyList(), atMs = 0)
+        // 12 fps: frame n from ceil(n * 1000 / 12).
+        a.checkNextChange(0, 84)
+        a.checkNextChange(84, 83)
+        a.checkNextChange(700, 50) // 750: the 9th step wraps 17 -> 10
+        a.checkNextChange(4400, 17)
+        a.checkNextChange(4417, 83) // the last step lands exactly as the wind-up ends
+        a.checkNextChange(4500, Long.MAX_VALUE)
+        // A wind-up that ends mid-frame holds that frame.
+        val b = MonsterAnimator(anim)
+        b.observe(711, 4450, 4450, false, emptyList(), atMs = 0)
+        b.checkNextChange(4417, Long.MAX_VALUE)
+    }
+
+    @Test
+    fun theReleaseSleepsFrameByFrameThenToTheIdle() {
+        val a = MonsterAnimator(anim)
+        a.observe(708, 2600, 2600, false, emptyList(), atMs = 0)
+        a.observe(0, 0, 0, false, emptyList(), atMs = 2650) // landed at 2600
+        a.checkNextChange(2650, 34) // frame 7 at 2600 + 84
+        // 25 frames at 12 fps from the hit (6): over at 2600 + ceil(19 * 1000 / 12) = 4184, then the idle.
+        a.checkNextChange(4100, 84)
+        val b = MonsterAnimator(anim)
+        b.observe(708, 2600, 2600, false, emptyList(), atMs = 0)
+        b.observe(0, 0, 0, false, emptyList(), atMs = 2650)
+        b.checkNextChange(4183, 1)
+    }
+
+    @Test
+    fun aFrozenWindupNeverChanges() {
+        val a = MonsterAnimator(anim)
+        a.observe(708, 2600, 2600, false, emptyList(), atMs = 0)
+        a.observe(708, 1300, 2600, frozen = true, beatStartsMs = emptyList(), atMs = 1300)
+        a.checkNextChange(1300, Long.MAX_VALUE)
+        a.checkNextChange(5000, Long.MAX_VALUE)
+    }
+    @Test
+    fun aReleaseThatLandsAfterTheStateStillSleepsToItsFrames() {
+        // The State without the ability came 200 ms before the predicted landing (within the slack): the hit holds until
+        // the landing plus one frame.
+        val a = MonsterAnimator(anim)
+        a.observe(708, 2600, 2600, false, emptyList(), atMs = 0)
+        a.observe(0, 0, 0, false, emptyList(), atMs = 2400)
+        a.checkNextChange(2450, 234)
+    }
+
+    @Test
+    fun idleCellsThatRepeatAreOneLongCell() {
+        val json = """{"monster": 1, "canvas": 256, "displayUnits": 220,
+ "idle": {"sheet": "i.png", "columns": 2, "crop": [0, 0, 10, 10], "frames": [[0, 100], [0, 200], [1, 50]]}, "clips": []}"""
+        val a = MonsterAnimator(MonsterAnimation.parse(json)!!)
+        a.checkNextChange(0, 300)
+        a.checkNextChange(150, 150)
+        a.checkNextChange(300, 50)
+        a.checkNextChange(349, 1)
+        val still = MonsterAnimator(MonsterAnimation.parse(json.replace("[1, 50]", "[0, 50]"))!!)
+        still.checkNextChange(0, Long.MAX_VALUE)
+    }
 }

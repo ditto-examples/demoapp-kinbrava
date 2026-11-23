@@ -57,12 +57,27 @@ data class TableEvent(val eventName: String? = null, val tableLabel: String? = n
     }
 }
 
+/**
+ * How much decorative motion the fight shows (docs/superpowers/specs/2026-11-22-android-fight-performance-design.md,
+ * "Decided 1"): [AUTO] follows Game Mode (full effects only in performance mode), [FULL] and [REDUCED] force it, for demos
+ * and A/B measurement. Android only (the Apple apps have no Game Mode).
+ */
+enum class EffectsChoice {
+    AUTO, FULL, REDUCED;
+
+    companion object {
+        /** The launch switch `--es effects auto|full|reduced`; null for anything else. */
+        fun fromArg(arg: String?): EffectsChoice? = entries.firstOrNull { it.name.equals(arg?.trim(), ignoreCase = true) }
+    }
+}
+
 /** A phone's saved System Configuration (bot mode is saved on its own: [BotModeStore]). */
-data class PhoneSettings(val event: EventSettings = EventSettings())
+data class PhoneSettings(val event: EventSettings = EventSettings(), val effects: EffectsChoice = EffectsChoice.AUTO)
 
 /**
- * Saved settings plus this launch's switches (`--es event Name`). [effective] is what the app uses; [saved]
- * is what's on disk. A launch switch changes only [effective]; a change from the screen goes to both.
+ * Saved settings plus this launch's switches (`--es event Name`, `--es effects reduced`). [effective] is what the app
+ * uses; [saved] is what's on disk. A launch switch changes only [effective] ([launchOverride]); a change from the screen
+ * goes to both.
  */
 class PhoneSettingsStore(private val store: KeyValueStore, launchEvent: String? = null) {
     var saved: PhoneSettings = load()
@@ -70,20 +85,40 @@ class PhoneSettingsStore(private val store: KeyValueStore, launchEvent: String? 
     private val _effective = MutableStateFlow(if (launchEvent != null) saved.copy(event = saved.event.copy(enabled = true, name = launchEvent)) else saved)
     val effective: StateFlow<PhoneSettings> = _effective.asStateFlow()
 
+    /** A launch switch: applied now, for this launch only, never saved. */
+    fun launchOverride(change: (PhoneSettings) -> PhoneSettings) {
+        _effective.value = change(_effective.value)
+    }
+
     /** A change from the screen: applied now and saved. */
     fun update(change: (PhoneSettings) -> PhoneSettings) {
         _effective.value = change(_effective.value)
         saved = change(saved)
         store.putString(EVENT_ENABLED, if (saved.event.enabled) "1" else "0")
         store.putString(EVENT_NAME, saved.event.name)
+        store.putString(EFFECTS, saved.effects.name)
+    }
+
+    /**
+     * The effects choice from the screen (saved, applied at once). Compared with what is saved, not with what is in effect:
+     * a tap that equals a one-launch `--es effects` override still has to be saved, and a tap on the saved choice while
+     * an override is on still has to apply now. Nothing is written when both already match.
+     */
+    fun setEffects(choice: EffectsChoice) {
+        if (choice != saved.effects || choice != _effective.value.effects) update { it.copy(effects = choice) }
     }
 
     private fun load(): PhoneSettings =
-        PhoneSettings(EventSettings(enabled = store.getString(EVENT_ENABLED) == "1", name = store.getString(EVENT_NAME) ?: ""))
+        PhoneSettings(
+            EventSettings(enabled = store.getString(EVENT_ENABLED) == "1", name = store.getString(EVENT_NAME) ?: ""),
+            effects = EffectsChoice.entries.firstOrNull { it.name == store.getString(EFFECTS) } ?: EffectsChoice.AUTO,
+        )
 
     companion object {
         const val EVENT_ENABLED = "eventEnabled"
         const val EVENT_NAME = "eventName"
+        /** [EffectsChoice] by name; missing = AUTO. */
+        const val EFFECTS = "effects"
     }
 }
 

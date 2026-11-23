@@ -1,0 +1,44 @@
+# Rune Raid fight jank trace: framework + app atrace events, frame deadlines from SurfaceFlinger (FrameTimeline), and
+# the scheduling and CPU-frequency context underneath. From the android-profiler skill's app_jank.pftxt; the buffer is
+# bigger because HWUI's per-op Skia slices fill 64 MB in about 16 s on the Fold5, and a ring buffer would then drop
+# the start of the 20 s window. Used by tools/perf/measure.sh <label> <seconds> trace; analyse with frames.sql.
+buffers {
+  size_kb: 196608
+  fill_policy: RING_BUFFER
+}
+duration_ms: 20000
+
+data_sources {
+  config {
+    name: "linux.ftrace"
+    ftrace_config {
+      ftrace_events: "sched/sched_switch"
+      ftrace_events: "sched/sched_wakeup"
+      ftrace_events: "sched/sched_waking"
+      ftrace_events: "power/cpu_frequency"
+      ftrace_events: "power/cpu_idle"
+      atrace_categories: "gfx"
+      atrace_categories: "view"
+      atrace_categories: "wm"
+      atrace_categories: "am"
+      atrace_categories: "input"
+      atrace_apps: "com.ditto.runeraid"
+    }
+  }
+}
+
+# Per-frame expected vs actual timelines (actual jank classification).
+data_sources {
+  config {
+    name: "android.surfaceflinger.frametimeline"
+  }
+}
+
+data_sources {
+  config {
+    name: "linux.process_stats"
+    process_stats_config {
+      scan_all_processes_on_start: true
+    }
+  }
+}

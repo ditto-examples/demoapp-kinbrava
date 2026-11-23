@@ -26,18 +26,21 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
-import androidx.compose.ui.graphics.Paint
-import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -62,19 +65,20 @@ import kotlin.math.roundToInt
  */
 fun Modifier.heroLifeFilter(h: TableClient.HeroView): Modifier {
     val grey = h.life != HeroLife.UP || h.away
-    val faded = h.life == HeroLife.DEAD || h.away
     if (!grey) return this
-    val paint = Paint().apply { colorFilter = ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) }) }
-    return this
-        .graphicsLayer { alpha = if (faded) 0.45f else 1f }
-        .drawWithContent {
-            drawIntoCanvas { canvas ->
-                canvas.saveLayer(androidx.compose.ui.geometry.Rect(Offset.Zero, size), paint)
-                drawContent()
-                canvas.restore()
-            }
-        }
+    return this then if (h.life == HeroLife.DEAD || h.away) FadedGreyLayer else GreyLayer
 }
+
+/** Saturation 0: the grey of a hero who is down, dead or away. */
+private val GreyFilter = ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) })
+
+// The content in one layer drawn through the grey (and faded) paint: the same picture as a saveLayer around the content,
+// but the layer's own (a RenderNode compositing layer, kept while the card doesn't change) and made once, not per frame.
+private val GreyLayer = Modifier.graphicsLayer { colorFilter = GreyFilter }
+private val FadedGreyLayer = Modifier.graphicsLayer { colorFilter = GreyFilter; alpha = 0.45f }
+
+/** The unconscious fill's gradient, top to bottom. */
+private val UnconsciousFill = listOf(BloodPublic.copy(alpha = 0.7f), BloodPublic.copy(alpha = 0.45f))
 
 /**
  * Over a hero card: unconscious (red filling from the top over the revive window, seconds left), dead
@@ -87,12 +91,15 @@ fun BoxScope.HeroLifeOverlay(h: TableClient.HeroView, compact: Boolean) {
     when {
         h.life == HeroLife.UNCONSCIOUS -> {
             val left = if (h.reviveWindowMs > 0) (h.downMs.toFloat() / h.reviveWindowMs).coerceIn(0f, 1f) else 0f
-            Box(Modifier.matchParentSize()) {
-                Box(
-                    Modifier.fillMaxWidth().fillMaxHeight(1f - left)
-                        .background(Brush.verticalGradient(listOf(BloodPublic.copy(alpha = 0.7f), BloodPublic.copy(alpha = 0.45f))), shape),
-                )
-            }
+            // The red fill from the top, drawn (no layout pass as it grows): the box `fillMaxHeight(1 - left)` was, in
+            // whole pixels, its gradient over its own height, its corners the card's.
+            Box(Modifier.matchParentSize().drawBehind {
+                val fillH = (size.height * (1f - left)).roundToInt().toFloat()
+                if (fillH <= 0f) return@drawBehind
+                val r = minOf(10.dp.toPx(), size.width / 2f, fillH / 2f)
+                drawRoundRect(Brush.verticalGradient(UnconsciousFill, startY = 0f, endY = fillH), size = Size(size.width, fillH),
+                    cornerRadius = CornerRadius(r))
+            })
             Pill("${(h.downMs + 999) / 1000}s", TextColorPublic, Color.Black.copy(alpha = 0.7f), compact, Modifier.align(Alignment.Center))
         }
         h.life == HeroLife.DEAD ->
@@ -135,20 +142,26 @@ private val SkullRows = listOf(
 /** A 16 × 16 pixel skull (dead heroes). Twin of RRNet's `PixelSkull`. */
 @Composable
 fun PixelSkull(modifier: Modifier = Modifier) {
-    Canvas(modifier) {
+    // The same cells as before, as three paths built once per size (three draws instead of one per cell).
+    Spacer(modifier.drawWithCache {
         val cell = minOf(size.width, size.height) / 16f
+        val shadow = Path(); val bone = Path(); val holes = Path()
         // A one-cell drop shadow, then the skull.
         SkullRows.forEachIndexed { y, row ->
             row.forEachIndexed { x, ch ->
-                if (ch == '#') drawRect(Color.Black, Offset(x * cell + cell * 0.25f, y * cell + cell * 0.5f), Size(cell + 0.5f, cell + 0.5f))
+                if (ch == '#') shadow.addRect(Rect(Offset(x * cell + cell * 0.25f, y * cell + cell * 0.5f), Size(cell + 0.5f, cell + 0.5f)))
+                // Each cell overlapped its right and lower neighbours by half a pixel and was drawn in reading order,
+                // so the eyes (all inside the skull) cover exactly their cells and the bone everything else.
+                if (ch != '.') bone.addRect(Rect(Offset(x * cell, y * cell), Size(cell + 0.5f, cell + 0.5f)))
+                if (ch == 'X') holes.addRect(Rect(Offset(x * cell, y * cell), Size(cell, cell)))
             }
         }
-        SkullRows.forEachIndexed { y, row ->
-            row.forEachIndexed { x, ch ->
-                if (ch != '.') drawRect(if (ch == '#') TextColorPublic else BackgroundPublic, Offset(x * cell, y * cell), Size(cell + 0.5f, cell + 0.5f))
-            }
+        onDrawBehind {
+            drawPath(shadow, Color.Black)
+            drawPath(bone, TextColorPublic)
+            drawPath(holes, BackgroundPublic)
         }
-    }
+    })
 }
 
 /**
@@ -164,22 +177,25 @@ fun BeltPotion(name: String, itemWireId: Int, selected: Boolean, enabled: Boolea
                onDragging: (Boolean) -> Unit = {}) {
     val color = if (itemWireId == 601) BloodPublic else GoldPublic
     var drag by remember { mutableStateOf(Offset.Zero) }
-    var origin by remember { mutableStateOf(Offset.Zero) }
+    // Where the slot is, read when a finger moves it (a plain field: layout passes write no state).
+    val origin = remember { FrameSlot() }
     var last by remember { mutableStateOf(Offset.Zero) }
+    // Read in composition only as "is it being dragged", so a moving potion doesn't recompose every drag event.
+    val dragging by remember { androidx.compose.runtime.derivedStateOf { drag != Offset.Zero } }
     val currentDrop by rememberUpdatedState(onDrop)
     val currentDragging by rememberUpdatedState(onDragging)
     Box(
         Modifier
-            .zIndex(if (drag != Offset.Zero) 2f else 0f)
+            .zIndex(if (dragging) 2f else 0f)
             .offset { IntOffset(drag.x.roundToInt(), drag.y.roundToInt()) }
             .size(if (compact) BELT_SLOT_COMPACT else BELT_SLOT)
             .then(if (selected) Modifier.border(3.dp, GoldPublic, RoundedCornerShape(6.dp)) else Modifier)
-            .onGloballyPositioned { origin = it.positionInRoot() }
+            .onPlaced { origin.coords = it }
             .then(if (!enabled) Modifier else Modifier.pointerInput(itemWireId) {
                 try {
                     detectDragGestures(
                         onDragStart = { currentDragging(true) },
-                        onDrag = { change, amount -> change.consume(); drag += amount; last = origin + change.position },
+                        onDrag = { change, amount -> change.consume(); drag += amount; last = (origin.coords?.takeIf { it.isAttached }?.positionInRoot() ?: Offset.Zero) + change.position },
                         onDragEnd = { currentDrop(last); drag = Offset.Zero; currentDragging(false) },
                         onDragCancel = { drag = Offset.Zero; currentDragging(false) },
                     )

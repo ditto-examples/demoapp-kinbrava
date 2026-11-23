@@ -4,7 +4,7 @@
   portraits -> RRNet resources Portraits/ (Apple) and assets/portraits/ (Android), plus portraits.json (id, name)
   monsters  -> RRNet resources Monsters/ and assets/monsters/ as monster_<wireId>.png (wire ids from balance/balance.json)
   backgrounds -> RRNet resources Backgrounds/ and assets/backgrounds/ as background_<wing>.png (the host's rooms and
-      the phones' monster panel)
+      the phones' monster panel), plus the PvP arenas (ARENA_SETS: art/arenas) as background_arena_<id>.png
   cards     -> RRNet resources Cards/ and assets/cards/ as card_<card id>.png (art/cards, approved items only)
   ui        -> RRNet resources UI/ and assets/ui/ with ui.json (9-slice borders); items with an `approved` field only once approved
   animated monsters (art/hidden_boss_adam: Adam Fish) -> RRNet resources Animations/ and assets/animations/:
@@ -26,6 +26,9 @@ ANIMATED_SETS = ['hidden_boss_adam']
 MONSTER_SETS = ['monsters', 'castle_monsters', 'dungeon_extra_monsters', 'jungle_monsters']
 # Room background sets installed as background_<id>.png; each item id is a balance wing id.
 BACKGROUND_SETS = ['backgrounds', 'castle_rooms', 'dungeon_extra_rooms', 'jungle_rooms']
+# PvP arena backdrops (ArenaStage in RRFormat / android/net), installed as background_arena_<id>.png; approved items
+# only, and no balance wing check (arenas are not Raid wings).
+ARENA_SETS = ['arenas']
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 APPLE = os.path.join(ROOT, 'apple', 'Packages', 'RRNet', 'Sources', 'RRNet', 'Resources')
@@ -107,6 +110,11 @@ for set_name in BACKGROUND_SETS:
         if i['id'] not in wings:
             print(f"  note {set_name}/{i['id']}: no balance wing with that id yet")
         files[f"background_{i['id']}.png"] = png
+for set_name in ARENA_SETS:
+    for i, png in approved_items(set_name):
+        dest = f"background_arena_{i['id']}.png"
+        assert dest not in files, f'{dest} comes from two sets'
+        files[dest] = png
 for wid, export, manifest, playback, config in ANIMATED:
     room = config['scene']['room_id']  # the animated boss's approved room (Ditto Office Cubes)
     assert room in wings, f'{room}: no balance wing with that id'

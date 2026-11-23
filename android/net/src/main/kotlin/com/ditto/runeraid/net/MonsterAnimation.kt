@@ -181,6 +181,17 @@ class MonsterAnimator(val animation: MonsterAnimation) {
 
     /** The pose at [nowMs]: the clip index (-1 = the idle) and cell, packed (see [clipOf], [cellOf]). */
     fun frameAt(nowMs: Long): Int {
+        val f = peek(nowMs)
+        // A finished release is forgotten (back to the idle).
+        if (phase == Phase.RELEASE && clipOf(f) < 0) {
+            phase = Phase.IDLE
+            clip = -1
+        }
+        return f
+    }
+
+    /** [frameAt] without changing anything (Swift's `peek(at:)`). */
+    private fun peek(nowMs: Long): Int {
         if (phase == Phase.WINDUP) {
             val c = animation.clips[clip]
             val left = (msLeftAt - (if (frozen) 0 else nowMs - observedAt)).coerceIn(0, msLeftAt.coerceAtLeast(0))
@@ -190,10 +201,71 @@ class MonsterAnimator(val animation: MonsterAnimation) {
         if (phase == Phase.RELEASE) {
             val f = animation.clips[clip].releaseFrame(nowMs - releaseAt)
             if (f >= 0) return pack(clip, f)
-            phase = Phase.IDLE
-            clip = -1
         }
         return pack(-1, animation.idle.cellAt(nowMs))
+    }
+
+    /**
+     * How long after [nowMs] the pose ([frameAt]) first changes, in whole ms, without another State; [Long.MAX_VALUE]
+     * when it never does (a frozen wind-up, or one that has reached its end and holds until the next State). The pose
+     * loop sleeps this long between frames, so a 3.25 s idle cell asks for no frame at all in between. The idle and a
+     * release are worked out from their cell durations and frame rate; a wind-up (piecewise, with beats) steps the same
+     * maths [frameAt] uses over what is left of it. MonsterAnimationTest checks every case against [frameAt], ms by ms.
+     */
+    fun msUntilNextChange(nowMs: Long): Long {
+        when (phase) {
+            Phase.WINDUP -> {
+                if (frozen) return Long.MAX_VALUE
+                // After the wind-up's end the elapsed time stops: the pose holds until the next State.
+                val horizon = (msLeftAt - (nowMs - observedAt)).coerceAtMost(msLeftAt)
+                val f = peek(nowMs)
+                var d = 1L
+                while (d <= horizon) {
+                    if (peek(nowMs + d) != f) return d
+                    d++
+                }
+                return Long.MAX_VALUE
+            }
+            Phase.RELEASE -> {
+                val c = animation.clips[clip]
+                val since = nowMs - releaseAt
+                if (c.releaseFrame(since) >= 0) {
+                    // Frame k of the rest shows from ceil(k * 1000 / fps) ms after the landing; each differs from the last,
+                    // and after the last frame comes the idle (another clip, so a change too).
+                    val fps = c.fps.coerceAtLeast(1).toLong()
+                    val k = since.coerceAtLeast(0) * fps / 1000
+                    return ((k + 1) * 1000 + fps - 1) / fps - since
+                }
+                return idleMsUntilNextChange(nowMs)
+            }
+            Phase.IDLE -> return idleMsUntilNextChange(nowMs)
+        }
+    }
+
+    /** [msUntilNextChange] in the idle: to the end of the current cell, past any following cells that look the same. */
+    private fun idleMsUntilNextChange(nowMs: Long): Long {
+        val idle = animation.idle
+        val cycle = idle.cycleMs.toLong()
+        if (cycle <= 0) return Long.MAX_VALUE
+        val t = (nowMs % cycle).let { if (it < 0) it + cycle else it }
+        var i = 0
+        var end = 0L
+        while (i < idle.cells.size) {
+            end += idle.durationsMs[i]
+            if (t < end) break
+            i++
+        }
+        if (i >= idle.cells.size) return Long.MAX_VALUE
+        val cell = idle.cells[i]
+        // Walk on (around the cycle) until a different cell starts; at most one cycle.
+        var d = end - t
+        var j = i
+        repeat(idle.cells.size) {
+            j = (j + 1) % idle.cells.size
+            if (idle.cells[j] != cell) return d
+            d += idle.durationsMs[j]
+        }
+        return Long.MAX_VALUE
     }
 
     companion object {

@@ -1,6 +1,5 @@
 package com.ditto.runeraid.android
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -21,7 +20,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -31,6 +33,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.foundation.layout.size
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -99,16 +104,39 @@ fun botPressing(g: BotGesture, nowMs: Long): Boolean = nowMs in g.startMs until 
 
 const val FADE_MS = 260L
 
-/** The bot's finger: a soft touch dot that follows each gesture (press, drag, release, fade). */
+/**
+ * The bot's finger (the fight and the room results): a soft touch dot that follows each gesture (press, drag, release,
+ * fade), as a small box moved in its own layer
+ * (`graphicsLayer { translationX/Y }`). [finger] (in the parent's px, null = hidden) is read only in that layer, and
+ * [pressed] / [missed] through derived flags in its draw, so the finger moving every frame recomposes nothing and
+ * redraws only this dot.
+ */
 @Composable
-fun BotFingerLayer(finger: Offset?, pressed: Boolean, missed: Boolean, modifier: Modifier = Modifier) {
-    Canvas(modifier.fillMaxSize()) {
-        val p = finger ?: return@Canvas
-        val r = 22.dp.toPx()
-        drawCircle(Color.White.copy(alpha = if (pressed) 0.22f else 0.12f), radius = r * 1.5f, center = p)
-        drawCircle(Color.White.copy(alpha = 0.55f), radius = r, center = p)
-        drawCircle(if (missed) BotWarn else BotGold, radius = r, center = p, style = Stroke(width = 2.dp.toPx()))
-    }
+fun BotFingerDot(finger: () -> Offset?, pressed: () -> Boolean, missed: () -> Boolean, modifier: Modifier = Modifier) {
+    // The latest lambdas (a caller may pass new ones), read through derived flags so a frame that changes neither
+    // redraws nothing.
+    val latestPressed = rememberUpdatedState(pressed)
+    val latestMissed = rememberUpdatedState(missed)
+    val isPressed = remember { derivedStateOf { latestPressed.value() } }
+    val isMissed = remember { derivedStateOf { latestMissed.value() } }
+    // The outer ring is 1.5 × the 22 dp dot: the box is exactly that wide.
+    Box(modifier.size(66.dp)
+        .graphicsLayer {
+            val p = finger()
+            if (p == null) {
+                alpha = 0f
+            } else {
+                alpha = 1f
+                translationX = p.x - size.width / 2f
+                translationY = p.y - size.height / 2f
+            }
+        }
+        .drawBehind {
+            val r = 22.dp.toPx()
+            drawCircle(Color.White.copy(alpha = if (isPressed.value) 0.22f else 0.12f), radius = r * 1.5f, center = center)
+            drawCircle(Color.White.copy(alpha = 0.55f), radius = r, center = center)
+            drawCircle(if (isMissed.value) BotWarn else BotGold, radius = r, center = center, style = Stroke(width = 2.dp.toPx()))
+        })
 }
 
 /** The small "BOT" tag on a host bot's party and lobby cards. */

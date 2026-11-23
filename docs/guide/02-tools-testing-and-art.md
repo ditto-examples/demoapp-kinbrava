@@ -32,6 +32,7 @@ All paths are under `apple/Packages/RRNet/Sources/RRNet/` unless shown.
 | `RR_HERO=Name` | Create (if missing) and select a hero with this name | `Characters.swift` |
 | `RR_RENAME_AFTER=20:Beta` | Rename the selected hero after 20 s (tests live presence-metadata updates) | `Characters.swift` |
 | `RR_ARENA=create\|join` | Player: switch to Arena and create a match, or join the first open one | `ArenaClient.swift`, `PlayerView.swift` |
+| `RR_ARENA_STAGE=<id>` | Player: force the PvP arena (backdrop and the name in the countdown) for this launch, not saved; ids as in `ArenaStage.all` (e.g. `lava_bridge`). An unknown id is ignored and the match seed picks (`ArenaStage.pick`) | `ArenaClient.swift`, `ArenaView.swift` |
 | `RR_TRANSPORTS=ble\|lan\|p2p\|all` | Start with only Bluetooth, Wi-Fi LAN, or P2P Wi-Fi (or all) | `Transports.swift` (`TransportMode.fromEnvironment`), applied in `DittoBootstrap.swift` |
 | `RR_TOUR=1` | Host: start the transport tour at launch (all four modes, 20 s each) | `apple/RuneRaidHost/RuneRaidHostApp.swift` |
 | `RR_TCP_LISTEN=4040` | Host or player: open a Ditto TCP listener on `0.0.0.0:<port>` (Android emulator access) | `DittoBootstrap.swift` |
@@ -49,10 +50,13 @@ All paths are under `apple/Packages/RRNet/Sources/RRNet/` unless shown.
 | `--es hero Name` | Create/select a hero with a random portrait | `MainActivity.kt` |
 | `--ez autoPlay true` | Raid: bot mode on for this launch, not saved (Good; class from `classId`, table from `joinCode` or the nearest one). Arena: auto-play | `MainActivity.kt` (`startBot`) |
 | `--es event Name` | Event mode on with this name, for this launch (not saved) | `MainActivity.kt`, `TableClient.launchEvent` |
+| `--es effects auto\|full\|reduced` | The effects for this launch, not saved (Auto follows Game Mode: full only in performance mode; guide 06) | `MainActivity.kt`, `TableClient.launchEffects`, `EffectsChoice.fromArg` |
 | `--ez config true` | Open System Configuration at launch | `MainActivity.kt` |
 | `--es stats codes\|leaderboard` | Open MY CODES or the LEADERBOARD at launch | `MainActivity.kt` |
 | `--ez autoAim true` | Circle the aim dot | `MainActivity.kt` |
 | `--es arena create\|join` | Arena mode; create, or join the first open match | `MainActivity.kt` |
+| `--es arenaStage <id>` | Same as `RR_ARENA_STAGE` | `MainActivity.kt`, `ArenaStage.pick` |
+| `--es arenaMock 2v2` | Opens the Arena duel at once with look-only 2v2 mock state: two opponents (Vex, Mara), a teammate (Gorin) above you, the usual hand, "Gorin hit Vex with Smite: 12"; no networking, casts go nowhere; power and HP tick (the gauge steps at reduced effects). For this launch, never saved. Arena lava_bridge unless `--es arenaStage` is given. Real matches stay 1v1 | `MainActivity.kt`, `ArenaMock` (android/net), `ArenaClient.startMock` |
 | `--es transports ble\|lan\|p2p\|all` | Start with only these transports (`TransportMode.fromArg`) | `MainActivity.kt`, `android/net/.../TransportMode.kt` |
 | `--es tcpConnect 10.0.2.2:4040` | Force a TCP peer (`TRANSPORTS_DISCOVERED_PEERS`, type `force`) | `MainActivity.kt`, `DittoService.connectTcp` |
 | `--es dropLive 20:close\|abandon\|dup\|orphan` | Same as `RR_DROP_LIVE` | `MainActivity.kt`, `StreamHub.setTestDrop` |
@@ -129,6 +133,8 @@ By default Android shows "swipe up to continue" when you fold, and the app is pa
 
 ## Android animation performance (physical phones)
 
+**Game Mode first.** The app is a game (`android:appCategory="game"`, `res/xml/game_mode_config.xml`: performance and battery modes supported, OEM downscaling and FPS override off), and its effects follow the mode: full effects only in performance mode, reduced in every other (guide 06, "Effects level"). Set the mode for a test with `adb shell cmd game mode performance|standard|battery com.ditto.runeraid` (`cmd game list-modes com.ditto.runeraid` lists them; the app reads it again on resume and when its window gets focus back (pull the notification shade down and up to test that path with the app in front), logcat `game mode: STANDARD -> PERFORMANCE` and `effects: FULL …`). Record `cmd game mode` output first and put it back afterwards (standard is the default). **Measurements are taken in both modes** (performance = full effects, standard = reduced), and each window records which. `--es effects full|reduced` forces the level for one launch without changing the mode.
+
 The budgets are in the Ditto Office spec (`docs/superpowers/specs/2026-11-20-ditto-office-adam-design.md`): janky frames ≤ 5 % and no frame-time regression against a normal room on the same device, no `Choreographer` "Skipped frames" while clips play, heap growth ≤ 40 MB and no growth across fights, input responsive, and RTT not worse during clips.
 
 1. **Measure a release build, signed with the debug key.** Debug builds are well over budget on the Fold5 with or without animation. Sign with `zipalign -p 4` then `apksigner sign --ks ~/.android/debug.keystore --ks-pass pass:android --ks-key-alias androiddebugkey`, and `adb install -r`; it installs over the debug build and keeps the prefs. Put the debug build back afterwards.
@@ -142,6 +148,65 @@ The budgets are in the Ditto Office spec (`docs/superpowers/specs/2026-11-20-dit
    - drag a card from the hand to the monster with `adb shell input swipe x1 y1 x2 y2 250` (hand at the bottom, monster at the top);
    - count the phone's casts in the host log (`P<n> <card> → …` lines), and read the gfxinfo percentiles of the dragging window;
    - gfxinfo's "High input latency" is inflated by injected `adb input` events, so don't use it.
+
+### Fight-performance tools and gates (`tools/perf/`)
+
+`tools/perf/README.md` has the full recipe. In short: `fold-fight.sh` restarts the Mac test host (PRFA, Ditto Office, normal, an expert cleric bot) and waits for room 1; `measure.sh <label> <s> [trace]` runs one window and records build, compile state, Game Mode, effects, thermal status and refresh rate with it; `play.sh <s>` drags a card to the monster every 2 s (scripted real play, Fold5 inner-screen coordinates); `frames.sql` turns a `jank.pftxt` trace into per-frame costs and a gates row. Everything lands in `build/perf/`.
+
+Gates (fight-performance plan): **G1** gfxinfo janky ≤ 5 %, idle and real play, both modes (median of 3 untraced 30 s windows); **G2** FrameTimeline App Deadline Missed ≤ 2 %; **G3** main-thread Running ≤ 2.0 ms per drawn frame, p99 ≤ 4; **G4** RenderThread `DrawFrames` ≤ 3.0 ms; **G5** ≤ 60 draw ops per frame; **G6** no saveLayer in every frame; **G7** cold frames (> 30 ms idle, floor clock) p90 ≤ 7.5 ms; **G8** headroom.
+
+**Baseline, 2026-11-22** (Task 1 code: Game Mode support, before any fix). Galaxy Z Fold5 inner screen, release APK signed with the debug key, `speed-profile`, thermal 0 throughout, 120 Hz, Ditto Office fight against the Mac test host. G1 is the median of 3 untraced 30 s windows (the three values in brackets); G2–G7 come from one traced 20 s window.
+
+| Mode (effects) | Window | G1 janky % (per min) | p50/p90/p99 ms | G2 ADM % | G3 main ms (p99) | G4 RT ms | G5 ops | G6 105×95 saveLayer, % frames | G7 cold p90 ms (share) |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| standard (reduced) | idle | **31.7** (603) [24.3, 31.7, 32.5] | 7/9/11 | 1.5 | 2.20 (6.78) | 4.76 | 101 | 99.0 | 11.6 (22 %) |
+| standard (reduced) | real play | **12.2** (456) [11.7, 12.2, 13.2] | 6/8/11 | 1.5 | 1.81 (6.62) | 4.22 | 104 | 93.4 | 11.7 (13 %) |
+| performance (full) | idle | **15.2** (484) [12.9, 15.2, 16.3] | 6/9/11 | 5.7 | 2.32 (6.92) | 5.03 | 102 | 99.6 | 11.1 (28 %) |
+| performance (full) | real play | **5.3** (304) [5.1, 5.3, 5.4] | 5/8/11 | 1.4 | 1.39 (6.74) | 4.25 | 104 | 96.6 | 12.2 (6 %) |
+
+What it shows:
+
+- **Every gate fails somewhere.** G1 fails in all four; standard mode with reduced effects is *worse*, not better (31.7 % idle): it draws fewer frames (about 33 a second idle against 53), so more of them start cold. G4, G5, G6, G7 and the G3 p99 fail in all four.
+- **Game Mode performance does not raise clocks.** The app opts out of interventions (`dumpsys game`: `Modes: {}`), and the mid cluster sits at its 1286 MHz floor 63 % (standard) and 69 % (performance) of the idle window. The mode changes only our effects. Real play is better because frames come back to back and touches boost the CPU (SurfaceFlinger `notifyPowerBoost : Touch`).
+- **The clock decides lateness.** At the floor clock 40–63 % of frames are late; in the top band 0–2 %. Frames after more than 30 ms idle are late 79–88 % of the time.
+- **No frame-time hints reach the app.** `dumpsys performance_hint` says hint sessions are supported, but the only session is SystemUI's. HWUI's `sendCpuLoadResetHint` runs every frame with no session behind it.
+- **Every frame repaints the whole 1812×2176 window**, including when the only change is a `graphicsLayer { alpha }` property (checked with a throwaway probe on a static screen: no `AndroidOwner:draw`, still full-window damage). Property-only changes are cheaper on the main thread (0.63 against 0.89 ms for a `drawBehind` colour change), not on the RenderThread.
+- Traced windows read much worse than untraced ones (21–37 % against 13–16 % idle), so gate gfxinfo on untraced windows only.
+- **GPU time per frame, by component** (added in the PvP Arena work, fix round 5): `dumpsys gfxinfo com.ditto.runeraid framestats` right after a window gives the last 120 frames with µs timings; GPU time is `GpuCompleted − SwapBuffers` (what gfxinfo's whole-ms GPU percentiles bin). That is precise enough to bisect a screen by turning one part off per launch. Two findings that apply to every screen: a full-window **gradient as the first drawing** stops the frame from starting with a clear (the GPU loads the old frame into every tile, about 0.5 ms a frame at idle clocks), so draw an opaque solid first (`FightBackground`); and the dithered gradient's own fill costs about 0.6 ms a frame over the inner screen, so don't paint it under opaque panels.
+
+**After, 2026-11-22** (the whole fight-performance plan, Tasks 1–8; measured in Task 9). Same phone, setup and method as the baseline: release APK signed with the debug key, `speed-profile`, thermal 0 in every window, inner screen 120 Hz, Ditto Office fight against the Mac test host.
+
+| Mode (effects) | Window | G1 janky % (per min) before → **after** [after windows] | p50/p90/p99 ms | G2 ADM % | G3 main ms (p99) | G4 RT ms | G5 ops | G6 saveLayer of any size, max % frames ¹ | G7 cold p90 ms |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| standard (reduced) | idle | 31.7 (603) → **10.4** (136) [10.96, 10.40, 6.28]; repeat set **7.6** (114) [9.06, 6.47, 7.63] | 6/8/11 | 5.7 | 2.32 (7.17) | 4.16 | 34 | 0 | 8.5 |
+| standard (reduced) | real play | 12.2 (456) → **3.7** (114) [3.72, 3.82, 3.66] | 5/7/10 | 1.7 | 1.26 (6.50) | 3.17 | 42 | 12.0 (pop-text fades) | 9.4 |
+| performance (full) | idle | 15.2 (484) → **4.4** (148) [6.31, 3.98, 4.42] | 5/7/10 | 4.6 | 1.54 (6.05) | 2.98 | 33 | 0 | 8.6 |
+| performance (full) | real play | 5.3 (304) → **1.6** (84) [1.49, 1.94, 1.56] | 5/6/9 | 1.6 | 1.08 (5.55) | 3.15 | 39 | 9.8 (pop-text fades) | 8.6 |
+
+¹ The baseline's G6 column counts only the 105×95 belt-slot saveLayer. This column counts saveLayers of any size (the largest share of frames for any one size). For a like-for-like comparison: the 105×95 saveLayer is at 0 % in every after window (it was in 93–100 % of frames before).
+
+Other windows (untraced median of 3 × 30 s unless noted):
+
+| Screen | Window | G1 janky % (per min) | Notes |
+| --- | --- | --- | --- |
+| Fold5 cover, performance (full) | real play | **1.2** (66) [1.18, 1.24, 1.74] | `device_state 0`; 60 Hz when the window starts, 120 Hz while the drags run |
+| Fold5 cover, standard (reduced) | real play | **3.4** (118) [3.38, 3.06, 3.58] | same |
+| Fold5 inner, bot mode (`--ez autoPlay true`), performance | bot play | **0.6** (36), one window | traced: G2 0.4, G3 1.06 (4.97), G4 3.64, G5 37, G7 7.7 |
+| Pixel 10a | – | not measured: locked | `isKeyguardShowing=true` |
+
+What changed and what's left:
+
+- **G1 passes in performance mode** (idle and play, inner and cover) **and in standard real play.** Standard idle stays red (7.6–10.4 % across two sets; 6.1 % in Task 6). Its late frames per minute (112–146) are the same as Task 6's (104–130) and its traced per-frame cost is the same; only the number of good frames drawn varies between sets. The remaining late frames are isolated frames, triggered by States or the network, at the floor clock. The frames are already cheap (34 ops); the CPU is cold.
+- **G5 and G6 pass:** 101–104 → 33–42 draw ops per frame; no saveLayer in every frame (the remaining ones are pop-text fades).
+- **Still over budget:**
+  - G3 p99 5.5–7.2 ms (composing an incoming card; pre-composing the card node would be a design change).
+  - G4 2.98–4.16 ms (the fixed flush/swap cost; over in every row except performance idle).
+  - G7 8.5–9.4 ms (cold frames).
+  - **G2 in idle** (traced 20 s windows; the gate is ≤ 2 %):
+    - standard: 5.7 % against the baseline's 1.5 %, which is 63 misses a minute against 45 (21 against 15 misses in the window), over 62 % fewer frames (370 against 971);
+    - performance: 4.6 % against 5.7 %, which is 90 misses a minute against 144.
+  - Conclusion: the standard idle rise is mostly a ratio effect (far fewer frames), with at most a small real rise. 21 against 15 events in single 20 s traces is within noise, and Task 6's trace also had 21. Performance idle has fewer misses than before. Real play passes G2 in both modes (1.6 and 1.7 %).
+- **Bot mode:** smooth (0.6 %). The fight body doesn't recompose. Small inner scopes recompose in most bot frames (about 0.17 ms per pass), as they already did when Task 5 checked bot mode.
 
 ## Screenshots and UI automation
 
@@ -201,6 +266,7 @@ Each set lives in `art/<set>/<set>.json`: shared `style`, `model`, size, `seed`,
 | `dungeon_extra_rooms` | 1: `lava_throne` (approved) | 576×432 | `<id>.png` | `make_art.py` |
 | `jungle_monsters` | 11 (approved 2026-11-19): 8 grunts, 2 elites, Gorrax the Thunderjaw | 256×256, transparent | `<id>.png` = the balance monster id | `make_art.py` |
 | `jungle_rooms` | 4 (approved 2026-11-19/20): `jungle_trail`, `jungle_ruin_crossing`, `jungle_temple_courtyard`, `jungle_boss_crater` | 576×432 | `<wing id>.png` | `make_art.py` |
+| `arenas` | 16 PvP arenas (approved 2026-11-22), in `ArenaStage` order: `colosseum` … `pirate_deck` | 576×432 | `<id>.png` = the `ArenaStage` id | `make_art.py` |
 | `icons` | 11 (modes, classes, cog, net_*, presence) | 128×128, transparent | `<id>.png` | `make_art.py` |
 | `ui` | 11: `hero_card_frame`, `button_frame`, `spellbook_page`; and (approved 2026-11-21) the six card frames `card_frame_{steel,fire,ice,gold,poison,support}`, `message_frame`, `you_card_frame` | varies; `nineSlice` per item; card frames 195×300 (lengthened, below) | `<id>.png` | `make_ui.py` (create_ui_asset); card frames then `stretch_frames.py` |
 | `cards` | 27 (approved 2026-11-21): one picture per balance card id (every Raid and Arena card) | `<id>.png` = the balance card id | `make_art.py` |
@@ -218,7 +284,7 @@ Each set lives in `art/<set>/<set>.json`: shared `style`, `model`, size, `seed`,
 | `contact.py <set> [tile]` | Contact sheet `build/art/<set>_contact.png` |
 | `card_sheets.py` | Review sheets for the card art: every picture in its kind's frame (`build/art/cards_contact.png`, `build/art/card_frames_sheet.png`); reads `ui.json`, so it shows the frames as installed |
 | `stretch_frames.py` | Makes the six card frames card-shaped: PixelLab drew them about 4:5 (164×203), so it repeats the plainest border rows and columns (6 places each, away from the corners and the mid-edge ornament) until each is 195×300, i.e. 78×120 pt at 0.4 pt per pixel. Always starts from `art/ui/card_frame_*_original.png` (the approved originals, never installed), so re-running is safe; corners don't change, so the 9-slice stays. Needs `magick`. **Re-running `make_ui.py` on a card frame regenerates it and loses the lengthening: run `stretch_frames.py` again after.** The 0.4 scale and the 78×120 target are hard-coded and must match `KindFrame.pixelScale` (Apple `FightViews.swift`, Android `FightViews.kt`) |
-| `install_art.py` | Copies the game's sets into both apps (below). Installs only the sets listed in `MONSTER_SETS` (`monsters`, `castle_monsters`, `dungeon_extra_monsters`, `jungle_monsters`) and `BACKGROUND_SETS` (`backgrounds`, `castle_rooms`, `dungeon_extra_rooms`, `jungle_rooms`). A set whose items carry an `approved` field installs only approved items (`skip <set>/<id> (not approved)`); the two original sets predate the field and install everything. The `cards` step copies approved `art/cards` items whose id is a balance card id. The `ui` step gates per item: an item with an `approved` field installs only when it is true (the first three panels have none and always install), so a new frame never reaches the apps before the user approves it. Every monster item id must be a balance monster id (an unknown id is skipped; two sets writing the same file is an error); a background id with no balance wing is reported but installed |
+| `install_art.py` | Copies the game's sets into both apps (below). Installs only the sets listed in `MONSTER_SETS` (`monsters`, `castle_monsters`, `dungeon_extra_monsters`, `jungle_monsters`) and `BACKGROUND_SETS` (`backgrounds`, `castle_rooms`, `dungeon_extra_rooms`, `jungle_rooms`), and the PvP arenas in `ARENA_SETS` (`arenas`, as `background_arena_<id>.png`, approved items only, no balance-wing check). A set whose items carry an `approved` field installs only approved items (`skip <set>/<id> (not approved)`); the two original sets predate the field and install everything. The `cards` step copies approved `art/cards` items whose id is a balance card id. The `ui` step gates per item: an item with an `approved` field installs only when it is true (the first three panels have none and always install), so a new frame never reaches the apps before the user approves it. Every monster item id must be a balance monster id (an unknown id is skipped; two sets writing the same file is an error); a background id with no balance wing is reported but installed |
 
 ### Recipe
 
@@ -226,7 +292,7 @@ Each set lives in `art/<set>/<set>.json`: shared `style`, `model`, size, `seed`,
 2. **Ask the user before any batch.** Each portrait/monster/icon/background costs 1 generation; each UI panel 10–25.
 3. `tools/art/make_art.py <set> <id …>` (or `tools/art/make_ui.py <id>`).
 4. `tools/art/gallery.py <set> --open` and review.
-5. Add the set to `MONSTER_SETS` / `BACKGROUND_SETS` in `install_art.py` if it is new, mark approved items `approved` in its json, then `tools/art/install_art.py`, then rebuild both apps.
+5. Add the set to `MONSTER_SETS` / `BACKGROUND_SETS` (or `ARENA_SETS` for PvP arena backdrops) in `install_art.py` if it is new, mark approved items `approved` in its json, then `tools/art/install_art.py`, then rebuild both apps.
 
 ### Where `install_art.py` puts things
 
@@ -237,7 +303,7 @@ It deletes old PNGs in each target folder before copying.
 | portraits | `Portraits/portrait_NN.png` + `portraits.json` (id, name) | `assets/portraits/` same |
 | monsters (all `MONSTER_SETS`) | `Monsters/monster_<wireId>.png` (wire ids from `balance/balance.json`, e.g. 301, 335, 341–349, 351–361, and 362 Adam Fish's idle frame; 38 files) | `assets/monsters/` same |
 | animated monsters (`ANIMATED_SETS`: `hidden_boss_adam`) | `Animations/monster_<wireId>.json` (the clip description: per clip its ability wire id, sheet, crop on the 256 canvas, frame count, fps, `warp`/`loop`, hit and beat frames; the idle blink 3250/83/84/83 ms) + `monster_<wireId>_<clip>.png` sheets (frames cropped to the clip's figure, 5 wide). Made from the approved prepared `detail` frames via `tools/art/export_hidden_boss_adam.py` and ImageMagick; only `monster_*` files in this folder are replaced | `assets/animations/` same |
-| backgrounds (all `BACKGROUND_SETS`, plus each animated boss's approved room: `office_cubes`) | `Backgrounds/background_<id>.png` (13 files; the host's rooms and the phones' monster panel) | `assets/backgrounds/` same (the fight's monster panel, 2026-11-21) |
+| backgrounds (all `BACKGROUND_SETS`, plus each animated boss's approved room: `office_cubes`, plus `ARENA_SETS`) | `Backgrounds/background_<id>.png` (13 room files; the host's rooms and the phones' monster panel) and `background_arena_<id>.png` (16 PvP arenas, `ArenaStage.wing`; missing art falls back to the dark gradient); 29 files | `assets/backgrounds/` same (the fight's monster panel, 2026-11-21) |
 | icons | `Icons/<id>.png` | `assets/icons/` |
 | ui | `UI/<id>.png` + `ui.json` (id, width, height, nineSlice) | `assets/ui/` same |
 | cards (approved) | `Cards/card_<card id>.png` (27) | `assets/cards/` same |

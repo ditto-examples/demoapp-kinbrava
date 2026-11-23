@@ -3,6 +3,40 @@
 Where the Rune Raid prototype stands, for the next agent session (Claude Code on the Mac).
 Read `AGENTS.md` first, then this file, then `docs/07-prototype-plan.md` (Phase 0 checklist).
 
+## Android fight performance: Game Mode support and cheap frames (2026-11-22)
+
+- **What:**
+  - The Android app is a game (Game Mode). Full effects in performance mode, reduced effects otherwise; System Configuration shows the mode and has an Auto/Full/Reduced override.
+  - The fight redraws only what changes: per-State reads, no fight-wide recomposition at 20 Hz (the FightClock still ticks every 50 ms, read only in draw and layout), cached chrome and cards, property-only motion, Adam's loop sleeping between poses.
+  - Spec: `docs/superpowers/specs/2026-11-22-android-fight-performance-design.md`. Plan: `docs/superpowers/plans/2026-11-22-android-fight-performance.md`. Reports: `.superpowers/sdd/2026-11-22-android-fight-performance/`. Tools and full tables: `tools/perf/`, guide 02 §Android animation performance. iOS unchanged.
+- **Before → after** (Fold5 inner, 120 Hz, thermal 0, release, untraced median of 3 × 30 s; janky %):
+
+  | Mode (effects) | Idle | Real play |
+  | --- | --- | --- |
+  | performance (full) | 15.2 → **4.4** | 5.3 → **1.6** |
+  | standard (reduced) | 31.7 → **7.6–10.4** (red) | 12.2 → **3.7** |
+
+  - Cover, real play: 1.2 % (performance) and 3.4 % (standard). Bot mode: 0.6 %.
+  - Draw ops per frame: about 102 → 33–42. No saveLayer in every frame.
+  - Still red:
+    - G3 p99: 5.5–7.2 ms against 4.
+    - G4: 3.0–4.2 ms against 3.0. Over in standard idle (4.16), bot mode (3.64), standard play (3.17) and performance play (3.15); performance idle is 2.98.
+    - G7 (cold frames): 8.5–9.4 ms against 7.5.
+    - G2 in idle, in traced 20 s windows:
+      - standard: 5.7 % (63 misses a minute) against the baseline's 1.5 % (45 a minute);
+      - performance: 4.6 % (90 a minute) against 5.7 % (144 a minute).
+      - The standard rise is mostly a ratio effect: 62 % fewer frames, and 21 against 15 misses is within single-trace noise. Real play passes G2.
+    - Standard idle stays red on G1 because isolated frames at the floor clock are late.
+  - Pixel 10a not measured (locked).
+- **Verified:**
+  - `tools/build-all.sh` 12 × PASS; `:shared:simulate` 18/18; Android unit tests green; `tools/rrnet-view-tests.sh` green.
+  - A Normal run on the physical iPad host through the Treasure room. The Fold5 played as a human in performance mode, then one room in standard; the iPhone 14 was a bot.
+  - Game Mode switched with the app in the background mid-fight: effects changed on resume, with no restart.
+  - Fold and unfold mid-fight at font scale 1.3: nothing stale.
+  - Not covered:
+    - In the iPad run the Fold5 claimed no Treasure potion: the tap missed the 7 s window. The TREASURE row and the bot's claims did show.
+    - Bot mode was measured in performance mode only.
+
 ## Messages in the Message card, treasure after the fight, names not slots (2026-11-21)
 
 - **What** (user feedback on the new fight screen; spec `docs/superpowers/specs/2026-11-21-messages-treasure-names-design.md`, plan `docs/superpowers/plans/2026-11-21-messages-treasure-names.md`, reports `.superpowers/sdd/2026-11-21-messages-treasure-names/`):
