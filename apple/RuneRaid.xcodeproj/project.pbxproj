@@ -7,6 +7,8 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+        A01000000000000000000001 /* KinbravaMesh.icon in Resources (Host) */ = {isa = PBXBuildFile; fileRef = A01000000000000000000003 /* KinbravaMesh.icon */; };
+        A01000000000000000000002 /* KinbravaMesh.icon in Resources (Player) */ = {isa = PBXBuildFile; fileRef = A01000000000000000000003 /* KinbravaMesh.icon */; };
 		134997DB5B7C4032DC010AFF /* RRNet in Frameworks */ = {isa = PBXBuildFile; productRef = B4C79FC8BAB4CA4FE1755DCE /* RRNet */; };
 		533076CC992EFA0976DB6881 /* RuneRaidHostApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2584EDD9B5D11F74405CE25E /* RuneRaidHostApp.swift */; };
 		BB50549BB822E7A494CB08A3 /* RuneRaidPlayerApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = D682D0CE3C1E91EFAACFB8F8 /* RuneRaidPlayerApp.swift */; };
@@ -14,6 +16,7 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+        A01000000000000000000003 /* KinbravaMesh.icon */ = {isa = PBXFileReference; lastKnownFileType = folder.icon; path = Branding/KinbravaMesh.icon; sourceTree = SOURCE_ROOT; };
 		00AC3FFEB1DD0AD05F448AC5 /* Shared.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Shared.xcconfig; sourceTree = "<group>"; };
 		198982237FDB0ADBC9A3845C /* RuneRaidPlayer.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = RuneRaidPlayer.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		2584EDD9B5D11F74405CE25E /* RuneRaidHostApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RuneRaidHostApp.swift; sourceTree = "<group>"; };
@@ -65,6 +68,7 @@
 		8C73A4B25B73A0AABDBD560A = {
 			isa = PBXGroup;
 			children = (
+                A01000000000000000000003 /* KinbravaMesh.icon */,
 				B0ADF6A651E6958FE2869A1A /* Config */,
 				7A8A1353E0B45DE9CE9B48F8 /* Packages */,
 				C5B8E7E7E00F4BDD72497EB4 /* RuneRaidHost */,
@@ -110,6 +114,7 @@
 				50A4088E92A90118200C97D0 /* Build shared Kotlin rules (RRShared) */,
 				FC1D52551E79AC3AF0CCB117 /* Sources */,
 				1F061FBADAEF1280E2392509 /* Frameworks */,
+                A01000000000000000000005 /* Resources (Player) */,
 			);
 			buildRules = (
 			);
@@ -130,6 +135,7 @@
 				42864FE45C367A001CA7E859 /* Build shared Kotlin rules (RRShared) */,
 				6F4145A7EA76528E361E1850 /* Sources */,
 				DB74B46765E002A9DCE30F18 /* Frameworks */,
+                A01000000000000000000004 /* Resources (Host) */,
 			);
 			buildRules = (
 			);
@@ -183,6 +189,21 @@
 			);
 		};
 /* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+        A01000000000000000000004 /* Resources (Host) */ = {
+            isa = PBXResourcesBuildPhase;
+            buildActionMask = 2147483647;
+            files = (A01000000000000000000001 /* KinbravaMesh.icon in Resources (Host) */,);
+            runOnlyForDeploymentPostprocessing = 0;
+        };
+        A01000000000000000000005 /* Resources (Player) */ = {
+            isa = PBXResourcesBuildPhase;
+            buildActionMask = 2147483647;
+            files = (A01000000000000000000002 /* KinbravaMesh.icon in Resources (Player) */,);
+            runOnlyForDeploymentPostprocessing = 0;
+        };
+/* End PBXResourcesBuildPhase section */
 
 /* Begin PBXShellScriptBuildPhase section */
 		42864FE45C367A001CA7E859 /* Build shared Kotlin rules (RRShared) */ = {
@@ -248,7 +269,7 @@
 		31EF419048412256817CD844 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_APPICON_NAME = KinbravaMesh;
 				"CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = "RuneRaidHost/RuneRaidHost-macOS.entitlements";
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				DEVELOPMENT_TEAM = E3FRN9JNGJ;
@@ -294,7 +315,7 @@
 		657308BA59EE4AE77598176D /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_APPICON_NAME = KinbravaMesh;
 				"CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = "RuneRaidHost/RuneRaidHost-macOS.entitlements";
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				DEVELOPMENT_TEAM = E3FRN9JNGJ;
@@ -340,7 +361,7 @@
 		68ECE306BB3FAA3BAAEB9B9A /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_APPICON_NAME = KinbravaMesh;
 				"CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = "RuneRaidPlayer/RuneRaidPlayer-macOS.entitlements";
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				DEVELOPMENT_TEAM = E3FRN9JNGJ;
@@ -517,7 +538,7 @@
 		B4761BEC001C49CCEEA8DC7B /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_APPICON_NAME = KinbravaMesh;
 				"CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = "RuneRaidPlayer/RuneRaidPlayer-macOS.entitlements";
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				DEVELOPMENT_TEAM = E3FRN9JNGJ;

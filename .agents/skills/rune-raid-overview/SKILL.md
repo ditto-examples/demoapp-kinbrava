@@ -75,3 +75,7 @@ recipes). Update `docs/STATUS.md` and the guide when behaviour changes.
 | [08-mesh-graph](../../../docs/guide/08-mesh-graph.md) | Presence/mesh graph |
 | [10-records-leaderboard-claims](../../../docs/guide/10-records-leaderboard-claims.md) | `runs` / `arenaResults` / `claims`, prize codes, leaderboard, CLAIM |
 | [09-known-gaps](../../../docs/guide/09-known-gaps.md) | Known differences from the design, bugs, leftovers — check before "fixing" something that looks wrong |
+
+## Kinbrava Mesh branding
+
+Menu artwork and modern app icons are approved in `art/branding/kinbrava`. `tools/art/install_kinbrava_branding.py` installs both platforms and is called by `install_art.py`. Apple targets compile `apple/Branding/KinbravaMesh.icon`; Android uses adaptive and monochrome resources. See `docs/kinbrava-branding.md` for native wiring and the separate six-button menu preview.

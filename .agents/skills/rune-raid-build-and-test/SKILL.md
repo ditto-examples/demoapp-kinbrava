@@ -164,3 +164,7 @@ Apps load art via `Portraits`, `MonsterArt`, `BackgroundArt`, `CardArt`, `UIArt.
 - Edit `apple/RuneRaid.xcodeproj` directly; don't regenerate from `apple/project.yml`.
 - Change both `StreamHub`s together. Keep Ditto 5.2.0 on both platforms.
 - Ditto code: load the Ditto skill first; log problems in `docs/skill-findings/` and mark workarounds `// SKILL-FINDING SF-###: …`.
+
+## Kinbrava branding exports
+
+`python3 tools/art/install_kinbrava_branding.py` installs approved menu art, the supplied Ditto credit, Apple layered icons and Android adaptive/monochrome icons. The full `install_art.py` calls it too. Icon edits originate in `art/branding/kinbrava`, never the installed copies. `docs/kinbrava-branding.md` records native validation and store-export paths.

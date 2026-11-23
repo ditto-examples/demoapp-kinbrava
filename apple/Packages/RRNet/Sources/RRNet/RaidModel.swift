@@ -819,6 +819,7 @@ public enum MonsterArt {
 
 /// UI panels (art/ui, PixelLab) with their 9-slice borders in image pixels (art/ui/ui.json).
 public enum UIArt {
+    public static func branding(_ id: String) -> CGImage? { artCache.image(id, in: "Branding") }
     public struct NineSlice: Decodable, Sendable { public let left, right, top, bottom: CGFloat }
     private struct Entry: Decodable { let id: String; let nineSlice: NineSlice }
     private struct Manifest: Decodable { let ui: [Entry] }

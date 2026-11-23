@@ -1,0 +1,81 @@
+{
+  "kinbrava_foreground": {
+    "canvas_px": 1080,
+    "max_visible_radius_dp": 31.32,
+    "safe_radius_dp": 33,
+    "pass": true
+  },
+  "kinbrava_monochrome": {
+    "canvas_px": 1080,
+    "max_visible_radius_dp": 29.16,
+    "safe_radius_dp": 33,
+    "pass": true
+  },
+  "apple/app-store-1024.png": {
+    "metadata": "1024 1024 True sRGB",
+    "bytes": 199896,
+    "pass": true
+  },
+  "android/google-play-512.png": {
+    "metadata": "512 512 True sRGB",
+    "bytes": 73186,
+    "pass": true
+  },
+  "review_local_links": {
+    "pass": true
+  },
+  "native_compilers": {
+    "apple_iphone_ipad_actool": "PASS; minimum deployment 17.0",
+    "apple_macos_actool": "PASS; minimum deployment 14.0",
+    "android_aapt2_compile_link": "PASS; API 35 resource table; rechecked after monochrome refinement"
+  },
+  "visual_review": [
+    "Icon Composer default, dark and mono",
+    "Default native rendering exported",
+    "Generated full-color emblem and monochrome layer inspected"
+  ],
+  "not_performed": [
+    "Signed archive / App Store validation",
+    "Tint customization beyond native Mono preview",
+    "Hardware visual verification of Apple home-screen appearance variants, Android themed icons and Fold cover layout"
+  ],
+  "date": "2026-11-23",
+  "browser_review": "Review file explicitly opened via Finder > Open With > Google Chrome. Chrome accessibility timed out, so browser visual/interaction validation could not be completed.",
+  "starting_screen": {
+    "menu": [
+      "Demo",
+      "Raid",
+      "PVP",
+      "Tournament PVP",
+      "Presence Viewer",
+      "Settings"
+    ],
+    "credit": "Build with + supplied white Ditto SVG",
+    "original_logo_bytes_preserved": true,
+    "linked_images_present": true,
+    "browser_visual_check": "Not verified: Chrome accessibility timeout"
+  },
+  "native_integration": "Installed via tools/art/install_kinbrava_branding.py; see docs/kinbrava-branding.md for current native build/device results.",
+  "native_builds": {
+    "build_all": "12 of 12 PASS",
+    "balance_simulation": "18 of 18 gates PASS",
+    "bundle_inspection": "Apple host/player device, simulator and Mac bundles include branding and KinbravaMesh icon metadata; Android APK contains branding and v33 launcher icon",
+    "log_paths": [
+      "build/logs/summary.txt",
+      "build/logs/branding-balance.log"
+    ]
+  },
+  "physical_devices": {
+    "installed": [
+      "iPad Pro host",
+      "iPhone 14",
+      "Pixel 10a",
+      "Galaxy Z Fold5"
+    ],
+    "menu_branding": "iPad, iPhone and Pixel screenshots inspected; Fold header and native taskbar icon inspected",
+    "raid": "PASS: three physical phones against iPad host; all 3 rooms cleared, no knockdowns, victory score 4876",
+    "evidence": "build/branding-device-check/ (ignored local screenshots/logs)",
+    "restoration": "Android preferences/heroes restored excluding spent claim-code keys; iPhone user state preserved; phones launched without test switches; Fold open; iPad launched with only RR_HOST_CODE=LABX.",
+    "raid_duration": "2:37"
+  }
+}

@@ -7,7 +7,9 @@
 
     <application
         android:name=".RuneRaidApp"
-        android:label="Rune Raid"
+        android:label="Kinbrava Mesh"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
         android:theme="@android:style/Theme.Material.NoActionBar">
         <!-- singleTop: an adb "am start" with launch switches (intent extras) on a running app reaches onNewIntent,
              so the switches apply instead of being dropped (they were, and a saved bot code won). -->
