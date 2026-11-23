@@ -157,7 +157,7 @@ struct HostMainView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 HStack {
-                    Text("RUNE RAID HOST").font(.px(.headline)).foregroundStyle(Palette.gold)
+                    GameBrand()
                     Spacer()
                     MeshGraphButton { showMesh = true }
                     CogButton { showNetwork = true }
@@ -194,6 +194,7 @@ struct HostMainView: View {
                             Text("Players already at the table stay connected. Anyone joining from now on needs the new code; the old one stops working.")
                         }
                 }
+                DittoCredit()
                 raidControls
                 HStack(spacing: 12) {
                     PixelButton("LEADERBOARD", icon: "trophy", compact: true) { showBoard = true }

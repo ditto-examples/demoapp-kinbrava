@@ -10,7 +10,9 @@
     <application
         android:name=".RuneRaidApp"
         android:appCategory="game"
-        android:label="Rune Raid"
+        android:label="Kinbrava Mesh"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
         android:theme="@android:style/Theme.Material.NoActionBar">
         <!-- Supports the performance and battery modes; opts out of OEM downscaling and FPS override (res/xml). -->
         <meta-data

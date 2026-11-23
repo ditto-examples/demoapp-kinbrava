@@ -247,3 +247,7 @@ for i, png in approved_items('cards'):
         continue
     files[f"card_{i['id']}.png"] = png
 install('cards', files)
+
+# Approved game branding and platform launcher icons.
+from install_kinbrava_branding import main as install_branding
+install_branding()

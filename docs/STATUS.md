@@ -3,6 +3,10 @@
 Where the Rune Raid prototype stands, for the next agent session (Claude Code on the Mac).
 Read `AGENTS.md` first, then this file, then `docs/07-prototype-plan.md` (Phase 0 checklist).
 
+## Kinbrava Mesh branding (2026-11-23)
+
+Approved artwork is installed into Apple host/player and Android. Native menu titles and Ditto credit use the approved art; app display names use Kinbrava Mesh. Apple uses the layered Icon Composer file, Android adaptive + monochrome icons. The six-button starting screen remains a design preview; existing navigation is retained. Validation: all 12 builds/checks and 18 balance gates pass; physical iPad + iPhone 14 + Pixel 10a + Fold5 raid won with all three rooms cleared. See [branding integration and validation](kinbrava-branding.md).
+
 ## Android fight performance: Game Mode support and cheap frames (2026-11-22)
 
 - **What:**

@@ -1,6 +1,8 @@
-# Rune Raid — Ditto Data Streams demo game
+# Kinbrava Mesh — Ditto Data Streams demo game
 
-A pixel-art, real-time co-op card battler that shows off **Ditto Data Streams**. Raid mode: 2–4 phones and an iPad/Mac host. Arena mode: 1v1 / 2v2 phones only, true peer to peer. Design docs are in [docs/](docs/README.md).
+Kinbrava Mesh is a pixel-art, real-time co-op card battler that shows off **Ditto Data Streams**. Raid mode: 2–4 phones and an iPad/Mac host. Arena mode: 1v1 / 2v2 phones only, true peer to peer. Design docs are in [docs/](docs/README.md).
+
+The player app is named **Kinbrava Mesh**, and the host app is **Kinbrava Mesh Host**. Existing project, target, and package identifiers retain their `RuneRaid` / `RR` names. See [branding and app icons](docs/kinbrava-branding.md) for artwork and platform integration details.
 
 Status: playable prototype (Raid with an iPad/Mac host, Arena 1v1, heroes, lobby, mesh graph). Current state: [docs/STATUS.md](docs/STATUS.md). **How the code works:** [docs/guide/](docs/guide/README.md).
 
@@ -38,7 +40,7 @@ Status: playable prototype (Raid with an iPad/Mac host, Arena 1v1, heroes, lobby
    - Apple: copy `apple/Config/Secrets.xcconfig.example` → `apple/Config/Secrets.xcconfig` (also set `DEVELOPMENT_TEAM`).
      In xcconfig, `//` starts a comment, so write the connect URL as `https:/$()/your-host`. Writing `https://your-host` leaves just `https:` and Ditto fails with `empty host`.
    - Use either Ditto Server (connect URL + **development token** from the portal) or an offline license (peer-to-peer only).
-2. **Android:** in Android Studio, **File → Open… and pick the repo root** (`demoapp-dungeon-crawler/`, the folder with `settings.gradle.kts`), not `android/` or `android/app`. Those aren't Gradle projects on their own: the app depends on `:shared`, and the versions and plugins are set at the root. After the Gradle sync, pick the **`android.app`** run configuration and a device, then press Run. Command line: `./gradlew :android:app:installDebug`. Needs Android SDK platform 37 and Android Studio 2026.2.2 or later (AGP 9.5.1).
+2. **Android:** in Android Studio, **File → Open… and pick the repo root** (the folder with `settings.gradle.kts`), not `android/` or `android/app`. Those aren't Gradle projects on their own: the app depends on `:shared`, and the versions and plugins are set at the root. After the Gradle sync, pick the **`android.app`** run configuration and a device, then press Run. Command line: `./gradlew :android:app:installDebug`. Needs Android SDK platform 37 and Android Studio 2026.2.2 or later (AGP 9.5.1).
 3. **Apple:** `open apple/RuneRaid.xcodeproj`. Run `RuneRaidHost` on an iPad or "My Mac", and `RuneRaidPlayer` on an iPhone, iPad or "My Mac". The build runs Gradle to produce the `RRShared` framework, so a JDK must be on the path for Xcode (set `JAVA_HOME` if needed).
 4. **Tests:** `./gradlew :shared:jvmTest`.
 
