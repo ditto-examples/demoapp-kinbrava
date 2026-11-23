@@ -21,10 +21,14 @@ The review includes Demo, Raid, PVP, Tournament PVP, Presence Viewer and Setting
 
 ## Validation
 
-- `tools/build-all.sh`: 12/12 PASS after fixing the Android font reference to use the existing Pixelify Material typography.
+- `tools/build-all.sh`: 12/12 PASS.
 - `./gradlew :shared:simulate`: 18/18 balance gates PASS.
 - Verified menu art and icon metadata in all six Apple app variants, plus menu art and adaptive icon selection in the Android APK.
 - Installed icon inputs match the approved source files byte-for-byte. Android foreground/monochrome art stays within the 66dp safe circle; store PNG size, color space and opacity checks pass.
-- Physical-device verification is in progress; its result will be recorded before the PR is opened.
+- Installed final builds without clearing data on the physical iPad Pro host, iPhone 14, Pixel 10a and Galaxy Z Fold5. Menu screenshots show the mark and Ditto credit fitting on iPad, iPhone and Pixel; the Fold shows the new header and native taskbar icon.
+- Physical Easy raid: iPad host with iPhone Warrior, Pixel Mage and Fold Cleric. All three rooms cleared, no knockdowns, victory score 4,876 in 2:37. Initial Android reconnects recovered; all three phones participated.
+- Local evidence is in ignored `build/branding-device-check/` (menu screenshots, active raid, host result logs and device restoration records). No private device logs or preference backups are committed.
+- Restored Android original preferences/heroes (excluding spent claim-code keys); iPhone heroes, selection and settings preserved. Phones relaunched without test switches, Fold left open, iPad relaunched with only `RR_HOST_CODE=LABX`.
+- Apple home-screen appearance variants, Android themed icons and Fold cover layout were not visually verified on hardware. Default/dark/mono were reviewed in Icon Composer; clear/tinted rendering remains system-controlled.
 
 Store submission/signing validation is separate from debug resource compilation.

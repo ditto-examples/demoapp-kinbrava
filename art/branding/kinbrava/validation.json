@@ -36,8 +36,8 @@
   ],
   "not_performed": [
     "Signed archive / App Store validation",
-    "Physical device install or launcher checks",
-    "Tint customization beyond native Mono preview"
+    "Tint customization beyond native Mono preview",
+    "Hardware visual verification of Apple home-screen appearance variants, Android themed icons and Fold cover layout"
   ],
   "date": "2026-11-23",
   "browser_review": "Review file explicitly opened via Finder > Open With > Google Chrome. Chrome accessibility timed out, so browser visual/interaction validation could not be completed.",
@@ -64,5 +64,18 @@
       "build/logs/summary.txt",
       "build/logs/branding-balance.log"
     ]
+  },
+  "physical_devices": {
+    "installed": [
+      "iPad Pro host",
+      "iPhone 14",
+      "Pixel 10a",
+      "Galaxy Z Fold5"
+    ],
+    "menu_branding": "iPad, iPhone and Pixel screenshots inspected; Fold header and native taskbar icon inspected",
+    "raid": "PASS: three physical phones against iPad host; all 3 rooms cleared, no knockdowns, victory score 4876",
+    "evidence": "build/branding-device-check/ (ignored local screenshots/logs)",
+    "restoration": "Android preferences/heroes restored excluding spent claim-code keys; iPhone user state preserved; phones launched without test switches; Fold open; iPad launched with only RR_HOST_CODE=LABX.",
+    "raid_duration": "2:37"
   }
 }
