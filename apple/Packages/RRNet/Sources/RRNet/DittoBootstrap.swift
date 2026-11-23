@@ -184,10 +184,10 @@ public final class DittoBootstrap: @unchecked Sendable {
             status.error = nil
         }
 
-        let status = self.status
+        let presenceStatus = self.status
         presenceObserver = ditto.presence.observe { @Sendable graph in
             let peers = graph.remotePeers.map { "\($0.deviceName) · \($0.peerKey.prefix(12))…" }
-            Task { @MainActor in status.remotePeers = peers }
+            Task { @MainActor in presenceStatus.remotePeers = peers }
         }
     }
 
