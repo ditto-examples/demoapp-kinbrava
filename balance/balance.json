@@ -1,5 +1,5 @@
 {
-  "version": 4,
+  "version": 6,
   "power": {
     "max": 10,
     "start": 5,
@@ -103,18 +103,18 @@
       "powerName": "Action",
       "arenaWeaknesses": ["ice", "fire"],
       "deck": ["cleave", "shatter_strike", "shield_wall", "flame_brand", "guard_ally", "taunt"],
-      "arenaCard": "second_wind"
+      "arenaDeck": ["cleave", "shatter_strike", "flame_brand", "shield_bash", "shield_wall", "second_wind"]
     },
     {
       "id": "mage",
       "name": "Mage",
       "role": "Damage",
       "raidHp": 200,
-      "arenaHp": 240,
+      "arenaHp": 300,
       "powerName": "Mana",
-      "arenaWeaknesses": ["physical", "fire"],
+      "arenaWeaknesses": ["poison", "ice"],
       "deck": ["firebolt", "frost_lance", "fireball", "blizzard", "arcane_spark", "mana_gift"],
-      "arenaCard": "siphon"
+      "arenaDeck": ["firebolt", "frost_lance", "scorch", "siphon", "mana_shield"]
     },
     {
       "id": "cleric",
@@ -124,18 +124,19 @@
       "arenaHp": 300,
       "powerName": "Holy Light",
       "arenaWeaknesses": ["poison", "fire"],
-      "deck": ["smite", "heal", "radiant_mark", "divine_shield", "holy_nova", "revive"]
+      "deck": ["smite", "heal", "radiant_mark", "divine_shield", "holy_nova", "revive"],
+      "arenaDeck": ["smite", "radiant_mark", "holy_nova", "judgment", "heal", "divine_shield"]
     },
     {
       "id": "rogue",
       "name": "Rogue",
       "role": "Damage",
       "raidHp": 200,
-      "arenaHp": 270,
+      "arenaHp": 250,
       "powerName": "Action",
-      "arenaWeaknesses": ["holy", "ice"],
+      "arenaWeaknesses": ["fire", "ice"],
       "deck": ["backstab", "poison_dagger", "shadowstep", "exploit", "fan_of_knives", "venom_cloud"],
-      "arenaCard": "bandage"
+      "arenaDeck": ["backstab", "poison_dagger", "exploit", "venom_cloud", "shadowstep", "bandage"]
     }
   ],
   "cards": [
@@ -146,6 +147,7 @@
     { "id": "guard_ally",     "wireId": 105, "name": "Guard Ally",     "cost": 2, "target": "ally",  "guardMs": 4000 },
     { "id": "taunt",          "wireId": 106, "name": "Taunt",          "cost": 3, "target": "self",  "tauntMs": 4000 },
     { "id": "second_wind",    "wireId": 107, "name": "Second Wind",    "cost": 3, "target": "self",  "selfHealPct": 20, "arenaOnly": true },
+    { "id": "shield_bash",    "wireId": 108, "name": "Shield Bash",    "cost": 1, "element": "physical", "damage": 8,  "arenaOnly": true },
 
     { "id": "firebolt",       "wireId": 201, "name": "Firebolt",       "cost": 2, "element": "fire",     "damage": 14 },
     { "id": "frost_lance",    "wireId": 202, "name": "Frost Lance",    "cost": 3, "element": "ice",      "damage": 12, "freezeMs": 2000 },
@@ -153,7 +155,9 @@
     { "id": "blizzard",       "wireId": 204, "name": "Blizzard",       "cost": 6, "element": "ice",      "damage": 10, "freezeMs": 1000, "targetsAll": true },
     { "id": "arcane_spark",   "wireId": 205, "name": "Arcane Spark",   "cost": 1, "element": "physical", "damage": 6 },
     { "id": "mana_gift",      "wireId": 206, "name": "Mana Gift",      "cost": 3, "target": "ally",  "powerGift": 3 },
-    { "id": "siphon",         "wireId": 207, "name": "Siphon",         "cost": 3, "element": "physical", "damage": 10, "siphon": true, "arenaOnly": true },
+    { "id": "siphon",         "wireId": 207, "name": "Siphon",         "cost": 3, "element": "physical", "damage": 17, "siphon": true, "arenaOnly": true },
+    { "id": "mana_shield",    "wireId": 208, "name": "Mana Shield",    "cost": 3, "target": "self",  "blockMs": 4000, "arenaOnly": true },
+    { "id": "scorch",         "wireId": 209, "name": "Scorch",         "cost": 1, "element": "fire",     "damage": 8,  "arenaOnly": true },
 
     { "id": "smite",          "wireId": 401, "name": "Smite",          "cost": 2, "element": "holy",     "damage": 12 },
     { "id": "radiant_mark",   "wireId": 402, "name": "Radiant Mark",   "cost": 3, "element": "holy",     "damage": 8,  "markPct": 50 },
@@ -161,6 +165,7 @@
     { "id": "heal",           "wireId": 404, "name": "Heal",           "cost": 3, "target": "allyOrSelf", "healCatch": true, "soloHealPct": 30 },
     { "id": "divine_shield",  "wireId": 405, "name": "Divine Shield",  "cost": 3, "element": "holy", "target": "allyOrSelf", "blockMs": 4000 },
     { "id": "revive",         "wireId": 406, "name": "Revive",         "cost": 2, "target": "ally",  "revive": true },
+    { "id": "judgment",       "wireId": 407, "name": "Judgment",       "cost": 3, "element": "holy",     "damage": 14, "arenaOnly": true },
 
     { "id": "backstab",       "wireId": 501, "name": "Backstab",       "cost": 2, "element": "physical", "damage": 14, "backstab": true },
     { "id": "poison_dagger",  "wireId": 502, "name": "Poison Dagger",  "cost": 2, "element": "poison",   "damage": 8,  "poisonPerTick": 4, "poisonMs": 3000 },

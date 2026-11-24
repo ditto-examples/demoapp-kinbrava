@@ -33,6 +33,17 @@ class ArenaMockTest {
             assertEquals(4, hand.size, cls.id); assertTrue(deck.containsAll(hand), "${cls.id}: $hand not in $deck")
         }
     }
+    /** Final review: the mock's Warrior had 360 max HP while the Warrior's PvP HP is 420; every member reads `arenaHp`. */
+    @Test fun membersHaveTheirClassesArenaHp() {
+        val b = com.ditto.runeraid.rules.Balance.default
+        val s = ArenaMock.state2v2(0)
+        val opps = listOfNotNull(s.opponent) + s.otherOpponents
+        for (o in opps) {
+            assertEquals(b.heroClass(o.classId).arenaHp, o.maxHp, o.name); assertTrue(o.hp in 1..o.maxHp, o.name)
+        }
+        for (t in s.teammates) { assertEquals(b.heroClass(t.classId).arenaHp, t.maxHp, t.name); assertTrue(t.hp in 1..t.maxHp) }
+        assertEquals(420, opps.first { it.name == "Mara" }.maxHp)
+    }
     @Test fun namesPlayersByHeroNameNeverSlot() {
         val line = ArenaMock.state2v2(0).lastResult!!.text
         assertTrue(line.startsWith("Gorin hit Vex with "), line)
@@ -64,7 +75,7 @@ class ArenaMockTest {
             runner.stop()
             state.value = ArenaClient.UiState()
             val real = ArenaClient.UiState(phase = ArenaClient.Phase.Live, liveSinceMs = 5_000,
-                opponent = ArenaClient.Opponent("real", "", "Emu", "mage", 4, hp = 240, maxHp = 240),
+                opponent = ArenaClient.Opponent("real", "", "Emu", "mage", 4, hp = 300, maxHp = 300),
                 me = ArenaMock.state2v2(0).me!!.copy(powerMilli = 3_000))
             state.value = real
             delay(450)   // more than four tick periods

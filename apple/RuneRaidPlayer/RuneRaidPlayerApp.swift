@@ -52,6 +52,8 @@ struct RuneRaidPlayerApp: App {
                     }
                     arena.attach(ditto: dittoBootstrap.ditto, catalog: catalog, provider: SharedArenaRules(), playerID: client.playerIDData)
                     arena.autoStartIfRequested(classID: client.classID, portraitID: client.portraitID)
+                    // RR_ARENA_MOCK=2v2 (test runs, this launch only, never saved): the look-only 2v2 duel, no networking.
+                    if let kind = ProcessInfo.processInfo.environment["RR_ARENA_MOCK"] { arena.startMock(kind, classID: client.classID) }
                 }
         }
     }
@@ -109,6 +111,7 @@ final class SharedArenaRules: ArenaRulesProvider {
     private let balance = Balance.companion.default_
     var matchMs: Int64 { balance.arena.matchMs }
     var countdownMs: Int64 { balance.arena.countdownMs }
+    var rulesVersion: Int { Int(balance.version) }
 
     func makeHero(classID: String, startMs: Int64) -> ArenaHeroRules {
         SharedArenaHero(ArenaHero(balance: balance, classId: classID, startMs: startMs))
@@ -124,6 +127,20 @@ final class SharedArenaRules: ArenaRulesProvider {
 
     func iConnect(myPeerKey: String, theirPeerKey: String) -> Bool {
         ArenaRules.shared.iConnect(myPeerKey: myPeerKey, theirPeerKey: theirPeerKey)
+    }
+
+    func makeBot() -> ArenaBotRules? { SharedArenaBot(ArenaBot(balance: balance, staleAfter: ArenaBot.companion.STALE_AFTER_CASTS)) }
+}
+
+/// RRNet's `ArenaBotRules` over the shared Kotlin `ArenaBot` (shared/…/rules/ArenaBot.kt).
+final class SharedArenaBot: ArenaBotRules {
+    private let bot: ArenaBot
+    init(_ bot: ArenaBot) { self.bot = bot }
+
+    func pick(hand: [UInt32], powerMilli: Int, hpPerMille: Int, shielded: Bool, opponentGlow: RaidElement?) -> UInt32? {
+        bot.pickByGlowName(hand: hand.map { KotlinInt(int: Int32(truncatingIfNeeded: $0)) }, powerMilli: Int32(powerMilli),
+                           hpPerMille: Int32(hpPerMille), shielded: shielded, opponentGlow: opponentGlow?.rawValue.uppercased())
+            .map { UInt32(truncatingIfNeeded: $0.int32Value) }
     }
 }
 

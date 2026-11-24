@@ -110,7 +110,7 @@ parse; `Balance.validate()` rejects bad ids and ranges. **Rebuild after editing 
 ### Add a card
 1. `balance.json` → `cards`: new `id`, new `wireId` in the class range (Warrior 1xx, Mage 2xx,
    Cleric 4xx, Rogue 5xx), `name`, `cost` (≤ `power.max`), effect fields.
-2. Add the id to a class `deck`, or `arenaOnly: true` + the class's `arenaCard`.
+2. Add the id to a class `deck` (Raid), or set `arenaOnly: true` and add it to the class's `arenaDeck` (PvP).
 3. New effect only:
    - field with a default on `CardDef` (+ check in `validate()`);
    - logic in `Combat.resolveHit` and/or `RaidRoom.castAttack` / `castSupport`, and in
@@ -118,7 +118,7 @@ parse; `Balance.validate()` rejects bad ids and ranges. **Rebuild after editing 
    - phrase in `CardText.summary`;
    - if phones need the field: `RaidCard` in `RaidModel.swift` + both `RaidCatalog.shared` copies
      (Android reads `CardDef` directly).
-4. Tests in `FullCombatTest.kt`. Update `BalanceTest` card counts (24 Raid + 3 Arena-only now).
+4. Tests in `FullCombatTest.kt`. Update `BalanceTest` card counts (counts of Raid and Arena-only cards).
 
 ### Add a monster
 1. `balance.json` → `monsters`: `id`, new `wireId` (3xx), `group` (`dungeon`/`castle`/`jungle`), `tier`
@@ -134,7 +134,7 @@ parse; `Balance.validate()` rejects bad ids and ranges. **Rebuild after editing 
 
 ### Add a class
 1. `balance.json`: class (`id`, `name`, `role`, `raidHp`, `arenaHp`, `powerName`,
-   `arenaWeaknesses`, `deck`, optional `arenaCard`) + its cards.
+   `arenaWeaknesses`, `deck`, `arenaDeck`) + its cards.
 2. `proto/runeraid/v1/messages.proto`: new `HeroClass` value; regenerate fixtures
    (`swift run --package-path tools/fixturegen fixturegen`).
 3. Swift: `RaidClass.heroClass`, `RaidClass.id(for:)`, `powerColor` (`RaidModel.swift`);
@@ -143,6 +143,14 @@ parse; `Balance.validate()` rejects bad ids and ranges. **Rebuild after editing 
    `android/app/.../MainActivity.kt`.
 5. Art: `class_<id>` icon for `ClassEmblem` (both platforms).
 6. `BalanceTest` class list; rules tests.
+
+### Change a PvP (Arena) deck
+1. `balance.json` → the class's `arenaDeck` is the **complete** 1v1 deck (`ArenaHero.deck()` returns it as is). Every class must have exactly 4 attacks (`CardDef.isAttack`, target MONSTER); `Balance.validate()` rejects anything else, so an unequal file fails to load. Self cards (shields, heals) are extra. A class's `arenaWeaknesses` must include an element another class's PvP deck deals (`ArenaTest.everyClassHasAWeaknessAnOpponentCanHit`).
+2. Only `arenaOnly` cards may be tuned freely; every other card is shared with the Raid, so its numbers stay put. New cards need a never-used `wireId` (retired ids such as Taunt 106 still resolve in `receiveHit`).
+3. Current decks: Warrior Cleave, Shatter Strike, Flame Brand, Shield Bash (108, 8 physical, cost 1) + Shield Wall, Second Wind; Cleric Smite, Radiant Mark, Holy Nova, Judgment (407, 14 holy) + Heal, Divine Shield; Rogue Backstab, Poison Dagger, Exploit, Venom Cloud + Shadowstep, Bandage; Mage Firebolt, Frost Lance, Scorch (209, 8 fire, cost 1), Siphon (17) + Mana Shield (208, blocks one hit within 4 s like Shield Wall). Arena HP: Warrior 420, Mage 300, Cleric 300, Rogue 250 (balance version 6). The Arena auto-play bot (both clients) and `ArenaSim` share one policy, `rules/ArenaBot.kt` (`ArenaBotTest`): defend, the glowing weakness, an attack held for `STALE_AFTER_CASTS` (5) of its casts, the biggest attack; Swift reaches it through `ArenaRulesProvider.makeBot`.
+4. **Bump `balance.json` `version`** whenever any Arena number or deck changes (6 today): it is written into each new `arenaMatches` document as `rules`, and phones only join matches with their own version ("needs update" otherwise; `ArenaRules.joinable`), so two builds never duel with different cards. Update `RuneRaidRulesTest`'s banner. Raid is unaffected; revert the date line `:shared:simulate` writes into `docs/balance-sim.md` if the Raid report is otherwise identical.
+5. Rebuild `:shared`, run `./gradlew :shared:jvmTest`, then `./gradlew :shared:simulateArena` → `docs/arena-sim.md`: every class's overall win rate should stay in 0.40–0.60 (now W .50, M .50, C .55, R .45).
+6. New card art goes through `tools/art/make_art.py cards <ids>` (ask first; PixelLab generations cost credits).
 
 ### Change a Raid or Arena rule
 1. Change `RaidRoom` / `Combat` / `ArenaHero` / `ArenaRules`.
@@ -179,7 +187,7 @@ parse; `Balance.validate()` rejects bad ids and ranges. **Rebuild after editing 
   apps; the host's shows who took each; a phone keeps a taken potion greyed with "YOU" or the taker's name from
   `LootDrop.claimed_by`, and shows "BELT n/N" — `TreasureLabel`). Heal-catch gesture: a tap or a drag ending
   > 30 up; sideways/down does nothing (Android `HealCatchGesture`). Names: `PlayerLabel.name` / `TableClient.playerName`. Guide 06 §Raid battle.
-- Arena: `RRNet/ArenaView.swift` ↔ `MainActivity.kt` (`ArenaScreen`, `ArenaDuel`).
+- Arena: `RRNet/ArenaView.swift` + `ArenaViews.swift` ↔ `MainActivity.kt` (`ArenaScreen`, `ArenaDuel`) + `ArenaViews.kt`; the duel's sizes are `ArenaDuelLayout` (RRFormat ↔ android/net, same tests).
 - Heroes: `RRNet/CharacterViews.swift`, `RRNet/Characters.swift` ↔ `CharacterScreens.kt`,
   `android/net/.../Characters.kt`.
 

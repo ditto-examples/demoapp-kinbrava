@@ -2,6 +2,7 @@ package com.ditto.runeraid.rules
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -15,27 +16,31 @@ class ArenaTest {
         assertEquals(420, w.maxHp)
         assertEquals(420, w.hp)
         assertEquals(5_000, w.powerMilli)
-        assertEquals(240, ArenaHero(b, "mage", 0).maxHp)
+        assertEquals(300, ArenaHero(b, "mage", 0).maxHp)
     }
 
     @Test
     fun weaknessGlowsTwoSecondsOnTwoOff() {
-        val mage = ArenaHero(b, "mage", 0) // physical, then fire
-        assertEquals(Element.PHYSICAL to true, mage.view(0).let { it.weakness to it.glowing })
-        assertFalse(mage.view(2_000).glowing)
-        assertEquals(Element.FIRE to true, mage.view(4_000).let { it.weakness to it.glowing })
+        val warrior = ArenaHero(b, "warrior", 0) // ice, then fire
+        assertEquals(Element.ICE to true, warrior.view(0).let { it.weakness to it.glowing })
+        assertFalse(warrior.view(2_000).glowing)
+        assertEquals(Element.FIRE to true, warrior.view(4_000).let { it.weakness to it.glowing })
+        val mage = ArenaHero(b, "mage", 0) // poison, then ice
+        assertEquals(Element.POISON to true, mage.view(0).let { it.weakness to it.glowing })
+        assertEquals(Element.ICE to true, mage.view(4_000).let { it.weakness to it.glowing })
     }
 
     @Test
     fun targetAppliesWeaknessAtArrival() {
         val mage = ArenaHero(b, "mage", 0)
-        val weak = mage.receiveHit(wire("cleave"), 1f, 500) // physical glowing
+        assertEquals(12, mage.receiveHit(wire("cleave"), 1f, 500).damage) // poison glowing: physical is plain
+        val weak = mage.receiveHit(wire("frost_lance"), 1f, 4_500) // ice glowing
         assertEquals(36, weak.damage)
         assertTrue(weak.weakness)
-        val plain = mage.receiveHit(wire("cleave"), 1f, 2_500) // dark
+        val plain = mage.receiveHit(wire("frost_lance"), 1f, 6_500) // dark
         assertEquals(12, plain.damage)
         assertFalse(plain.weakness)
-        assertEquals(240 - 48, mage.hp)
+        assertEquals(300 - 60, mage.hp)
     }
 
     @Test
@@ -49,7 +54,7 @@ class ArenaTest {
         val mage = ArenaHero(b, "mage", 0)
         assertEquals(CastStatus.OK, mage.prepareCast(wire("frost_lance"), 0))
         assertEquals(2_000, mage.view(0).powerMilli)
-        assertEquals(CastStatus.NO_POWER, mage.prepareCast(wire("fireball"), 0))
+        assertEquals(CastStatus.NO_POWER, mage.prepareCast(wire("siphon"), 0))
         assertEquals(CastStatus.INVALID, mage.prepareCast(wire("cleave"), 0))
     }
 
@@ -80,5 +85,125 @@ class ArenaTest {
         w.recordHit(wire("cleave"), 36, true, 0, 0); w.recordHit(wire("cleave"), 12, false, 0, 0)
         assertEquals(48, w.damageDealt)
         assertEquals(1, w.weaknessHits)
+    }
+
+    @Test
+    fun everyClassHasFourArenaAttacks() {
+        for (c in b.classes) assertEquals(4, ArenaHero.deck(b, c.id).count { b.card(it).isAttack }, c.id)
+    }
+
+    @Test
+    fun arenaDecksMatchTheSpec() {
+        assertEquals(listOf("cleave", "shatter_strike", "flame_brand", "shield_bash", "shield_wall", "second_wind"), ArenaHero.deck(b, "warrior"))
+        assertEquals(listOf("smite", "radiant_mark", "holy_nova", "judgment", "heal", "divine_shield"), ArenaHero.deck(b, "cleric"))
+        assertEquals(listOf("backstab", "poison_dagger", "exploit", "venom_cloud", "shadowstep", "bandage"), ArenaHero.deck(b, "rogue"))
+        assertEquals(listOf("firebolt", "frost_lance", "scorch", "siphon", "mana_shield"), ArenaHero.deck(b, "mage"))
+        assertTrue("fireball" in b.heroClass("mage").deck) // Raid keeps Fireball
+        assertTrue(b.classes.none { "taunt" in ArenaHero.deck(b, it.id) })
+    }
+
+    @Test
+    fun raidDecksUnchanged() {
+        assertEquals(listOf("cleave", "shatter_strike", "shield_wall", "flame_brand", "guard_ally", "taunt"), b.heroClass("warrior").deck)
+        assertEquals(listOf("firebolt", "frost_lance", "fireball", "blizzard", "arcane_spark", "mana_gift"), b.heroClass("mage").deck)
+        assertEquals(listOf("smite", "heal", "radiant_mark", "divine_shield", "holy_nova", "revive"), b.heroClass("cleric").deck)
+        assertEquals(listOf("backstab", "poison_dagger", "shadowstep", "exploit", "fan_of_knives", "venom_cloud"), b.heroClass("rogue").deck)
+    }
+
+    /** Every class glows at least one element that another class's PvP deck deals, so its weakness can be hit. */
+    @Test
+    fun everyClassHasAWeaknessAnOpponentCanHit() {
+        for (c in b.classes) {
+            val dealtByOthers = b.classes.filter { it.id != c.id }
+                .flatMap { o -> ArenaHero.deck(b, o.id).map { b.card(it) }.filter { it.isAttack }.mapNotNull { it.element } }.toSet()
+            assertTrue(c.arenaWeaknesses.any { it in dealtByOthers }, "${c.id} glows ${c.arenaWeaknesses}, other classes deal $dealtByOthers")
+        }
+    }
+
+    @Test
+    fun newCardsAreArenaOnlyWithTheirNumbers() {
+        with(b.card("shield_bash")) { assertEquals(108, wireId); assertEquals(1, cost); assertEquals(8, damage); assertEquals(Element.PHYSICAL, element); assertTrue(arenaOnly) }
+        with(b.card("judgment")) { assertEquals(407, wireId); assertEquals(3, cost); assertEquals(14, damage); assertEquals(Element.HOLY, element); assertTrue(arenaOnly) }
+        with(b.card("mana_shield")) { assertEquals(208, wireId); assertEquals(3, cost); assertEquals(CardTarget.CASTER, target); assertEquals(4000L, blockMs); assertTrue(arenaOnly) }
+        with(b.card("scorch")) { assertEquals(209, wireId); assertEquals(1, cost); assertEquals(8, damage); assertEquals(Element.FIRE, element); assertTrue(arenaOnly) }
+        with(b.card("siphon")) { assertEquals(207, wireId); assertEquals(3, cost); assertEquals(17, damage); assertTrue(siphon); assertTrue(arenaOnly) }
+        // PvP class numbers tuned with ./gradlew :shared:simulateArena (docs/arena-sim.md).
+        assertEquals(300, b.heroClass("mage").arenaHp); assertEquals(listOf(Element.POISON, Element.ICE), b.heroClass("mage").arenaWeaknesses)
+        assertEquals(300, b.heroClass("cleric").arenaHp)
+        assertEquals(listOf(Element.FIRE, Element.ICE), b.heroClass("rogue").arenaWeaknesses)
+    }
+
+    @Test
+    fun lobbyJoinsOnlyTheSameRulesVersion() {
+        assertTrue(ArenaRules.joinable(b.version, b.version))
+        assertTrue(ArenaRules.joinable(5, 5))
+        assertFalse(ArenaRules.joinable(4, 5))   // an older build's match
+        assertFalse(ArenaRules.joinable(6, 5))   // a newer build's match
+        assertFalse(ArenaRules.joinable(null, 5)) // no `rules` field: a build from before the field
+    }
+
+    @Test
+    fun manaShieldBlocksOneHitLikeShieldWall() {
+        val mage = ArenaHero(b, "mage", 0)
+        // Cycle until Mana Shield is held (power is topped up by waiting between casts).
+        var t = 0L
+        var guard = 0
+        while (wire("mana_shield") !in mage.view(t).hand && guard++ < 20) {
+            t += 20_000
+            val held = mage.view(t).hand.first { it != wire("mana_shield") }
+            assertEquals(CastStatus.OK, mage.prepareCast(held, t))
+        }
+        t += 20_000
+        assertEquals(CastStatus.OK, mage.prepareCast(wire("mana_shield"), t))
+        val first = mage.receiveHit(wire("cleave"), 1f, t + 100)
+        assertTrue(first.blocked); assertEquals(0, first.damage)
+        val second = mage.receiveHit(wire("cleave"), 1f, t + 200)
+        assertFalse(second.blocked); assertTrue(second.damage > 0)
+
+        val m2 = ArenaHero(b, "mage", 0)
+        var t2 = 0L
+        guard = 0
+        while (wire("mana_shield") !in m2.view(t2).hand && guard++ < 20) {
+            t2 += 20_000
+            assertEquals(CastStatus.OK, m2.prepareCast(m2.view(t2).hand.first { it != wire("mana_shield") }, t2))
+        }
+        t2 += 20_000
+        assertEquals(CastStatus.OK, m2.prepareCast(wire("mana_shield"), t2))
+        val late = m2.receiveHit(wire("cleave"), 1f, t2 + 4_001)
+        assertFalse(late.blocked); assertTrue(late.damage > 0)
+    }
+
+    @Test
+    fun smallestArenaDeckStillCycles() {
+        val mage = ArenaHero(b, "mage", 0)
+        var t = 0L
+        var shieldHeldAfterFirstCycle = 0
+        for (i in 0 until 10 * 5) {
+            t += 20_000
+            val hand = mage.view(t).hand
+            assertEquals(4, hand.size)
+            assertEquals(4, hand.toSet().size)
+            if (i >= 5 && wire("mana_shield") in hand) shieldHeldAfterFirstCycle++
+            assertEquals(CastStatus.OK, mage.prepareCast(hand[i % 4], t))
+        }
+        assertTrue(shieldHeldAfterFirstCycle > 0)
+    }
+
+    @Test
+    fun arenaStillResolvesRetiredRaidCards() {
+        val hero = ArenaHero(b, "warrior", 0)
+        assertTrue(hero.receiveHit(wire("fan_of_knives"), 1f, 100).damage > 0)
+        val taunt = hero.receiveHit(106, 1f, 200)
+        assertEquals(0, taunt.damage)
+    }
+
+    @Test
+    fun validateRejectsUnequalArenaAttacks() {
+        val text = EMBEDDED_BALANCE_JSON.replace(
+            "\"arenaDeck\": [\"cleave\", \"shatter_strike\", \"flame_brand\", \"shield_bash\", \"shield_wall\", \"second_wind\"]",
+            "\"arenaDeck\": [\"cleave\", \"shatter_strike\", \"flame_brand\", \"shield_wall\", \"second_wind\", \"taunt\"]",
+        )
+        val e = assertFailsWith<IllegalArgumentException> { Balance.parse(text) }
+        assertTrue("arenaDeck" in e.message.orEmpty(), e.message)
     }
 }

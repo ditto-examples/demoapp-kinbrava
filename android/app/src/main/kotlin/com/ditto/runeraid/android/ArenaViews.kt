@@ -72,9 +72,7 @@ data class ArenaPartyMember(
 fun ArenaStageBackdrop(stage: ArenaStage, modifier: Modifier, content: @Composable BoxScope.() -> Unit) {
     // Not one cached layer: measured worse (fix round 2, 7.0–7.5 % janky against 4.9–6.3 %), its re-draws on every opponent
     // change and the clock cost more than the composite saves. The opponent card has its own small layer.
-    // Opaque art over the whole box: the fight background isn't painted under it (FightBackground).
-    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { FightBackgroundCover.clear("arena") } }
-    Box(with(FightBackgroundCover) { modifier.coversFightBackground("arena") }.clipToBounds().border(2.dp, ArenaEdge)) {
+    Box(modifier.clipToBounds().border(2.dp, ArenaEdge)) {
         RoomBackdropView(stage.wing, Modifier.matchParentSize(), cached = false)
         content()
     }
@@ -95,8 +93,7 @@ fun ArenaPartyArea(stage: ArenaStage, members: List<ArenaPartyMember>, modifier:
     // The area's height from its last layout (not a BoxWithConstraints: a subcomposition per panel cost the duel's main
     // thread on every State; the height changes only with the window).
     var heightPx by remember { mutableIntStateOf(0) }
-    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { FightBackgroundCover.clear("party") } }
-    Box(with(FightBackgroundCover) { modifier.coversFightBackground("party") }.clipToBounds().border(2.dp, ArenaEdge).onSizeChanged { heightPx = it.height }) {
+    Box(modifier.clipToBounds().border(2.dp, ArenaEdge).onSizeChanged { heightPx = it.height }) {
         RoomBackdropView(stage.wing, Modifier.matchParentSize(), alignment = Alignment.BottomCenter, zoom = ArenaLayout.ZOOM,
             shade = ArenaLayout.SHADE, cached = false)
         if (members.isEmpty()) return@Box
@@ -197,7 +194,7 @@ private fun previewMembers(teammate: Boolean): List<ArenaPartyMember> = listOfNo
 private fun PartyPreview(teammate: Boolean) {
     val stage = ArenaStage.forOverride("lava_bridge") ?: ArenaStage.ALL.first()
     val split = ArenaLayout.split(heightDp = 700, partySize = if (teammate) 2 else 1, fontScale = 1f, tight = false)
-    Box(Modifier.fillMaxSize().background(FightBackgroundBrush), contentAlignment = Alignment.BottomCenter) {
+    Box(Modifier.fillMaxSize().background(ArenaBackgroundColor), contentAlignment = Alignment.BottomCenter) {
         ArenaPartyArea(stage, previewMembers(teammate), Modifier.fillMaxWidth().height(split.party.dp).padding(horizontal = 16.dp),
             com.ditto.runeraid.rules.Balance.default)
     }

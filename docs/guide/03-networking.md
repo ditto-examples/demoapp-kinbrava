@@ -204,7 +204,8 @@ sequenceDiagram
 | `_id` | creator | `{eventId: "dev", matchId}`. `matchId` is 4 letters (Swift `TableHost.makeJoinCode`; Kotlin the same alphabet inline). |
 | `format` | creator | `"1v1"` |
 | `status` | creator; either phone at the end | `lobby → live` (the creator, once it sees an opponent) `→ done` (each phone at finish), or `cancelled` (the creator leaves while waiting) |
-| `seed` | creator | random 1–1,000,000 (not read) |
+| `seed` | creator | random 1–1,000,000; both phones pick the arena from it (`ArenaStage.forSeed`) |
+| `rules` | creator | the rules version: `balance.json` `version` (6 today). Added 2026-11-23; a document without it comes from an older build |
 | `createdAt` | creator | epoch ms |
 | `players.<playerId>` | each phone, only its own key | `{name, portraitId, peerKey, heroClass, team: 0}` |
 | `results.<playerId>` | each phone, only its own key | `{placed: 1 or 2, kos, damage, weaknessHits}` |
@@ -212,7 +213,7 @@ sequenceDiagram
 Every write is `INSERT INTO arenaMatches DOCUMENTS (:doc) ON ID CONFLICT DO UPDATE` with only the fields that phone owns. `players` and `results` are maps, so two phones that upsert different keys at the same time both survive the per-key merge. The FINDINGS "Verified correct" table records this check.
 
 - Phones subscribe to `SELECT * FROM arenaMatches WHERE _id.eventId = :eventId`. The host subscribes to the same query (`TableHost.start`) because a relay forwards only documents it holds. FINDINGS records this check.
-- **Lobby list:** an observer on `… AND status = 'lobby'` keeps matches with exactly one player who isn't me, created in the last 10 minutes.
+- **Lobby list:** an observer on `… AND status = 'lobby'` keeps matches with exactly one player who isn't me, created in the last 10 minutes. A match whose `rules` differs from this phone's balance version, or is missing, stays in the list but is not joinable (`ArenaRules.joinable` / Swift `ArenaLobbyRules.joinable`): greyed out with "needs update", and `join` (also the `--es arena join` / `RR_ARENA=join` auto-join, so bots) refuses it. Different balances would mean different card numbers: an unknown card wire id does 0 damage on the other phone. Raid and `PROTOCOL_VERSION` are unaffected.
 
 ### Who connects to whom
 
@@ -227,9 +228,15 @@ Each phone builds its own `StreamHub(role: arena)` once it sees an opponent (`fo
 | `connecting(matchID)` | `join()`, or the creator sees a second player |
 | `countdown(until)` | `ArenaHello` on `rr_ctrl`. Length is `countdownMs` from balance (3 s). |
 | `live` | countdown done. The hero is built from the shared `ArenaHero`, and a 66 ms loop sends `ArenaState` on 2 of every 3 ticks (about 10 Hz) and `ArenaAim` while dragging. |
-| `finished(outcome)` | KO on either side or `matchMs` reached. The phone writes its own `results` key and `status: "done"`. |
+| `finished(outcome)` | KO on either side or `matchMs` reached. The phone writes its own `results` key and `status: "done"`. The streams stay up for `FINISH_LINGER_MS` (5 s, Swift `finishLingerMs`), then the loop stops and the hub closes; the result screen keeps the last state. |
 
 The traffic is ArenaCast → the target applies it (`receiveHit`) → ArenaHit back. The KO'd phone sends `ArenaKo`. The target dedupes the last 64 `cast_id`s.
+
+**Why the streams linger 5 s after the result, and no longer.** Each phone ends the match on its own clock: a time-out can come a few hundred ms apart (each started its countdown when its Hello arrived), and the other phone learns of a knockout only from this phone's ArenaHit, ArenaKo or ArenaState. So for a moment after my result the other phone may still be live and need my last ArenaState, the ArenaHit for a card already in flight, or my ArenaKo. Nothing after that uses the connection: the result screen, the `arenaResults` record and the prize code are local (the record takes the opponent's device code at `finish`), and there is no rematch. 5 s and not less: in a Pixel 10 vs Pixel 6 test the winner learned of the knockout 2.2 s after the loser's result (reliable `rr_ctrl` gaps up to ~0.9 s). Before 2026-11-23 the hub ran until "Back to the lobby" (`hub(arena): stats …` kept logging on the result screen).
+
+Until the opponent's first `ArenaState`, their card shows their class's full PvP HP (balance `arenaHp`), so the countdown never shows a placeholder (`ArenaClient.found`; `ArenaRules.arenaHp` / Swift `ArenaClient.arenaHp`, both platforms, tested). One consequence, kept on purpose because it is fairer: an opponent who never sends an `ArenaState` now counts as full HP at the time-out, so the match is a draw (if you are at full HP too) where it used to be a win (their HP was 0).
+
+When Ditto failed to start, the Arena has no connection: the lobby greys out CREATE and says why (`ArenaClient.online`, `ArenaOffline.line`), on both platforms.
 
 ## Event stats collections
 

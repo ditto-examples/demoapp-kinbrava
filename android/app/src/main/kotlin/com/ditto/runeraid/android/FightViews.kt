@@ -39,9 +39,6 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.layout.boundsInRoot
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -95,56 +92,20 @@ val FightBackgroundBrush = Brush.verticalGradient(
 )
 
 /**
- * The fight screens' background (Raid's fight and the Arena from waiting to the result): [FightBackgroundBrush] over a solid
- * fill, minus the regions an opaque panel covers ([FightBackgroundCover]). Two measured costs (Fold5 inner, Arena at Game
- * Mode standard, fix round 5), each pixel-identical:
- * - The solid is never seen (the gradient is opaque), but it lets the GPU start each frame with a clear: a window-sized opaque
- *   solid becomes the render pass's clear, while a gradient as the first drawing makes the GPU load the previous frame into
- *   every tile first (the theme's window background used to be that solid; round 2 removed it). GPU p50 2.48 -> 2.00 ms.
- * - The dithered gradient itself costs about 0.6 ms a frame over the window; under the Arena's art (opaque PNGs, every pixel
- *   painted again) it is skipped. The bands are cut on whole pixels inside the covered rectangle, so a panel's edge pixel
- *   still has the gradient under it.
+ * Raid's fight background: [FightBackgroundBrush] over a solid fill. The solid is never seen (the gradient is opaque), but it
+ * lets the GPU start each frame with a clear: a window-sized opaque solid becomes the render pass's clear, while a gradient
+ * as the first drawing makes the GPU load the previous frame into every tile first (the theme's window background used to
+ * be that solid). Pixel-identical; measured on the Fold5 inner (PvP Arena fix round 5): GPU p50 2.48 -> 2.00 ms a frame.
  */
-val FightBackground: Modifier = Modifier.drawWithCache {
-    // Explicit ends: each band samples the one window-sized gradient (and its dither), not a gradient of its own.
-    val brush = Brush.verticalGradient(*FightBackgroundStops, startY = 0f, endY = size.height)
-    onDrawBehind {
-        drawRect(FightBackgroundStops.last().second)
-        val w = size.width
-        val cuts = FightBackgroundCover.rects.values.map {
-            Rect(kotlin.math.ceil(it.left), kotlin.math.ceil(it.top), kotlin.math.floor(it.right), kotlin.math.floor(it.bottom))
-        }.filter { it.width > 0f && it.height > 0f }.sortedBy { it.top }
-        fun band(l: Float, t: Float, r: Float, b: Float) {
-            if (r > l && b > t) drawRect(brush, Offset(l, t), Size(r - l, b - t))
-        }
-        var y = 0f
-        for (c in cuts) {
-            // Rectangles side by side would overlap in y: paint the rest whole (correct, just no saving).
-            if (c.top < y) break
-            band(0f, y, w, c.top); band(0f, c.top, c.left, c.bottom); band(c.right, c.top, w, c.bottom)
-            y = c.bottom
-        }
-        band(0f, y, w, size.height)
-    }
-}
-
-/** [FightBackgroundBrush]'s stops, shared with [FightBackground]. */
-private val FightBackgroundStops = arrayOf(0f to Color(0xFF2A2A30), 0.45f to Color(0xFF16161A), 1f to Color(0xFF060607))
+val FightBackground: Modifier = Modifier.drawBehind { drawRect(Color(0xFF060607)) }.background(FightBackgroundBrush)
 
 /**
- * Window rectangles (root px) that a panel paints completely with opaque pixels, so [FightBackground] needn't paint under
- * them: the Arena's arena and party art ([ArenaStageBackdrop], [ArenaPartyArea]). Only for panels whose every pixel is
- * opaque (the arena PNGs have no transparent pixel; the missing-art gradient is opaque too).
+ * The PvP Arena's background, every phase (lobby, waiting, the duel, the result): one flat colour, the gradient's own 45 %
+ * stop, which is also its mean over the window's height, so the screen keeps the gradient's overall tone. Flat on purpose
+ * (user, 2026-11-23, "Flat background in Arena"): the dithered gradient cost the duel about 0.6 ms of GPU time a frame at
+ * the idle clocks, while a window-sized solid is the frame's clear and costs nothing.
  */
-object FightBackgroundCover {
-    internal val rects = androidx.compose.runtime.mutableStateMapOf<String, Rect>()
-
-    /** This node's bounds, as [key], while it's laid out; [clear] it when the panel leaves. */
-    fun Modifier.coversFightBackground(key: String): Modifier =
-        this.then(Modifier.onGloballyPositioned { rects[key] = it.boundsInRoot() })
-
-    fun clear(key: String) { rects.remove(key) }
-}
+val ArenaBackgroundColor = Color(0xFF16161A)
 
 // ---- Frames ----
 
@@ -333,7 +294,7 @@ fun PlayingCardFace(
                 }
             }
             Text(card.name, color = Color(0xFF1A0F21), fontFamily = PixelifyPublic, fontWeight = FontWeight.Bold, maxLines = 1,
-                textAlign = TextAlign.Center, softWrap = false,
+                textAlign = TextAlign.Center,
                 autoSize = CardNameAutoSize,
                 style = TextStyle(lineHeight = 11.sp),
                 modifier = Modifier.fillMaxWidth().background(if (affordable) kind.banner else kind.banner.desaturated())
@@ -375,11 +336,13 @@ fun Modifier.layerBleed(bleed: Dp, offscreen: () -> Boolean): Modifier = this
     }
     .padding(bleed)
 
-// A card's name and rules: the same step-based sizes as before, remembered per text and size (CachedTextAutoSize), so a
+// A card's name and rules: step-based sizes that never cut or split a word (WordSafeAutoSize), remembered per text and size (CachedTextAutoSize), so a
 // card coming into the hand after a cast is laid out once instead of once per step. One per style and line count.
-private val CardNameAutoSize = CachedTextAutoSize(TextAutoSize.StepBased(minFontSize = 6.sp, maxFontSize = 10.sp, stepSize = 0.5.sp))
-private val CardRules2AutoSize = CachedTextAutoSize(TextAutoSize.StepBased(minFontSize = 6.sp, maxFontSize = 9.sp, stepSize = 0.5.sp))
-private val CardRules3AutoSize = CachedTextAutoSize(TextAutoSize.StepBased(minFontSize = 6.sp, maxFontSize = 9.sp, stepSize = 0.5.sp))
+// One line, never cut ("Shatter Strik" on the Fold5 cover at 1.3): shrinks until the whole name fits (WordSafeAutoSize).
+private val CardNameAutoSize = CachedTextAutoSize(WordSafeAutoSize(min = 5.sp, max = 10.sp, step = 0.5.sp))
+// The rules line wraps only between words (WordSafeAutoSize): it shrinks rather than split "shatters" across two lines.
+private val CardRules2AutoSize = CachedTextAutoSize(WordSafeAutoSize(min = 5.sp, max = 9.sp, step = 0.5.sp))
+private val CardRules3AutoSize = CachedTextAutoSize(WordSafeAutoSize(min = 5.sp, max = 9.sp, step = 0.5.sp))
 
 /** One ring of a card's glow. */
 private class GlowRing(val color: Color, val topLeft: Offset, val size: Size, val corner: CornerRadius)

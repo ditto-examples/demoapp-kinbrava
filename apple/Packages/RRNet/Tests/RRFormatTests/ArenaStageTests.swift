@@ -82,3 +82,99 @@ struct ArenaStageTests {
         #expect(ArenaMessage.lines(phase: .connecting, stage: stage, countdownS: 0, opponentName: nil, lastLine: nil).first == "Opponent: …")
     }
 }
+
+/// The LIVE Message card's first line: the newer feedback by `seq`. Kotlin twin: `ArenaFeedbackTest`.
+struct ArenaFeedbackTests {
+    private struct F: Equatable { let text: String; let seq: Int }
+    private let hit = F(text: "Mira hit you with Firebolt: 42", seq: 5)
+    private let cast = F(text: "Shield Wall!", seq: 4)
+
+    @Test func newerSeqWins() {
+        #expect(ArenaFeedback.newest(hit: hit, result: cast, seq: \.seq) == hit)
+        #expect(ArenaFeedback.newest(hit: hit, result: F(text: cast.text, seq: 6), seq: \.seq) == F(text: cast.text, seq: 6))
+    }
+    @Test func eitherAloneAndNeither() {
+        #expect(ArenaFeedback.newest(hit: hit, result: nil, seq: \.seq) == hit)
+        #expect(ArenaFeedback.newest(hit: nil, result: cast, seq: \.seq) == cast)
+        #expect(ArenaFeedback.newest(hit: nil as F?, result: nil, seq: \.seq) == nil)
+    }
+}
+
+/// The duel's sizes (ArenaDuelLayout): always one column; a tablet fills the width; a short window stays usable.
+/// Kotlin twin: `ArenaDuelLayoutTest` (same cases).
+struct ArenaDuelLayoutTests {
+    private func sum(_ s: ArenaSplit) -> Int { s.message + s.backdrop + s.actions + s.hand + s.party }
+
+    @Test func fold5InnerIsOneLargeColumn() {
+        let l = ArenaDuelLayout.of(widthDp: 658, heightDp: 700, messageScale: 1.15, fontScale: 1.3, tight: false)
+        #expect(l.large); #expect(l.columnWidth == 658)
+        #expect(l.cardMaxWidth > ArenaDuelLayout.cardDefaultMaxDp && l.cardMaxHeight > 140)
+        #expect(l.split.backdrop >= ArenaDuelLayout.backdropLargeMinDp)
+        #expect(sum(l.split) == 700 - 3 * ArenaDuelLayout.gapDp)
+    }
+    @Test func narrowStaysTheSplit() {
+        let l = ArenaDuelLayout.of(widthDp: 312, heightDp: 690, messageScale: 1.15, fontScale: 1.3, tight: false)
+        #expect(!l.large)
+        #expect(l.split == ArenaLayout.split(heightDp: 690 - 24, partySize: 1, fontScale: 1.15, tight: false)); #expect(l.cardMaxHeight == 140)
+    }
+    @Test func neverTwoColumnsAndAlwaysTheWholeHeight() {
+        for w in [300, 344, 375, 412, 658, 829, 1200, 2000] { for h in [300, 330, 420, 600, 700, 900] {
+            for fs in [1.0, 1.3] { for fill in [false, true] {
+                let l = ArenaDuelLayout.of(widthDp: w, heightDp: h, messageScale: min(fs, 1.15), fontScale: fs, tight: h < 520, fillWidth: fill)
+                #expect(l.columnWidth <= (fill ? w : ArenaDuelLayout.maxColumnDp) && l.columnWidth <= w)
+                let plain = ArenaLayout.split(heightDp: h - 3 * ArenaDuelLayout.gapDp, partySize: 1, fontScale: min(fs, 1.15), tight: h < 520)
+                #expect(l.split.party >= plain.party, "\(w)×\(h)@\(fs)")
+                #expect(l.split.party >= ArenaLayout.gaugeDp)
+                #expect(sum(l.split) == h - 3 * ArenaDuelLayout.gapDp, "\(w)×\(h)@\(fs)")
+                #expect(l.split.hand >= ArenaDuelLayout.cardMinDp + 12, "\(w)×\(h) hand \(l.split.hand)")
+            } }
+        } }
+    }
+    @Test func aTabletFillsTheWidthAPhoneStaysCentred() {
+        let tab = ArenaDuelLayout.of(widthDp: 1600, heightDp: 900, messageScale: 1, fontScale: 1, tight: false, fillWidth: true)
+        #expect(tab.columnWidth == 1600); #expect(tab.cardMaxWidth > ArenaDuelLayout.cardMaxDp)
+        #expect(sum(tab.split) == 900 - 24)
+        let phone = ArenaDuelLayout.of(widthDp: 1600, heightDp: 900, messageScale: 1, fontScale: 1, tight: false)
+        #expect(phone.columnWidth == ArenaDuelLayout.maxColumnDp); #expect(phone.cardMaxWidth <= ArenaDuelLayout.cardMaxDp)
+    }
+    @Test func tabletLandscapeGrowsWiderInOneColumn() {
+        let l = ArenaDuelLayout.of(widthDp: 1232, heightDp: 700, messageScale: 1, fontScale: 1, tight: false, fillWidth: true)
+        #expect(l.columnWidth == 1232); #expect(l.large); #expect(sum(l.split) == 700 - 24)
+        #expect(l.cardMaxWidth > ArenaDuelLayout.cardMaxDp && l.cardMaxHeight > ArenaDuelLayout.cardTallMaxDp)
+        #expect(4 * l.cardMaxWidth + 3 * ArenaDuelLayout.cardGapDp <= l.columnWidth)
+        #expect(l.split.hand == l.cardMaxHeight + 12)
+        let room = l.split.hand + l.split.backdrop
+        #expect(Float(l.split.backdrop) >= (Float(room) * ArenaDuelLayout.tabletArenaShare).rounded() && l.split.backdrop >= ArenaDuelLayout.backdropLargeMinDp)
+        #expect(Int((Float(l.cardMaxHeight) / ArenaDuelLayout.cardAspect).rounded()) == l.cardMaxWidth)
+        #expect(l.split.party >= ArenaDuelLayout.largeMemberDp(fontScale: 1))
+        let two = ArenaDuelLayout.of(widthDp: 1232, heightDp: 700, messageScale: 1, fontScale: 1, tight: false, partySize: 2, fillWidth: true)
+        #expect(sum(two.split) == 700 - 24); #expect(two.columnWidth == 1232)
+        #expect(two.cardMaxWidth == (ArenaDuelLayout.maxColumnDp - 3 * ArenaDuelLayout.cardGapDp) / 4)
+    }
+    @Test func tabletPortraitGrowsWiderInOneColumn() {
+        let l = ArenaDuelLayout.of(widthDp: 768, heightDp: 1150, messageScale: 1, fontScale: 1, tight: false, fillWidth: true)
+        #expect(l.columnWidth == 768); #expect(sum(l.split) == 1150 - 24)
+        #expect(l.cardMaxWidth == (768 - 3 * ArenaDuelLayout.cardGapDp) / 4)
+        #expect(l.cardMaxHeight == Int((Float(l.cardMaxWidth) * ArenaDuelLayout.cardAspect).rounded()))
+        #expect(l.split.backdrop >= l.split.hand)
+    }
+    @Test func fillWidthChangesNothingAtOrUnderTheCap() {
+        for w in [312, 344, 375, 412, 658, 720] { for h in [330, 600, 700, 900] { for fs in [1.0, 1.3] {
+            #expect(ArenaDuelLayout.of(widthDp: w, heightDp: h, messageScale: min(fs, 1.15), fontScale: fs, tight: h < 520)
+                    == ArenaDuelLayout.of(widthDp: w, heightDp: h, messageScale: min(fs, 1.15), fontScale: fs, tight: h < 520, fillWidth: true))
+        } } }
+    }
+    @Test func landscapeArenaShrinksFirstThenCards() {
+        let fold = ArenaDuelLayout.of(widthDp: 829, heightDp: 600, messageScale: 1.15, fontScale: 1.3, tight: false)
+        #expect(sum(fold.split) == 600 - 24); #expect(fold.split.backdrop >= ArenaDuelLayout.backdropShortMinDp)
+        let phone = ArenaDuelLayout.of(widthDp: 800, heightDp: 330, messageScale: 1, fontScale: 1, tight: true)
+        #expect(phone.cardMaxHeight == ArenaDuelLayout.cardMinDp); #expect(phone.split.backdrop == 306 - 62 - 84 - 88)
+        #expect(sum(phone.split) == 330 - 24)
+        #expect(phone.split.party == ArenaLayout.split(heightDp: 330 - 24, partySize: 1, fontScale: 1, tight: true).party)
+    }
+    /// Exact vectors, worked through the Kotlin twin (`ArenaDuelLayout.of`), so both platforms size the duel alike.
+    @Test func sameNumbersAsKotlin() {
+        #expect(ArenaDuelLayout.of(widthDp: 658, heightDp: 700, messageScale: 1.15, fontScale: 1.3, tight: false)
+                == ArenaDuelLayout(split: ArenaSplit(message: 71, backdrop: 256, actions: 0, hand: 188, party: 161), columnWidth: 658, cardMaxWidth: 140, cardMaxHeight: 176, large: true))
+    }
+}

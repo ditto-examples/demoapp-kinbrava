@@ -64,9 +64,25 @@ public protocol ArenaHeroRules: AnyObject {
 public protocol ArenaRulesProvider: AnyObject {
     var matchMs: Int64 { get }
     var countdownMs: Int64 { get }
+    /// The rules (balance) version (`Balance.version`): written into a created match as `rules`; the lobby joins only
+    /// matches with the same one (`ArenaLobbyRules.joinable`).
+    var rulesVersion: Int { get }
     func makeHero(classID: String, startMs: Int64) -> ArenaHeroRules
     func outcome(myHpPerMille: Int, myKo: Bool, theirHpPerMille: Int, theirKo: Bool) -> ArenaOutcome
     func iConnect(myPeerKey: String, theirPeerKey: String) -> Bool
+    /// The auto-play bot's card choice for one match (the shared Kotlin `ArenaBot`); nil: no auto-play casting.
+    func makeBot() -> ArenaBotRules?
+}
+
+public extension ArenaRulesProvider {
+    func makeBot() -> ArenaBotRules? { nil }
+}
+
+/// The shared `ArenaBot` (shared/…/rules/ArenaBot.kt): defend, then the glowing weakness, then an attack held for
+/// `STALE_AFTER_CASTS` of my casts, then the biggest attack. One per match; it tracks the hand between picks.
+public protocol ArenaBotRules: AnyObject {
+    /// The card to cast now (its wire id), or nil to wait.
+    func pick(hand: [UInt32], powerMilli: Int, hpPerMille: Int, shielded: Bool, opponentGlow: RaidElement?) -> UInt32?
 }
 
 /// An open match in the lobby.
@@ -76,6 +92,11 @@ public struct ArenaLobbyMatch: Identifiable, Sendable, Equatable {
     public let creatorName: String
     public let creatorClass: String
     public let creatorPortrait: Int
+    /// The document's `rules` (the creator's balance version); nil when missing (an older build).
+    public var rules: Int? = nil
+    /// `ArenaLobbyRules.joinable` against this phone's rules: the lobby greys the others out as "needs update" and
+    /// `join` refuses them. Kotlin twin: `LobbyMatch.joinable`.
+    public var joinable = true
 }
 
 /// The other player, from the match document and their ArenaState.
@@ -95,6 +116,17 @@ public struct ArenaOpponent: Sendable, Equatable {
     /// Card they're dragging at us (ArenaAim), and when we last heard.
     public var incomingCard: UInt32 = 0
     public var incomingAt: Date = .distantPast
+}
+
+/// A teammate in the party area (2v2; today only the `RR_ARENA_MOCK=2v2` look-only mock). Kotlin twin:
+/// `ArenaClient.Teammate`.
+public struct ArenaTeammate: Sendable, Equatable {
+    public let name: String
+    public let classID: String
+    public let portraitID: Int
+    public var hp: Int
+    public var maxHp: Int
+    public var powerMilli: Int
 }
 
 @MainActor
@@ -123,6 +155,17 @@ public final class ArenaClient {
     /// client), and after `leave()`. Kotlin twin: `ArenaClient.UiState.seed`.
     public private(set) var seed: Int = 0
     public private(set) var liveSince: Date?
+    /// More opponents after `opponent`, and your teammates (you are `me`, always last in the party). Real matches are
+    /// 1v1 and leave both empty; only the `RR_ARENA_MOCK=2v2` look-only mock fills them (`startMock`).
+    public private(set) var otherOpponents: [ArenaOpponent] = []
+    public private(set) var teammates: [ArenaTeammate] = []
+    /// True while the look-only mock runs (`startMock` until `leave`): no Ditto, no streams, no records.
+    public private(set) var mock = false
+    /// The `RR_ARENA_STAGE=<id>` test switch, read once at launch and never saved: forces the arena (backdrop and
+    /// name); an unknown id is ignored and the match seed picks (`ArenaStage.pick`). Android: `--es arenaStage <id>`.
+    public let stageOverride: String? = ProcessInfo.processInfo.environment["RR_ARENA_STAGE"]
+    /// The match's arena: both phones read the same `seed`, so they show the same one; the switch wins for this launch.
+    public var stage: ArenaStage { ArenaStage.pick(seed: seed, override: stageOverride) }
     /// The selected hero's name (CharacterRoster), shown to opponents in the lobby.
     public var playerName: String?
     /// The selected hero's id (`HeroCharacter.id`): sent in ArenaHello, and the key of this phone's `arenaResults` record.
@@ -156,22 +199,49 @@ public final class ArenaClient {
     private let startUptime = DispatchTime.now().uptimeNanoseconds
     private let autoPlay = ProcessInfo.processInfo.environment["RR_AUTOPLAY"] == "1"
     private var lastAutoCast = Date.distantPast
+    /// The auto-play bot's choice for this match (`ArenaRulesProvider.makeBot`); `leave` drops it.
+    private var bot: ArenaBotRules?
     /// The opponent's hero id and bot mode, from their ArenaHello.
     private var opponentHeroID = ""
     private var opponentBot = false
+    /// The order of this client's feedbacks (the last hit on me, my last cast result): `CastFeedback.seq`, so the
+    /// Message card shows the newer one (`ArenaFeedback`). Kotlin twin: `nextFeedbackSeq`.
+    private var nextFeedbackSeq = 1
+    /// The mock's 100 ms ticker (`startMock`); `leave` cancels it, so a real match later never gets mock ticks.
+    private var mockTicker: Task<Void, Never>?
+    /// Stops the match's streams `finishLingerMs` after the result (`finish`); `leave` cancels it.
+    private var lingerTask: Task<Void, Never>?
+    /// How long the streams stay up after this phone's result: each phone ends the match on its own clock (a time-out
+    /// can come a few hundred ms apart) and learns of a knockout from the other's messages, so for a moment the other
+    /// phone may still be live and need my last ArenaState, an ArenaHit for a card already in flight, or my ArenaKo.
+    /// Nothing after that needs the connection: the result screen, the record and the prize code are local, and there's
+    /// no rematch. Kotlin twin: `ArenaClient.FINISH_LINGER_MS`.
+    static let finishLingerMs: UInt64 = 5_000
+
+    private func feedback(id: UInt32, text: String, good: Bool, combo: Bool) -> CastFeedback {
+        defer { nextFeedbackSeq += 1 }
+        return CastFeedback(id: id, text: text, good: good, combo: combo, seq: nextFeedbackSeq)
+    }
 
     public init() {}
 
     var nowMs: Int64 { Int64((DispatchTime.now().uptimeNanoseconds - startUptime) / 1_000_000) }
 
     public var catalogCards: RaidCatalog? { catalog }
+    /// True once `attach` had a running Ditto: matches can be created and joined. When Ditto failed to start, `attach`
+    /// still takes the rules (for the look-only mock) but this stays false, and the lobby greys out CREATE and says
+    /// why. Kotlin twin: `ArenaClient.online`.
+    public private(set) var online = false
 
     public func attach(ditto: Ditto?, catalog: RaidCatalog, provider: ArenaRulesProvider, playerID: Data) {
-        guard let ditto, self.ditto == nil else { return }
-        self.ditto = ditto
+        guard self.ditto == nil else { return }
+        // The rules first: the look-only mock (`startMock`) needs no Ditto, only the catalog and the provider.
         self.catalog = catalog
         self.provider = provider
         self.playerID = playerID.map { String(format: "%02x", $0) }.joined()
+        guard let ditto else { return }
+        self.ditto = ditto
+        online = true
         do {
             // One stable subscription for the event's matches (sync-subscriptions skill).
             subscription = try ditto.sync.registerSubscription(
@@ -179,6 +249,7 @@ public final class ArenaClient {
                 arguments: ["eventId": Self.eventID]
             )
             let myID = self.playerID
+            let myRules = provider.rulesVersion
             lobbyObserver = try ditto.store.registerObserver(
                 query: "SELECT * FROM arenaMatches WHERE _id.eventId = :eventId AND status = 'lobby'",
                 arguments: ["eventId": Self.eventID]
@@ -191,10 +262,12 @@ public final class ArenaClient {
                           players[myID] == nil,
                           ((v["createdAt"] ?? nil) as? NSNumber)?.intValue ?? 0 > cutoff,
                           let creator = players.values.first as? [String: Any?] else { return nil }
+                    let rules = ((v["rules"] ?? nil) as? NSNumber)?.intValue
                     return ArenaLobbyMatch(matchID: id,
                                            creatorName: (creator["name"] ?? nil) as? String ?? "?",
                                            creatorClass: (creator["heroClass"] ?? nil) as? String ?? "?",
-                                           creatorPortrait: ((creator["portraitId"] ?? nil) as? NSNumber)?.intValue ?? 1)
+                                           creatorPortrait: ((creator["portraitId"] ?? nil) as? NSNumber)?.intValue ?? 1,
+                                           rules: rules, joinable: ArenaLobbyRules.joinable(matchRules: rules, myRules: myRules))
                 }.sorted { $0.matchID < $1.matchID }
                 Task { @MainActor [weak self] in self?.openMatches = matches }
             }
@@ -211,7 +284,7 @@ public final class ArenaClient {
     }
 
     public func create(classID: String, portraitID: Int) {
-        guard let ditto, phase == .lobby else { return }
+        guard let ditto, let provider, phase == .lobby else { return }
         self.classID = classID; self.portraitID = portraitID
         let id = TableHost.makeJoinCode()
         let doc: [String: Any?] = [
@@ -219,6 +292,8 @@ public final class ArenaClient {
             "format": "1v1",
             "status": "lobby",
             "seed": Int.random(in: 1...1_000_000),
+            // The rules (balance) version: another phone joins only with the same one (ArenaLobbyRules.joinable).
+            "rules": provider.rulesVersion,
             "createdAt": Int(Date().timeIntervalSince1970 * 1000),
             "players": [playerID: entry(peerKey: ditto.presence.graph.localPeer.peerKey)],
         ]
@@ -228,7 +303,7 @@ public final class ArenaClient {
     }
 
     public func join(_ match: ArenaLobbyMatch, classID: String, portraitID: Int) {
-        guard let ditto, phase == .lobby else { return }
+        guard let ditto, phase == .lobby, match.joinable else { return } // "needs update": a different rules version
         self.classID = classID; self.portraitID = portraitID
         // Upsert only my own key: `players` is a MAP, so the creator's key survives the merge.
         write(["_id": ["eventId": Self.eventID, "matchId": match.matchID],
@@ -244,7 +319,7 @@ public final class ArenaClient {
         case "join":
             Task { @MainActor [weak self] in
                 while let self, self.phase == .lobby {
-                    if let match = self.openMatches.first { self.join(match, classID: classID, portraitID: portraitID); return }
+                    if let match = self.openMatches.first(where: \.joinable) { self.join(match, classID: classID, portraitID: portraitID); return }
                     try? await Task.sleep(nanoseconds: 500_000_000)
                 }
             }
@@ -258,15 +333,26 @@ public final class ArenaClient {
     }
 
     public func leave() {
+        // The mock's ticker first: a real match later in this process must never get mock ticks.
+        mockTicker?.cancel(); mockTicker = nil
+        mock = false; otherOpponents = []; teammates = []
+        lingerTask?.cancel(); lingerTask = nil
         matchObserver?.cancel(); matchObserver = nil
-        loop?.cancel(); loop = nil
-        consumer?.cancel(); consumer = nil
-        hub?.close(); hub = nil
+        stopStreams()
         if case .waiting(let id) = phase { write(["_id": ["eventId": Self.eventID, "matchId": id], "status": "cancelled"]) }
-        opponent = nil; me = nil; hero = nil; matchID = nil; liveSince = nil
+        opponent = nil; me = nil; hero = nil; bot = nil; matchID = nil; liveSince = nil
         lastResult = nil; lastHitTaken = nil; resultsWritten = false; pending = [:]; seenCasts = []
         opponentHeroID = ""; opponentBot = false; lastClaim = nil; seed = 0
         phase = .lobby
+    }
+
+    /// The match loop (state and aim sends), the message consumer and the stream hub. The result screen keeps showing
+    /// the last state it had.
+    private func stopStreams() {
+        loop?.cancel(); loop = nil
+        consumer?.cancel(); consumer = nil
+        if hub != nil { AppLog.log("arena: streams stopped") }
+        hub?.close(); hub = nil
     }
 
     private func write(_ doc: [String: Any?]) {
@@ -310,6 +396,11 @@ public final class ArenaClient {
 
     private func found(opponent: ArenaOpponent, status: String) {
         guard self.opponent == nil, let ditto, let provider, let matchID else { return }
+        // Until their first ArenaState: full HP of their class's PvP HP (balance `arenaHp`), so the card never shows a
+        // placeholder like "0 / 1 HP" during the countdown. Kotlin twin: `ArenaClient.found`.
+        var opponent = opponent
+        opponent.maxHp = arenaHp(classID: opponent.classID)
+        opponent.hp = opponent.maxHp
         self.opponent = opponent
         if case .waiting = phase {
             // Creator: take the match out of the lobby list.
@@ -329,6 +420,13 @@ public final class ArenaClient {
         if provider.iConnect(myPeerKey: myKey, theirPeerKey: opponent.peerKey) {
             hub.connect(to: opponent.peerKey) // smaller peer key connects and says hello first
         }
+    }
+
+    /// A class's full PvP HP (balance `arenaHp`, through the shared ArenaHero); an unknown class (a newer build's)
+    /// counts as the first class.
+    func arenaHp(classID: String) -> Int {
+        guard let provider, let id = catalog?.heroClass(classID)?.id ?? catalog?.classes.first?.id else { return 1 }
+        return provider.makeHero(classID: id, startMs: nowMs).snapshot(nowMs: nowMs).maxHp
     }
 
     private func arenaHello() -> RREnvelope {
@@ -406,6 +504,16 @@ public final class ArenaClient {
                                        theirHpPerMille: opponent.maxHp > 0 ? opponent.hp * 1000 / opponent.maxHp : 0,
                                        theirKo: opponent.knockedOut)
         phase = .finished(outcome)
+        // The streams stop shortly after the result, not at "Back to the lobby" (finishLingerMs says why the pause).
+        lingerTask?.cancel()
+        let finishedHub = hub
+        lingerTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: Self.finishLingerMs * 1_000_000)
+            // Only this match's hub: a newer match (leave, then create or join within the pause) keeps its own.
+            guard !Task.isCancelled, let self, case .finished = self.phase, self.matchID == matchID, self.hub === finishedHub
+            else { return }
+            self.stopStreams()
+        }
         if !resultsWritten {
             resultsWritten = true
             // My own key in `results` only (conflict-free map merge).
@@ -494,7 +602,7 @@ public final class ArenaClient {
             let name = catalog?.card(cast.cardID)?.name ?? "a card"
             let text = hit.blocked ? "Blocked \(opponent.name)'s \(name)!"
                 : "\(opponent.name) hit you with \(name): \(NumberText.grouped(hit.damage))\(hit.weakness ? " · WEAKNESS" : "")\(hit.reflected > 0 ? " · reflected \(hit.reflected)" : "")"
-            lastHitTaken = CastFeedback(id: cast.castID, text: text, good: hit.blocked, combo: hit.weakness)
+            lastHitTaken = feedback(id: cast.castID, text: text, good: hit.blocked, combo: hit.weakness)
             Haptics.hit(heavy: hit.weakness)
             if hit.knockedOut {
                 var ko = RREnvelope()
@@ -510,7 +618,7 @@ public final class ArenaClient {
             me = hero.snapshot(nowMs: nowMs)
             let text = hit.blocked ? "\(card?.name ?? "Cast"): blocked!"
                 : "\(card?.name ?? "Cast") \(NumberText.grouped(damage))\(hit.weakness ? " · WEAKNESS ×3" : "")\(hit.reflected > 0 ? " · \(hit.reflected) reflected back" : "")\(hit.knockedOut ? " · KO!" : "")"
-            lastResult = CastFeedback(id: hit.castID, text: text, good: !hit.blocked, combo: hit.weakness)
+            lastResult = feedback(id: hit.castID, text: text, good: !hit.blocked, combo: hit.weakness)
             if hit.knockedOut { opponent.knockedOut = true; self.opponent = opponent; finish() }
         case .arenaKo:
             // Sent by the phone that was knocked out.
@@ -530,7 +638,7 @@ public final class ArenaClient {
         case .ok where !hero.sendsToOpponent(cardWireID: card.wireID):
             // Shields, dodges, taunts and heals land on me; nothing to send.
             me = hero.snapshot(nowMs: nowMs)
-            lastResult = CastFeedback(id: 0, text: "\(card.name)!", good: true, combo: false)
+            lastResult = feedback(id: 0, text: "\(card.name)!", good: true, combo: false)
         case .ok:
             let id = nextCastID
             nextCastID &+= 1
@@ -541,7 +649,7 @@ public final class ArenaClient {
             if hub.send(e, to: opponent.peerKey, on: .ctrl) { pending[id] = card }
             me = hero.snapshot(nowMs: nowMs)
         case .noPower:
-            lastResult = CastFeedback(id: 0, text: "\(card.name): not enough power", good: false, combo: false)
+            lastResult = feedback(id: 0, text: "\(card.name): not enough power", good: false, combo: false)
         default:
             break
         }
@@ -570,14 +678,68 @@ public final class ArenaClient {
 
     private func autoPlayTick(_ mine: ArenaHeroSnapshot) {
         guard autoPlay, let catalog, let opponent, Date().timeIntervalSince(lastAutoCast) > 1.5 else { return }
-        let power = Double(mine.powerMilli) / 1000
-        let hand = mine.hand.compactMap { catalog.card($0) }.filter { Double($0.cost) <= power }
-        let defend = mine.hpPerMille < 500 && !mine.shielded ? hand.first(where: { !$0.isAttack }) : nil
-        guard let pick = defend ?? hand.first(where: { $0.isAttack && $0.element != nil && $0.element == opponent.glow })
-            ?? (power >= 6 ? hand.filter(\.isAttack).max { $0.damage < $1.damage } : nil) else { return }
+        // The shared ArenaBot (the same choice as Kotlin's ArenaClient and ArenaSim), one per match.
+        if bot == nil { bot = provider?.makeBot() }
+        guard let wireID = bot?.pick(hand: mine.hand, powerMilli: mine.powerMilli, hpPerMille: mine.hpPerMille,
+                                     shielded: mine.shielded, opponentGlow: opponent.glow),
+              let pick = catalog.card(wireID) else { return }
         lastAutoCast = Date()
         aim(card: pick.wireID, progress: 1)
         cast(pick)
         endAim()
+    }
+
+    // MARK: Look-only 2v2 mock
+
+    /// The `RR_ARENA_MOCK=2v2` test switch (for one launch, never saved; Android `--es arenaMock 2v2`): the duel screen at
+    /// once with static mock state, for looking at only: opponents Vex and Mara, teammate Gorin, and you. Your hand is
+    /// your class's real Arena deck (`ArenaHero`, through the rules provider). No networking: casts and aims go nowhere
+    /// (`cast` needs a stream hub). Power and HP tick every 100 ms so it looks alive, until `leave` stops the ticker.
+    /// Needs `attach` first (the catalog and rules). Kotlin twin: `ArenaMock` / `ArenaClient.startMock`.
+    public func startMock(_ kind: String, classID: String) {
+        guard kind == "2v2", let provider, let catalog, phase == .lobby else { return }
+        mockTicker?.cancel()
+        let snap = provider.makeHero(classID: catalog.heroClass(classID)?.id ?? catalog.classes.first?.id ?? classID, startMs: nowMs)
+            .snapshot(nowMs: nowMs)
+        let smite = catalog.cards.first { $0.name == "Smite" }?.name ?? "Smite"
+        // Each member's max HP is its class's PvP HP (balance `arenaHp`, via the shared ArenaHero), HP at the same share.
+        let hp = { (id: String) in provider.makeHero(classID: id, startMs: self.nowMs).snapshot(nowMs: self.nowMs).maxHp }
+        let vex = hp("mage"), mara = hp("warrior"), gorin = hp("cleric")
+        mock = true
+        seed = ArenaStage.all.firstIndex { $0.id == "lava_bridge" } ?? 0
+        liveSince = Date()
+        opponent = ArenaOpponent(playerID: "mock-vex", peerKey: "", name: "Vex", classID: "mage", portraitID: 3,
+                                 hp: vex * 196 / 300, maxHp: vex, glow: .poison)
+        otherOpponents = [ArenaOpponent(playerID: "mock-mara", peerKey: "", name: "Mara", classID: "warrior", portraitID: 6,
+                                        hp: mara * 288 / 360, maxHp: mara, shielded: true)]
+        teammates = [ArenaTeammate(name: "Gorin", classID: "cleric", portraitID: 9, hp: gorin * 231 / 300, maxHp: gorin, powerMilli: 6_200)]
+        me = ArenaHeroSnapshot(hp: snap.maxHp * 7 / 8, maxHp: snap.maxHp, powerMilli: 4_400, hand: snap.hand, weakness: snap.weakness,
+                               glowing: snap.glowing, knockedOut: false, hpPerMille: 875, shielded: snap.shielded)
+        lastResult = feedback(id: 0, text: "Gorin hit Vex with \(smite): 12", good: true, combo: false)
+        phase = .live
+        let matchMs = Double(provider.matchMs) / 1000
+        mockTicker = Task { @MainActor [weak self] in
+            var step = 0
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 100_000_000)
+                guard !Task.isCancelled, let self, self.mock else { return }
+                step += 1
+                self.mockTick(step: step, matchSeconds: matchMs)
+            }
+        }
+    }
+
+    /// One 100 ms step of the mock: power regenerates and wraps (so the gauge keeps filling), HP drifts a little, and
+    /// the match clock starts over before it runs out (the mock never ends). Kotlin twin: `ArenaMock.tick`.
+    private func mockTick(step: Int, matchSeconds: Double) {
+        let max = (catalog?.powerMax ?? 10) * 1000
+        if let since = liveSince, Date().timeIntervalSince(since) > matchSeconds - 5 { liveSince = Date() }
+        if let m = me {
+            me = ArenaHeroSnapshot(hp: m.hp, maxHp: m.maxHp, powerMilli: (m.powerMilli + 60) % (max + 1), hand: m.hand, weakness: m.weakness,
+                                   glowing: m.glowing, knockedOut: m.knockedOut, hpPerMille: m.hpPerMille, shielded: m.shielded,
+                                   reflecting: m.reflecting, poisoned: m.poisoned, marked: m.marked)
+        }
+        teammates = teammates.map { var t = $0; t.powerMilli = (t.powerMilli + 45) % (max + 1); return t }
+        if step % 30 == 0, var o = opponent { o.hp = o.hp > 60 ? o.hp - 12 : o.maxHp; opponent = o }
     }
 }

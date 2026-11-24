@@ -70,4 +70,10 @@ class ArenaStageTest {
         assertEquals(listOf("Drag a card onto your opponent"), ArenaMessage.lines(ArenaMessagePhase.LIVE, stage, 0, "  ", null))
         assertEquals("Opponent: …", ArenaMessage.lines(ArenaMessagePhase.CONNECTING, stage, 0, null, null).first())
     }
+
+    /** The lobby's line without Ditto. Swift twin: `ArenaOfflineTests` (same vectors). */
+    @Test fun offlineLine() {
+        assertEquals("The Arena needs Ditto, which didn't start on this phone.", ArenaOffline.line(null))
+        assertEquals("The Arena needs Ditto, which didn't start on this phone: no license", ArenaOffline.line("no license"))
+    }
 }

@@ -341,10 +341,11 @@ class ArenaEffectsTest {
     private fun wire(id: String) = b.card(id).wireId
 
     @Test
-    fun soloDecksDropTeammateCardsAndAddTheArenaCard() {
-        assertEquals(listOf("cleave", "shatter_strike", "shield_wall", "flame_brand", "taunt", "second_wind"), ArenaHero.deck(b, "warrior"))
-        assertEquals(listOf("smite", "heal", "radiant_mark", "divine_shield", "holy_nova"), ArenaHero.deck(b, "cleric"))
-        assertEquals(7, ArenaHero.deck(b, "rogue").size)
+    fun arenaDecksHoldNoTeammateOnlyCards() {
+        for (c in b.classes) for (id in ArenaHero.deck(b, c.id)) {
+            val card = b.card(id)
+            assertTrue(card.target != CardTarget.ALLY || card.soloHealPct > 0, "${c.id} $id")
+        }
         assertFalse("mana_gift" in ArenaHero.deck(b, "mage"))
     }
 
@@ -353,6 +354,7 @@ class ArenaEffectsTest {
         val w = ArenaHero(b, "warrior", 0)
         assertFalse(w.sendsToOpponent(wire("shield_wall")))
         assertTrue(w.sendsToOpponent(wire("cleave")))
+        w.prepareCast(wire("cleave"), 0) // hand: cleave, shatter_strike, flame_brand, shield_bash → shield_wall comes in
         assertEquals(CastStatus.OK, w.prepareCast(wire("shield_wall"), 0))
         assertTrue(w.view(0).shielded)
         val hit = w.receiveHit(wire("firebolt"), 1f, 100)
@@ -366,6 +368,7 @@ class ArenaEffectsTest {
         val c = ArenaHero(b, "cleric", 0)
         c.receiveHit(wire("cleave"), 1f, 2_500)
         assertEquals(288, c.hp)
+        c.prepareCast(wire("smite"), 2_600) // hand: smite, radiant_mark, holy_nova, judgment → heal comes in
         assertEquals(CastStatus.OK, c.prepareCast(wire("heal"), 3_000))
         assertEquals(300, c.hp)
     }
@@ -374,31 +377,38 @@ class ArenaEffectsTest {
     fun poisonTicksOnTheTarget() {
         val m = ArenaHero(b, "mage", 0)
         m.receiveHit(wire("poison_dagger"), 1f, 2_500) // 8, then 4 at 3.5, 4.5, 5.5 s
-        assertEquals(232, m.hp)
+        assertEquals(292, m.hp)
         assertTrue(m.view(2_600).poisoned)
-        assertEquals(220, m.view(6_000).hp)
+        assertEquals(280, m.view(6_000).hp)
         assertFalse(m.view(6_000).poisoned)
     }
 
     @Test
     fun tauntReflectsHalfOfTheNextHit() {
-        val w = ArenaHero(b, "warrior", 0)
-        // warrior hand: cleave, shatter_strike, shield_wall, flame_brand → cycle to taunt
-        w.prepareCast(wire("cleave"), 0)
+        // Taunt is out of the shipped PvP decks, but the effect stays in the rules: test it with a deck that holds it.
+        val withTaunt = b.copy(classes = b.classes.map {
+            if (it.id == "warrior") it.copy(arenaDeck = listOf("cleave", "shatter_strike", "taunt", "flame_brand", "shield_wall")) else it
+        })
+        val w = ArenaHero(withTaunt, "warrior", 0)
         assertEquals(CastStatus.OK, w.prepareCast(wire("taunt"), 3_000))
         val hit = w.receiveHit(wire("firebolt"), 1f, 6_500) // dark: 14
         assertEquals(7, hit.reflected)
         assertEquals(7, hit.damage)
         val attacker = ArenaHero(b, "mage", 0)
         attacker.recordHit(wire("firebolt"), hit.damage, hit.weakness, hit.reflected, 6_500)
-        assertEquals(233, attacker.hp)
+        assertEquals(293, attacker.hp)
     }
 
     @Test
     fun siphonHealsTheAttacker() {
         val m = ArenaHero(b, "mage", 0)
-        m.receiveHit(wire("cleave"), 1f, 2_500)
-        m.recordHit(wire("siphon"), 10, false, 0, 2_600)
-        assertEquals(238, m.hp)
+        m.receiveHit(wire("cleave"), 1f, 2_500) // dark: 12
+        m.receiveHit(wire("flame_brand"), 1f, 2_550) // 20
+        val siphon = b.card("siphon").damage
+        assertEquals(17, siphon)
+        m.recordHit(wire("siphon"), siphon, false, 0, 2_600)
+        assertEquals(300 - 12 - 20 + siphon, m.hp)
+        m.recordHit(wire("siphon"), siphon, false, 0, 2_700)
+        assertEquals(300, m.hp) // never above max
     }
 }

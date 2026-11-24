@@ -21,13 +21,16 @@ object ArenaMock {
         val cls = balance.classes.firstOrNull { it.id == classId }?.id ?: balance.classes.first().id
         val hero = ArenaHero(balance, cls, nowMs).view(nowMs)
         val smite = balance.cards.firstOrNull { it.name == "Smite" }?.name ?: "Smite"
+        // Each member's max HP is its class's PvP HP (balance `arenaHp`), with HP kept at the same share of it.
+        fun hp(classId: String) = balance.classes.firstOrNull { it.id == classId }?.arenaHp ?: 300
+        val vex = hp("mage"); val mara = hp("warrior"); val gorin = hp("cleric")
         return ArenaClient.UiState(
             phase = ArenaClient.Phase.Live,
             seed = SEED,
             liveSinceMs = nowMs,
-            opponent = ArenaClient.Opponent("mock-vex", "", "Vex", "mage", 3, hp = 196, maxHp = 240, glow = Element.FIRE),
-            otherOpponents = listOf(ArenaClient.Opponent("mock-mara", "", "Mara", "warrior", 6, hp = 288, maxHp = 360, shielded = true)),
-            teammates = listOf(ArenaClient.Teammate("Gorin", "cleric", 9, 231, 300, 6_200)),
+            opponent = ArenaClient.Opponent("mock-vex", "", "Vex", "mage", 3, hp = vex * 196 / 300, maxHp = vex, glow = Element.POISON),
+            otherOpponents = listOf(ArenaClient.Opponent("mock-mara", "", "Mara", "warrior", 6, hp = mara * 288 / 360, maxHp = mara, shielded = true)),
+            teammates = listOf(ArenaClient.Teammate("Gorin", "cleric", 9, gorin * 231 / 300, gorin, 6_200)),
             me = hero.copy(hp = hero.maxHp * 7 / 8, powerMilli = 4_400),
             lastResult = TableClient.CastFeedback(0, "Gorin hit Vex with $smite: 12", true, false, seq = 1),
         )

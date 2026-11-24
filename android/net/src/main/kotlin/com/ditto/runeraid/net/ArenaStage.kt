@@ -145,7 +145,13 @@ object ArenaLayout {
  * - **Arena is always one column** (user, 2026-11-22: "In arena mode I thought we agreed this would be collapsed to a
  *   single view"): Message · arena · action bar · hand · party, in every orientation and window size (phones, the
  *   Fold5 cover and inner screen in portrait and landscape, tablets). Never two columns.
- * - **A very wide window centres the column** at most [MAX_COLUMN_DP] wide rather than stretching the cards.
+ * - **A tablet fills the width** (user, 2026-11-23: "grow wider", still one column): when the window's smallest width is
+ *   at least [TABLET_SW_DP] ([fillWidth]; the Pixel Tablet, 800, in both orientations), the column is the whole area, the
+ *   arena, opponent and party cards stretch with it, and each hand card takes its quarter of the row at [CARD_ASPECT]
+ *   (past [CARD_MAX_DP] × [CARD_TALL_MAX_DP]) while the arena keeps at least [TABLET_ARENA_SHARE] of the height they
+ *   share (in landscape the height decides). Below that (phones in either
+ *   orientation, the Fold5's inner screen at 690, its cover) the column stays at most [MAX_COLUMN_DP] wide, centred, and
+ *   nothing changes.
  * - **A wide column uses the width** ([LARGE_DP] and up; user, "way too much wasted space"): the cards grow to a quarter of
  *   the row (up to [CARD_MAX_DP] wide, [CARD_ASPECT] tall, at most [CARD_TALL_MAX_DP]), the opponent and party cards get
  *   their large size (the gauge [GAUGE_LARGE_DP]), and the arena takes the rest, never under [BACKDROP_LARGE_MIN_DP]
@@ -155,7 +161,7 @@ object ArenaLayout {
  */
 data class ArenaDuelLayout(
     val split: ArenaSplit,
-    /** The column's width (dp): the area's width, at most [MAX_COLUMN_DP], centred. */
+    /** The column's width (dp): the area's width, at most [MAX_COLUMN_DP] unless it fills a tablet, centred. */
     val columnWidth: Int,
     /** The hand's cards at their widest and tallest (dp). */
     val cardMaxWidth: Int,
@@ -174,6 +180,10 @@ data class ArenaDuelLayout(
         const val CARD_MIN_DP = 72
         const val LARGE_DP = 480
         const val MAX_COLUMN_DP = 720
+        /** A window at least this wide in its smallest dimension is a tablet: the column fills it ([of]'s `fillWidth`). */
+        const val TABLET_SW_DP = 720
+        /** On a tablet the arena keeps at least this share of the height it shares with the hand. */
+        const val TABLET_ARENA_SHARE = 0.45f
         const val GAUGE_LARGE_DP = 40
         const val BACKDROP_LARGE_MIN_DP = 200
         const val BACKDROP_SHORT_MIN_DP = 80
@@ -183,17 +193,32 @@ data class ArenaDuelLayout(
 
         /**
          * [messageScale]: the Message card's font scale (capped lower than the rest); [fontScale]: the duel's;
-         * [partySize]: the cards in the party area (1 in a real 1v1; 2 in the 2v2 mock, the teammate above you).
+         * [partySize]: the cards in the party area (1 in a real 1v1; 2 in the 2v2 mock, the teammate above you);
+         * [fillWidth]: the window is a tablet (smallest width ≥ [TABLET_SW_DP]): the column takes the whole width.
          */
-        fun of(widthDp: Int, heightDp: Int, messageScale: Float, fontScale: Float, tight: Boolean, partySize: Int = 1): ArenaDuelLayout {
-            val column = minOf(widthDp, MAX_COLUMN_DP)
+        fun of(widthDp: Int, heightDp: Int, messageScale: Float, fontScale: Float, tight: Boolean, partySize: Int = 1,
+               fillWidth: Boolean = false): ArenaDuelLayout {
+            val column = if (fillWidth) widthDp else minOf(widthDp, MAX_COLUMN_DP)
             val baseCardH = if (tight) ArenaLayout.HAND_TIGHT_DP - 12 else ArenaLayout.HAND_DP - 12
             val usable = heightDp - 3 * GAP_DP
             val s = ArenaLayout.split(usable, partySize, messageScale, tight)
             if (column >= LARGE_DP) {
-                val cardW = minOf(CARD_MAX_DP, (column - 3 * CARD_GAP_DP) / 4)
-                var cardH = maxOf(baseCardH, minOf(CARD_TALL_MAX_DP, Math.round(cardW * CARD_ASPECT)))
                 val party = maxOf(s.party, largeMemberDp(fontScale) * maxOf(1, partySize))
+                if (column > MAX_COLUMN_DP) {
+                    // A tablet: each card takes its quarter of the row at the card aspect, but the arena keeps at least
+                    // TABLET_ARENA_SHARE of the height the hand and the arena share (and its large minimum): in landscape
+                    // the height decides, and the card narrows to keep its aspect.
+                    var cardW = (column - 3 * CARD_GAP_DP) / 4
+                    var cardH = Math.round(cardW * CARD_ASPECT)
+                    val room = usable - s.message - s.actions - party
+                    val handMax = room - maxOf(BACKDROP_LARGE_MIN_DP, Math.round(room * TABLET_ARENA_SHARE)) - 12
+                    if (cardH > handMax) { cardH = handMax; cardW = Math.round(cardH / CARD_ASPECT) }
+                    if (cardH >= baseCardH) {
+                        return ArenaDuelLayout(ArenaSplit(s.message, room - (cardH + 12), s.actions, cardH + 12, party), column, cardW, cardH, large = true)
+                    }
+                }
+                val cardW = legacyCardWidth(column, minOf(CARD_MAX_DP, (column - 3 * CARD_GAP_DP) / 4))
+                var cardH = maxOf(baseCardH, minOf(CARD_TALL_MAX_DP, Math.round(minOf(CARD_MAX_DP, cardW) * CARD_ASPECT)))
                 // The arena keeps at least BACKDROP_LARGE_MIN_DP: the bigger hand gives way first, then the large sizes.
                 var backdrop = usable - s.message - s.actions - (cardH + 12) - party
                 if (backdrop < BACKDROP_LARGE_MIN_DP) cardH = maxOf(baseCardH, cardH - (BACKDROP_LARGE_MIN_DP - backdrop))
@@ -203,12 +228,26 @@ data class ArenaDuelLayout(
                 }
             }
             if (s.backdrop >= BACKDROP_SHORT_MIN_DP) {
-                return ArenaDuelLayout(s, column, CARD_DEFAULT_MAX_DP, baseCardH, large = false)
+                return ArenaDuelLayout(s, column, legacyCardWidth(column, CARD_DEFAULT_MAX_DP), baseCardH, large = false)
             }
             // Short: the arena has shrunk to its floor; the cards shrink to fit what is left (the party keeps the split's).
             val cardH = maxOf(CARD_MIN_DP, minOf(baseCardH, usable - s.message - s.actions - s.party - BACKDROP_SHORT_MIN_DP - 12))
             val backdrop = maxOf(0, usable - s.message - s.actions - (cardH + 12) - s.party)
-            return ArenaDuelLayout(ArenaSplit(s.message, backdrop, s.actions, cardH + 12, s.party), column, CARD_DEFAULT_MAX_DP, cardH, large = false)
+            return ArenaDuelLayout(ArenaSplit(s.message, backdrop, s.actions, cardH + 12, s.party), column, legacyCardWidth(column, CARD_DEFAULT_MAX_DP), cardH, large = false)
         }
+
+        /**
+         * A card's width outside the tablet branch: as given, except on a tablet's full-width column, where the cards are
+         * held to their width ([ArenaDuel] caps them there) and get exactly what a quarter of the [MAX_COLUMN_DP] column gave
+         * them before, so a tablet that can't fit the large hand (2v2 in landscape) looks as it did.
+         */
+        private fun legacyCardWidth(column: Int, width: Int): Int =
+            if (column > MAX_COLUMN_DP) (MAX_COLUMN_DP - 3 * CARD_GAP_DP) / 4 else width
     }
+}
+
+/** The lobby's line when Ditto didn't start on this phone (CREATE is greyed out). Swift twin: `ArenaOffline` (RRFormat), same text. */
+object ArenaOffline {
+    fun line(dittoError: String?): String =
+        "The Arena needs Ditto, which didn't start on this phone" + (dittoError?.let { ": $it" } ?: ".")
 }

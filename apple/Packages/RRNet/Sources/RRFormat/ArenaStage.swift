@@ -148,3 +148,122 @@ public enum ArenaLayout {
                           hand: heightDp - message - backdrop - actions - party, party: party)
     }
 }
+
+/// The LIVE Message card's first line: the newer of the last hit on me and my last cast result, by the client's feedback
+/// order (`CastFeedback.seq`, set by `ArenaClient`). Pure, so a rebuilt screen (fold, rotation) picks the same one.
+/// Kotlin twin: `ArenaFeedback` in android/net `ArenaStage.kt`.
+public enum ArenaFeedback {
+    /// `hit` wins a tie (as Kotlin: the result only when its `seq` is greater).
+    public static func newest<F>(hit: F?, result: F?, seq: (F) -> Int) -> F? {
+        guard let hit else { return result }
+        guard let result else { return hit }
+        return seq(result) > seq(hit) ? result : hit
+    }
+}
+
+/// The duel's sizes for its whole area (`widthDp` × `heightDp`, pt): the split, the column's width, and how big the
+/// hand's cards, the opponent card and your party card get. Kotlin twin: `ArenaDuelLayout` in android/net
+/// `ArenaStage.kt` (same rules, same numbers, same tests).
+///
+/// - **Always one column** (user, 2026-11-22): Message · arena · action bar · hand · party, on every iPhone and iPad in
+///   every orientation. Never two columns.
+/// - **A tablet fills the width** (user, 2026-11-23, "grow wider"): when the window's smallest width is at least
+///   `tabletSwDp` (`fillWidth`), the column is the whole area and each hand card takes its quarter of the row at
+///   `cardAspect` while the arena keeps at least `tabletArenaShare` of the height they share. Below that the column is
+///   at most `maxColumnDp` wide, centred.
+/// - **A wide column uses the width** (`largeDp` and up): bigger cards (up to `cardMaxDp` × `cardTallMaxDp`), the large
+///   opponent and party cards (the gauge `gaugeLargeDp`); the arena never under `backdropLargeMinDp`.
+/// - **A short window (landscape) keeps the column usable:** the arena shrinks first, down to `backdropShortMinDp`; then
+///   the cards shrink (not under `cardMinDp`); the party keeps its card and the 28 pt gauge.
+public struct ArenaDuelLayout: Sendable, Equatable {
+    public let split: ArenaSplit
+    /// The column's width: the area's width, at most `maxColumnDp` unless it fills a tablet, centred.
+    public let columnWidth: Int
+    /// The hand's cards at their widest and tallest.
+    public let cardMaxWidth: Int
+    public let cardMaxHeight: Int
+    /// Large opponent and party cards (a wide column).
+    public let large: Bool
+
+    public init(split: ArenaSplit, columnWidth: Int, cardMaxWidth: Int, cardMaxHeight: Int, large: Bool) {
+        self.split = split; self.columnWidth = columnWidth; self.cardMaxWidth = cardMaxWidth
+        self.cardMaxHeight = cardMaxHeight; self.large = large
+    }
+
+    public static let gapDp = 8
+    public static let cardGapDp = 8
+    /// Raid's widest card (`PlayingCard.maxWidth`).
+    public static let cardDefaultMaxDp = 132
+    public static let cardMaxDp = 140
+    public static let cardAspect: Float = 1.4
+    public static let cardTallMaxDp = 176
+    public static let cardMinDp = 72
+    public static let largeDp = 480
+    public static let maxColumnDp = 720
+    /// A window at least this wide in its smallest dimension is a tablet: the column fills it (`of`'s `fillWidth`).
+    public static let tabletSwDp = 720
+    /// On a tablet the arena keeps at least this share of the height it shares with the hand.
+    public static let tabletArenaShare: Float = 0.45
+    public static let gaugeLargeDp = 40
+    public static let backdropLargeMinDp = 200
+    public static let backdropShortMinDp = 80
+
+    /// Kotlin's `Math.round` (half up).
+    private static func round(_ x: Float) -> Int { Int((x + 0.5).rounded(.down)) }
+
+    /// The large party card's height per member: padding, the gauge and three text lines that grow with `fontScale`.
+    public static func largeMemberDp(fontScale: Double) -> Int { Int((86 + 58 * fontScale + 0.5).rounded(.down)) }
+
+    /// `messageScale`: the Message card's text scale (capped lower than the rest); `fontScale`: the duel's;
+    /// `partySize`: the cards in the party area (1 in a real 1v1; 2 in the 2v2 mock); `fillWidth`: the window is a tablet.
+    public static func of(widthDp: Int, heightDp: Int, messageScale: Double, fontScale: Double, tight: Bool,
+                          partySize: Int = 1, fillWidth: Bool = false) -> ArenaDuelLayout {
+        let column = fillWidth ? widthDp : min(widthDp, maxColumnDp)
+        let baseCardH = tight ? ArenaLayout.handTightDp - 12 : ArenaLayout.handDp - 12
+        let usable = heightDp - 3 * gapDp
+        let s = ArenaLayout.split(heightDp: usable, partySize: partySize, fontScale: messageScale, tight: tight)
+        if column >= largeDp {
+            let party = max(s.party, largeMemberDp(fontScale: fontScale) * max(1, partySize))
+            if column > maxColumnDp {
+                // A tablet: each card its quarter of the row at the card aspect, but the arena keeps its share of the
+                // height it splits with the hand (and its large minimum): in landscape the height decides.
+                var cardW = (column - 3 * cardGapDp) / 4
+                var cardH = round(Float(cardW) * cardAspect)
+                let room = usable - s.message - s.actions - party
+                let handMax = room - max(backdropLargeMinDp, round(Float(room) * tabletArenaShare)) - 12
+                if cardH > handMax { cardH = handMax; cardW = round(Float(cardH) / cardAspect) }
+                if cardH >= baseCardH {
+                    return ArenaDuelLayout(split: ArenaSplit(message: s.message, backdrop: room - (cardH + 12), actions: s.actions,
+                                                             hand: cardH + 12, party: party),
+                                           columnWidth: column, cardMaxWidth: cardW, cardMaxHeight: cardH, large: true)
+                }
+            }
+            let cardW = legacyCardWidth(column, min(cardMaxDp, (column - 3 * cardGapDp) / 4))
+            var cardH = max(baseCardH, min(cardTallMaxDp, round(Float(min(cardMaxDp, cardW)) * cardAspect)))
+            // The arena keeps at least backdropLargeMinDp: the bigger hand gives way first, then the large sizes.
+            var backdrop = usable - s.message - s.actions - (cardH + 12) - party
+            if backdrop < backdropLargeMinDp { cardH = max(baseCardH, cardH - (backdropLargeMinDp - backdrop)) }
+            backdrop = usable - s.message - s.actions - (cardH + 12) - party
+            if backdrop >= backdropLargeMinDp {
+                return ArenaDuelLayout(split: ArenaSplit(message: s.message, backdrop: backdrop, actions: s.actions, hand: cardH + 12, party: party),
+                                       columnWidth: column, cardMaxWidth: cardW, cardMaxHeight: cardH, large: true)
+            }
+        }
+        if s.backdrop >= backdropShortMinDp {
+            return ArenaDuelLayout(split: s, columnWidth: column, cardMaxWidth: legacyCardWidth(column, cardDefaultMaxDp),
+                                   cardMaxHeight: baseCardH, large: false)
+        }
+        // Short: the arena at its floor; the cards shrink to fit what is left (the party keeps the split's).
+        let cardH = max(cardMinDp, min(baseCardH, usable - s.message - s.actions - s.party - backdropShortMinDp - 12))
+        let backdrop = max(0, usable - s.message - s.actions - (cardH + 12) - s.party)
+        return ArenaDuelLayout(split: ArenaSplit(message: s.message, backdrop: backdrop, actions: s.actions, hand: cardH + 12, party: s.party),
+                               columnWidth: column, cardMaxWidth: legacyCardWidth(column, cardDefaultMaxDp), cardMaxHeight: cardH, large: false)
+    }
+
+    /// A card's width outside the tablet branch: as given, except on a tablet's full-width column, where the cards get
+    /// exactly what a quarter of the `maxColumnDp` column gave them (so a tablet that can't fit the large hand, 2v2 in
+    /// landscape, looks as it did).
+    private static func legacyCardWidth(_ column: Int, _ width: Int) -> Int {
+        column > maxColumnDp ? (maxColumnDp - 3 * cardGapDp) / 4 : width
+    }
+}

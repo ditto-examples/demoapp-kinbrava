@@ -325,8 +325,8 @@ data class HeroClassDef(
     /** Arena: the elements this hero's portrait glows with, in order. */
     val arenaWeaknesses: List<Element>,
     val deck: List<String>,
-    /** Arena-only 7th card (self-heal); Clerics have none. */
-    val arenaCard: String? = null,
+    /** The 1v1 Arena deck, complete (docs/01-game-design.md, Arena mode). */
+    val arenaDeck: List<String>,
 )
 
 @Serializable
@@ -518,8 +518,15 @@ data class Balance(
             require(c.arenaWeaknesses.isNotEmpty()) { "Class ${c.id} has no arena weaknesses" }
             c.deck.forEach { require(it in cardIds) { "Class ${c.id} deck names unknown card $it" } }
             c.deck.forEach { require(!card(it).arenaOnly) { "Class ${c.id} Raid deck holds Arena-only card $it" } }
-            c.arenaCard?.let { require(it in cardIds && card(it).arenaOnly) { "Class ${c.id} arenaCard $it must be an arenaOnly card" } }
+            c.arenaDeck.forEach { require(it in cardIds) { "Class ${c.id} arenaDeck names unknown card $it" } }
+            c.arenaDeck.forEach {
+                require(it in c.deck || card(it).arenaOnly) { "Class ${c.id} arenaDeck card $it is neither in its Raid deck nor arenaOnly" }
+                require(card(it).target != CardTarget.ALLY || card(it).soloHealPct > 0) { "Class ${c.id} arenaDeck card $it targets an ally with no soloHealPct" }
+            }
+            require(c.arenaDeck.size > raid.handSize) { "Class ${c.id} arenaDeck has ${c.arenaDeck.size} cards, needs more than the hand size ${raid.handSize}" }
         }
+        val arenaAttacks = classes.associate { it.id to it.arenaDeck.count { id -> card(id).isAttack } }
+        require(arenaAttacks.values.toSet().size <= 1) { "Every class needs the same number of attacks in its arenaDeck: $arenaAttacks" }
         bots?.let { bt ->
             require(bt.dragMinMs in 1..bt.dragMaxMs && bt.aimEveryMs > 0 && bt.inFlightTimeoutMs > 0 && bt.names.isNotEmpty()) { "Bad bots: $bt" }
             listOf(bt.skills.masher, bt.skills.casual, bt.skills.good, bt.skills.expert).forEach {

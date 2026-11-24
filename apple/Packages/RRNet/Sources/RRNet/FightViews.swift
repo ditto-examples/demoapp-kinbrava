@@ -1,4 +1,5 @@
 import SwiftUI
+import CoreText
 
 // The phone's fight screen pieces (player fight screen plan, Task 3): trading-card style cards, the You card, the
 // framed Message card, the monster panel's room background and the charcoal screen background. Every piece loads its
@@ -125,6 +126,34 @@ struct MessageFrame: View {
     }
 }
 
+/// The Message card's look, shared by Raid and the Arena (Android twin: `MessageCardShell` in FightViews.kt): `content`
+/// as rows (2 pt apart) inside the frame's border (`message_frame`'s 9-slice: 35 × 29 px at 0.3 pt per px), so no row
+/// sits on the border or the side ornaments; the insets are fixed, so rows that grow with the text size stay inside.
+/// The caller adds its gestures to the card, then `messageCardFinish()` (the frame's drop shadow room and the text cap).
+struct MessageCardShell<Content: View>: View {
+    let accent: Color
+    @ViewBuilder let content: Content
+
+    /// The rows' inset from the card's edges: clear of the frame's border (about 9 pt) and its side ornaments.
+    static var inset: CGSize { CGSize(width: 13, height: CGFloat(FightMessage.Layout.inset)) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) { content }
+            .padding(.horizontal, Self.inset.width).padding(.vertical, Self.inset.height)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(MessageFrame(accent: accent))
+    }
+}
+
+extension View {
+    /// Outside a `MessageCardShell` (and its gestures): room for the frame's drop shadow, and the card's text stops
+    /// growing at `PlayerView.messageTextCap` (the card is always two rows tall).
+    func messageCardFinish() -> some View {
+        padding(.trailing, 3).padding(.bottom, 3) // the frame's drop shadow
+            .dynamicTypeSize(...PlayerView.messageTextCap)
+    }
+}
+
 // MARK: Cards
 
 /// The gem's eight-sided shape.
@@ -145,6 +174,37 @@ struct Octagon: Shape {
     }
 }
 
+/// The card face's rules line never breaks inside a word (the Fold5 cover at font scale 1.3 split "shatters" as
+/// "shatter / s", 2026-11-23): the text's size is cut until its longest word fits one line, and the line limit's
+/// `minimumScaleFactor` then shrinks it further only to fit the lines. Android twin: `WordSafeAutoSize`.
+enum CardRulesText {
+    /// The text as drawn: a word joiner after each "/", so "+4/s" never breaks after its slash ("+4/ s" on a 390 pt
+    /// iPhone at a large text size, 2026-11-23). Words are what spaces separate, as on Android.
+    static func display(_ text: String) -> String { text.replacingOccurrences(of: "/", with: "/\u{2060}") }
+
+    /// The width of the widest space-separated word at `size` in Pixelify (`weight`); with `wholeLine`, the whole
+    /// text as one line (the name banner, which never wraps).
+    static func longestWordWidth(_ text: String, size: CGFloat, weight: Font.Weight = .medium, wholeLine: Bool = false) -> CGFloat {
+        let font = CTFontCreateWithName(PixelFont.name(weight) as CFString, size, nil)
+        let key = NSAttributedString.Key(kCTFontAttributeName as String)
+        let pieces = wholeLine ? [Substring(text)] : text.split(separator: " ")
+        return pieces.map { word in
+            let line = CTLineCreateWithAttributedString(NSAttributedString(string: String(word), attributes: [key: font]))
+            return CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil))
+        }.max() ?? 0
+    }
+
+    /// `preferred`, or smaller so the longest word (or, with `wholeLine`, the whole text) fits `width` (not below
+    /// 40 %); `preferred` until the width is known.
+    static func fittingSize(_ text: String, preferred: CGFloat, width: CGFloat, weight: Font.Weight = .medium,
+                            wholeLine: Bool = false) -> CGFloat {
+        guard width > 0 else { return preferred }
+        let widest = longestWordWidth(text, size: preferred, weight: weight, wholeLine: wholeLine)
+        guard widest > width else { return preferred }
+        return max(preferred * 0.4, preferred * width / widest * 0.98)
+    }
+}
+
 /// A card in your hand, as a trading card: the kind's pixel frame, the card's picture, the cost gem, the name banner, the
 /// rules text and a tag (all text drawn live in Pixelify). Unaffordable cards dim; the card you touch lifts and glows.
 /// Used by the Raid hand and the Arena hand.
@@ -161,8 +221,18 @@ struct PlayingCard: View {
     var maxHeight: CGFloat = 140
     /// The PvP Arena (1v1): a card for an ally or yourself is tagged SELF.
     var arena = false
+    /// Widest this card gets: `maxWidth` (Raid); the Arena's wide column and tablets give larger cards
+    /// (`ArenaDuelLayout.cardMaxWidth`).
+    var widthCap: CGFloat = PlayingCard.maxWidth
     /// The card's size as laid out, for the frame's pixel scale (`KindFrame.scale(for:)`).
     @State private var size: CGSize = .zero
+    /// The rules box's width as laid out (its text is sized so the longest word fits: `CardRulesText`).
+    @State private var rulesWidth: CGFloat = 0
+    /// The rules text's size: 9 pt, growing with Dynamic Type (under the fight's cap) like `.px(size: 9)`.
+    @ScaledMetric(relativeTo: .body) private var rulesSize: CGFloat = 9
+    /// The name banner's width as laid out, and its text size (10 pt with Dynamic Type, like `.px(size: 10)`).
+    @State private var nameWidth: CGFloat = 0
+    @ScaledMetric(relativeTo: .body) private var nameSize: CGFloat = 10
 
     private var kind: CardKind { CardKind(card.element) }
     private var accent: Color { card.element?.color ?? kind.banner }
@@ -183,26 +253,36 @@ struct PlayingCard: View {
                 .clipped()
                 .overlay(Rectangle().stroke(Color.black, lineWidth: 1.5))
                 .overlay(Rectangle().stroke(Color(red: 0.78, green: 0.63, blue: 0.38), lineWidth: 0.75).padding(1.5))
+            // One line, sized so the whole name fits (CardRulesText, wholeLine): never cut or split. Android twin:
+            // the name's WordSafeAutoSize.
             Text(card.name)
-                .font(.px(size: 10, .bold)).foregroundStyle(Color(red: 0.10, green: 0.06, blue: 0.13))
+                .font(.custom(PixelFont.name(.bold), fixedSize: CardRulesText.fittingSize(card.name, preferred: nameSize,
+                                                                                          width: nameWidth - 4, weight: .bold,
+                                                                                          wholeLine: true)))
+                .foregroundStyle(Color(red: 0.10, green: 0.06, blue: 0.13))
                 .lineLimit(1).minimumScaleFactor(0.55)
                 .padding(.horizontal, 2).padding(.vertical, 1.5)
                 .frame(maxWidth: .infinity)
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { nameWidth = $0 }
                 .background(kind.banner)
                 .overlay(Rectangle().stroke(Color.black, lineWidth: 1.5))
                 .layoutPriority(1)
-            Text(card.summary)
-                .font(.px(size: 9, .medium)).foregroundStyle(Color(red: 0.17, green: 0.10, blue: 0.06))
+            // Sized so its longest word fits the line (CardRulesText): it shrinks rather than split a word.
+            Text(CardRulesText.display(card.summary))
+                .font(.custom(PixelFont.name(.medium), fixedSize: CardRulesText.fittingSize(card.summary, preferred: rulesSize,
+                                                                                            width: rulesWidth - 4)))
+                .foregroundStyle(Color(red: 0.17, green: 0.10, blue: 0.06))
                 .multilineTextAlignment(.center)
                 .lineLimit(rulesLines).minimumScaleFactor(0.6)
                 .padding(.horizontal, 2).padding(.vertical, 2)
                 .frame(maxWidth: .infinity, minHeight: CGFloat(rulesLines) * 10 + 4)
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { rulesWidth = $0 }
                 .background(Color(red: 0.95, green: 0.89, blue: 0.75))
                 .overlay(Rectangle().stroke(Color.black, lineWidth: 1.5))
                 .layoutPriority(1)
         }
         .padding(KindFrame.contentInsets(kind, scale: KindFrame.scale(for: size)))
-        .frame(maxWidth: Self.maxWidth, minHeight: minHeight, maxHeight: maxHeight)
+        .frame(maxWidth: widthCap, minHeight: minHeight, maxHeight: maxHeight)
         .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
         .background(KindFrame(kind: kind, scale: KindFrame.scale(for: size)))
         .overlay(alignment: .topLeading) { gem.offset(x: -5, y: -6) }

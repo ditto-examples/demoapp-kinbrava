@@ -89,6 +89,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -244,7 +245,7 @@ class MainActivity : ComponentActivity() {
         else applyLaunchExtras()
         missing = DittoSyncPermissions(this).missingPermissions().toList()
         setContent { Content() }
-        // The Compose root paints every pixel (Background or FightBackgroundBrush under the safe-area padding), so the
+        // The Compose root paints every pixel (Background, FightBackground or ArenaBackgroundColor under the safe-area padding), so the
         // theme's window background was a hidden full-window fill on every frame (Debug GPU overdraw: one level under
         // everything). Every frame repaints the whole window (guide 02), so it was paid ~18 times a second in a duel.
         window.setBackgroundDrawable(null)
@@ -282,7 +283,7 @@ class MainActivity : ComponentActivity() {
         //   --es joinCode ABCD --es classId mage --ez autoPlay true --ez autoAim true --es transports ble|lan|p2p
         intent.getStringExtra("classId")?.let { app.tableClient.setClass(it) }
         // Debug: --es hero Name creates/selects a hero with that name (class from --es classId).
-        intent.getStringExtra("hero")?.let { app.roster.announce(it, intent.getStringExtra("classId") ?: "warrior", Portraits.ids.random()) }
+        intent.getStringExtra("hero")?.let { app.roster.announce(it, intent.getStringExtra("classId"), Portraits.ids.random()) }
         intent.getStringExtra("joinCode")?.let { code ->
             // Already at (or joining) this table (a repeated `am start`): leave it alone; join() would start the lookup over.
             val s = app.tableClient.state.value
@@ -546,11 +547,11 @@ private fun PlayerScreen(
     var titleTaps by remember { mutableStateOf(emptyList<Long>()) }
     // Safe areas without the keyboard: only the join screen's scroll column makes room for it (imePadding), so the
     // keyboard neither resizes the layout (a short window flipping layouts mid-typing) nor is padded twice.
-    // A fight sits on the charcoal gradient (FightBackgroundBrush), a Raid room's or an Arena match's; every other screen on
+    // A Raid fight sits on the charcoal gradient (FightBackground); the Arena, every phase from its lobby to the result, on
+    // one flat colour (ArenaBackgroundColor: user, 2026-11-23, the gradient cost the duel GPU time); every other screen on
     // the plain background.
-    // The Arena gets it too once a match is under way (waiting, the duel, the result), not in its lobby.
-    val fightScreen = (!arenaMode && connected && !route.results && !route.roomResults && route.inRoom) || (arenaMode && !arenaRoute.lobby)
-    BoxWithConstraints(Modifier.fillMaxSize().then(if (fightScreen) FightBackground else Modifier.background(Background))
+    val fightScreen = !arenaMode && connected && !route.results && !route.roomResults && route.inRoom
+    BoxWithConstraints(Modifier.fillMaxSize().then(if (arenaMode) Modifier.background(ArenaBackgroundColor) else if (fightScreen) FightBackground else Modifier.background(Background))
         .windowInsetsPadding(WindowInsets.safeDrawing.exclude(WindowInsets.ime))) {
         val screenW = constraints.maxWidth.toFloat()
         val screenH = constraints.maxHeight.toFloat()
@@ -621,7 +622,7 @@ private fun PlayerScreen(
             if (arenaMode) {
                 // The Arena lobby scrolls the tiles with the heroes, as the join screen does.
                 ArenaScreen(arenaState, arenaClient, tableState, layout, width, fill, shelf, hasHero,
-                    lobbyHeader = { if (showModeTiles) ModeTiles() })
+                    lobbyHeader = { if (showModeTiles) ModeTiles() }, dittoError = status.error)
             } else if (connected && route.results) {
                 // The run's end: VICTORY (the boss room's results) or the results panel, chosen from a derived value.
                 val end by remember(tableState) { androidx.compose.runtime.derivedStateOf { RunEnd.of(tableState.value) } }
@@ -3006,7 +3007,9 @@ private fun ArenaScreen(state: androidx.compose.runtime.State<ArenaClient.UiStat
                         tableState: androidx.compose.runtime.State<TableClient.UiState>, layout: PlayerLayout,
                         width: androidx.compose.ui.unit.Dp, modifier: Modifier, shelf: @Composable () -> Unit, hasHero: Boolean,
                         /** The RAID / ARENA tiles, at the top of the lobby's scroll. */
-                        lobbyHeader: @Composable () -> Unit = {}) {
+                        lobbyHeader: @Composable () -> Unit = {},
+                        /** Why Ditto didn't start (DittoService status), for the lobby's line when the Arena is offline. */
+                        dittoError: String? = null) {
     val phase by remember(state) { androidx.compose.runtime.derivedStateOf { state.value.phase } }
     val error by remember(state) { androidx.compose.runtime.derivedStateOf { state.value.error } }
     val seed by remember(state) { androidx.compose.runtime.derivedStateOf { state.value.seed } }
@@ -3017,7 +3020,7 @@ private fun ArenaScreen(state: androidx.compose.runtime.State<ArenaClient.UiStat
     Column(modifier.then(if (phase == ArenaClient.Phase.Lobby) Modifier.verticalScroll(lobbyScroll) else Modifier),
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
         when (val p = phase) {
-            ArenaClient.Phase.Lobby -> { lobbyHeader(); ArenaLobby(state, client, stage, shelf, hasHero) }
+            ArenaClient.Phase.Lobby -> { lobbyHeader(); ArenaLobby(state, client, stage, shelf, hasHero, dittoError) }
             is ArenaClient.Phase.Waiting -> ArenaWaiting(
                 com.ditto.runeraid.net.ArenaMessage.lines(com.ditto.runeraid.net.ArenaMessagePhase.WAITING, stage, 0, null, null,
                     matchId = p.matchId), client::leave)
@@ -3136,16 +3139,23 @@ private fun ArenaFinished(state: androidx.compose.runtime.State<ArenaClient.UiSt
 
 @Composable
 private fun ArenaLobby(state: androidx.compose.runtime.State<ArenaClient.UiState>, client: ArenaClient, stage: com.ditto.runeraid.net.ArenaStage,
-                       shelf: @Composable () -> Unit, hasHero: Boolean) {
+                       shelf: @Composable () -> Unit, hasHero: Boolean, dittoError: String?) {
     val openMatches by remember(state) { androidx.compose.runtime.derivedStateOf { state.value.openMatches } }
+    val online by client.online.collectAsState()
+    val dittoFailed by client.dittoFailedState.collectAsState()
     shelf()
-    PixelButton("CREATE A 1V1 MATCH", Modifier.fillMaxWidth(), enabled = hasHero, onClick = client::create)
+    PixelButton("CREATE A 1V1 MATCH", Modifier.fillMaxWidth(), enabled = hasHero && online, onClick = client::create)
+    // Ditto didn't start (the app never attached the Arena): CREATE would do nothing, so say why. Swift twin: ArenaView.lobby.
+    // Always a reason once Ditto's start failed: its error text, or the generic line when there is none.
+    if (!online && (dittoFailed || dittoError != null)) Text(com.ditto.runeraid.net.ArenaOffline.line(dittoError), color = Warn, fontSize = 12.sp)
     // "OPEN MATCHES NEARBY", and "None yet…" while there is none, in the Message card.
     ArenaMessageCard(com.ditto.runeraid.net.ArenaMessage.lines(com.ditto.runeraid.net.ArenaMessagePhase.LOBBY, stage, 0, null, null,
         openCount = openMatches.size), firstColor = Gold)
     openMatches.forEach { m ->
+        // A match with a different rules (balance) version is greyed out and can't be joined (ArenaRules.joinable).
         Row(
-            Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(10.dp)).clickable(onClickLabel = "Join") { client.join(m) }.padding(10.dp),
+            Modifier.fillMaxWidth().alpha(if (m.joinable) 1f else 0.5f).background(Panel, RoundedCornerShape(10.dp))
+                .clickable(enabled = m.joinable, onClickLabel = "Join") { client.join(m) }.padding(10.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             PortraitDot(m.creatorPortrait, 36)
@@ -3153,7 +3163,8 @@ private fun ArenaLobby(state: androidx.compose.runtime.State<ArenaClient.UiState
                 Text(m.creatorName, color = TextColor, fontWeight = FontWeight.Bold)
                 Text("${m.creatorClass.replaceFirstChar { it.uppercase() }} · match ${m.matchId}", color = Muted, fontSize = 12.sp)
             }
-            Text("Join", color = Gold, fontWeight = FontWeight.Bold)
+            if (m.joinable) Text("Join", color = Gold, fontWeight = FontWeight.Bold)
+            else Text("needs update", color = Muted, fontWeight = FontWeight.Bold)
         }
     }
 }
@@ -3222,6 +3233,28 @@ private fun OpponentCard(state: androidx.compose.runtime.State<ArenaClient.UiSta
         modifier.clickable(onClickLabel = "Cast the selected card", onClick = onTap))
 }
 
+/**
+ * One of the opponent card's status lines (class · SHIELDED, WEAK: … ×3): one line that shrinks to fit a narrow card (a 2v2
+ * opponent on a 390 dp phone) instead of cutting the word off. Its height is always the full-size line's (an invisible
+ * line holds it), so a shrunk line never changes the card's height. Swift twin: `OpponentCardFace.statusLine`.
+ */
+@Composable
+private fun OpponentStatusLine(text: String, color: Color, large: Boolean, bold: Boolean = false) {
+    val size = if (large) 15.sp else 12.sp
+    val weight = if (bold) FontWeight.Bold else null
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
+        Text("Ag", fontSize = size, fontWeight = weight, maxLines = 1, color = Color.Transparent,
+            modifier = Modifier.clearAndSetSemantics { })
+        Text(text, color = color, fontSize = size, fontWeight = weight, maxLines = 1,
+            autoSize = if (large) OpponentLineLargeAutoSize else OpponentLineAutoSize)
+    }
+}
+
+// WordSafeAutoSize, not StepBased: with maxLines = 1 StepBased took the full size and dropped the wrapped words
+// ("Warrior ·", "no weakness" on the Fold5 cover, 2026-11-23).
+private val OpponentLineAutoSize = CachedTextAutoSize(WordSafeAutoSize(min = 5.sp, max = 12.sp, step = 0.5.sp))
+private val OpponentLineLargeAutoSize = CachedTextAutoSize(WordSafeAutoSize(min = 7.5.sp, max = 15.sp, step = 0.5.sp))
+
 /** Room kept above the opponent card for the INCOMING! badge's upper half (the badge straddles the card's top edge). */
 private val IncomingBadgeReserve = 10.dp
 
@@ -3255,12 +3288,11 @@ private fun OpponentCardFace(opponent: OpponentLook?, incoming: CardDef?, ring: 
                 Column(Modifier.weight(1f)) {
                     Text(opponent?.name ?: "Opponent", color = TextColor, fontWeight = FontWeight.Bold, fontSize = if (compact) 14.sp else if (large) 22.sp else 16.sp, maxLines = 1,
                         overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                    val cut = androidx.compose.ui.text.style.TextOverflow.Ellipsis
-                    Text((opponent?.classId ?: "").replaceFirstChar { it.uppercase() } + if (opponent?.shielded == true) " · SHIELDED" else "",
-                        color = if (opponent?.shielded == true) Gold else Muted, fontSize = if (large) 15.sp else 12.sp, maxLines = 1, overflow = cut)
+                    OpponentStatusLine((opponent?.classId ?: "").replaceFirstChar { it.uppercase() } + if (opponent?.shielded == true) " · SHIELDED" else "",
+                        if (opponent?.shielded == true) Gold else Muted, large)
                     val glow = opponent?.glow
-                    if (glow != null) Text("WEAK: ${glow.label().uppercase()} ×3", color = glow.color(), fontWeight = FontWeight.Bold, fontSize = if (large) 15.sp else 12.sp, maxLines = 1, overflow = cut)
-                    else Text(if (opponent?.knockedOut == true) "KNOCKED OUT" else "no weakness showing", color = Muted, fontSize = if (large) 15.sp else 12.sp, maxLines = 1, overflow = cut)
+                    if (glow != null) OpponentStatusLine("WEAK: ${glow.label().uppercase()} ×3", glow.color(), large, bold = true)
+                    else OpponentStatusLine(if (opponent?.knockedOut == true) "KNOCKED OUT" else "no weakness showing", Muted, large)
                 }
             }
             // INCOMING! across the card's top edge: centred, half above the edge (in the reserve), never measured into
@@ -3301,14 +3333,14 @@ private fun OpponentCardFace(opponent: OpponentLook?, incoming: CardDef?, ring: 
 @androidx.compose.ui.tooling.preview.Preview(name = "Opponent card · constant height", widthDp = 1280, heightDp = 260)
 @Composable
 private fun OpponentCardHeightPreview() {
-    val look = OpponentLook("Mira", "mage", 3, 180, 240, glow = null, knockedOut = false, shielded = false)
+    val look = OpponentLook("Mira", "mage", 3, 180, 300, glow = null, knockedOut = false, shielded = false)
     val bolt = com.ditto.runeraid.rules.Balance.default.cards.first { it.element != null }
     Row(Modifier.fillMaxSize().background(Color.Black).padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.Top) {
         OpponentCardFace(look, null, null, compact = false, large = false, modifier = Modifier.weight(1f))
         OpponentCardFace(look, bolt, bolt.element?.color() ?: Gold, compact = false, large = false, modifier = Modifier.weight(1f))
         OpponentCardFace(look.copy(shielded = true), null, Gold, compact = false, large = false, modifier = Modifier.weight(1f))
-        OpponentCardFace(look.copy(hp = 0, knockedOut = true, glow = Element.FIRE), null, null, compact = false, large = false, modifier = Modifier.weight(1f))
+        OpponentCardFace(look.copy(hp = 0, knockedOut = true, glow = Element.POISON), null, null, compact = false, large = false, modifier = Modifier.weight(1f))
     }
 }
 
@@ -3319,7 +3351,7 @@ private fun OpponentCardHeightPreview() {
 @androidx.compose.ui.tooling.preview.Preview(name = "Opponent card · compact INCOMING! · font 1.3", widthDp = 700, heightDp = 160, fontScale = 1.3f)
 @Composable
 private fun OpponentCardCompactIncomingPreview() {
-    val look = OpponentLook("Mirabella", "mage", 3, 180, 240, glow = Element.FIRE, knockedOut = false, shielded = true)
+    val look = OpponentLook("Mirabella", "mage", 3, 180, 300, glow = Element.POISON, knockedOut = false, shielded = true)
     val bolt = com.ditto.runeraid.rules.Balance.default.cards.first { it.element != null }
     Row(Modifier.fillMaxSize().background(Color.Black).padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.Top) {
@@ -3438,7 +3470,12 @@ private fun ArenaDuel(state: androidx.compose.runtime.State<ArenaClient.UiState>
 
     // The hand, a row of 4 (the hint is in the Message card). Before the duel (the countdown) the row is empty.
     @Composable
-    fun Hand(modifier: Modifier, cardMaxWidth: androidx.compose.ui.unit.Dp, cardMaxHeight: androidx.compose.ui.unit.Dp) {
+    fun Hand(modifier: Modifier, cardMaxWidth: androidx.compose.ui.unit.Dp, cardMaxHeight: androidx.compose.ui.unit.Dp,
+             /**
+              * A tablet's full-width column: hold each card to [cardMaxWidth] (the card face fills its slot, so without
+              * this a wide row would stretch the cards). Off at or under MAX_COLUMN_DP, where the cards keep today's width.
+              */
+             capWidth: Boolean = false) {
         // The hand, and per card only whether it's affordable and glowing: a power tick that crosses no card's cost
         // recomposes nothing here.
         val cards by remember(state) {
@@ -3467,7 +3504,7 @@ private fun ArenaDuel(state: androidx.compose.runtime.State<ArenaClient.UiState>
                     onCast = { _, _ -> client.cast(card) },
                     onAim = { _, _ -> client.aim(card.wireId, 1f) },
                     onAimEnd = client::endAim,
-                    modifier = Modifier.weight(1f, fill = false),
+                    modifier = Modifier.weight(1f, fill = false).then(if (capWidth) Modifier.widthIn(max = cardMaxWidth) else Modifier),
                 )
             }
         }
@@ -3481,11 +3518,13 @@ private fun ArenaDuel(state: androidx.compose.runtime.State<ArenaClient.UiState>
     // The Message card's text stops at MESSAGE_FONT_SCALE_MAX (ArenaMessageCard), so its height does too.
     val messageScale = density.fontScale.coerceAtMost(MESSAGE_FONT_SCALE_MAX)
     val gap = com.ditto.runeraid.net.ArenaDuelLayout.GAP_DP.dp
-    val duel = remember(sizePx, density, layout.tight, partySize) {
+    // A tablet (smallest width ≥ TABLET_SW_DP, both orientations) fills the width; phones and the Fold5 keep the centred cap.
+    val tablet = androidx.compose.ui.platform.LocalConfiguration.current.smallestScreenWidthDp >= com.ditto.runeraid.net.ArenaDuelLayout.TABLET_SW_DP
+    val duel = remember(sizePx, density, layout.tight, partySize, tablet) {
         if (sizePx == androidx.compose.ui.unit.IntSize.Zero) null
         else with(density) {
             com.ditto.runeraid.net.ArenaDuelLayout.of(sizePx.width.toDp().value.toInt(), sizePx.height.toDp().value.toInt(),
-                messageScale, density.fontScale, layout.tight, partySize)
+                messageScale, density.fontScale, layout.tight, partySize, fillWidth = tablet)
         }
     }
     Box(modifier.fillMaxWidth().onSizeChanged { sizePx = it }, contentAlignment = Alignment.TopCenter) {
@@ -3500,7 +3539,8 @@ private fun ArenaDuel(state: androidx.compose.runtime.State<ArenaClient.UiState>
             Backdrop(Modifier.fillMaxWidth().weight(1f), compact = compact, large = bigOpponent, columnWidth = d.columnWidth)
             Spacer(Modifier.height(gap))
             Spacer(Modifier.height(split.actions.dp)) // the action bar (Stage 2)
-            Hand(Modifier.height(split.hand.dp), d.cardMaxWidth.dp, d.cardMaxHeight.dp)
+            Hand(Modifier.height(split.hand.dp), d.cardMaxWidth.dp, d.cardMaxHeight.dp,
+                capWidth = d.columnWidth > com.ditto.runeraid.net.ArenaDuelLayout.MAX_COLUMN_DP)
             Spacer(Modifier.height(gap))
             Party(Modifier.fillMaxWidth().height(split.party.dp), large = d.large)
         }

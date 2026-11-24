@@ -52,7 +52,7 @@ Rules live in one place: `shared/` (Kotlin Multiplatform). Game numbers live in 
 | `power` | `PowerBar` | max 10, start 5, refill 1 per second |
 | `weakness` | `Weakness`, `Combat` | glow 2000 ms, dark 1500 ms, ×3; `resistPct` 50 (a hit that isn't a weakness hit does 50 %) |
 | `combo` | `Combat`, `RaidRoom` | window 1000 ms, Shatter ×2, Steam Burst 25, Judgment +100 % |
-| `effects` | `RaidRoom`, `ArenaHero`, `Combat` | guard takes 50 %, Arena Taunt reflects 50 %, Backstab window 3000 ms, poison tick 1000 ms |
+| `effects` | `RaidRoom`, `ArenaHero`, `Combat` | guard takes 50 %, Arena Taunt (retired from every PvP deck, still honoured from an old phone) reflects 50 %, Backstab window 3000 ms, poison tick 1000 ms |
 | `heal` | `RaidRoom.catchResult` | catch window 1500 ms, grace 1000 ms, perfect at accuracy ≥ 0.8; 100 / 70 / 30 % |
 | `raid` | `RaidRoom` | hand 4, `resultsTimeoutMs` 10000 (the results screen between rooms), `betweenRoomPower` 6, Revive 100 %, revive window per difficulty (`reviveWindowMs`: easy 30000, normal 25000, hard 15000), `beltSlots` 4, `awayShieldMs` 60000, `interruptWireId` 900, `interruptsPerRun` 1 |
 | `treasure` | `RaidRoom.startRoom` (HP), `RaidRoom.checkCleared` → `dropTreasure` (heal, loot) | monsters at 100 % HP (`hpPct`); at the clear: party heal 50 %, 10–12 loot drops |
@@ -60,15 +60,15 @@ Rules live in one place: `shared/` (Kotlin Multiplatform). Game numbers live in 
 | `scaling` | `Scaling`, `RaidRoom`, `Abilities` | HP × (0.1 + 0.65 × players); `brackets` per party size: monsters per room, ordinary attack interval, and `abilityEveryPct` (scales the difficulty's ability interval). See [Party size](#party-size) |
 | `scoring` | `RaidRoom.addPoints`, `killPoints`, `checkCleared` | kill 100, elite kill 300, weakness hit 25, combo 150, clean room 200, loot 50, elite room ×150 %; boss 1000 − 10/s, floor 200; full clear 500 |
 | `bots` | `BotBrain`, `BotPlayer` | drag time, Aim rate, in-flight timeout, thresholds, host bot names, per-skill numbers (see [Demo bots](#demo-bots-botbrain-and-botplayer)) |
-| `classes` | everywhere | 4 classes: HP for Raid (warrior 360, mage 200, cleric 210, rogue 200) and Arena, power bar name, Arena weaknesses, 6-card Raid deck, optional `arenaCard` |
-| `cards` | everywhere | 27 cards (24 Raid + 3 `arenaOnly`), each with a `wireId` and effect fields |
+| `classes` | everywhere | 4 classes: HP for Raid (warrior 360, mage 200, cleric 210, rogue 200) and Arena, power bar name, Arena weaknesses, 6-card Raid deck, `arenaDeck` (the complete PvP deck) |
+| `cards` | everywhere | 31 cards (24 Raid + 7 `arenaOnly`: Second Wind, Shield Bash, Siphon, Mana Shield, Scorch, Judgment, Bandage), each with a `wireId` and effect fields |
 | `loot` | `RaidRoom` | Health Potion (heal 100 %), Surge Potion (refill power) |
 | `abilities` | `Abilities`, `RaidRoom` | 7 telegraphed abilities (`kind` `charge` or `slam`, `damage`, `signature`): Charge 62, Slam 7, and the boss signatures Bone Storm (slam 66), Glacial Crush (charge 65), Molten Charge (charge 65), Blood Tithe (slam 66, Count Vharos), Thunder Rush (charge 65, Gorrax). Wire ids 701–707 |
 | `difficulties` | `RaidRoom`, `Abilities`, `BotPlayer` | one `DifficultyProfile` per difficulty: the run's rooms, monster HP and damage %, player damage %, ability timing, room clocks, enrage, lethal signatures. See [Difficulty profiles](#difficulty-profiles-and-runs) |
 | `wings` | `Weakness`, `RaidRoom`, apps | 12 wings. The 4 dungeon wings (Fungal Cavern, Crypt, Frozen Library, Lava Forge) have 2 weakness elements each; `lava_throne` (Obsidian Throne Hall, Hard's boss room), the three castle wings (`castle_great_hall`, `castle_chapel_crypt`, `castle_throne_room`) and the four jungle wings (`jungle_trail` Overgrown Trail, `jungle_ruin_crossing` Ruin Crossing, `jungle_temple_courtyard` Temple Courtyard, `jungle_boss_crater` Thunderjaw's Crater) are backgrounds only (no weaknesses). A wing id is also its background art id |
 | `monsters` | `RaidRoom`, `RunDraw` | 39 monsters in three **groups** (`group`: `dungeon`, `castle` or `jungle`). Dungeon (19): per wing 3 grunts (180 HP, 15 dmg, no abilities) and 1 elite (`abilities` charge + slam), plus three bosses (`tier` `boss`: The Lich Queen, The Glacial Scholar, The Iron Tyrant, each with `abilities` and a `signature`). Dungeon monsters keep `wing`, so they cycle that wing's weaknesses. Castle (9, wire ids 341–349): 7 grunts, the Vampire Knight (elite, charge) and Count Vharos (boss, charge + slam, signature Blood Tithe); castle monsters have no `wing` and their own `weaknesses` (none physical). Jungle (11, wire ids 351–361, the Greenmaw, Normal): 8 grunts (160–210 HP, 15–16 dmg, no abilities), the Crownhorn Trihorn (elite, 260 HP, 20 dmg, charge + slam) and the Bramblehide Clubtail (elite, 220 HP, 24 dmg, slam + charge), and Gorrax the Thunderjaw (boss, 240 HP, 34 dmg, charge + slam, signature Thunder Rush); like the castle, no `wing`, their own `weaknesses` (none physical, 6 different pairs). Optional `art` borrows another monster's sprite (`Balance.artOf` = `art ?: id`); now only the Lich Queen and the Glacial Scholar borrow, and neither is any run's boss (the Iron Tyrant, Count Vharos and Gorrax have their own art) |
 
-**Wire ids** are the numbers used in stream messages (`Cast.card_id`, `State.hand`, `MonsterState.id`, loot `item_id`). Ranges in use: Warrior 101–107, Mage 201–207, monsters 301–335 (bosses 315, 325, 335) and 341–349 (castle; boss 349) and 351–361 (jungle; boss 361), abilities 701–707, Interrupt 900 (`raid.interruptWireId`, not a card), Cleric 401–406, Rogue 501–507, loot 601–602. Never reuse one: old phones would read it as the old card.
+**Wire ids** are the numbers used in stream messages (`Cast.card_id`, `State.hand`, `MonsterState.id`, loot `item_id`). Ranges in use: Warrior 101–108, Mage 201–209, monsters 301–335 (bosses 315, 325, 335) and 341–349 (castle; boss 349) and 351–361 (jungle; boss 361), abilities 701–707, Interrupt 900 (`raid.interruptWireId`, not a card), Cleric 401–407, Rogue 501–507, loot 601–602. Never reuse one: old phones would read it as the old card.
 
 ### Card effect fields (`CardDef`)
 
@@ -83,7 +83,7 @@ A card is data. Every effect field has a default of 0 / false, so a card only li
 | `shatters` | Shatter any frozen target | Shatter Strike |
 | `blockMs` / `dodgeMs` | Stop the next hit within this time | Shield Wall, Divine Shield / Shadowstep |
 | `guardMs` | Take a teammate's next hit at `guardDamagePct` | Guard Ally |
-| `tauntMs` | Raid: draw the next attack. Arena: reflect part of the next hit | Taunt |
+| `tauntMs` | Raid: draw the next attack. Arena: reflect part of the next hit (no PvP deck holds Taunt any more; kept so an old phone's cast still resolves) | Taunt |
 | `poisonPerTick`, `poisonMs` | Damage per tick for a duration | Poison Dagger, Venom Cloud |
 | `markPct` | Next damaging hit on the target +this % | Radiant Mark |
 | `partyHealPct` | Heal every standing hero on your side | Holy Nova |
@@ -95,7 +95,7 @@ A card is data. Every effect field has a default of 0 / false, so a card only li
 | `revive` | Get a knocked-down teammate up | Revive |
 | `backstab` | ×2 if the monster's last attack hit someone else recently | Backstab |
 | `alwaysWeakness` | Always a weakness hit | Exploit |
-| `arenaOnly` | Only in the Arena deck | Second Wind, Siphon, Bandage |
+| `arenaOnly` | Only in the Arena deck | Second Wind, Shield Bash, Siphon, Mana Shield, Scorch, Judgment, Bandage |
 
 `CardDef.isAttack` is `target == MONSTER`.
 
@@ -368,10 +368,11 @@ There is no host. **Each phone runs one `ArenaHero` for its own hero** and is th
 
 Rules:
 
-- **HP**: the class's `arenaHp` (Warrior 420, Mage 240, Cleric 300, Rogue 270).
-- **Deck**: `ArenaHero.deck()` = the Raid deck minus `ally` cards that have no `soloHealPct` (Guard Ally, Mana Gift, Revive; Heal is `allyOrSelf` and stays), plus `arenaCard`. Warrior 6, Mage 6, Cleric 5, Rogue 7 cards. Hand of 4, same `Hand` rules.
+- **HP**: the class's `arenaHp` (Warrior 420, Mage 300, Cleric 300, Rogue 250; tuned with `./gradlew :shared:simulateArena`, see `docs/arena-sim.md`).
+- **Deck**: `ArenaHero.deck()` = the class's `arenaDeck` from the balance, complete; every class has exactly 4 attacks (`validate()`). Warrior 6, Mage 5 (Firebolt, Frost Lance, Scorch, Siphon, Mana Shield), Cleric 6, Rogue 6 cards. Hand of 4, same `Hand` rules.
+- **Weaknesses**: every class glows at least one element another class's PvP deck deals (`ArenaTest.everyClassHasAWeaknessAnOpponentCanHit`).
 - **Weakness glow**: the hero cycles through the class's `arenaWeaknesses` with `arena.glowMs` / `arena.darkMs` (2 s / 2 s), starting when the hero is made (after the countdown). The target judges weakness at arrival: glowing element matches, or Exploit → ×3.
-- **Self cards** in `prepareCast`: block, dodge, taunt (as reflect), `selfHealPct` + `soloHealPct` heals. `partyHealPct` heals the caster too (Holy Nova heals you and still hits the opponent).
+- **Self cards** in `prepareCast`: block (Shield Wall, Divine Shield, Mana Shield), dodge, taunt (as reflect; only an old phone sends it), `selfHealPct` + `soloHealPct` heals. `partyHealPct` heals the caster too (Holy Nova heals you and still hits the opponent).
 - **Incoming hit** in `receiveHit`: a dodge or block stops it (dodge used first). Else damage × weakness, × (1 + mark %) (mark used up), × `multiplier` (clamped 0–3; the clients always send 1.0). An active Taunt sends `reflectPct` (50 %) back (`reflected`) and the target takes the rest. Then, if still standing, the card's mark and poison land on the target.
 - **Ignored in the Arena**: freeze, shatter, Backstab's ×2, combos, Divine Shield on a teammate (it shields yourself).
 - **Attacker side** in `recordHit`: totals `damageDealt` and `weaknessHits`; Siphon heals by the damage; a reflected share hurts the attacker.
@@ -381,6 +382,8 @@ Rules:
 
 - `result(myHpPerMille, myKo, theirHpPerMille, theirKo)`: both KO → DRAW; their KO → WIN; my KO → LOSE; else the higher HP per mille wins; equal → DRAW. `ArenaHeroView.hpPerMille` is 0–1000 so ties are rare.
 - `iConnect(myPeerKey, theirPeerKey)`: the smaller peer key connects and says hello first.
+
+`ArenaBot` (`rules/ArenaBot.kt`, test `ArenaBotTest`): the auto-play bot's card choice (`RR_AUTOPLAY` / `--ez autoPlay true` in the Arena), one instance per match, the same on both clients (Swift through `ArenaRulesProvider.makeBot`) and in `ArenaSim`. Among the affordable cards in hand: under 50 % HP and not shielded, the first non-attack; else an attack of the opponent's glowing weakness; else, at 6+ power, an attack that has sat in the hand for `STALE_AFTER_CASTS` (5) of the bot's own casts (the longest held; so Shield Bash and Radiant Mark get played, about 7 times a match); else, at 6+ power, the biggest attack. It counts a card's casts by watching the hand change between picks. The clients pace it (one cast per 1.5 s).
 
 ## Demo bots: `BotBrain` and `BotPlayer`
 
@@ -467,7 +470,7 @@ Exceptions: the fixed strings in `CardText`, the gold zone at 0.6 (`HealCatchGra
 ### Add a card
 
 1. Add it to `cards` in `balance/balance.json` with a new, never-used `wireId` in the class's range.
-2. Put its id in a class `deck` (or set `arenaOnly: true` and make it a class's `arenaCard`).
+2. Put its id in a class `deck` (or set `arenaOnly: true` and add it to a class's `arenaDeck`).
 3. If it only uses existing fields, you're done after a rebuild.
 4. If it needs a new effect:
    - add a field with a default to `CardDef` (`Balance.kt`), and a range check in `validate()` if needed;
@@ -487,7 +490,7 @@ Note: a wing's monsters appear only in the rooms a difficulty's `rooms` list put
 
 ### Add a class
 
-1. `balance.json`: add a class (`id`, `name`, `role`, `raidHp`, `arenaHp`, `powerName`, `arenaWeaknesses`, a `deck`, optional `arenaCard`) and its cards.
+1. `balance.json`: add a class (`id`, `name`, `role`, `raidHp`, `arenaHp`, `powerName`, `arenaWeaknesses`, a `deck`, an `arenaDeck`) and its cards.
 2. `proto/runeraid/v1/messages.proto`: add a `HeroClass` value, then regenerate fixtures (`swift run --package-path tools/fixturegen fixturegen`).
 3. Swift: `RaidClass.heroClass`, `RaidClass.id(for:)` and `powerColor` in `RaidModel.swift`; the SF Symbol fallback in `ClassIcon.symbol` (`ArenaView.swift`).
 4. Android: the class ↔ `HeroClass` maps in `android/net/.../TableClient.kt` (around the `"rogue" -> HeroClass.HERO_CLASS_ROGUE` lines) and `powerColor` in `MainActivity.kt`.
@@ -533,7 +536,7 @@ Run `./gradlew :shared:jvmTest` (JVM target, no emulator). 348 tests, all passin
 | Boss telegraphs only to the targeted phone; Interrupt only on a boss; the dive-behind catch | Elites and bosses telegraph charges and slams; the target's phone gets the full warning, a slam warns every phone, and teammates see a TARGET tag. Interrupt cancels any telegraph, once per hero per run. No dive: Guard Ally takes the hit at half. |
 | Player-count scaling HP × (0.6 + 0.4 × players) | HP × (0.1 + 0.65 × players), with per-party attack intervals and ability rates (see [Party size](#party-size)). |
 | Hand: deck order not stated | No shuffle: the hand is always the deck in order, cycling. |
-| Non-Clerics get a 7th card in the Arena | Only the Rogue has 7. Warrior and Mage lose a teammate card (Guard Ally, Mana Gift) and gain their Arena card: 6. Cleric 5. |
+| Arena 1v1 deck: each class its own PvP deck with exactly 4 attacks | As designed: `arenaDeck` in the balance; Warrior, Cleric and Rogue 6 cards, Mage 5. |
 | Arena: 1v1 or 2v2, items, stuns, Arena scoring and leaderboard | 1v1 only. No items, stuns, points or leaderboard. Results are written to the `arenaMatches` document. |
 | Arena: last standing, or highest HP % at time-out | As designed (`ArenaRules.result`), in per mille. |
 | Raid portrait gallery "remembers last pick"; players type a name on Join | Players make saved heroes (name, class, portrait) before joining; see [06-game-flow-and-screens.md](06-game-flow-and-screens.md). |

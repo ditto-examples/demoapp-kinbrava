@@ -44,7 +44,7 @@ Apple env vars (Mac: set on the binary in `Contents/MacOS/`; simulator: `SIMCTL_
 | `RR_AUTOSTART=1` | host: start when the first player joins |
 | `RR_TOUR=1` | host: cycle all transport modes, 20 s each |
 | `RR_JOIN_CODE=ABCD` | player: join code |
-| `RR_HERO=Name`, `RR_CLASS=warrior\|mage\|cleric\|rogue` | create/select a hero; class |
+| `RR_HERO=Name`, `RR_CLASS=warrior\|mage\|cleric\|rogue` | select the hero with that name (and class, when given), or create it (`HeroSwitch`); class |
 | `RR_AUTOPLAY=1`, `RR_AUTOAIM=1` | Raid: bot mode (Good) / Arena: auto-play; circle the aim dot |
 | `RR_HOST_BOTS=warrior:good,cleric:expert` | host: seat host bots at launch |
 | `RR_DIFFICULTY=easy\|normal\|hard\|vote` | host: System Configuration's difficulty for this launch, not saved (`RaidRoom.setHostDifficulty`): phone votes, leavers and back-to-lobby resets don't change a fixed pick. Unset = the saved setting (default: the players' vote). `RR_AUTOSTART` only fires on a phone's Hello, so a bots-only table needs START ROOM tapped (`axe tap --label "START ROOM"`); `RR_AUTOSTART=3` waits for 3 seats |
@@ -58,7 +58,7 @@ Apple env vars (Mac: set on the binary in `Contents/MacOS/`; simulator: `SIMCTL_
 | `RR_CLAIM_MARK=1` | host CLAIM: mark the first unclaimed hit once (waits up to 20 s for the record to sync); test launches only |
 | `RR_ARENA=create\|join` | Arena match |
 | `RR_ARENA_STAGE=<id>` | Arena: force the arena (backdrop and name) for this launch, not saved (`--es arenaStage <id>`); ids in `ArenaStage` (RRFormat / android/net), e.g. `lava_bridge`; an unknown id is ignored and the match seed picks |
-| `--es arenaMock 2v2` (Android only) | Arena: open the duel at once with look-only 2v2 mock state (opponents Vex and Mara, teammate Gorin, you; no networking; power and HP tick), for this launch, never saved (`ArenaMock`, `ArenaClient.startMock`); the arena is lava_bridge unless `--es arenaStage` says otherwise |
+| `RR_ARENA_MOCK=2v2` / `--es arenaMock 2v2` | Arena: open the duel at once with look-only 2v2 mock state (opponents Vex and Mara, teammate Gorin, you; no networking; power and HP tick), for this launch, never saved (`ArenaMock`, `ArenaClient.startMock` on both; Apple doesn't change the saved RAID / ARENA choice); your hand is your class's Arena deck; the arena is lava_bridge unless `RR_ARENA_STAGE` / `--es arenaStage` says otherwise |
 | `RR_RENAME_AFTER=20:Beta` | rename hero after 20 s |
 | `RR_TRANSPORTS=ble\|lan\|p2p\|all` | start with only these transports |
 | `RR_TCP_LISTEN=4040` | TCP listener (for the Android emulator) |
@@ -99,6 +99,7 @@ Test runs also leave `runs`, `arenaResults` and `claims` records in the mesh (ev
 - Phone bot mode: System Configuration → PLAYER → BOT (5 taps on the RUNE RAID title also open it); or `RR_AUTOPLAY=1` / `--ez autoPlay true` for one launch (Good, `RR_CLASS`/`classId`, `RR_JOIN_CODE`/`joinCode` or the nearest table). Remembered until HUMAN.
 - Host bots: "+ ADD BOT" in the host's main view or System Configuration → GAME, or `RR_HOST_BOTS`. The physical iPad can't be tapped from the Mac: use `RR_AUTOSTART=1` + `RR_HOST_BOTS` and let one phone's Hello start the raid (stop other players first).
 - Simulator: `./gradlew :shared:simulate` (≈ 20 s) → `docs/balance-sim.md` (generated; don't hand-edit): 200 whole runs per party size × difficulty × skill, and a gate table (parties 2–4: Easy ≤ 180 s, Good ≥ 90 %, Masher ≤ 50 %; Normal 240–360 s, Good ≥ 85 %, Masher ≤ 25 %; Hard 420–480 s, Expert ≥ 80 %, Good ≥ 60 %, Masher ≤ 5 %). `--balance <json>` simulates another balance file, `--runs <n>` changes the runs per setup and `--seed-offset <n>` plays other seeds (tuning; pass them with `--args="<report path> --balance … --runs …"`). `BalanceGatesTest` (in `:shared:jvmTest`, ≈ 6 s) checks the same gates on an independent 60-run sample, so a balance change that breaks a gate fails the build.
+- PvP Arena simulator: `./gradlew :shared:simulateArena` → `docs/arena-sim.md` (generated; 500 bot-vs-bot 1v1 matches per class pair; every class's overall win rate must be 0.40–0.60). Run after changing an `arenaDeck`, `arenaHp`, `arenaWeaknesses` or an Arena-only card.
 - Seeing a telegraph / VICTORY quickly: host `RR_DIFFICULTY=easy` + 4 Good host bots wins Easy in ≈ 2.5 min (elite room 2 and the boss room telegraph; room 1 has none). To see ENRAGED, join one idle player (no autoplay) and wait out the 60 s Easy clock.
 - iPhone Duo simulator: `axe tap` fails on it; record the drag with `simctl io <udid> recordVideo --display=3 out.mp4` and `ffmpeg -i out.mp4 -vf fps=10 f%03d.png`.
 

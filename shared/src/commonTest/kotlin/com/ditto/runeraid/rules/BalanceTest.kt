@@ -13,8 +13,8 @@ class BalanceTest {
         assertEquals(listOf("warrior", "mage", "cleric", "rogue"), b.classes.map { it.id })
         assertTrue(b.classes.all { it.deck.size == 6 })
         assertEquals(24, b.cards.count { !it.arenaOnly })
-        assertEquals(3, b.cards.count { it.arenaOnly })
-        assertEquals(null, b.heroClass("cleric").arenaCard)
+        assertEquals(7, b.cards.count { it.arenaOnly })
+        assertEquals(listOf("smite", "radiant_mark", "holy_nova", "judgment", "heal", "divine_shield"), b.heroClass("cleric").arenaDeck)
         assertEquals(4, b.raid.handSize)
         assertEquals(13, b.wings.size) // 4 dungeon wings, Hard's boss room (lava_throne), the castle's 3 rooms, the jungle's 4 + Ditto Office Cubes
         b.wings.filter { w -> w.weaknesses.isNotEmpty() }.also { assertEquals(4, it.size) }.forEach { w ->
@@ -54,7 +54,7 @@ class BalanceTest {
          "scaling":{"hpBase":0.6,"hpPerPlayer":0.4,"brackets":[{"players":1,"monstersMin":1,"monstersMax":1,
                     "attackEveryMinMs":1,"attackEveryMaxMs":2,"abilityEveryPct":160}]},
          "scoring":{"monsterKill":100,"eliteKill":300,"weaknessHit":25,"combo":150,"cleanRoom":200,"loot":50,"eliteRoomPct":150,"bossKill":1000,"bossKillPerSecond":10,"bossKillFloor":200,"fullClear":500},
-         "classes":[{"id":"w","name":"W","raidHp":1,"arenaHp":1,"powerName":"A","arenaWeaknesses":["fire"],"deck":["DECK"]}],
+         "classes":[{"id":"w","name":"W","raidHp":1,"arenaHp":1,"powerName":"A","arenaWeaknesses":["fire"],"deck":["DECK"],"arenaDeck":["c","c","c","c","c"]}],
          "cards":[{"id":"c","wireId":1,"name":"C","cost":2,"element":"physical","damage":1}],
          "wings":[{"id":"x","name":"X","weaknesses":["fire"]}],
          "monsters":[{"id":"m","wireId":2,"name":"M","group":"g","wing":"x","tier":"grunt","hp":1,"damage":1}]}

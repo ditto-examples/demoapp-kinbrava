@@ -64,5 +64,10 @@ class RuneRaidApp : Application() {
             dittoService.status.first { it.started }
             dittoService.ditto?.let { tableClient.attach(it); arenaClient.attach(it) }
         }
+        // Ditto's start failed: the Arena lobby says so (with or without an error text), as iOS does.
+        appScope.launch {
+            dittoService.status.first { !it.started && it.error != null }
+            if (dittoService.ditto == null) arenaClient.dittoFailed()
+        }
     }
 }
