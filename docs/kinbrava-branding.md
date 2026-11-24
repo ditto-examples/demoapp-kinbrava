@@ -19,6 +19,8 @@ The checked-in Xcode project includes the layered .icon in both host/player reso
 
 The review includes Demo, Raid, PVP, Tournament PVP, Presence Viewer and Settings with the Ditto footer. Native navigation remains the existing Raid/Arena/configuration/presence flows. New Demo and Tournament routes and the full six-button landing screen are a separate feature; this PR installs artwork and branding without creating placeholder game actions.
 
+The landing screen has since been built as the player apps' Main screen (branch `new-main-screen`: Demo, Raid w/Host, Arena PVP, Leaderboards, Settings, Presence Viewer; guide 06, "Main screen").
+
 ## Validation
 
 - `tools/build-all.sh`: 12/12 PASS.

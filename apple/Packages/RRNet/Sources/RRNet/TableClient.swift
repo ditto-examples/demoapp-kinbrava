@@ -450,7 +450,9 @@ public final class TableClient {
             self.error = "Subscription failed: \(error.localizedDescription)"
         }
         if let saved = BotSettings.saved, botFactory != nil { startBot(saved) }
-        else if code.count == 4 { join() }
+        // Only the `RR_JOIN_CODE` switch joins at launch. A remembered code just fills the CODE field: every launch opens
+        // on the Main screen (MainMenu), and the player taps RAID, then JOIN.
+        else if ProcessInfo.processInfo.environment["RR_JOIN_CODE"] != nil, code.count == 4 { join() }
         watchdog = Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 1_000_000_000)

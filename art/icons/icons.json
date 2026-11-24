@@ -62,6 +62,16 @@
       "id": "presence",
       "name": "Presence graph",
       "subject": "a small constellation of four glowing gem nodes (gold, teal, violet, red) linked by bright magic threads in a network web, on a round dark stone token with a gold rim, no text, no letters"
+    },
+    {
+      "id": "menu_demo",
+      "name": "Demo",
+      "subject": "an open ancient spellbook with glowing golden pages and a bright blue magic spark rising from it, a red ribbon bookmark, purple leather cover with gold corners"
+    },
+    {
+      "id": "menu_leaderboards",
+      "name": "Leaderboards",
+      "subject": "a golden trophy cup with two handles and a red gem, a small laurel wreath around its base, bright gold with warm highlights"
     }
   ]
 }

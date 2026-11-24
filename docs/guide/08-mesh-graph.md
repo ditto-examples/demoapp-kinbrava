@@ -24,7 +24,7 @@ What a node looks like comes from that peer's **presence metadata** (set by `Dit
 | Ditto Cloud | (synthetic, only if this device has a server link) | Purple pill, purple cloud line |
 | Peer with no metadata | — | Pill with the device name |
 
-- **Device code** (`DeviceCode.current` in `Characters.swift`; `DittoService.deviceCode` on Android): 4 random characters from `ABCDEFGHJKMNPQRSTUVWXYZ23456789`, made once per install (`UserDefaults` / SharedPreferences `runeraid`, key `deviceCode`). Shown on the intro screen as `THIS DEVICE · #K7Q2` while the player is on the menu.
+- **Device code** (`DeviceCode.current` in `Characters.swift`; `DittoService.deviceCode` on Android): 4 random characters from `ABCDEFGHJKMNPQRSTUVWXYZ23456789`, made once per install (`UserDefaults` / SharedPreferences `runeraid`, key `deviceCode`). Shown on the Main screen as `DEVICE CODE · #K7Q2` while the player is on the menu.
 - **`at` (place)**: computed by the player screen (`PlayerView.presencePlace`, `MainActivity`) and pushed with `setPlace`, which re-publishes metadata only when it changes. `lobby` = joined a Raid table, no room yet; `raid` = in a room; `arena` = Arena past its match list; `menu` = everything else.
 - Metadata changes reach peers that are already connected (SF-012), so a graph that's open updates live (a hero turns back into a code pill when that player leaves the lobby).
 - `name` is always sent once a hero exists, because hosts read it for player names. Before any hero exists, only `{code, at}` is sent.

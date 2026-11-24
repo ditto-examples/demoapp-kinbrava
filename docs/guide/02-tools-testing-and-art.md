@@ -270,7 +270,8 @@ Each set lives in `art/<set>/<set>.json`: shared `style`, `model`, size, `seed`,
 | `jungle_monsters` | 11 (approved 2026-11-19): 8 grunts, 2 elites, Gorrax the Thunderjaw | 256×256, transparent | `<id>.png` = the balance monster id | `make_art.py` |
 | `jungle_rooms` | 4 (approved 2026-11-19/20): `jungle_trail`, `jungle_ruin_crossing`, `jungle_temple_courtyard`, `jungle_boss_crater` | 576×432 | `<wing id>.png` | `make_art.py` |
 | `arenas` | 16 PvP arenas (approved 2026-11-22), in `ArenaStage` order: `colosseum` … `pirate_deck` | 576×432 | `<id>.png` = the `ArenaStage` id | `make_art.py` |
-| `icons` | 11 (modes, classes, cog, net_*, presence) | 128×128, transparent | `<id>.png` | `make_art.py` |
+| `menu` | 1 (the player apps' Main screen backdrop, installed as `Backgrounds/background_menu.png`) | 432×576 | `<id>.png` | `make_art.py` |
+| `icons` | 13 (modes, classes, cog, net_*, presence, menu_demo, menu_leaderboards) | 128×128, transparent | `<id>.png` | `make_art.py` |
 | `ui` | 11: `hero_card_frame`, `button_frame`, `spellbook_page`; and (approved 2026-11-21) the six card frames `card_frame_{steel,fire,ice,gold,poison,support}`, `message_frame`, `you_card_frame` | varies; `nineSlice` per item; card frames 195×300 (lengthened, below) | `<id>.png` | `make_ui.py` (create_ui_asset); card frames then `stretch_frames.py` |
 | `cards` | 27 (approved 2026-11-21): one picture per balance card id (every Raid and Arena card) | `<id>.png` = the balance card id | `make_art.py` |
 | `fonts` | Pixelify Sans Regular/Medium/SemiBold/Bold + `OFL.txt` | — | `.ttf` | Downloaded, not generated |

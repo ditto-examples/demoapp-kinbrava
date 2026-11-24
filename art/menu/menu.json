@@ -1,0 +1,20 @@
+{
+  "model": "pixen",
+  "width": 432,
+  "height": 576,
+  "seed": 7,
+  "history": "First version (2026-11-24) had teal crystal towers linked by beams as a mesh; the user asked for a plain fantasy castle without the lines.",
+  "outline": "lineless",
+  "detail": "highly detailed",
+  "no_background": false,
+  "style": "pixel art game title screen background, tall vertical composition, no characters, no creatures, no text, no letters, no logo, dark moody atmospheric lighting, deep navy and violet palette with gold and teal accents, ",
+  "note": "The player apps' Main screen backdrop (installed as Backgrounds/background_menu.png). The buttons sit over it under a dark scrim, so the art stays dark and its detail sits toward the edges.",
+  "items": [
+    {
+      "id": "menu",
+      "name": "Main screen",
+      "subject": "a huge ancient fantasy castle on a cliff at night seen from below, a great arched gate with faintly glowing purple runes at the bottom center, tall stone towers with warm lit windows and banners, a big pale moon and stars in a dark navy sky, drifting clouds and mist, two small torches with a soft warm glow beside the gate, calm still night",
+      "seed": 31
+    }
+  ]
+}

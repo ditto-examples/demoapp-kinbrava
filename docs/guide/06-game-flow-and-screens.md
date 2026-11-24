@@ -143,7 +143,7 @@ The player apps run in portrait and landscape, and on foldables open or closed (
 | **short** (wide and tight) | a phone on its side (Pixel 10a ≈ 923 × 411 dp, iPhone 14 ≈ 750 × 369 pt), the Fold5 cover screen in landscape (882 × 344 dp) | The title row moves into a column (the join screen's left column, the fight's side column) and the outer padding is 8 top and bottom. Join screen: two columns that each scroll (title, tiles, code on the left; heroes on the right). Fight: the side column is 50 % wide, slimmer party frames and padding, and the belt and the You card share one row. Room results and VICTORY: the table on the left; clock, ranks, CONTINUE and the prize code on the right. DEFEAT with a prize code: outcome and LEAVE on the left, the QR card on the right |
 | neither | a phone in portrait, an iPad or Duo held in portrait | Single column. Fight: Header · Message · Monsters · Party · Cards · Belt · You (`FightSection.portrait`) |
 
-Always: the monster panel gives up height before anything else, so the cards, belt and You card stay on screen (iPhone 17e, Duo cover, Fold5 cover at font scale 1.3 all checked); the main screen and the Arena lobby scroll when they don't fit, the RAID / ARENA tiles (and the device code on Apple) scrolling with them. Android: the root keeps the safe areas without the keyboard, and only the join screen's scroll makes room for it (`imePadding`), bringing the CODE field into view as the keyboard comes up; iOS's keyboard avoidance does the same for the join scroll. Drag targeting now measures the finger against the monster row on screen (each tile's frame, else the finger's place across the row), so it works in either arrangement; `Aim` x is that same share of the row.
+Always: the monster panel gives up height before anything else, so the cards, belt and You card stay on screen (iPhone 17e, Duo cover, Fold5 cover at font scale 1.3 all checked); the Main screen, the Raid join screen and the Arena lobby scroll when they don't fit. Android: the root keeps the safe areas without the keyboard, and only the join screen's scroll makes room for it (`imePadding`), bringing the CODE field into view as the keyboard comes up; iOS's keyboard avoidance does the same for the join scroll. Drag targeting now measures the finger against the monster row on screen (each tile's frame, else the finger's place across the row), so it works in either arrangement; `Aim` x is that same share of the row.
 
 Measured screens: iPhone Duo closed (cover) ≈ 466 × 678 pt with the status bar in a right-hand column (app area ≈ 360 wide) → one column, tight. Duo open ≈ 951 × 669 pt landscape (iOS shows it in landscape even when the iPhone plist was portrait-only) → wide. Pixel 9 Pro Fold inner ≈ 852 × 883 dp → wide; cover ≈ 411 × 923 dp → the phone layout.
 
@@ -153,35 +153,53 @@ Android: the activity is not locked in the manifest (folding, unfolding and rota
 
 ### Which screen shows
 
-Both platforms pick the body with the same rule (`PlayerView.body`, `PlayerScreen`):
+Every launch opens on the **Main screen** (under the splash, and after it). Which of the three top screens shows is one rule, `MainMenu.screen` (twins: `RRFormat/MainMenu.swift`, `android/net/.../MainMenu.kt`, same tests): the player's choice (Main screen, Raid or Arena), except that play in progress always shows, an Arena match first (waiting, on, or the look-only mock), then a Raid table being joined or joined. So a launch switch (`RR_JOIN_CODE`, `RR_ARENA`, `RR_AUTOPLAY` and the Android extras) or a saved bot never leaves the phone on the Main screen while it plays, and what shows becomes the choice (LEAVE comes back to that mode's lobby). The choice is never saved between launches; Android keeps it across a fold or rotation (`onSaveInstanceState`).
 
-1. Mode is ARENA → Arena screens (`ArenaView` / `ArenaScreen`).
-2. Connected to the host and a room is known (monsters in State, or a `PhaseChange` arrived) → **Battle**.
-3. Connected and `Phase.connected` → **Lobby**.
-4. Otherwise → **Main screen** (join panel and hero shelf).
+A remembered join code only fills the CODE field: the phone no longer joins the last table by itself at launch (only `RR_JOIN_CODE` / `--es joinCode` and a saved bot do), so a relaunched phone opens on the Main screen; RAID, then JOIN, takes its seat back.
+
+Then both platforms pick the body with the same rule (`PlayerView.content`, `PlayerScreen`):
+
+1. Main screen → `MainMenuView` / `MainMenuScreen`.
+2. Arena → Arena screens (`ArenaView` / `ArenaScreen`).
+3. Connected to the host and a room is known (monsters in State, or a `PhaseChange` arrived) → **Battle**.
+4. Connected and `Phase.connected` → **Lobby**.
+5. Otherwise → **Raid join screen** (host card and hero shelf).
 
 "Connected" means the host's `rr_ctrl` stream is open in the hub (`openTopics.contains(.ctrl)`).
 
-### Header (every screen)
+### Main screen
 
-"RUNE RAID" (5 taps within 3 s open System Configuration, the old BOT MODE shortcut; a BOT badge follows it while bot mode is on and opens it too), the ping (in a room or Arena match only), LEAVE (lobby only), the mesh-graph icon and the cog. Code: `PlayerView.header`; Android `PlayerScreen`'s top row.
+One centred column over the menu backdrop (`MainMenuBackground`: the art `background_menu.png` from `art/menu`, filling the window under a dark scrim; the splash's navy glow when it isn't installed): the Kinbrava Mesh wordmark, the emblem, six buttons, "DEVICE CODE · #K7Q2" (`DeviceCode`) and the Ditto credit. A phone on its side puts the brand on the left and the buttons on the right. Buttons, text and art come from `MainMenu.Item` (each button carries its pixel art from `art/icons`):
 
-- **Cog** → **System Configuration** (`PlayerConfigSheet` in `RRNet/SystemConfigView.swift`, `SystemConfigContent` in `android/app/.../SystemConfig.kt`; `RR_CONFIG=1` / `--ez config true` open it at launch). Sections:
+| Button | Art | Does |
+| --- | --- | --- |
+| DEMO | `menu_demo` | Nothing yet |
+| RAID W/HOST | `mode_raid` | Opens the Raid join screen |
+| ARENA PVP | `mode_arena` | Opens the Arena lobby |
+| LEADERBOARDS | `menu_leaderboards` | Opens the LEADERBOARD (guide 10) |
+| SETTINGS | `cog` | Opens System Configuration |
+| PRESENCE VIEWER | `presence` | Opens the mesh graph ([08-mesh-graph.md](08-mesh-graph.md)) |
+
+Settings and the Presence Viewer open only from here. Code: `RRNet/MainMenuView.swift`; Android `MainMenuScreen.kt`.
+
+### Header (the lobbies, results)
+
+A back arrow to the Main screen (the Raid join screen, also while it looks for the table or connects, which going back gives up; the Arena lobby; `MainMenu.canGoBack`; Android's system Back does the same). Once seated at a table, LEAVE is the way out and lands on the Raid join screen; after a match, "Back to the lobby" lands on the Arena lobby. So a finished raid or match always ends in that mode's lobby, one tap from the Main screen, the brand (5 taps within 3 s open System Configuration, for test runs; a BOT badge follows it while bot mode is on and opens it too) and the mode ("RAID · WITH A HOST" / "ARENA PVP · NO HOST", `MainMenu.Screen.header`), then the ping (an Arena match only) and LEAVE (the Raid lobby only). No mesh-graph icon and no cog: not here, and not in the fight's one-line header. Code: `PlayerView.header`; Android `PlayerScreen`'s `TitleRow`.
+
+- **SETTINGS** (Main screen) → **System Configuration** (`PlayerConfigSheet` in `RRNet/SystemConfigView.swift`, `SystemConfigContent` in `android/app/.../SystemConfig.kt`; `RR_CONFIG=1` / `--ez config true` open it at launch). Sections:
   - **NETWORK**: Wi-Fi / P2P Wi-Fi / Bluetooth toggles (`TransportToggles`), the "host switched the whole table" notice and the connection card. Applied when the screen closes, only if changed (`TableClient.setLocalTransports`). Details: [03-networking.md](03-networking.md).
   - **PLAYER**: HUMAN / BOT. BOT shows the old BOT MODE sheet's choices (skill, class, JOIN nearest or a code) and START BOT / RESTART BOT, which behave as before (see Bot mode below) and close the screen. HUMAN stops the bot at once.
   - **EVENT** (off by default): ON/OFF and EVENT NAME, saved when the screen closes (`TableClient.setEvent`). At a table with an event, "At this table: Table 4 · DevCon" shows; the host's event is the one used there (`TableClient.eventName`).
   - **CLEAR PLAYERS FROM DEVICE** (for shared booth devices), after a confirmation: bot mode off, leaves the table (the host frees a lobby seat after 5 s; mid-raid the seat stays away until Back to lobby, as for any leaver) and any Arena match, removes every hero, the selection and the device's past claim codes (`CharacterRoster.removeAll` → `PlayerReset.clearSaved`; `ClaimCodeHistory` holds the prize codes, see MY CODES below and guide 10), presence goes back to `{code, at}`, RAID mode, and the spellbook opens on a new hero. The phone also gets a **fresh player id** and forgets the join code (`PlayerReset`, `TableClient.resetPlayer`, `ArenaClient.setPlayerID`): hosts key seats by player id, so the next person can't sit back down in the last person's seat mid-raid (a new id is refused once a raid has started). Network and event settings and the device code stay.
   - **EXTRAS**: device code and Ditto mode, MESH GRAPH.
   - Closing it any way (CLOSE, a drag down) applies the radios and the event. `RR_EVENT` / `--es event` win for that launch without being saved; `RR_AUTOPLAY` / `--ez autoPlay` start bot mode for that launch without saving it.
-- **Mesh-graph icon** → full-screen presence graph. `MeshGraphView` (`RRNet/MeshGraph/`), `PresenceScreen` (`android/app/.../presence/`). Details: [08-mesh-graph.md](08-mesh-graph.md).
-- On the menu, "THIS DEVICE · #K7Q2" (`DeviceCode`). Apple shows it in the header; Android in the join panel.
+- **PRESENCE VIEWER** (Main screen) → full-screen presence graph. `MeshGraphView` (`RRNet/MeshGraph/`), `PresenceScreen` (`android/app/.../presence/`). Details: [08-mesh-graph.md](08-mesh-graph.md).
 
-### Main screen: RAID / ARENA switch, join, hero shelf
+### Raid join screen: host card, hero shelf
 
 | Part | Apple | Android |
 | --- | --- | --- |
-| RAID / ARENA switch (two pixel tiles: "with a host", "1v1 · no host"). Hidden while connected to a Raid table or in an Arena match | `ModeSwitch` (`PlayerView.swift`). Choice saved (`@AppStorage("playMode")`) | `ModeTile` ×2. Not saved: starts on RAID unless launched with `--es arena` |
-| Code field and JOIN. Code is cleaned to 4 uppercase letters. JOIN needs 4 letters, Ditto started and a hero selected | `PlayerView.joinPanel` | `JoinPanel` |
+| The host card: "HOST", the CODE field and JOIN, with the status line inside. Code is cleaned to 4 uppercase letters. JOIN needs 4 letters, Ditto started and a hero selected | `PlayerView.hostCard` | `JoinCode` |
 | Status line: "Enter the code…", "Looking for table ABCD…", "Found the host, connecting…", "Connected · 18 ms · Wi-Fi" | `PlayerView.phaseText` | `phaseText` |
 | "YOUR HEROES" shelf: a framed card per saved hero (PLAYING on the selected one), a NEW HERO card, "Edit <name>". Tap selects; long-press edits. With no heroes: "CREATE YOUR HERO" | `HeroShelf`, `HeroTile`, `NewHeroTile` (`RRNet/CharacterViews.swift`) | `HeroShelf` (`CharacterScreens.kt`) |
 | Android only: missing permissions and a "Grant Bluetooth & nearby Wi-Fi" button | — | `PlayerScreen` |

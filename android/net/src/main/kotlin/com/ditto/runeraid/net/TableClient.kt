@@ -508,8 +508,11 @@ class TableClient(
             // The claim code's hash for Hello, worked out once off the main thread (50,000 SHA-256 rounds). Not in bot
             // mode: bots get no code.
             if (bot == null) currentCodeHash() // starts hashing off the main thread
-            if (_state.value.code.length == 4) join()
+            // Only a join asked for before Ditto started (the `--es joinCode` switch). A remembered code just fills the
+            // CODE field: every launch opens on the Main screen (MainMenu), and the player taps RAID, then JOIN.
+            if (joinWhenReady && _state.value.code.length == 4) join()
         }
+        joinWhenReady = false
     }
 
     private fun hello(): Envelope {
@@ -1076,8 +1079,11 @@ class TableClient(
         _state.update { it.copy(code = cleaned) }
     }
 
+    /** [join] was called before Ditto started (a launch switch): join as soon as it has. */
+    private var joinWhenReady = false
+
     fun join() {
-        val ditto = ditto ?: return
+        val ditto = ditto ?: run { joinWhenReady = true; return }
         val code = _state.value.code
         if (code.length != 4) return
         prefs.edit().putString("lastJoinCode", code).apply()
