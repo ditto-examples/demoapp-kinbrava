@@ -125,7 +125,7 @@ fun HeroShelf(state: CharacterRoster.State, roster: CharacterRoster, balance: Ba
         }
     }
     LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 8.dp)) {
-        items(state.characters, key = { it.id }) { hero ->
+        items(state.characters, key = { it.id }, contentType = { "hero" }) { hero ->
             val selected = hero.id == state.selectedId
             val className = runCatching { balance.heroClass(hero.classId).name }.getOrDefault(hero.classId)
             Box(

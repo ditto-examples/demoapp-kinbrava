@@ -1,11 +1,52 @@
-# Status — handoff (2026-11-21)
+# Status — handoff (2026-11-23)
 
 Where the Rune Raid prototype stands, for the next agent session (Claude Code on the Mac).
 Read `AGENTS.md` first, then this file, then `docs/07-prototype-plan.md` (Phase 0 checklist).
 
+## PvP equal attack decks (2026-11-23)
+
+- **What:** every class has exactly 4 attacks in the PvP Arena, through a per-class `arenaDeck` in `balance/balance.json` (replaces `arenaCard`; Raid decks unchanged). Taunt is out of every PvP deck. New Arena-only cards: Shield Bash (108), Judgment (407), Scorch (209), Mana Shield (208), with approved PixelLab art installed in both apps. Siphon is 17 damage; Mage Arena HP 300; Mage weaknesses poison + ice, Rogue fire + ice (every class has a weakness another class can hit). `Balance.validate()` rejects a file with an unequal attack count. Fix wave: Shield Bash is cost 1, 8 physical; balance version 5 is the Arena rules version, written as `rules` in each `arenaMatches` document, and the lobby shows a match from another version as "needs update" (not joinable; auto-join skips it). Small fixes (2026-11-23): the Arena auto-play bot and `ArenaSim` share `ArenaBot` with a "stale card" rule (an attack held for 5 of its casts is played at 6+ power), so Shield Bash and Radiant Mark get cast; Rogue Arena HP 270 → 250 keeps every class 0.40–0.60; balance version 6.
+- **Balance:** new `./gradlew :shared:simulateArena` (bot-vs-bot 1v1) writes `docs/arena-sim.md`; win rates Warrior .50, Mage .50, Cleric .55, Rogue .45 (target 0.40-0.60). Plan: `docs/superpowers/plans/2026-11-23-pvp-equal-attack-decks.md`; reports: `.superpowers/sdd/2026-11-23-pvp-equal-attack-decks/`.
+- **Docs:** game design (Arena mode), guides 02, 05 and 06, the game-rules and build-and-test skills, AGENTS.md.
+- **Verified:** see `.superpowers/sdd/2026-11-23-pvp-equal-attack-decks/task-3-report.md` (mock-2v2 hands on a physical Android phone and an iOS simulator). The Android-vs-iOS match on the physical lab devices is not yet run.
+
 ## Kinbrava Mesh branding (2026-11-23)
 
 Approved artwork is installed into Apple host/player and Android. Native menu titles and Ditto credit use the approved art; app display names use Kinbrava Mesh. Apple uses the layered Icon Composer file, Android adaptive + monochrome icons. The six-button starting screen remains a design preview; existing navigation is retained. Validation: all 12 builds/checks and 18 balance gates pass; physical iPad + iPhone 14 + Pixel 10a + Fold5 raid won with all three rooms cleared. See [branding integration and validation](kinbrava-branding.md).
+
+## Android fight performance: Game Mode support and cheap frames (2026-11-22)
+
+- **What:**
+  - The Android app is a game (Game Mode). Full effects in performance mode, reduced effects otherwise; System Configuration shows the mode and has an Auto/Full/Reduced override.
+  - The fight redraws only what changes: per-State reads, no fight-wide recomposition at 20 Hz (the FightClock still ticks every 50 ms, read only in draw and layout), cached chrome and cards, property-only motion, Adam's loop sleeping between poses.
+  - Spec: `docs/superpowers/specs/2026-11-22-android-fight-performance-design.md`. Plan: `docs/superpowers/plans/2026-11-22-android-fight-performance.md`. Reports: `.superpowers/sdd/2026-11-22-android-fight-performance/`. Tools and full tables: `tools/perf/`, guide 02 §Android animation performance. iOS unchanged.
+- **Before → after** (Fold5 inner, 120 Hz, thermal 0, release, untraced median of 3 × 30 s; janky %):
+
+  | Mode (effects) | Idle | Real play |
+  | --- | --- | --- |
+  | performance (full) | 15.2 → **4.4** | 5.3 → **1.6** |
+  | standard (reduced) | 31.7 → **7.6–10.4** (red) | 12.2 → **3.7** |
+
+  - Cover, real play: 1.2 % (performance) and 3.4 % (standard). Bot mode: 0.6 %.
+  - Draw ops per frame: about 102 → 33–42. No saveLayer in every frame.
+  - Still red:
+    - G3 p99: 5.5–7.2 ms against 4.
+    - G4: 3.0–4.2 ms against 3.0. Over in standard idle (4.16), bot mode (3.64), standard play (3.17) and performance play (3.15); performance idle is 2.98.
+    - G7 (cold frames): 8.5–9.4 ms against 7.5.
+    - G2 in idle, in traced 20 s windows:
+      - standard: 5.7 % (63 misses a minute) against the baseline's 1.5 % (45 a minute);
+      - performance: 4.6 % (90 a minute) against 5.7 % (144 a minute).
+      - The standard rise is mostly a ratio effect: 62 % fewer frames, and 21 against 15 misses is within single-trace noise. Real play passes G2.
+    - Standard idle stays red on G1 because isolated frames at the floor clock are late.
+  - Pixel 10a not measured (locked).
+- **Verified:**
+  - `tools/build-all.sh` 12 × PASS; `:shared:simulate` 18/18; Android unit tests green; `tools/rrnet-view-tests.sh` green.
+  - A Normal run on the physical iPad host through the Treasure room. The Fold5 played as a human in performance mode, then one room in standard; the iPhone 14 was a bot.
+  - Game Mode switched with the app in the background mid-fight: effects changed on resume, with no restart.
+  - Fold and unfold mid-fight at font scale 1.3: nothing stale.
+  - Not covered:
+    - In the iPad run the Fold5 claimed no Treasure potion: the tap missed the 7 s window. The TREASURE row and the bot's claims did show.
+    - Bot mode was measured in performance mode only.
 
 ## Messages in the Message card, treasure after the fight, names not slots (2026-11-21)
 
@@ -224,9 +265,9 @@ Approved artwork is installed into Apple host/player and Android. Native menu ti
  — rules, messages and both apps done; device test pending
 
 **Full combat (2026-11-17):** *Superseded in part by challenge engine slice 1 (above): `raid.roomCycle` is gone (each difficulty has a fixed run of rooms, then a boss), the party brackets and monster attack timings were retuned (`scaling.brackets`), and the heal catch is now 30 / 70 / 100 %. The numbers below are as they were on 2026-11-17.*
-- **Rules (shared Kotlin, 94 JVM tests):** all 4 classes with 6-card Raid decks (24 cards) plus the 3 Arena-only self-heals; Divine Shield replaces Blessing. Card effects are data in `balance.json` (block, dodge, guard, taunt, poison, mark, party heal, heal catch, power gift, revive, backstab, always-weak). All four cross-player combos: Shatter, Steam Burst (ice then fire, 25 to all), Toxic Flare (fire on poison: the rest of the poison lands now), Judgment (a hit on another player's Radiant Mark: +100% instead of +50%). Monsters come from the current wing (4 wings, 3 grunts + 1 elite each); a monster's weaknesses come from its wing.
+- **Rules (shared Kotlin, 94 JVM tests):** all 4 classes with 6-card Raid decks (24 cards) plus the 3 Arena-only self-heals (superseded 2026-11-23: see PvP decks); Divine Shield replaces Blessing. Card effects are data in `balance.json` (block, dodge, guard, taunt, poison, mark, party heal, heal catch, power gift, revive, backstab, always-weak). All four cross-player combos: Shatter, Steam Burst (ice then fire, 25 to all), Toxic Flare (fire on poison: the rest of the poison lands now), Judgment (a hit on another player's Radiant Mark: +100% instead of +50%). Monsters come from the current wing (4 wings, 3 grunts + 1 elite each); a monster's weaknesses come from its wing.
 - **Raid room:** 1–3 monsters per room by party size (brackets in `scaling.brackets`), each attacking a random standing hero every 5–7 s (1–2 players) or 4–6 s (3–4 players) (frozen monsters wait). Shield Wall / Divine Shield block and Shadowstep dodges the next hit within 4 s; Guard Ally takes a teammate's next hit at half damage; Taunt draws the next attack. 0 HP = unconscious; saved by Revive, any heal or a belt potion within the revive window, else dead for the raid (see the top section). Heal: the recipient's phone gets a catch prompt (1.5 s timing bar): perfect 45 %, caught 30 %, missed/no answer 15 %. Room kinds cycle normal → treasure → elite (`raid.roomCycle`) until door votes exist: treasure rooms have weaker monsters, heal the party 30 % and drop 1–2 potions (first tap on any phone wins, judged by arrival order); elite rooms add the wing's elite and score ×1.5. Scoring per the design table (kills, weakness hits, combos, clean rooms, loot).
-- **Arena:** the same cards work 1v1 (`ArenaHero.deck`: teammate-only cards dropped, Heal heals yourself 30 %, plus the class's Arena card); shields and dodges block, Taunt reflects half of the next hit (`ArenaHit.reflected`), poison ticks on the target, Siphon heals the attacker, marks boost the next hit.
+- **Arena:** the same cards work 1v1 (`ArenaHero.deck`: teammate-only cards dropped, Heal heals yourself 30 %, plus the class's Arena card; superseded 2026-11-23: see PvP decks); shields and dodges block, Taunt reflects half of the next hit (`ArenaHit.reflected`), poison ticks on the target, Siphon heals the attacker, marks boost the next hit.
 - **Messages:** new `Hurt` (27), `Healed` (28), `HeroState` / `LootDrop` in `State`, combos/kills/catch_id in `CastResult`, room kind in `PhaseChange`, `ArenaHit.reflected`, cast outcomes NO_TARGET / KNOCKED_DOWN. 31 fixtures.
 - **Host scene:** up to 3 monsters with glow, frost, POISONED / MARKED, elite ★; party lineup with HP and power bars and SHIELD / DODGE / TAUNT / GUARD / DOWN tags; monster lunges, hit / block / dodge numbers, heals, all four combo banners, potions, score.
 - **Phones (SwiftUI + Compose):** 4-class picker; monster list (tap to target; drag-release picks the monster under the finger); party strip (tap a teammate for support cards; "Cast on me" for self cards); your HP and knocked-down state; hit feedback with a buzz; heal catch overlay (tap or swipe up in the gold zone); potion buttons; card faces show a one-line effect from the shared `CardText`.

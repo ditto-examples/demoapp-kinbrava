@@ -36,6 +36,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ditto.runeraid.bot.BotSkill
 import com.ditto.runeraid.net.DittoStatus
+import com.ditto.runeraid.net.EffectsChoice
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ditto.runeraid.net.EventSettings
 import com.ditto.runeraid.net.TableClient
 import com.ditto.runeraid.rules.Balance
@@ -46,14 +48,30 @@ import com.ditto.runeraid.rules.Balance
 private val CfgPanel = Color(0xFF21192E)
 
 /**
+ * The part of the table's State that System Configuration shows ([of]): the sheet can be open over a fight, and a State
+ * that changes none of these recomposes nothing here.
+ */
+data class ConfigInputs(
+    val bot: TableClient.BotSettings?,
+    /** The code typed on the join screen (the bot's JOIN CODE starts from it). */
+    val code: String,
+    val transportsSetByHost: Boolean,
+    val tableEventText: String?,
+) {
+    companion object {
+        fun of(t: TableClient.UiState) = ConfigInputs(t.bot, t.code, t.transportsSetByHost, t.tableEventText)
+    }
+}
+
+/**
  * The phone's System Configuration: Network, Player (human or bot), Event, CLEAR PLAYERS FROM DEVICE and the
  * extras. It replaces the old network sheet and the hidden BOT MODE sheet (5 taps on the title still open it).
- * Radios and the event name apply on CLOSE; bot mode and clearing apply at once.
+ * Radios and the event name apply on CLOSE; bot mode, effects and clearing apply at once.
  */
 @Composable
 fun SystemConfigContent(
     status: DittoStatus,
-    table: TableClient.UiState,
+    table: ConfigInputs,
     client: TableClient,
     balance: Balance,
     peerCard: @Composable () -> Unit,
@@ -111,6 +129,7 @@ fun SystemConfigContent(
             TransportToggles(status, choice) { choice = it }
             peerCard()
         }
+        EffectsSection(client)
         Section("PLAYER") {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 CfgPick(!botOn, "HUMAN", "a person plays", Modifier.weight(1f)) {
@@ -242,4 +261,40 @@ private fun CfgPick(selected: Boolean, title: String, hint: String, modifier: Mo
         Text(title, color = if (selected) BackgroundPublic else TextColorPublic, fontFamily = PixelifyPublic, fontWeight = FontWeight.Black, fontSize = 13.sp, maxLines = 1)
         Text(hint, color = if (selected) BackgroundPublic else MutedPublic, fontSize = 9.sp, maxLines = 1)
     }
+}
+
+/**
+ * GAME MODE (this app's Game Mode, read on every resume) and how to change it, then the EFFECTS chooser (saved, applied at
+ * once): Auto follows Game Mode (full effects only in performance mode), Full and Reduced force it for demos.
+ */
+@Composable
+private fun EffectsSection(client: TableClient) {
+    val mode = LocalGameMode.current
+    val level = LocalEffects.current
+    val choice = client.settings.effective.collectAsStateWithLifecycle().value.effects
+    Section("EFFECTS") {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            CfgLabel("GAME MODE")
+            Text(gameModeLabel(mode), color = if (mode == GameModeKind.PERFORMANCE) OkPublic else TextColorPublic, fontFamily = PixelifyPublic,
+                fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 1, modifier = Modifier.padding(start = 10.dp))
+        }
+        Text("Change it in Game Booster (Samsung) or Game Dashboard (Pixel)", color = MutedPublic, fontSize = 11.sp)
+        CfgLabel("EFFECTS")
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            CfgPick(choice == EffectsChoice.AUTO, "AUTO", "follows Game Mode", Modifier.weight(1f)) { client.setEffects(EffectsChoice.AUTO) }
+            CfgPick(choice == EffectsChoice.FULL, "FULL", "all the motion", Modifier.weight(1f)) { client.setEffects(EffectsChoice.FULL) }
+            CfgPick(choice == EffectsChoice.REDUCED, "REDUCED", "no extra motion", Modifier.weight(1f)) { client.setEffects(EffectsChoice.REDUCED) }
+        }
+        Text(if (level == EffectsLevel.FULL) "Now: full effects." else "Now: reduced effects. Monsters stand still, bars jump, nothing blinks; every number and warning still shows.",
+            color = MutedPublic, fontSize = 11.sp)
+    }
+}
+
+/** The GAME MODE row's text. */
+private fun gameModeLabel(mode: GameModeKind): String = when (mode) {
+    GameModeKind.PERFORMANCE -> "Performance"
+    GameModeKind.STANDARD -> "Standard"
+    GameModeKind.BATTERY -> "Battery saver"
+    // Game Mode needs Android 12 (API 31); on 12+ the app is declared a game, so this shouldn't show there.
+    GameModeKind.UNSUPPORTED -> if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.S) "Not available (Android < 12)" else "Not available"
 }

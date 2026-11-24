@@ -15,6 +15,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -51,12 +52,15 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.constrainWidth
+import androidx.compose.ui.unit.constrainHeight
+import androidx.compose.ui.unit.offset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ditto.runeraid.net.CardKind
@@ -86,6 +90,22 @@ val FightBackgroundBrush = Brush.verticalGradient(
     0.45f to Color(0xFF16161A),
     1f to Color(0xFF060607),
 )
+
+/**
+ * Raid's fight background: [FightBackgroundBrush] over a solid fill. The solid is never seen (the gradient is opaque), but it
+ * lets the GPU start each frame with a clear: a window-sized opaque solid becomes the render pass's clear, while a gradient
+ * as the first drawing makes the GPU load the previous frame into every tile first (the theme's window background used to
+ * be that solid). Pixel-identical; measured on the Fold5 inner (PvP Arena fix round 5): GPU p50 2.48 -> 2.00 ms a frame.
+ */
+val FightBackground: Modifier = Modifier.drawBehind { drawRect(Color(0xFF060607)) }.background(FightBackgroundBrush)
+
+/**
+ * The PvP Arena's background, every phase (lobby, waiting, the duel, the result): one flat colour, the gradient's own 45 %
+ * stop, which is also its mean over the window's height, so the screen keeps the gradient's overall tone. Flat on purpose
+ * (user, 2026-11-23, "Flat background in Arena"): the dithered gradient cost the duel about 0.6 ms of GPU time a frame at
+ * the idle clocks, while a window-sized solid is the frame's clear and costs nothing.
+ */
+val ArenaBackgroundColor = Color(0xFF16161A)
 
 // ---- Frames ----
 
@@ -134,8 +154,10 @@ object KindFrame {
 
 /** A card's frame: `card_frame_<kind>` once installed, else the party frame. */
 @Composable
-fun KindFrameView(kind: CardKind, modifier: Modifier, colorFilter: ColorFilter? = null, scale: Float = KindFrame.PIXEL_DP) {
-    if (Portraits.panel(kind.frameArt) != null) FramePanelPublic(kind.frameArt, modifier, scale, colorFilter)
+fun KindFrameView(kind: CardKind, modifier: Modifier, colorFilter: ColorFilter? = null, scale: Float = KindFrame.PIXEL_DP,
+                  /** The scale from the frame's own size (dp, [CardKind.framePixelScale]), worked out where it draws. */
+                  scaleFor: ((widthDp: Float, heightDp: Float) -> Float)? = null) {
+    if (Portraits.panel(kind.frameArt) != null) FramePanelPublic(kind.frameArt, modifier, scale, colorFilter, scaleFor)
     else FramePanelPublic("hero_card_frame", modifier, KindFrame.STAND_IN_DP, colorFilter)
 }
 
@@ -143,7 +165,8 @@ fun KindFrameView(kind: CardKind, modifier: Modifier, colorFilter: ColorFilter? 
 @Composable
 fun MessageFrame(accent: Color, modifier: Modifier) {
     if (Portraits.panel("message_frame") != null) {
-        Box(modifier) {
+        // A cached layer: the frame changes only with its accent.
+        Box(modifier.then(OffscreenLayer)) {
             FramePanelPublic("message_frame", Modifier.matchParentSize(), 0.3f)
             Box(Modifier.matchParentSize().padding(5.dp).border(2.dp, accent.copy(alpha = 0.8f)))
         }
@@ -151,6 +174,28 @@ fun MessageFrame(accent: Color, modifier: Modifier) {
         Box(modifier.background(Color(0xFF29190F)).border(5.dp, Color(0xFF593B17)).padding(1.dp).border(3.dp, accent))
     }
 }
+
+/**
+ * The Message card's look, shared by Raid's `MessageCard` and the Arena's: the frame's drop shadow, [MessageFrame] in the
+ * [accent], and the content inset inside the accent border and clear of the corner ornaments. Gestures and `onPlaced`
+ * go on [modifier] (Raid's heal catch and the bot's finger). Twin of RRNet's `MessageCardShell`.
+ */
+@Composable
+fun MessageCardShell(accent: Color, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    // The shadow's 3 dp lie outside [modifier], as they did around Raid's card (its gesture and onPlaced bounds).
+    Box(Modifier.fillMaxWidth().padding(end = 3.dp, bottom = 3.dp).then(modifier)) {
+        // The frame's drop shadow.
+        Box(Modifier.matchParentSize().offset(3.dp, 3.dp).background(Color.Black.copy(alpha = 0.6f)))
+        MessageFrame(accent, Modifier.matchParentSize())
+        // Inside the frame's accent border (5 dp in, 2 dp wide) and clear of its corner ornaments.
+        Column(Modifier.fillMaxWidth().padding(horizontal = MessageInsetH, vertical = MessageInsetV),
+            verticalArrangement = Arrangement.spacedBy(2.dp), content = content)
+    }
+}
+
+/** The Message card's content insets: 9 dp across (+ 4 dp per row except the warning: 13 dp, as RRNet) and FightMessageLayout.INSET down. */
+val MessageInsetH = 9.dp
+val MessageInsetV = com.ditto.runeraid.net.FightMessageLayout.INSET.dp
 
 // ---- Cards ----
 
@@ -178,48 +223,65 @@ fun PlayingCardFace(
     modifier: Modifier = Modifier,
     /** The PvP Arena (1v1): a card for an ally or yourself is tagged SELF. */
     arena: Boolean = false,
+    /**
+     * The card is at rest (not picked, dragged or pressed): once its lift has settled it's drawn from a cached layer, so a
+     * frame replays one image instead of the card's thirty-odd drawings.
+     */
+    cached: Boolean = false,
+    /** The widest the card gets ([MAX_CARD_WIDTH] in Raid; the Arena's one-column hand uses its row's width). */
+    maxWidth: Dp = MAX_CARD_WIDTH,
 ) {
     val kind = remember(card.wireId) { cardKindOf(card.element?.name?.lowercase()) }
-    // The card's size as laid out (dp), for the frame's pixel scale (CardKind.framePixelScale; 0.4 until measured).
-    val density = androidx.compose.ui.platform.LocalDensity.current
-    var sizeDp by remember { mutableStateOf(Size.Zero) }
-    val frameScale = CardKind.framePixelScale(sizeDp.width, sizeDp.height)
-    val insets = remember(kind, frameScale) { KindFrame.contentInsets(kind, frameScale) }
+    // The frame's pixel scale comes from the card's size (CardKind.framePixelScale), worked out where it's used: the frame
+    // in its draw, the content's insets in its layout ([cardFrameInsets]). No measured size goes back to composition.
     // Decoded at app start (Portraits.preloadFightArt); if the hand comes first, decoded on IO and drawn when ready.
     val picture = rememberCardPicture(card.id, loadedNow = Portraits::cardIfLoaded) { withContext(Dispatchers.IO) { Portraits.card(it) } }
     val tagText = remember(card.wireId, arena) { CardKind.tag(card.element?.name?.lowercase(), card.target.balanceName, arena) }
     val accent = card.element?.let(::elementColorPublic) ?: kind.banner
     // The lifted card glows strongest; a weakness match or a shatter combo glows softly.
     val glow: Color? = if (lifted) GoldPublic else if (comboHint) IcePublic else if (glowMatch) accent else null
-    val lift by animateFloatAsState(if (lifted) 1f else 0f, tween(150), label = "lift")
+    // Reduced effects: the card jumps to the same lifted spot (no tween); full effects keep the 150 ms lift.
+    val liftSpec: androidx.compose.animation.core.AnimationSpec<Float> =
+        if (reducedEffects) androidx.compose.animation.core.snap() else tween(150)
+    val liftState = animateFloatAsState(if (lifted) 1f else 0f, liftSpec, label = "lift")
+    val lift by liftState
+    // Settled (no lift left): flips once at the end of a settle, read only in the cache layer's block.
+    val settled = remember { androidx.compose.runtime.derivedStateOf { liftState.value == 0f } }
     val filter = if (affordable) null else DimFilter
     Box(
         modifier
-            .widthIn(max = MAX_CARD_WIDTH)
+            .widthIn(max = maxWidth)
             .heightIn(min = minHeight, max = maxHeight)
-            .onSizeChanged { with(density) { sizeDp = Size(it.width.toDp().value, it.height.toDp().value) } }
             // Read in the draw/layer phase, so the lift animates without recomposing the card.
             .graphicsLayer {
                 translationY = -14.dp.toPx() * lift
                 val k = 1f + 0.06f * lift
                 scaleX = k; scaleY = k
                 transformOrigin = TransformOrigin(0.5f, 1f)
+            }
+            // At rest, the cached layer (a property, so starting a drag only switches it off): padded past the card so it
+            // holds the gem, the tag and the glow that stick out. It has no alpha of its own: a dimmed card's alpha is
+            // inside it, per drawing, so the texture holds exactly what the drawings made on screen.
+            .layerBleed(CARD_LAYER_BLEED) { cached && settled.value }
+            .graphicsLayer {
                 alpha = if (affordable) 1f else 0.55f
                 // Alpha per drawing, not an offscreen layer: a layer would clip the gem and the tag that stick out.
                 compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.ModulateAlpha
             }
-            .then(if (glow != null) Modifier.drawBehind {
+            // The three rings' colors and rectangles, worked out once per size and glow.
+            .then(if (glow != null) Modifier.drawWithCache {
                 val strong = lifted
                 val spread = (if (strong) 7.dp else 4.dp).toPx()
-                for (i in 3 downTo 1) {
+                val rings = (3 downTo 1).map { i ->
                     val g = spread * i / 3f
-                    drawRoundRect(glow.copy(alpha = (if (strong) 0.28f else 0.2f) * (4 - i) / 3f), Offset(-g, -g),
+                    GlowRing(glow.copy(alpha = (if (strong) 0.28f else 0.2f) * (4 - i) / 3f), Offset(-g, -g),
                         Size(size.width + 2 * g, size.height + 2 * g), CornerRadius(g + 4.dp.toPx()))
                 }
+                onDrawBehind { for (r in rings) drawRoundRect(r.color, r.topLeft, r.size, r.corner) }
             } else Modifier),
     ) {
-        KindFrameView(kind, Modifier.matchParentSize(), filter, frameScale)
-        Column(Modifier.fillMaxWidth().padding(insets), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        KindFrameView(kind, Modifier.matchParentSize(), filter, scaleFor = CardFrameScale)
+        Column(Modifier.cardFrameInsets(kind).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             // The picture takes what the name and rules leave.
             Box(Modifier.fillMaxWidth().weight(1f).heightIn(min = 14.dp).clipToBounds()
                 .border(1.5.dp, Color.Black).padding(1.5.dp).border(0.75.dp, Color(0xFFC7A161))) {
@@ -232,8 +294,8 @@ fun PlayingCardFace(
                 }
             }
             Text(card.name, color = Color(0xFF1A0F21), fontFamily = PixelifyPublic, fontWeight = FontWeight.Bold, maxLines = 1,
-                textAlign = TextAlign.Center, softWrap = false,
-                autoSize = TextAutoSize.StepBased(minFontSize = 6.sp, maxFontSize = 10.sp, stepSize = 0.5.sp),
+                textAlign = TextAlign.Center,
+                autoSize = CardNameAutoSize,
                 style = TextStyle(lineHeight = 11.sp),
                 modifier = Modifier.fillMaxWidth().background(if (affordable) kind.banner else kind.banner.desaturated())
                     .border(1.5.dp, Color.Black).padding(horizontal = 2.dp, vertical = 1.5.dp))
@@ -242,7 +304,7 @@ fun PlayingCardFace(
                 .border(1.5.dp, Color.Black).padding(horizontal = 2.dp, vertical = 2.dp), contentAlignment = Alignment.Center) {
                 Text(summary, color = Color(0xFF2B1A0F), fontFamily = PixelifyPublic, fontWeight = FontWeight.Medium,
                     textAlign = TextAlign.Center, maxLines = rulesLines,
-                    autoSize = TextAutoSize.StepBased(minFontSize = 6.sp, maxFontSize = 9.sp, stepSize = 0.5.sp),
+                    autoSize = if (rulesLines == 2) CardRules2AutoSize else CardRules3AutoSize,
                     style = TextStyle(lineHeight = 10.sp), modifier = Modifier.fillMaxWidth())
             }
         }
@@ -252,6 +314,58 @@ fun PlayingCardFace(
             modifier = Modifier.align(Alignment.BottomCenter).offset(y = 5.dp).background(Color.Black).border(1.dp, GoldPublic)
                 .padding(horizontal = 4.dp, vertical = 1.dp).clearAndSetSemantics { })
     }
+}
+
+/** How far past a card its cached layer reaches: the cost gem (5 × 6 dp out), the tag (5 dp under), the resting glow (4 dp). */
+private val CARD_LAYER_BLEED = 8.dp
+
+/**
+ * Lays the content out as before, inside a layer [bleed] larger on every side, which is an offscreen (cached) layer while
+ * [offscreen] is true and a plain one otherwise. The layout doesn't change: the padding is taken back outside the layer.
+ * [offscreen] is read in the layer's block only, so it never recomposes or relays out.
+ */
+fun Modifier.layerBleed(bleed: Dp, offscreen: () -> Boolean): Modifier = this
+    .layout { measurable, c ->
+        val b = bleed.roundToPx()
+        val p = measurable.measure(c.offset(2 * b, 2 * b))
+        layout(p.width - 2 * b, p.height - 2 * b) { p.place(-b, -b) }
+    }
+    .graphicsLayer {
+        compositingStrategy = if (offscreen()) androidx.compose.ui.graphics.CompositingStrategy.Offscreen
+            else androidx.compose.ui.graphics.CompositingStrategy.Auto
+    }
+    .padding(bleed)
+
+// A card's name and rules: step-based sizes that never cut or split a word (WordSafeAutoSize), remembered per text and size (CachedTextAutoSize), so a
+// card coming into the hand after a cast is laid out once instead of once per step. One per style and line count.
+// One line, never cut ("Shatter Strik" on the Fold5 cover at 1.3): shrinks until the whole name fits (WordSafeAutoSize).
+private val CardNameAutoSize = CachedTextAutoSize(WordSafeAutoSize(min = 5.sp, max = 10.sp, step = 0.5.sp))
+// The rules line wraps only between words (WordSafeAutoSize): it shrinks rather than split "shatters" across two lines.
+private val CardRules2AutoSize = CachedTextAutoSize(WordSafeAutoSize(min = 5.sp, max = 9.sp, step = 0.5.sp))
+private val CardRules3AutoSize = CachedTextAutoSize(WordSafeAutoSize(min = 5.sp, max = 9.sp, step = 0.5.sp))
+
+/** One ring of a card's glow. */
+private class GlowRing(val color: Color, val topLeft: Offset, val size: Size, val corner: CornerRadius)
+
+/** [CardKind.framePixelScale] for a card of this size (dp). */
+private val CardFrameScale: (Float, Float) -> Float = { w, h -> CardKind.framePixelScale(w, h) }
+
+/**
+ * The card's content inside its frame's borders ([KindFrame.contentInsets]) at the frame scale of the card's size. The
+ * card is as large as its content's constraints (the content fills the width, and the picture's weight the height), so
+ * the scale comes from the constraints, in this layout pass: the same scale the frame draws at, from the first frame.
+ */
+private fun Modifier.cardFrameInsets(kind: CardKind): Modifier = layout { measurable, c ->
+    val scale = CardKind.framePixelScale(c.maxWidth.toDp().value, c.maxHeight.toDp().value)
+    val insets = KindFrame.contentInsets(kind, scale)
+    val left = insets.calculateLeftPadding(layoutDirection).roundToPx()
+    val right = insets.calculateRightPadding(layoutDirection).roundToPx()
+    val top = insets.calculateTopPadding().roundToPx()
+    val bottom = insets.calculateBottomPadding().roundToPx()
+    val h = left + right
+    val v = top + bottom
+    val placeable = measurable.measure(c.offset(-h, -v))
+    layout(c.constrainWidth(placeable.width + h), c.constrainHeight(placeable.height + v)) { placeable.placeRelative(left, top) }
 }
 
 /**
@@ -351,7 +465,23 @@ object RoomBackgrounds {
  * until the next is decoded, so a room change swaps it without a blank panel. Twin of RRNet's `RoomBackdropView`.
  */
 @Composable
-fun RoomBackdropView(wing: String, modifier: Modifier) {
+fun RoomBackdropView(
+    wing: String,
+    modifier: Modifier,
+    /** Where the art is anchored when cropped (the Arena's party area: the bottom centre). */
+    alignment: Alignment = Alignment.Center,
+    /** The art zoomed this much from its bottom centre, clipped (the Arena's party area: ArenaLayout.ZOOM). */
+    zoom: Float = 1f,
+    /** A black overlay at this alpha over the art (the Arena's party area: ArenaLayout.SHADE). */
+    shade: Float = 0f,
+    /**
+     * Raid (true): the art and its shade in one cached layer. The Arena (false): the art drawn straight (its small bitmap,
+     * scaled), the shade as a colour filter on it and no bottom gradient, so a frame samples one small texture per panel
+     * instead of a full-size layer plus blended overlays: the Arena redraws the whole window ~18 times a second and this
+     * was its extra GPU time (fix round 1).
+     */
+    cached: Boolean = true,
+) {
     val context = androidx.compose.ui.platform.LocalContext.current.applicationContext
     // A new room after the results: the background is often still decoded, so the panel starts with it, no gradient flash.
     var image by remember { mutableStateOf(RoomBackgrounds.loaded(wing)) }
@@ -359,32 +489,53 @@ fun RoomBackdropView(wing: String, modifier: Modifier) {
     // The room on screen stays held until the next room's image has arrived (HoldHandoff, unit tested): a decode slower
     // than the 5 s release delay must not leave this panel drawing the previous room's recycled bitmap.
     val handoff = remember { HoldHandoff<BackdropHold> { it.job?.cancel() } }
+    // The room's image is on its way: the platform hears the app is loading (GameModeMonitor.setLoading).
+    var loading by remember { mutableStateOf(false) }
+    MarkLoading(loading)
     androidx.compose.runtime.DisposableEffect(Unit) { onDispose { handoff.clear() } }
     androidx.compose.runtime.DisposableEffect(wing) {
         if (wing.isEmpty()) {
             image = null
+            loading = false
             handoff.clear()
         } else {
             val hold = BackdropHold()
             handoff.start(hold)
+            loading = true
             // UNDISPATCHED: the hold counts this panel as a user in this same frame (before any pending release can
             // recycle the bitmap the first frame shows); the decode, if one is needed, still runs on IO.
             hold.job = scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
-                RoomBackgrounds.hold(context, wing) { image = it; handoff.arrived(hold) }
+                RoomBackgrounds.hold(context, wing) { image = it; loading = false; handoff.arrived(hold) }
             }
         }
         onDispose { }   // a wing change keeps the old hold until the new image arrives; leaving clears (above)
     }
-    Box(modifier.clearAndSetSemantics { }) {
+    // A cached layer: the room's art and its shade change only with the room. A zoomed backdrop is clipped to its box.
+    Box(modifier.then(if (zoom != 1f || !cached) Modifier.clipToBounds() else Modifier).then(if (cached) OffscreenLayer else Modifier)
+        .clearAndSetSemantics { }) {
         val bg = image
         if (bg != null) {
-            Image(bg, contentDescription = null, contentScale = ContentScale.Crop, filterQuality = FilterQuality.None,
-                modifier = Modifier.matchParentSize())
+            Image(bg, contentDescription = null, contentScale = ContentScale.Crop, alignment = alignment, filterQuality = FilterQuality.None,
+                colorFilter = if (!cached && shade > 0f) remember(shade) {
+                    ColorFilter.tint(Color.Black.copy(alpha = shade), androidx.compose.ui.graphics.BlendMode.SrcAtop)
+                } else null,
+                modifier = Modifier.matchParentSize().then(if (zoom == 1f) Modifier else Modifier.graphicsLayer {
+                    // A static scale, drawn into the cached layer above (no motion).
+                    scaleX = zoom; scaleY = zoom; transformOrigin = TransformOrigin(0.5f, 1f)
+                }))
         } else {
             Box(Modifier.matchParentSize().background(Brush.verticalGradient(listOf(Color(0xFF292433), Color(0xFF0F0D14)))))
         }
-        // Darker at the bottom, where the monsters' names and HP sit.
-        Box(Modifier.matchParentSize().background(Brush.verticalGradient(0.5f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.55f))))
+        if (!cached) {
+            // The Arena: the shade is the image's colour filter (above); only the missing-art gradient needs an overlay.
+            if (bg == null && shade > 0f) Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = shade)))
+        } else if (shade > 0f) {
+            // A cached panel with a shade: exactly the black overlay (no bottom gradient).
+            Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = shade)))
+        } else {
+            // Darker at the bottom, where the monsters' names and HP sit.
+            Box(Modifier.matchParentSize().background(Brush.verticalGradient(0.5f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.55f))))
+        }
     }
 }
 

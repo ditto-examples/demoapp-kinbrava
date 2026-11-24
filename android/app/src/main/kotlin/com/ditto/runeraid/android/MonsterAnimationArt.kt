@@ -8,6 +8,18 @@ import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.Constraints
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -115,16 +127,24 @@ object MonsterAnimations {
 }
 
 /**
- * The monster's current frame, drawn by index from its clip's sheet on one Canvas. A frame clock ([withFrameNanos]) moves
- * the pose; only a changed pose invalidates the drawing (the state is read in the draw phase), so the raid screen around
- * it doesn't recompose. Nothing is allocated per frame. Until the sheets are decoded the static sprite ([fallback], the
- * same idle frame) shows. The clip follows the State: a telegraph's clip seeks to the wind-up's progress, so a phone that
- * joins or reconnects mid-move lands on it. [beatStartsMs]: shared `AbilityCounts.beatStartsMs` (Always Rock's count).
+ * The monster's current frame. The clip's whole sheet is drawn once in its own layer, inside a window the size of one
+ * cell that clips it; each pose moves the sheet layer (`graphicsLayer { translationX/Y }`) so the window shows that cell.
+ * A pose change is then a property change only (nothing is re-recorded); a new clip (twice a move) swaps the sheet.
+ * The pose follows the States: each State (its ability, countdown, freeze and arrival time) restarts the pose loop, which
+ * sleeps exactly until the pose next changes ([MonsterAnimator.msUntilNextChange]: 3.25 s through the idle's open-eyes
+ * cell, a wind-up's frame, forever while frozen), then waits for a frame. Nothing is allocated per pose. The State is read
+ * in the loop only, so a State never recomposes the art. A telegraph's clip seeks to the wind-up's progress, so a phone that
+ * joins or reconnects mid-move lands on it. Until the sheets are decoded the static sprite ([fallback], the same idle
+ * frame) shows. [beatStartsMs]: shared `AbilityCounts.beatStartsMs` (Always Rock's count).
+ * Reduced effects ([LocalEffects]): only the idle still (its first cell) is drawn and no pose loop runs at all.
  */
 @Composable
 fun AnimatedMonsterArt(
     m: TableClient.MonsterView,
-    receivedAtMs: Long,
+    /** [m] as the latest State has it (null: use [m]); read only in the loop, so a State never recomposes the art. */
+    live: () -> TableClient.MonsterView?,
+    /** When the latest State arrived (elapsedRealtime), the clip clock; read only in the loop. */
+    receivedAtMs: () -> Long,
     animation: MonsterAnimation,
     wireId: Int,
     fallback: ImageBitmap?,
@@ -134,62 +154,114 @@ fun AnimatedMonsterArt(
     modifier: Modifier,
 ) {
     var loaded by remember(wireId) { mutableStateOf<MonsterAnimations.Loaded?>(null) }
-    LaunchedEffect(wireId) { MonsterAnimations.hold(wireId) { loaded = it } }
+    // Until the sheets are in (or known missing), the platform hears the app is loading (GameModeMonitor.setLoading).
+    var arrived by remember(wireId) { mutableStateOf(false) }
+    LaunchedEffect(wireId) { MonsterAnimations.hold(wireId) { loaded = it; arrived = true } }
+    MarkLoading(!arrived)
+    val reduced = reducedEffects
     val animator = remember(animation) { MonsterAnimator(animation) }
     val latest by rememberUpdatedState(m)
+    val latestLive by rememberUpdatedState(live)
     val latestAt by rememberUpdatedState(receivedAtMs)
     val latestBeats by rememberUpdatedState(beatStartsMs)
     val pose = remember(animator) { mutableIntStateOf(animator.frameAt(SystemClock.elapsedRealtime())) }
-    LaunchedEffect(animator) {
+    LaunchedEffect(animator, reduced) {
+        if (reduced) return@LaunchedEffect
         var beatsFor = 0
         var beatsWindup = -1
         var beats: List<Long> = emptyList()
-        while (true) {
-            withFrameNanos { }
-            val now = latest
-            val ability = if (now.alive) now.ability else 0
-            if (ability != beatsFor || now.abilityWindupMs != beatsWindup) {
-                beatsFor = ability
-                beatsWindup = now.abilityWindupMs
-                beats = if (ability == 0) emptyList() else latestBeats(ability, now.abilityWindupMs.toLong())
+        // One observation per State: the ability, its countdown, the freeze and the State's arrival, read together from
+        // the same State (snapshotFlow: a new value only when one of them changes).
+        snapshotFlow {
+            val now = latestLive() ?: latest
+            PoseObservation(if (now.alive) now.ability else 0, now.abilityMs, now.abilityWindupMs, now.frozen, latestAt())
+        }.collectLatest { o ->
+            if (o.ability != beatsFor || o.windupMs != beatsWindup) {
+                beatsFor = o.ability
+                beatsWindup = o.windupMs
+                beats = if (o.ability == 0) emptyList() else latestBeats(o.ability, o.windupMs.toLong())
             }
-            animator.observe(ability, now.abilityMs, now.abilityWindupMs, now.frozen, beats, latestAt)
-            val f = animator.frameAt(SystemClock.elapsedRealtime())
-            if (f != pose.intValue) pose.intValue = f
+            animator.observe(o.ability, o.msLeft, o.windupMs, o.frozen, beats, o.atMs)
+            // The pose loop: show the pose, sleep until it changes, then wait for the frame that shows the next one.
+            while (true) {
+                val now = SystemClock.elapsedRealtime()
+                val f = animator.frameAt(now)
+                if (f != pose.intValue) pose.intValue = f
+                val wait = animator.msUntilNextChange(now)
+                if (wait == Long.MAX_VALUE) awaitCancellation()
+                delay(wait)
+                withFrameNanos { }
+            }
         }
     }
-    // Its own layer: a new frame re-records only this drawing, not the raid screen around it.
-    Canvas(modifier.graphicsLayer()) {
-        val side = min(size.width, size.height)
-        val left = (size.width - side) / 2f
-        val top = (size.height - side) / 2f
-        val l = loaded
-        if (l == null) {
+    val l = loaded
+    if (l == null) {
+        Canvas(modifier) {
+            val side = min(size.width, size.height)
+            val left = (size.width - side) / 2f
+            val top = (size.height - side) / 2f
             fallback?.let {
                 drawImage(it, srcOffset = IntOffset.Zero, srcSize = IntSize(it.width, it.height),
                     dstOffset = IntOffset(left.roundToInt(), top.roundToInt()), dstSize = IntSize(side.roundToInt(), side.roundToInt()),
                     alpha = alpha, colorFilter = colorFilter, filterQuality = FilterQuality.None)
             }
-            return@Canvas
         }
-        val f = pose.intValue
-        val clip = MonsterAnimator.clipOf(f)
-        val cell = MonsterAnimator.cellOf(f)
-        val a = l.animation
-        val image: ImageBitmap
-        val columns: Int
-        val crop: MonsterAnimation.Rect
-        if (clip >= 0 && clip < l.clips.size) {
-            val c = a.clips[clip]
-            image = l.clips[clip]; columns = c.columns; crop = c.crop
-        } else {
-            image = l.idle; columns = a.idle.columns; crop = a.idle.crop
-        }
+        return
+    }
+    val a = l.animation
+    // The clip (which sheet) is read here: it changes twice a move. The cell is read only in the sheet layer's block.
+    val clip by remember(pose, reduced) { derivedStateOf { if (reduced) -1 else MonsterAnimator.clipOf(pose.intValue) } }
+    val c = if (clip >= 0 && clip < l.clips.size) a.clips[clip] else null
+    val image = if (c != null) l.clips[clip] else l.idle
+    val columns = c?.columns ?: a.idle.columns
+    val crop = c?.crop ?: a.idle.crop
+    val still = a.idle.cells.firstOrNull() ?: 0
+    // The sheet's whole cells (every sheet is a whole number of crops).
+    val sheetCols = (image.width / crop.w).coerceAtLeast(1)
+    val sheetRows = (image.height / crop.h).coerceAtLeast(1)
+    Layout(
+        modifier = modifier,
+        content = {
+            // The window: one cell, at the crop's place in the square frame; it clips the sheet.
+            Box(Modifier.clipToBounds()) {
+                Spacer(
+                    Modifier
+                        .layout { measurable, cc ->
+                            // Every cell of the sheet exactly as large as the window, so each pose is a whole-pixel move.
+                            val p = measurable.measure(Constraints.fixed(sheetCols * cc.maxWidth, sheetRows * cc.maxHeight))
+                            layout(cc.maxWidth, cc.maxHeight) { p.place(0, 0) }
+                        }
+                        .graphicsLayer {
+                            val cell = if (reduced) still else MonsterAnimator.cellOf(pose.intValue)
+                            val dw = size.width / sheetCols
+                            val dh = size.height / sheetRows
+                            translationX = -(cell % columns) * dw
+                            translationY = -(cell / columns) * dh
+                        }
+                        .drawBehind {
+                            // The same pixels as drawing the one cell into the window: each crop.w × crop.h cell maps to
+                            // exactly one window, nearest-neighbour.
+                            drawImage(image, srcOffset = IntOffset.Zero, srcSize = IntSize(sheetCols * crop.w, sheetRows * crop.h),
+                                dstOffset = IntOffset.Zero, dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()),
+                                alpha = alpha, colorFilter = colorFilter, filterQuality = FilterQuality.None)
+                        },
+                )
+            }
+        },
+    ) { measurables, cs ->
+        val w = if (cs.hasBoundedWidth) cs.maxWidth else cs.minWidth
+        val h = if (cs.hasBoundedHeight) cs.maxHeight else cs.minHeight
+        // As the single drawing was: the square frame centred, the crop at its place, rounded to whole pixels.
+        val side = min(w, h).toFloat()
+        val left = (w - side) / 2f
+        val top = (h - side) / 2f
         val k = side / a.canvas
-        drawImage(image,
-            srcOffset = IntOffset((cell % columns) * crop.w, (cell / columns) * crop.h), srcSize = IntSize(crop.w, crop.h),
-            dstOffset = IntOffset((left + crop.x * k).roundToInt(), (top + crop.y * k).roundToInt()),
-            dstSize = IntSize((crop.w * k).roundToInt(), (crop.h * k).roundToInt()),
-            alpha = alpha, colorFilter = colorFilter, filterQuality = FilterQuality.None)
+        val dw = (crop.w * k).roundToInt().coerceAtLeast(1)
+        val dh = (crop.h * k).roundToInt().coerceAtLeast(1)
+        val window = measurables[0].measure(Constraints.fixed(dw, dh))
+        layout(w, h) { window.place((left + crop.x * k).roundToInt(), (top + crop.y * k).roundToInt()) }
     }
 }
+
+/** What one State tells the pose loop ([AnimatedMonsterArt]). */
+private data class PoseObservation(val ability: Int, val msLeft: Int, val windupMs: Int, val frozen: Boolean, val atMs: Long)

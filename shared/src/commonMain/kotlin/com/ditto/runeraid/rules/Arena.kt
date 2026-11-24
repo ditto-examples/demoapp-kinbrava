@@ -7,8 +7,8 @@ package com.ditto.runeraid.rules
  * itself ([receiveHit]) using its own weakness glow and defenses at arrival, and replies with
  * ArenaHit, which the attacker records ([recordHit]). Time is each phone's own clock in ms.
  *
- * 1v1 deck: the class deck without teammate-only cards (Heal becomes a self-heal), plus the
- * class's Arena-only card.
+ * 1v1 deck: the class's `arenaDeck` from the balance, complete (every class has the same
+ * number of attack cards).
  */
 class ArenaHero(private val balance: Balance, val classId: String, startMs: Long) {
     private val cls = balance.heroClass(classId)
@@ -144,12 +144,7 @@ class ArenaHero(private val balance: Balance, val classId: String, startMs: Long
     companion object {
         /** The 1v1 Arena deck for [classId]. */
         fun deck(balance: Balance, classId: String): List<String> {
-            val cls = balance.heroClass(classId)
-            val solo = cls.deck.filter { id ->
-                val c = balance.card(id)
-                c.target != CardTarget.ALLY || c.soloHealPct > 0
-            }
-            return solo + listOfNotNull(cls.arenaCard)
+            return balance.heroClass(classId).arenaDeck
         }
     }
 }
@@ -199,4 +194,20 @@ object ArenaRules {
 
     /** Pair rule (docs/02, "Arena: full mesh"): the smaller peer key connects and says hello first. */
     fun iConnect(myPeerKey: String, theirPeerKey: String): Boolean = myPeerKey < theirPeerKey
+
+    /**
+     * Lobby rule: an open match can be joined only when its `arenaMatches` document's `rules` (the creator's balance
+     * version, [Balance.version], written by `ArenaClient.create`) equals mine. A different or missing `rules` (an
+     * older build) is shown greyed out as "needs update" and join refuses it, so two phones never duel with different
+     * card numbers (a card id the other balance doesn't know would do 0 damage there). Raid is unaffected. Swift twin:
+     * `ArenaLobbyRules.joinable` (RRFormat).
+     */
+    fun joinable(matchRules: Int?, myRules: Int): Boolean = matchRules != null && matchRules == myRules
+
+    /**
+     * A class's full PvP HP (balance `arenaHp`): the opponent card shows it until their first ArenaState (the
+     * countdown). An unknown class (a newer build's) counts as the first class. Swift twin: `ArenaClient.arenaHp`.
+     */
+    fun arenaHp(balance: Balance, classId: String): Int =
+        (balance.classes.firstOrNull { it.id == classId } ?: balance.classes.first()).arenaHp
 }

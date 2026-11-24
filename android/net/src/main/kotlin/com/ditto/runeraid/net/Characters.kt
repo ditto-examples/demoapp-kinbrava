@@ -118,9 +118,16 @@ class CharacterRoster(context: Context) {
         onClear?.invoke()
     }
 
-    /** Re-announce the selected hero (at launch). Debug: [hero] creates/selects a hero with that name. */
-    fun announce(hero: String? = null, classId: String = "warrior", portraitId: Int = 1) {
-        if (hero != null && _state.value.characters.none { it.name == hero }) save(HeroCharacter(name = hero, classId = classId, portraitId = portraitId))
+    /**
+     * Re-announce the selected hero (at launch). Debug (`--es hero`, `--es classId`): selects the hero named [hero] (of
+     * [classId] when given), or creates it ([HeroSwitch], the rule and its tests).
+     */
+    fun announce(hero: String? = null, classId: String? = null, portraitId: Int = 1) {
+        // A selected saved hero is for this launch only (switches are never saved); a created one is saved.
+        HeroSwitch.apply(_state.value.characters, hero, classId) { n, c -> HeroCharacter(name = n, classId = c, portraitId = portraitId) }?.let {
+            _state.value = State(it.characters, it.selectedId)
+            if (it.save) persist(_state.value)
+        }
         _state.value.selected?.let { onSelect?.invoke(it) }
     }
 }

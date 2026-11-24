@@ -81,3 +81,15 @@ tasks.register<JavaExec>("simulate") {
     mainClass.set("com.ditto.runeraid.bot.SimulateKt")
     args(rootProject.file("docs/balance-sim.md").absolutePath)
 }
+
+// Arena simulator: headless bot-vs-bot 1v1 duels (docs/superpowers/plans/2026-11-23-pvp-equal-attack-decks.md, Task 2).
+// ./gradlew :shared:simulateArena writes docs/arena-sim.md.
+tasks.register<JavaExec>("simulateArena") {
+    group = "verification"
+    description = "Plays headless bot-vs-bot Arena duels and writes docs/arena-sim.md"
+    val main = kotlin.jvm().compilations.getByName("main")
+    dependsOn(main.compileTaskProvider)
+    classpath = files(main.output.allOutputs, main.runtimeDependencyFiles)
+    mainClass.set("com.ditto.runeraid.bot.ArenaSimMain")
+    args(rootProject.file("docs/arena-sim.md").absolutePath)
+}

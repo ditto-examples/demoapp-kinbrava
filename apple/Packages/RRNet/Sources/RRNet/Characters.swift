@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import RRFormat
 
 /// What a player puts in Ditto presence peer metadata: small, non-sensitive, ~50 bytes
 /// (the docs and skills both say keep it small; it travels in every connection handshake).
@@ -78,13 +79,20 @@ public final class CharacterRoster {
         }
         selectedID = defaults.string(forKey: "selectedCharacter").flatMap { id in characters.contains { $0.id == id } ? id : nil }
             ?? characters.first?.id
-        // Test runs: RR_HERO=Name creates/selects a hero with that name (class from RR_CLASS).
-        if let name = ProcessInfo.processInfo.environment["RR_HERO"], !name.isEmpty, !characters.contains(where: { $0.name == name }) {
-            let hero = HeroCharacter(name: name, classID: ProcessInfo.processInfo.environment["RR_CLASS"] ?? "warrior",
-                                     portraitID: Portraits.ids.randomElement() ?? 1)
+        // Test runs: RR_HERO=Name selects the hero with that name (and RR_CLASS's class, when given), or creates it
+        // (`HeroSwitch`, the rule and its tests).
+        let env = ProcessInfo.processInfo.environment
+        switch HeroSwitch.choose(heroes: characters.map { HeroSwitch.Hero(id: $0.id, name: $0.name, classID: $0.classID) },
+                                 name: env["RR_HERO"], classID: env["RR_CLASS"]) {
+        case .select(let id):
+            selectedID = id // this launch only: switches are never saved, the saved selection stays as it was
+        case .create(let name, let classID):
+            let hero = HeroCharacter(name: name, classID: classID, portraitID: Portraits.ids.randomElement() ?? 1)
             characters.append(hero)
             selectedID = hero.id
             persist()
+        case nil:
+            break
         }
     }
 

@@ -40,6 +40,71 @@ class DeviceSettingsTest {
     }
 
     @Test
+    fun theEffectsChoiceIsSavedAndAutoByDefault() {
+        val disk = MemoryStore()
+        assertEquals(EffectsChoice.AUTO, PhoneSettingsStore(disk).effective.value.effects, "Auto (follows Game Mode) by default")
+        PhoneSettingsStore(disk).update { it.copy(effects = EffectsChoice.REDUCED) }
+        assertEquals(EffectsChoice.REDUCED, PhoneSettingsStore(disk).effective.value.effects)
+        disk.putString(PhoneSettingsStore.EFFECTS, "SPARKLY")
+        assertEquals(EffectsChoice.AUTO, PhoneSettingsStore(disk).effective.value.effects, "an unknown value reads as Auto")
+    }
+
+    @Test
+    fun theEffectsSwitchWinsWithoutBeingSaved() {
+        val disk = MemoryStore()
+        PhoneSettingsStore(disk).update { it.copy(effects = EffectsChoice.FULL) }
+        val switched = PhoneSettingsStore(disk)
+        switched.launchOverride { it.copy(effects = EffectsChoice.REDUCED) }
+        assertEquals(EffectsChoice.REDUCED, switched.effective.value.effects, "the switch wins for this launch")
+        assertEquals(EffectsChoice.FULL, switched.saved.effects, "and isn't saved")
+        // An event switch on the same launch keeps the effects switch (one store, both overrides).
+        switched.launchOverride { it.copy(event = it.event.copy(enabled = true, name = "Expo")) }
+        assertEquals(EffectsChoice.REDUCED, switched.effective.value.effects)
+        assertEquals("Expo", switched.effective.value.event.eventName)
+        assertEquals(EffectsChoice.FULL, PhoneSettingsStore(disk).effective.value.effects, "next launch: the saved choice")
+        assertEquals(EffectsChoice.AUTO, EffectsChoice.fromArg("auto"))
+        assertEquals(EffectsChoice.FULL, EffectsChoice.fromArg("FULL"))
+        assertEquals(EffectsChoice.REDUCED, EffectsChoice.fromArg("reduced"))
+        assertNull(EffectsChoice.fromArg("max"))
+        assertNull(EffectsChoice.fromArg(null))
+    }
+
+    @Test
+    fun aTapEqualToTheLaunchSwitchIsStillSaved() {
+        // Saved Auto, launched with `--es effects full`, the player taps FULL: it must be saved for the next launch.
+        val disk = MemoryStore()
+        val store = PhoneSettingsStore(disk)
+        store.launchOverride { it.copy(effects = EffectsChoice.FULL) }
+        store.setEffects(EffectsChoice.FULL)
+        assertEquals(EffectsChoice.FULL, store.saved.effects)
+        assertEquals(EffectsChoice.FULL, PhoneSettingsStore(disk).effective.value.effects, "next launch: the tapped choice")
+    }
+
+    @Test
+    fun aTapOnTheSavedChoiceEndsTheLaunchSwitch() {
+        // Saved Auto, launched with `--es effects reduced`, the player taps AUTO: Auto applies now.
+        val disk = MemoryStore()
+        val store = PhoneSettingsStore(disk)
+        store.launchOverride { it.copy(effects = EffectsChoice.REDUCED) }
+        store.setEffects(EffectsChoice.AUTO)
+        assertEquals(EffectsChoice.AUTO, store.effective.value.effects)
+        assertEquals(EffectsChoice.AUTO, store.saved.effects)
+    }
+
+    @Test
+    fun aTapOnTheCurrentChoiceWritesNothing() {
+        val writes = mutableListOf<String>()
+        val disk = object : KeyValueStore {
+            val map = mutableMapOf<String, String?>()
+            override fun getString(key: String) = map[key]
+            override fun putString(key: String, value: String?) { writes += key; map[key] = value }
+            override fun remove(keys: Collection<String>) { keys.forEach { map.remove(it) } }
+        }
+        PhoneSettingsStore(disk).setEffects(EffectsChoice.AUTO)
+        assertEquals(emptyList(), writes)
+    }
+
+    @Test
     fun botModeIsRememberedUntilCleared() {
         val disk = MemoryStore()
         val bots = BotModeStore(disk)

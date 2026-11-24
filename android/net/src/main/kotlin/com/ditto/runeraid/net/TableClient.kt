@@ -136,8 +136,10 @@ class TableClient(
         /** Seated in a raid in progress (a room has started; the results aren't up). */
         val inRaid: Boolean get() = mySlot != null && results == null && (roomIndex != null || raid?.monsters?.isNotEmpty() == true)
         val mySlot: Int? get() = (phase as? Phase.Connected)?.slot
-        val me: HeroView? get() = raid?.heroes?.firstOrNull { it.slot == mySlot }
-        val teammates: List<HeroView> get() = raid?.heroes?.filter { it.slot != mySlot }.orEmpty()
+        /** Your hero: the raid view's own (computed once per view) unless the seat changed since that State. */
+        val me: HeroView? get() = raid?.let { r -> if (r.mySlot == mySlot) r.me else r.heroes.firstOrNull { it.slot == mySlot } }
+        /** The other heroes: the raid view's list (one instance per view, reused while unchanged) unless the seat changed. */
+        val teammates: List<HeroView> get() = raid?.let { r -> if (r.mySlot == mySlot) r.teammates else r.heroes.filter { it.slot != mySlot } }.orEmpty()
     }
 
     /**
@@ -249,7 +251,17 @@ class TableClient(
         val interruptReady: Boolean = false,
         /** Every potion on a Treasure room's results, taken ones included (the TREASURE row labels each with its taker). */
         val treasure: List<LootView> = emptyList(),
+        /** The seat [me] and [teammates] were worked out for (the phone's slot when the State arrived). */
+        val mySlot: Int? = null,
+        /**
+         * Every hero but yours. Derived from [heroes] and [mySlot]: leave it to the default (or to [RaidStateMerger], which
+         * reuses the previous list while it is unchanged); a `copy` that changes [heroes] or [mySlot] must not pass it.
+         */
+        val teammates: List<HeroView> = heroes.filter { it.slot != mySlot },
     ) {
+        /** Your hero (one of [heroes], so it is reused whenever that hero is). */
+        val me: HeroView? = heroes.firstOrNull { it.slot == mySlot }
+
         /** The monster winding up an ability (the room has at most one telegraph at a time). */
         val telegraph: MonsterView? get() = monsters.firstOrNull { it.telegraphing }
 
@@ -283,17 +295,27 @@ class TableClient(
     private val prefs = context.getSharedPreferences("runeraid", Context.MODE_PRIVATE)
     private val store = PrefsStore(prefs)
     private val botMode = BotModeStore(store)
-    /** This phone's System Configuration (event); `--es event Name` wins for this launch ([launchEvent]). */
-    var settings = PhoneSettingsStore(store)
-        private set
+    /**
+     * This phone's System Configuration (event, effects); `--es event Name` and `--es effects …` win for this launch
+     * ([launchEvent], [launchEffects]).
+     */
+    val settings = PhoneSettingsStore(store)
 
     /** Debug launch extra `--es event Name`: event mode for this launch only (not saved). */
-    fun launchEvent(name: String) { settings = PhoneSettingsStore(store, launchEvent = name) }
+    fun launchEvent(name: String) {
+        settings.launchOverride { it.copy(event = it.event.copy(enabled = true, name = name)) }
+    }
+
+    /** Debug launch extra `--es effects auto|full|reduced`: the effects choice for this launch only (not saved). */
+    fun launchEffects(choice: EffectsChoice) { settings.launchOverride { it.copy(effects = choice) } }
 
     /** Event mode and name from the System Configuration screen (saved). */
     fun setEvent(event: EventSettings) {
         if (event != settings.effective.value.event) settings.update { it.copy(event = event) }
     }
+
+    /** The effects choice from the System Configuration screen (saved, applied at once). */
+    fun setEffects(choice: EffectsChoice) = settings.setEffects(choice)
 
     /** The event this phone is playing in: the host's at a table that has one, else this phone's own. */
     val eventName: String?
@@ -312,8 +334,8 @@ class TableClient(
     private data class PendingCast(val card: CardDef?, val item: Int?, val monster: Int?, val heroSlot: Int?, val interrupt: Boolean = false)
     private val pendingCasts = java.util.concurrent.ConcurrentHashMap<Int, PendingCast>()
     private var nextPopId = 1
-    private var lastHeroHp: Map<Int, Pair<Int, Int>> = emptyMap() // slot to (hp, maxHp)
-    private var lastMonsterHp: Map<Int, Int> = emptyMap()
+    /** The State → UiState step (structural sharing, HP pops); only the message collector calls it. */
+    private val merger = RaidStateMerger(balance) { nextPopId++ }
     @Volatile private var aimCard = 1
     val state: StateFlow<UiState> = _state.asStateFlow()
 
@@ -405,8 +427,7 @@ class TableClient(
                             if (helloStale) { helloStale = false; resendHello() }
                             synchronized(interruptGate) { interruptGate.reset() }
                             synchronized(continueGate) { continueGate.reset() }
-                            lastHeroHp = emptyMap()
-                            lastMonsterHp = emptyMap()
+                            merger.reset()
                             _state.update {
                                 it.copy(raid = null, roomIndex = null, results = null, lastResult = null, lastHurt = null,
                                     lastTargeted = null, interruptPending = false, pops = emptyList(), difficulty = difficulty,
@@ -675,12 +696,7 @@ class TableClient(
         hub.send(Envelope(difficulty_vote = com.ditto.runeraid.proto.DifficultyVote(difficulty = proto)), host, StreamTopic.CTRL)
     }
 
-    private fun difficultyOf(d: com.ditto.runeraid.proto.Difficulty): Difficulty? = when (d) {
-        com.ditto.runeraid.proto.Difficulty.DIFFICULTY_EASY -> Difficulty.EASY
-        com.ditto.runeraid.proto.Difficulty.DIFFICULTY_NORMAL -> Difficulty.NORMAL
-        com.ditto.runeraid.proto.Difficulty.DIFFICULTY_HARD -> Difficulty.HARD
-        else -> null
-    }
+    private fun difficultyOf(d: com.ditto.runeraid.proto.Difficulty): Difficulty? = RaidStateMerger.difficultyOf(d)
 
     /**
      * Use a belt potion on [heroSlot] (null = yourself). It travels as a Cast with the potion's loot
@@ -759,79 +775,17 @@ class TableClient(
     }
 
     private fun onState(state: State) {
-        val view = RaidView(
-            monsters = state.monsters.mapIndexed { i, m ->
-                MonsterView(i, m.id, m.hp_pct, elementOf(m.glow), m.frozen, m.poisoned, m.marked,
-                    ability = m.ability, abilityMs = m.ability_ms, abilityWindupMs = m.ability_windup_ms,
-                    abilityTarget = if (m.ability_target > 0) m.ability_target - 1 else null, boss = m.boss)
-            },
-            heroes = state.heroes.map { h ->
-                HeroView(h.slot, classIdOf(h.hero_class), h.portrait_id, h.hp, h.max_hp, h.down_ms, h.shielded, h.guarded, h.taunting, h.name,
-                    life = when (h.life) {
-                        com.ditto.runeraid.proto.HeroLife.HERO_LIFE_UNCONSCIOUS -> HeroLife.UNCONSCIOUS
-                        com.ditto.runeraid.proto.HeroLife.HERO_LIFE_DEAD -> HeroLife.DEAD
-                        else -> HeroLife.UP
-                    },
-                    reviveWindowMs = h.revive_window_ms, away = h.away, shieldMs = h.shield_ms,
-                    hitBy = if (h.hit_by > 0) h.hit_by - 1 else null,
-                    vote = difficultyOf(h.vote), bot = h.bot)
-            },
-            loot = state.loot.filter { !it.claimed }.map { l ->
-                LootView(l.loot_id, l.item_id, balance.loot.firstOrNull { it.wireId == l.item_id }?.name ?: "Potion")
-            },
-            score = state.score,
-            powerTenths = state.your_power_tenths,
-            hand = state.hand,
-            receivedAtMs = SystemClock.elapsedRealtime(),
-            belt = state.belt,
-            roomMsLeft = state.room_ms_left,
-            enraged = state.enraged,
-            interruptReady = state.interrupt_ready,
-            treasure = state.loot.map { l ->
-                LootView(l.loot_id, l.item_id, balance.loot.firstOrNull { it.wireId == l.item_id }?.name ?: "Potion",
-                    claimed = l.claimed, takenBySlot = if (l.claimed_by > 0) l.claimed_by - 1 else null)
-            },
-        )
-        popChanges(view)
+        val now = SystemClock.elapsedRealtime()
+        synchronized(interruptGate) { interruptGate.onState(state.interrupt_ready, now) }
+        val view = merger.onState(_state, state, now) { synchronized(interruptGate) { interruptGate.pending } }
         // Between rooms every State carries the power the host holds (after the finisher's cost), for the "+N".
         if (_state.value.betweenRooms) heldPowerTenths = view.powerTenths
-        synchronized(interruptGate) { interruptGate.onState(state.interrupt_ready, SystemClock.elapsedRealtime()) }
-        // The warning's "Uncountered" figure belongs to one telegraph: bind it to the ability on the first
-        // State that shows it (Targeted may arrive first), and drop it once that telegraph ends.
-        _state.update { s ->
-            val alert = s.lastTargeted?.let { a ->
-                val m = view.monsters.getOrNull(a.monsterIndex)
-                when {
-                    a.ability == 0 -> if (m?.telegraphing == true) a.copy(ability = m.ability) else a
-                    m?.telegraphing == true && m.ability == a.ability -> a
-                    else -> null
-                }
-            }
-            s.copy(raid = view, lastTargeted = alert)
-        }
-        syncInterruptPending()
     }
 
     private fun pop(target: PopTarget, text: String, kind: PopKind, source: Int? = null) {
         val now = SystemClock.elapsedRealtime()
         val p = Pop(nextPopId++, target, text, kind, now, source)
-        _state.update { s -> s.copy(pops = s.pops.filter { now - it.atMs <= 2000 } + p) }
-    }
-
-    /**
-     * Every hero's HP change (anyone's heal, a monster's hit) pops on their card; a monster losing HP
-     * flashes (your own hits also get a number, from CastResult).
-     */
-    private fun popChanges(view: RaidView) {
-        view.heroes.forEach { h ->
-            val (hp, maxHp) = lastHeroHp[h.slot] ?: return@forEach
-            if (maxHp != h.maxHp || hp == h.hp) return@forEach
-            if (h.hp > hp) pop(PopTarget.Hero(h.slot), "+${NumberText.grouped(h.hp - hp)}", PopKind.HEAL)
-            else pop(PopTarget.Hero(h.slot), "-${NumberText.grouped(hp - h.hp)}", PopKind.DAMAGE, source = h.hitBy)
-        }
-        lastHeroHp = view.heroes.associate { it.slot to (it.hp to it.maxHp) }
-        view.monsters.forEach { m -> if ((lastMonsterHp[m.index] ?: 0) > m.hpPercent) pop(PopTarget.Monster(m.index), "", PopKind.FLASH) }
-        lastMonsterHp = view.monsters.associate { it.index to it.hpPercent }
+        _state.update { s -> s.copy(pops = RaidStateMerger.prunePops(s.pops, now) + p) }
     }
 
     /**
@@ -1175,8 +1129,7 @@ class TableClient(
         synchronized(interruptGate) { interruptGate.reset() }
         synchronized(continueGate) { continueGate.reset() }
         syncContinue()
-        lastHeroHp = emptyMap()
-        lastMonsterHp = emptyMap()
+        merger.reset()
     }
 
     /** One open table with the code being joined: the document's host and date, and its event name and label. */

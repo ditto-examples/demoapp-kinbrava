@@ -5,12 +5,19 @@
     <!-- Short buzz when a monster hits you or a heal is incoming (normal permission, no prompt). -->
     <uses-permission android:name="android.permission.VIBRATE" />
 
+    <!-- appCategory="game": the platform treats the app as a game, so Game Mode (Game Booster, Game Dashboard,
+         `cmd game mode`) applies to it and GameManager.getGameMode() reports the player's choice (GameModeMonitor). -->
     <application
         android:name=".RuneRaidApp"
+        android:appCategory="game"
         android:label="Kinbrava Mesh"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:theme="@android:style/Theme.Material.NoActionBar">
+        <!-- Supports the performance and battery modes; opts out of OEM downscaling and FPS override (res/xml). -->
+        <meta-data
+            android:name="android.game_mode_config"
+            android:resource="@xml/game_mode_config" />
         <!-- singleTop: an adb "am start" with launch switches (intent extras) on a running app reaches onNewIntent,
              so the switches apply instead of being dropped (they were, and a saved bot code won). -->
         <activity

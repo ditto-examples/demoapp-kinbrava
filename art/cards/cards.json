@@ -325,6 +325,51 @@
       "retry": "1st try drew a generic armored warrior instead of the effect; redone with a no-people style",
       "approved": true,
       "approvedOn": "2026-11-21"
+    },
+    {
+      "id": "shield_bash",
+      "name": "Shield Bash",
+      "element": "physical",
+      "frame": "card_frame_steel",
+      "subject": "a heavy iron round shield slamming forward with a burst of impact sparks and a shockwave ring",
+      "seed": 7,
+      "approved": true,
+      "job_id": "2942becc-017c-4305-92eb-c95e6c5aeef7",
+      "approvedOn": "2026-11-23"
+    },
+    {
+      "id": "judgment",
+      "name": "Judgment",
+      "element": "holy",
+      "frame": "card_frame_gold",
+      "subject": "a great golden sword of light plunging down from a break in dark clouds, rays of holy light",
+      "seed": 7,
+      "approved": true,
+      "job_id": "6953cb69-2b65-487d-819d-c2048b4190d6",
+      "approvedOn": "2026-11-23"
+    },
+    {
+      "id": "mana_shield",
+      "name": "Mana Shield",
+      "element": "none",
+      "frame": "card_frame_support",
+      "subject": "a shimmering blue-violet arcane barrier sphere with floating glowing runes",
+      "seed": 7,
+      "style_override": "fantasy trading card spell illustration in pixel art, no people, no characters, no figures, no hands, a single object or magic effect centered and filling the picture, strong readable silhouette, dramatic glowing light, simple dark dungeon backdrop with a soft color glow behind it, no text, no letters, no border, no frame, ",
+      "approved": true,
+      "job_id": "9e4166f6-799b-4193-a182-8481f4045e84",
+      "approvedOn": "2026-11-23"
+    },
+    {
+      "id": "scorch",
+      "name": "Scorch",
+      "element": "fire",
+      "frame": "card_frame_fire",
+      "subject": "an open palm thrusting forward releasing a short fast burst of white-hot orange flame, a tight cone of fire with embers and heat shimmer, quick and light rather than a big explosion",
+      "seed": 7,
+      "approved": true,
+      "job_id": "b4a526d0-f636-46f9-b17e-9ef9d05e08c3",
+      "approvedOn": "2026-11-23"
     }
   ],
   "record_jobs": true

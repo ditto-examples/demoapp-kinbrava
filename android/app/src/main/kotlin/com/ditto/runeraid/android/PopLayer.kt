@@ -19,6 +19,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.TextStyle
@@ -30,7 +31,8 @@ import kotlinx.coroutines.launch
 
 /**
  * The pops for one party card or monster, laid over it: the card flashes in the pop's color and the
- * text (+21, -18, SHIELD, NO POWER) floats up and fades out. Twin of RRNet's `PopLayer`.
+ * text (+21, -18, SHIELD, NO POWER) floats up and fades out. Twin of RRNet's `PopLayer`. Reduced effects ([LocalEffects]):
+ * no rise, flash or halo; the text shows where a full-effects pop settles and fades out when it does today.
  */
 @Composable
 fun PopLayer(pops: List<TableClient.Pop>, modifier: Modifier = Modifier,
@@ -52,17 +54,30 @@ private fun androidx.compose.foundation.layout.BoxScope.PopView(pop: TableClient
     }
     // A card rebuilt (fold, rotation) while a pop is still in the list doesn't replay it.
     val fresh = remember { SystemClock.elapsedRealtime() - pop.atMs < 1000 }
-    val flash = remember { Animatable(if (fresh) 0.45f else 0f) }
-    val rise = remember { Animatable(if (fresh) 0f else 1f) }
+    // Read once: a pop already playing keeps the effects it started with.
+    val reduced = reducedEffects
+    val plain = remember { reduced }
+    val flash = remember { Animatable(if (fresh && !plain) 0.45f else 0f) }
+    val rise = remember { Animatable(if (fresh && !plain) 0f else 1f) }
     val alpha = remember { Animatable(if (fresh) 1f else 0f) }
     LaunchedEffect(Unit) {
         if (!fresh) return@LaunchedEffect
-        launch { flash.animateTo(0f, tween(500, easing = LinearEasing)) }
-        launch { rise.animateTo(1f, spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow)) }
+        if (!plain) {
+            launch { flash.animateTo(0f, tween(500, easing = LinearEasing)) }
+            launch { rise.animateTo(1f, spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow)) }
+        }
         launch { alpha.animateTo(0f, tween(400, delayMillis = 800, easing = FastOutSlowInEasing)) }
     }
-    if (soft) SoftHalo(color, Modifier.matchParentSize().graphicsLayer { this.alpha = flash.value * 1.6f })
-    else Box(Modifier.matchParentSize().graphicsLayer { this.alpha = flash.value }.background(color, RoundedCornerShape(10.dp)))
+    // Reduced effects: no flash or halo. The text stands where a full-effects pop settles.
+    if (!plain) {
+        // One drawing each: the alpha goes on it (ModulateAlpha), with no offscreen layer per frame of the flash.
+        if (soft) SoftHalo(color, Modifier.matchParentSize().graphicsLayer {
+            this.alpha = flash.value * 1.6f; compositingStrategy = CompositingStrategy.ModulateAlpha
+        })
+        else Box(Modifier.matchParentSize().graphicsLayer {
+            this.alpha = flash.value; compositingStrategy = CompositingStrategy.ModulateAlpha
+        }.background(color, RoundedCornerShape(10.dp)))
+    }
     if (pop.text.isNotEmpty()) {
         Text(
             pop.text,

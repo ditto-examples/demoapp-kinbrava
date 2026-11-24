@@ -26,9 +26,9 @@ Rune Raid is a real-time card battler with two modes. Every fast, short-lived mo
 | Class | Role | Raid HP | Arena HP | Power bar | Stun (Arena) / Interrupt (Raid) |
 | --- | --- | --- | --- | --- | --- |
 | Warrior | Tank | 140 | 420 | Action (orange) | Shield Bash |
-| Mage | Damage | 80 | 240 | Mana (blue) | Frost Snare |
+| Mage | Damage | 80 | 300 | Mana (blue) | Frost Snare |
 | Cleric | Support | 100 | 300 | Holy Light (gold) | Blinding Light |
-| Rogue | Damage | 90 | 270 | Action (orange) | Trip Wire |
+| Rogue | Damage | 90 | 250 | Action (orange) | Trip Wire |
 
 ### Power bars
 
@@ -38,7 +38,7 @@ Rune Raid is a real-time card battler with two modes. Every fast, short-lived mo
 
 ### Hand
 
-- Each class has a fixed 6-card deck (7 in Arena for non-Clerics). A player holds 4 cards; a played card goes to the bottom of the deck and the next one slides in.
+- Each class has a fixed 6-card deck (the 1v1 Arena uses its own PvP deck, below). A player holds 4 cards; a played card goes to the bottom of the deck and the next one slides in.
 - Casting: drag a card onto a target and flick up. **Tap-to-target is always available** as an accessibility fallback.
 - Elements: Fire (red), Ice (blue), Holy (gold), Poison (green), Physical (no color). Every element also has an icon so color is never the only cue.
 
@@ -64,7 +64,7 @@ Rune Raid is a real-time card battler with two modes. Every fast, short-lived mo
 | Warrior | Flame Brand | 4 | Fire | 20 damage |
 | Warrior | Shield Wall | 3 | — | Block your next hit within 4 s |
 | Warrior | Guard Ally | 2 | — | Drag onto a teammate: if they dive behind you in time, you take their next hit at half damage |
-| Warrior | Taunt | 3 | — | Raid: boss's next attack targets you. Arena: reflect 50% of the next hit within 4 s |
+| Warrior | Taunt | 3 | — | Raid only: boss's next attack targets you (no longer in the PvP deck) |
 | Mage | Firebolt | 2 | Fire | 14 damage |
 | Mage | Frost Lance | 3 | Ice | 12 damage; freezes for 2 s |
 | Mage | Fireball | 5 | Fire | 18 damage to all enemies |
@@ -84,7 +84,11 @@ Rune Raid is a real-time card battler with two modes. Every fast, short-lived mo
 | Rogue | Exploit | 3 | Any | 10 damage; always counts as a weakness hit |
 | Rogue | Shadowstep | 2 | — | Dodge your next hit within 4 s |
 | Warrior (Arena only) | Second Wind | 3 Action | — | Heal yourself 20% |
-| Mage (Arena only) | Siphon | 3 Mana | — | 10 damage, heal yourself the same amount |
+| Mage (Arena only) | Siphon | 3 Mana | Physical | 17 damage, heal yourself the same amount |
+| Warrior (Arena only) | Shield Bash | 1 | Physical | 8 damage (the Warrior's quick jab, like the Mage's Scorch) |
+| Cleric (Arena only) | Judgment | 3 | Holy | 14 damage |
+| Mage (Arena only) | Scorch | 1 | Fire | 8 damage |
+| Mage (Arena only) | Mana Shield | 3 | — | Block your next hit within 4 s (like Shield Wall) |
 | Rogue (Arena only) | Bandage | 2 Action | — | Heal yourself 15% |
 
 ---
@@ -156,14 +160,23 @@ The host judges combo timing by message arrival order, not phone clocks.
 
 - **Defensive cards last 4 s** and stop one hit: Shield Wall, Divine Shield (block), Shadowstep (dodge). Unused, they expire.
 - **Guard Ally on grunts and elites** redirects the teammate's next hit within 4 s to the guard at half damage, with no dive. The dive-behind catch is for boss telegraphs (Run structure).
-- **Taunt** (Raid) draws the next monster attack within 4 s, then ends. In the Arena it reflects half of the next hit within 4 s back at the attacker.
+- **Taunt** (Raid) draws the next monster attack within 4 s, then ends. It is Raid only: the PvP decks do not hold it, since its reflect was the one effect that worked only in 1v1.
 - **Radiant Mark** lasts until the next damaging hit on that monster. Judgment needs that hit from another player within 1.0 s of the mark.
 - **Backstab** doubles when the monster's last attack (within 3 s) hit someone else.
 - **Poison** ticks once a second for its duration; a new poison replaces the old one.
 - **Heal catch:** the gold zone is at 60 % of the 1.5 s bar; accuracy 0.8 or better is perfect.
 - **Knocked-down heroes** can't play cards or grab loot. A heal on them fizzles.
 - **Until doors exist,** rooms cycle normal → treasure → elite (`raid.roomCycle` in `balance.json`). *Superseded by the challenge engine (below): each difficulty has a fixed run; `roomCycle` is gone.*
-- **Arena 1v1 deck:** the class deck minus teammate-only cards (Guard Ally, Mana Gift, Revive); Heal heals yourself 30 %; plus the class's Arena card. The Cleric plays 5 cards.
+- **Arena 1v1 deck (equal attack decks, 2026-11-23):** each class has its own PvP deck in `balance.json` (`arenaDeck`) with **exactly 4 attacks**, so no class is short of ways to hit (the Warrior used to have Taunt as its only extra, which only mattered in PvP). Heal heals yourself 30 %. Hand of 4.
+
+  | Class | Attacks | Other cards | Arena HP | Weaknesses |
+  | --- | --- | --- | ---: | --- |
+  | Warrior | Cleave, Shatter Strike, Flame Brand, Shield Bash | Shield Wall, Second Wind | 420 | ice, fire |
+  | Cleric | Smite, Radiant Mark, Holy Nova, Judgment | Heal (self), Divine Shield | 300 | poison, fire |
+  | Rogue | Backstab, Poison Dagger, Exploit, Venom Cloud | Shadowstep, Bandage | 250 | fire, ice |
+  | Mage | Firebolt, Frost Lance, Scorch, Siphon | Mana Shield | 300 | poison, ice |
+
+  Balance is checked by bot-vs-bot matches (`./gradlew :shared:simulateArena`, `docs/arena-sim.md`): win rates Warrior .50, Mage .50, Cleric .55, Rogue .45. Every class has a weakness that another class can hit.
 
 ### Interrupt
 
@@ -239,7 +252,8 @@ The balance simulator showed the Raid wasn't a challenge (every party won, mashe
 - Your weakness element glows on your own portrait (2 s on, 2 s off, cycling). Opponents see it live and hit with the matching element for ×3.
 - When someone drags a card at you, your phone flashes **INCOMING!** in that card's element.
 - 2v2: Heal, Guard Ally, Mana Gift, Divine Shield and Revive go straight to your partner's phone.
-- Non-Clerics get their Arena-only self-heal as a 7th card.
+- Each class plays its own PvP deck (`arenaDeck`, below): 6 cards for the Warrior, Cleric and Rogue, 5 for the Mage, always exactly 4 attacks. Warrior and Rogue have an Arena-only self-heal (Second Wind, Bandage).
+- **Lobby:** open matches nearby list the creator's hero name, class and match code. A match made by a phone with different rules (another balance version, so different card numbers) is greyed out with "needs update" and can't be joined; update both phones to the same build. Raid is unaffected.
 
 ### Items (first to tap)
 

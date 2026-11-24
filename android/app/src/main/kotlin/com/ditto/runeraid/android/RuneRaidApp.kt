@@ -21,9 +21,13 @@ class RuneRaidApp : Application() {
     lateinit var arenaClient: ArenaClient
     lateinit var roster: com.ditto.runeraid.net.CharacterRoster
         private set
+    /** This app's Game Mode (performance = full effects), read again on every resume (MainActivity.onResume). */
+    lateinit var gameMode: GameModeMonitor
+        private set
 
     override fun onCreate() {
         super.onCreate()
+        gameMode = GameModeMonitor(this)
         Portraits.init(this)
         MonsterAnimations.init(this)
         // SKILL-FINDING SF-011: Data Streams fail in server mode (no NGN X.509 identity from our
@@ -59,6 +63,11 @@ class RuneRaidApp : Application() {
         appScope.launch {
             dittoService.status.first { it.started }
             dittoService.ditto?.let { tableClient.attach(it); arenaClient.attach(it) }
+        }
+        // Ditto's start failed: the Arena lobby says so (with or without an error text), as iOS does.
+        appScope.launch {
+            dittoService.status.first { !it.started && it.error != null }
+            if (dittoService.ditto == null) arenaClient.dittoFailed()
         }
     }
 }

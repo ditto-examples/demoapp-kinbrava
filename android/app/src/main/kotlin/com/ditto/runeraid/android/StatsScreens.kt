@@ -153,12 +153,20 @@ fun MyCodesScreen(heroId: String?, onClose: () -> Unit) {
     val context = LocalContext.current
     val stats = LocalStats.current
     // Only the selected hero's codes (none with no hero): a shared booth phone must not show the previous player's.
-    val entries = remember(heroId) { LocalClaims.forHero(ClaimCodeHistory.entries(PrefsStore(context.getSharedPreferences("runeraid", Context.MODE_PRIVATE))), heroId) }
+    // Read off the main thread (the first getSharedPreferences loads the file from disk); null until it's read.
+    val read by produceState<List<LocalClaim>?>(null, heroId) {
+        // A new hero: clear the previous hero's list first, so it can't show while this one's is read.
+        value = null
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            LocalClaims.forHero(ClaimCodeHistory.entries(PrefsStore(context.getSharedPreferences("runeraid", Context.MODE_PRIVATE))), heroId)
+        }
+    }
+    val entries = read.orEmpty()
     var open by rememberSaveable { mutableStateOf<String?>(null) }
     StatsFrame("MY CODES", onClose) {
         Text("Your hero's prize codes from past runs and Arena matches on this device. Show one to a host to claim a prize.",
             color = MutedPublic, fontFamily = PixelifyPublic, fontSize = 11.sp)
-        if (entries.isEmpty()) Text("No codes yet. Finish a run or an Arena match to get one.", color = MutedPublic,
+        if (read != null && entries.isEmpty()) Text("No codes yet. Finish a run or an Arena match to get one.", color = MutedPublic,
             fontFamily = PixelifyPublic, fontSize = 15.sp, modifier = Modifier.padding(vertical = 20.dp))
         entries.asReversed().forEach { claim ->
             val hash = rememberHash(claim.code)

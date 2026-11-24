@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Game Mode (https://developer.android.com/games/optimize/adpf/gamemode/gamemode-api): the app supports the performance
+     and battery modes itself (performance = full effects, every other mode = reduced effects; Effects.kt), so the platform
+     resets any OEM interventions. It also opts out of the OEM's backbuffer downscaling and FPS override
+     (gamemode-interventions, "Opt-out from interventions"): the pixel art is drawn at the window's own size and rate. -->
+<game-mode-config
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    android:supportsPerformanceGameMode="true"
+    android:supportsBatteryGameMode="true"
+    android:allowGameDownscaling="false"
+    android:allowGameFpsOverride="false" />

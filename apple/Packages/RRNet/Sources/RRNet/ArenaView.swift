@@ -1,56 +1,42 @@
 import SwiftUI
 
-/// Phase 5 Arena screen: lobby (create / join an open match), countdown, the duel, the result.
+/// The Arena screen (Phase 5; the look: PvP Arena Stage 1): the lobby (create / join an open match), waiting and
+/// connecting, the duel (its countdown included) and the result. Every phase uses the Message card and sits on the flat
+/// Arena background (PlayerView). The arena (`ArenaStage`) comes from the match document's seed, or the
+/// `RR_ARENA_STAGE` switch for this launch (`ArenaClient.stage`). Android twin: `ArenaScreen` in MainActivity.kt.
 struct ArenaView<Shelf: View>: View {
     let arena: ArenaClient
     @Bindable var table: TableClient   // class + portrait choice (from the selected hero)
-    let size: CGSize
     let layout: PlayerLayout
+    /// A tablet-sized window (smallest side ≥ `ArenaDuelLayout.tabletSwDp`): the duel's column fills the width.
+    let tablet: Bool
     /// A hero is selected (you can't create or join a match without one).
     let hasHero: Bool
     /// For the prize code card on the result (the synced records).
     var status: DittoStatus?
     /// The "YOUR HEROES" shelf from PlayerView.
     @ViewBuilder let shelf: () -> Shelf
-    @State private var selected: UInt32?
-    @State private var dragging: UInt32?
-    @State private var dragOffset: CGSize = .zero
-    /// The opponent card on screen (global): a card dropped on it is cast.
-    @State private var opponentFrame: CGRect = .zero
 
     var body: some View {
-        phaseView
-            // A fold or rotation mid-drag rebuilds the hand without an `onEnded`: reset the drag.
-            .onChange(of: layout) {
-                guard dragging != nil else { return }
-                dragging = nil
-                dragOffset = .zero
-                arena.endAim()
+        VStack(alignment: .leading, spacing: 10) {
+            switch arena.phase {
+            case .lobby:
+                // Scrolls when the screen is short (closed foldable, phone in landscape).
+                ScrollView { lobby.padding(.bottom, 12) }.scrollBounceBehavior(.basedOnSize)
+            case .waiting(let id):
+                waiting(ArenaMessage.lines(phase: .waiting, stage: arena.stage, countdownS: 0, opponentName: nil, lastLine: nil, matchId: id))
+            case .connecting:
+                waiting(ArenaMessage.lines(phase: .connecting, stage: arena.stage, countdownS: 0, opponentName: arena.opponent?.name, lastLine: nil))
+            // One call site for both, so the arena and the opponent stay put when the countdown goes live.
+            case .countdown, .live:
+                ArenaDuelView(arena: arena, table: table, layout: layout, tablet: tablet)
+                    // The duel's game pieces stop growing at the fight's cap, as in Raid.
+                    .dynamicTypeSize(...PlayerView.fightTextCap)
+            case .finished(let outcome): result(outcome)
             }
-    }
-
-    @ViewBuilder
-    private var phaseView: some View {
-        switch arena.phase {
-        case .lobby:
-            // Scrolls when the screen is short (closed foldable, phone in landscape).
-            ScrollView { lobby.padding(.bottom, 12) }.scrollBounceBehavior(.basedOnSize)
-        case .waiting(let id):
-            waitingCard("Match \(id)", "Waiting for an opponent to join…")
-        case .connecting:
-            waitingCard("Opponent: \(arena.opponent?.name ?? "…")", "Connecting peer to peer… (no host)")
-        case .countdown(let until):
-            TimelineView(.periodic(from: .now, by: 0.1)) { context in
-                VStack(spacing: 8) {
-                    opponentCard(context.date)
-                    Text("\(max(1, Int(until.timeIntervalSince(context.date).rounded(.up))))")
-                        .font(.px(size: 96, .heavy)).foregroundStyle(Palette.gold)
-                        .frame(maxWidth: .infinity)
-                }
-            }
-        case .live: duel
-        case .finished(let outcome): result(outcome)
+            if arena.phase != .lobby, let error = arena.error { Text(error).foregroundStyle(Palette.warn).font(.px(.caption)) }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 
     // MARK: Lobby
@@ -61,14 +47,19 @@ struct ArenaView<Shelf: View>: View {
             PixelButton("CREATE A 1V1 MATCH", icon: "plus") {
                 arena.create(classID: table.classID, portraitID: table.portraitID)
             }
-            .disabled(arena.catalogCards == nil || !hasHero)
-            Text("OPEN MATCHES NEARBY").font(.px(.caption)).foregroundStyle(Palette.muted)
-            if arena.openMatches.isEmpty {
-                Text("None yet. Create one, or wait for someone nearby to.").font(.px(.callout)).foregroundStyle(Palette.muted)
+            .disabled(arena.catalogCards == nil || !arena.online || !hasHero)
+            // Attached without Ditto (it failed to start): CREATE would do nothing, so say why. Android twin: ArenaLobby.
+            if arena.catalogCards != nil, !arena.online {
+                Text(ArenaOffline.line(dittoError: status?.error))
+                    .font(.px(.caption)).foregroundStyle(Palette.warn)
             }
+            // "OPEN MATCHES NEARBY", and "None yet…" while there is none, in the Message card.
+            ArenaMessageCard(lines: ArenaMessage.lines(phase: .lobby, stage: arena.stage, countdownS: 0, opponentName: nil, lastLine: nil,
+                                                       openCount: arena.openMatches.count), firstColor: Palette.gold)
             ForEach(arena.openMatches) { match in
+                // A match with a different rules (balance) version is greyed out and can't be joined (ArenaLobbyRules).
                 Button {
-                    if hasHero { arena.join(match, classID: table.classID, portraitID: table.portraitID) }
+                    if hasHero, match.joinable { arena.join(match, classID: table.classID, portraitID: table.portraitID) }
                 } label: {
                     HStack {
                         PortraitBadge(id: match.creatorPortrait, size: 36)
@@ -77,166 +68,228 @@ struct ArenaView<Shelf: View>: View {
                             Text("\(match.creatorClass.capitalized) · match \(match.matchID)").font(.px(.caption)).foregroundStyle(Palette.muted)
                         }
                         Spacer()
-                        Text("Join").font(.px(.callout, .bold)).foregroundStyle(Palette.gold)
+                        if match.joinable {
+                            Text("Join").font(.px(.callout, .bold)).foregroundStyle(Palette.gold)
+                        } else {
+                            Text("needs update").font(.px(.callout, .bold)).foregroundStyle(Palette.muted)
+                        }
                     }
                     .padding(10)
                     .background(Palette.panel, in: RoundedRectangle(cornerRadius: 10))
+                    .opacity(match.joinable ? 1 : 0.5)
                 }
                 .buttonStyle(.plain)
+                .disabled(!match.joinable)
             }
             if let error = arena.error { Text(error).foregroundStyle(Palette.warn).font(.px(.caption)) }
         }
     }
 
-    private func waitingCard(_ title: String, _ detail: String) -> some View {
+    /// WAITING / CONNECTING: the Message card and Cancel (marks a waiting match document cancelled).
+    private func waiting(_ lines: [String]) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(title).font(.px(.title3, .bold)).foregroundStyle(Palette.gold)
-            HStack { ProgressView(); Text(detail).foregroundStyle(Palette.text) }
+            ArenaMessageCard(lines: lines, firstColor: Palette.gold)
             Button("Cancel", role: .cancel) { arena.leave() }.buttonStyle(.bordered)
         }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Palette.panel, in: RoundedRectangle(cornerRadius: 12))
     }
 
-    // MARK: Duel
+    // MARK: Result
 
-    /// One column on a phone. When wide, the opponent with your hand under it on the left (drag a
-    /// card up at them, as on a phone), and you (panel, last hit and cast) on the right.
-    private var duel: some View {
-        TimelineView(.periodic(from: .now, by: 0.1)) { context in
-            if layout.wide {
-                HStack(alignment: .top, spacing: 16) {
-                    VStack(alignment: .leading, spacing: 10) {
-                        target(context.date)
-                        Spacer(minLength: 0)
-                        hintText
-                        hand(context.date)
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                    .zIndex(1) // a dragged card passes over the right column, not under
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 10) {
-                            if let me = arena.me { myPanel(me) }
-                            feedback
-                        }
-                    }
-                    .scrollBounceBehavior(.basedOnSize)
-                    .frame(width: layout.sideWidth(size))
-                }
-            } else {
-                VStack(alignment: .leading, spacing: 10) {
-                    target(context.date)
-                    feedback
-                    if let me = arena.me { myPanel(me) }
-                    hintText
-                    hand(context.date)
-                }
+    /// The Message card (VICTORY / DEFEAT / DRAW and both HPs), then the prize code, then "Back to the lobby".
+    private func result(_ outcome: ArenaOutcome) -> some View {
+        let me = arena.me, o = arena.opponent
+        let detail = me.flatMap { me in o.map { o in
+            "You \(NumberText.grouped(me.hp))/\(NumberText.grouped(me.maxHp)) HP · \(o.name) \(NumberText.grouped(o.hp))/\(NumberText.grouped(o.maxHp)) HP"
+        } }
+        let (phase, color): (ArenaMessagePhase, Color) = switch outcome {
+        case .win: (.won, Palette.gold)
+        case .lose: (.lost, Palette.warn)
+        case .draw: (.draw, Palette.text)
+        }
+        return ScrollView {
+            VStack(spacing: 12) {
+                ArenaMessageCard(lines: ArenaMessage.lines(phase: phase, stage: arena.stage, countdownS: 0, opponentName: o?.name,
+                                                           lastLine: nil, detail: detail),
+                                 accent: outcome == .draw ? arenaMessageAmber : color, firstColor: color)
+                if let claim = arena.lastClaim, let status { ClaimCodeCard(claim: claim, status: status, compact: layout.tight) }
+                Button("Back to the lobby") { arena.leave() }.buttonStyle(.borderedProminent)
             }
+            .frame(maxWidth: .infinity)
+            .padding(.top, layout.tight ? 4 : 16)
+        }
+        .scrollBounceBehavior(.basedOnSize)
+    }
+}
+
+/// The duel (and its countdown) in the design's order, top to bottom (PvP Arena Stage 1, option B): the Message card,
+/// the arena backdrop with the opponent(s) in it, the action bar (0 pt in Stage 1), your hand, and your party with the
+/// big power gauge. Always one column (user, 2026-11-22), every iPhone and iPad in every orientation; sizes from
+/// `ArenaDuelLayout` (unit tested, the same rules and numbers as Android's `ArenaDuel`).
+struct ArenaDuelView: View {
+    let arena: ArenaClient
+    let table: TableClient
+    let layout: PlayerLayout
+    let tablet: Bool
+    @State private var selected: UInt32?
+    @State private var dragging: UInt32?
+    @State private var dragOffset: CGSize = .zero
+    /// The opponent card on screen (global): a card dropped on it is cast.
+    @State private var opponentFrame: CGRect = .zero
+    /// The Message card's height as laid out: its text scale for the layout (it stops at `messageTextCap`).
+    @State private var messageHeight: CGFloat = 0
+    /// The duel's text scale (under the fight's cap): the large party cards grow with it.
+    @ScaledMetric(relativeTo: .body) private var fontScale: CGFloat = 1
+
+    private var gap: CGFloat { CGFloat(ArenaDuelLayout.gapDp) }
+
+    var body: some View {
+        GeometryReader { geo in
+            let stage = arena.stage
+            let messageScale = messageHeight > 0 ? max(1, Double(messageHeight - 3) / Double(FightMessage.Layout.cardHeight)) : 1
+            let d = ArenaDuelLayout.of(widthDp: Int(geo.size.width), heightDp: Int(geo.size.height), messageScale: messageScale,
+                                       fontScale: Double(fontScale), tight: layout.tight, partySize: 1 + arena.teammates.count,
+                                       fillWidth: tablet)
+            let split = d.split
+            // The arena takes exactly what is left (Android: `weight(1f)`): the Message card as laid out, the gaps, the
+            // hand and the party at their sizes. Its contents never size it (they're overlays, clipped).
+            let messageH = messageHeight > 0 ? messageHeight : CGFloat(split.message)
+            let backdropHeight = max(0, geo.size.height - messageH - 3 * gap - CGFloat(split.actions + split.hand + split.party))
+            VStack(spacing: 0) {
+                message(stage)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { messageHeight = $0 }
+                Spacer().frame(height: gap)
+                // Compact and large go by the arena's real height (what is left), as Android's split-derived rule meant.
+                backdrop(stage, compact: backdropHeight < 210, large: d.large && backdropHeight >= 240, columnWidth: d.columnWidth)
+                    .frame(height: backdropHeight)
+                Spacer().frame(height: gap)
+                Color.clear.frame(height: CGFloat(split.actions)) // the action bar (Stage 2)
+                hand(cardMaxWidth: CGFloat(d.cardMaxWidth), cardMaxHeight: CGFloat(d.cardMaxHeight))
+                    .frame(height: CGFloat(split.hand))
+                    .zIndex(1) // a dragged card passes over the arena, not under
+                Spacer().frame(height: gap)
+                ArenaPartyArea(stage: stage, members: members, catalog: arena.catalogCards, large: d.large)
+                    .frame(height: CGFloat(split.party))
+            }
+            .frame(width: CGFloat(d.columnWidth))
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        }
+        // A fold or rotation mid-drag rebuilds the hand without an `onEnded`: reset the drag.
+        .onChange(of: layout) {
+            guard dragging != nil else { return }
+            dragging = nil
+            dragOffset = .zero
+            arena.endAim()
         }
     }
 
-    /// The opponent card as the target: tap it to cast the selected card; drop a card on it.
-    private func target(_ now: Date) -> some View {
-        opponentCard(now)
-            .onTapGesture {
-                if let id = selected, let card = arena.catalogCards?.card(id) { arena.cast(card); selected = nil }
-            }
-            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { opponentFrame = $0 }
-            .accessibilityAddTraits(.isButton)
-            .accessibilityHint(selected != nil ? "Casts the selected card" : "Select a card first")
-    }
+    // MARK: Message
 
     @ViewBuilder
-    private var feedback: some View {
-        if let hit = arena.lastHitTaken {
-            Text(hit.text).font(.px(.callout, .bold)).foregroundStyle(Palette.warn).id(hit.id)
-        }
-        if let r = arena.lastResult {
-            Text(r.text).font(r.combo ? .px(.title3, .bold) : .px(.callout, .bold)).foregroundStyle(r.good ? Palette.gold : Palette.warn)
+    private func message(_ stage: ArenaStage) -> some View {
+        if case .countdown(let until) = arena.phase {
+            // "Lava Bridge — 3": whole seconds, at least 1.
+            TimelineView(.periodic(from: .now, by: 0.25)) { context in
+                let secs = Int(until.timeIntervalSince(context.date).rounded(.up))
+                ArenaMessageCard(lines: ArenaMessage.lines(phase: .countdown, stage: stage, countdownS: secs, opponentName: nil, lastLine: nil),
+                                 accent: Palette.gold, firstColor: Palette.gold)
+            }
+        } else {
+            // The newer of the last hit on you and your last cast (by `seq`, `ArenaFeedback`), then how to cast.
+            let hit = arena.lastHitTaken
+            let newest = ArenaFeedback.newest(hit: hit, result: arena.lastResult, seq: \.seq)
+            let isHit = newest != nil && newest == hit
+            let color = newest.map { isHit ? Palette.warn : ($0.good ? Palette.gold : Palette.warn) } ?? Palette.muted
+            ArenaMessageCard(lines: ArenaMessage.lines(phase: .live, stage: stage, countdownS: 0, opponentName: arena.opponent?.name,
+                                                       lastLine: newest?.text, selected: selected != nil),
+                             firstColor: color)
         }
     }
 
-    private var hintText: some View {
-        Text(selected == nil ? "Drag a card up at your opponent · or tap a card, then them" : "Now tap your opponent")
-            .font(.px(.caption)).foregroundStyle(Palette.muted)
-    }
+    // MARK: Arena
 
-    private func opponentCard(_ now: Date) -> some View {
-        let o = arena.opponent
-        let incoming = arena.incomingWarning
-        return VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .top) {
-                ZStack {
-                    if let glow = o?.glow {
-                        Circle().stroke(glow.color, lineWidth: 5).frame(width: 66, height: 66)
-                            .shadow(color: glow.color, radius: 8)
+    /// The arena: its name and the match clock along the top, the opponent(s) standing at the bottom. `compact`: a short
+    /// backdrop, smaller opponent cards. More than one opponent (the 2v2 mock): side by side, each with its HP below.
+    private func backdrop(_ stage: ArenaStage, compact: Bool, large: Bool, columnWidth: Int) -> some View {
+        let opponents = [arena.opponent].compactMap { $0 } + arena.otherOpponents
+        let narrow = columnWidth < 560
+        return ArenaArtView(wing: stage.wing)
+            .overlay(alignment: .top) {
+                HStack {
+                    Text(stage.name.uppercased()).font(.px(size: 13, .bold)).foregroundStyle(Palette.text).lineLimit(1).onArtText()
+                    Spacer(minLength: 8)
+                    if arena.phase == .live {
+                        TimelineView(.periodic(from: .now, by: 0.5)) { _ in
+                            Text(String(format: "%d:%02d", arena.secondsLeft / 60, arena.secondsLeft % 60))
+                                .font(.px(size: 18, .bold)).foregroundStyle(Palette.gold).onArtText()
+                        }
                     }
-                    PortraitBadge(id: o?.portraitID ?? 1, size: 54)
                 }
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(o?.name ?? "Opponent").font(.px(.headline)).foregroundStyle(Palette.text).lineLimit(1)
-                    Text((o?.classID ?? "").capitalized + (o?.shielded == true ? " · SHIELDED" : "")).font(.px(.caption))
-                        .foregroundStyle(o?.shielded == true ? RaidElement.holy.color : Palette.muted)
-                    if let glow = o?.glow {
-                        Label("WEAK: \(glow.label.uppercased()) ×3", systemImage: glow.symbol).font(.px(.caption, .bold)).foregroundStyle(glow.color)
-                    } else {
-                        Text(o?.knockedOut == true ? "KNOCKED OUT" : "no weakness showing").font(.px(.caption)).foregroundStyle(Palette.muted)
+                .padding(.horizontal, 10).padding(.vertical, 6)
+            }
+            .overlay(alignment: .bottom) {
+                if opponents.count <= 1 {
+                    opponentCard(0, compact: compact, large: large)
+                        .frame(maxWidth: large ? 520 : 360)
+                        .padding(.horizontal, 12).padding(.bottom, compact ? 6 : 12)
+                } else {
+                    HStack(alignment: .bottom, spacing: 8) {
+                        ForEach(opponents.indices, id: \.self) { i in
+                            opponentCard(i, compact: compact || narrow, large: large && !narrow)
+                                .frame(maxWidth: large ? 420 : 360)
+                        }
                     }
-                }
-                Spacer()
-                if arena.phase == .live {
-                    Text(String(format: "%d:%02d", arena.secondsLeft / 60, arena.secondsLeft % 60))
-                        .font(.px(.title3, .bold)).foregroundStyle(Palette.text)
+                    .padding(.horizontal, 8).padding(.bottom, compact ? 6 : 12)
                 }
             }
-            HPBar(hp: o?.hp ?? 0, maxHp: o?.maxHp ?? 1, color: Color(red: 0.85, green: 0.25, blue: 0.25))
-            if let incoming {
-                Label("INCOMING! \(incoming.name)", systemImage: incoming.element?.symbol ?? "star")
-                    .font(.px(.headline, .bold)).foregroundStyle(Palette.background)
-                    .padding(.horizontal, 10).padding(.vertical, 4)
-                    .background(incoming.element?.color ?? Palette.gold, in: Capsule())
-                    .accessibilityLabel("Incoming \(incoming.name), \(incoming.element?.label ?? "no element")")
-            }
-        }
-        .padding(12)
-        .background(Palette.panel, in: RoundedRectangle(cornerRadius: 12))
-        .overlay(RoundedRectangle(cornerRadius: 12).stroke(selected != nil ? Palette.gold : (incoming?.element?.color ?? Palette.muted.opacity(0.5)), lineWidth: selected != nil || incoming != nil ? 3 : 1))
+            .clipped()
+            .overlay(Rectangle().strokeBorder(arenaEdge, lineWidth: 2))
     }
 
-    private func myPanel(_ me: ArenaHeroSnapshot) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                PortraitBadge(id: table.portraitID, size: 28)
-                Text("YOU · \(table.classID.capitalized)").font(.px(.caption, .bold)).foregroundStyle(Palette.text)
-                Spacer()
-                if me.glowing {
-                    Label("you're weak to \(me.weakness.label) now", systemImage: me.weakness.symbol)
-                        .font(.px(.caption, .bold)).foregroundStyle(me.weakness.color)
+    /// Opponent `index` (0: `ArenaClient.opponent`, a real 1v1's only one; then `otherOpponents`) as the target: tap it
+    /// to cast the picked card; a card dropped on the first one is cast. INCOMING! is re-read 10 times a second (it goes
+    /// stale 500 ms after their last aim).
+    @ViewBuilder
+    private func opponentCard(_ index: Int, compact: Bool, large: Bool) -> some View {
+        let o = index == 0 ? arena.opponent : arena.otherOpponents[safe: index - 1]
+        let look = o.map(OpponentLook.init)
+        Group {
+            if index == 0, (arena.opponent?.incomingCard ?? 0) != 0 {
+                TimelineView(.periodic(from: .now, by: 0.1)) { _ in
+                    let incoming = arena.incomingWarning
+                    OpponentCardFace(opponent: look, incoming: incoming, ring: ring(incoming), compact: compact, large: large)
                 }
+            } else {
+                OpponentCardFace(opponent: look, incoming: nil, ring: ring(nil), compact: compact, large: large)
             }
-            HPBar(hp: me.hp, maxHp: me.maxHp, color: Palette.ok)
-            let tags = [me.shielded ? "SHIELD UP" : nil, me.reflecting ? "TAUNT: reflecting" : nil,
-                        me.poisoned ? "POISONED" : nil, me.marked ? "MARKED" : nil].compactMap { $0 }
-            if !tags.isEmpty {
-                Text(tags.joined(separator: " · ")).font(.px(.caption2, .bold))
-                    .foregroundStyle(me.poisoned || me.marked ? Palette.warn : RaidElement.holy.color)
-            }
-            PowerBarView(value: Double(me.powerMilli) / 1000, max: arena.catalogCards?.powerMax ?? 10,
-                         name: arena.catalogCards?.heroClass(table.classID)?.powerName ?? "Power",
-                         color: arena.catalogCards?.heroClass(table.classID)?.powerColor ?? .orange)
         }
+        .contentShape(Rectangle())
+        .onTapGesture {
+            if let id = selected, let card = arena.catalogCards?.card(id) { arena.cast(card); selected = nil }
+        }
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { if index == 0 { opponentFrame = $0 } }
+        .accessibilityAddTraits(.isButton)
+        .accessibilityHint(selected != nil ? "Casts the selected card" : "Select a card first")
     }
 
-    private func hand(_ now: Date) -> some View {
+    private func ring(_ incoming: RaidCard?) -> Color? {
+        selected != nil ? Palette.gold : incoming.map { $0.element?.color ?? Palette.gold }
+    }
+
+    // MARK: Hand
+
+    /// The hand, a row of 4 (the hint is in the Message card), 6 pt above and below (`ArenaLayout.handDp` counts them).
+    /// Before the duel (the countdown) the row is empty.
+    private func hand(cardMaxWidth: CGFloat, cardMaxHeight: CGFloat) -> some View {
         let me = arena.me
         let power = Double(me?.powerMilli ?? 0) / 1000
         let glow = arena.opponent?.glow
-        let cards = ForEach(me?.hand ?? [], id: \.self) { id in
+        return HStack(spacing: CGFloat(ArenaDuelLayout.cardGapDp)) {
+            ForEach(me?.hand ?? [], id: \.self) { id in
                 if let card = arena.catalogCards?.card(id) {
                     PlayingCard(card: card, affordable: Double(card.cost) <= power + 0.001, lifted: selected == id || dragging == id,
-                             glowMatch: card.element != nil && glow == card.element, comboHint: false,
-                             minHeight: layout.cardMinHeight, maxHeight: layout.cardMaxHeight, arena: true)
+                                glowMatch: card.element != nil && glow == card.element, comboHint: false,
+                                minHeight: min(layout.cardMinHeight, cardMaxHeight), maxHeight: cardMaxHeight, arena: true,
+                                widthCap: cardMaxWidth)
                         .offset(dragging == id ? dragOffset : .zero)
                         .zIndex(dragging == id ? 1 : 0)
                         .onTapGesture { selected = selected == id ? nil : id }
@@ -260,26 +313,34 @@ struct ArenaView<Shelf: View>: View {
                         .accessibilityAction(named: "Cast") { arena.cast(card) }
                 }
             }
-        return HStack(spacing: 8) { cards }
+        }
+        .padding(.vertical, 6)
+        .frame(maxWidth: .infinity)
     }
 
-    private func result(_ outcome: ArenaOutcome) -> some View {
-        ScrollView {
-        VStack(spacing: 12) {
-            Text(outcome == .win ? "VICTORY" : outcome == .lose ? "DEFEAT" : "DRAW")
-                .font(.px(size: layout.tight ? 36 : 48, .heavy))
-                .foregroundStyle(outcome == .win ? Palette.gold : outcome == .lose ? Palette.warn : Palette.text)
-            if let me = arena.me, let o = arena.opponent {
-                Text("You \(NumberText.grouped(me.hp))/\(NumberText.grouped(me.maxHp)) HP · \(o.name) \(NumberText.grouped(o.hp))/\(NumberText.grouped(o.maxHp)) HP").foregroundStyle(Palette.text)
-            }
-            if let claim = arena.lastClaim, let status { ClaimCodeCard(claim: claim, status: status, compact: layout.tight) }
-            Button("Back to the lobby") { arena.leave() }.buttonStyle(.borderedProminent)
+    // MARK: Party
+
+    /// Your party: your teammates (2v2; only the mock today) above you. You are named by your hero's name.
+    private var members: [ArenaPartyMember] {
+        guard let me = arena.me else { return [] }
+        let maxPower = arena.catalogCards?.powerMax ?? 10
+        let team = arena.teammates.map {
+            ArenaPartyMember(name: $0.name, portraitID: $0.portraitID, classID: $0.classID, hp: $0.hp, maxHp: $0.maxHp,
+                             powerMilli: $0.powerMilli, maxPower: maxPower, isMe: false)
         }
-        .frame(maxWidth: .infinity)
-        .padding(.top, layout.tight ? 12 : 40)
-        }
-        .scrollBounceBehavior(.basedOnSize)
+        let chips = [me.glowing ? ArenaChip(text: "WEAK: \(me.weakness.label.uppercased())", color: me.weakness.color) : nil,
+                     me.shielded ? ArenaChip(text: "SHIELD UP", color: Palette.gold) : nil,
+                     me.reflecting ? ArenaChip(text: "TAUNT: reflecting", color: Palette.gold) : nil,
+                     me.poisoned ? ArenaChip(text: "POISONED", color: Palette.warn) : nil,
+                     me.marked ? ArenaChip(text: "MARKED", color: Palette.warn) : nil].compactMap { $0 }
+        return team + [ArenaPartyMember(name: arena.playerName ?? "", portraitID: table.portraitID, classID: table.classID,
+                                        hp: me.hp, maxHp: me.maxHp, powerMilli: me.powerMilli, maxPower: maxPower, isMe: true,
+                                        chips: chips)]
     }
+}
+
+private extension Array {
+    subscript(safe i: Int) -> Element? { indices.contains(i) ? self[i] : nil }
 }
 
 /// Class (Warrior/Mage) and placeholder portrait choice, shared by Raid and Arena.
@@ -340,28 +401,6 @@ struct ChoiceButton<Label: View>: View {
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? .isSelected : [])
-    }
-}
-
-struct HPBar: View {
-    let hp: Int
-    let maxHp: Int
-    let color: Color
-    var body: some View {
-        VStack(alignment: .trailing, spacing: 2) {
-            GeometryReader { geo in
-                ZStack(alignment: .leading) {
-                    RoundedRectangle(cornerRadius: 3).fill(Color.black.opacity(0.5))
-                    RoundedRectangle(cornerRadius: 3).fill(color)
-                        .frame(width: geo.size.width * CGFloat(max(0, hp)) / CGFloat(max(1, maxHp)))
-                }
-            }
-            .frame(height: 10)
-            .animation(.easeOut(duration: 0.2), value: hp)
-            Text("\(NumberText.grouped(hp)) / \(NumberText.grouped(maxHp)) HP").font(.px(.caption2)).foregroundStyle(Palette.muted)
-        }
-        .accessibilityElement()
-        .accessibilityLabel("\(NumberText.grouped(hp)) of \(NumberText.grouped(maxHp)) HP")
     }
 }
 

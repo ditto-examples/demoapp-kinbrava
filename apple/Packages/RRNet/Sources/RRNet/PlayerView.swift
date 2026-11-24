@@ -109,7 +109,7 @@ public struct PlayerView: View {
                 // The fight has its own one-line header (`roomHeader`: room, clock, score, ping, BOT, mesh, cog), so the
                 // monsters get the height; the RUNE RAID title row stays on every other screen.
                 if !fighting && !(layout.short && joining) { header }
-                content(size: geo.size, layout: layout)
+                content(size: geo.size, layout: layout, tablet: Self.isTablet(geo))
                     // Fills the rest of the screen, top aligned, so the flexible monster art and the
                     // join panel's scroll view get all the spare height (a Spacer here would split it).
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -124,8 +124,11 @@ public struct PlayerView: View {
             .dynamicTypeSize(...(fighting ? Self.fightTextCap : .accessibility5))
             .overlay { botFingerLayer }
         }
-        // The fight: the charcoal gradient; every other screen keeps the dark violet.
-        .background { if fighting { FightBackground() } else { Palette.background.ignoresSafeArea() } }
+        // The fight: the charcoal gradient; the Arena (every phase): one flat colour (user, 2026-11-23, as Android's
+        // ArenaBackgroundColor); every other screen keeps the dark violet.
+        .background {
+            if arenaMode { ArenaBackground() } else if fighting { FightBackground() } else { Palette.background.ignoresSafeArea() }
+        }
         .font(.px(.body)) // default for text without its own font
         .sheet(isPresented: $showConfig) {
             PlayerConfigSheet(client: client, status: status, peer: networkPeer.peer, peerRole: networkPeer.role,
@@ -167,9 +170,9 @@ public struct PlayerView: View {
 
     /// What fills the screen under the header: the Arena, the battle, the lobby or the join panel.
     @ViewBuilder
-    private func content(size: CGSize, layout: PlayerLayout) -> some View {
-        if mode == "arena" {
-            ArenaView(arena: arena, table: client, size: size, layout: layout, hasHero: roster.selected != nil, status: status) {
+    private func content(size: CGSize, layout: PlayerLayout, tablet: Bool) -> some View {
+        if arenaMode {
+            ArenaView(arena: arena, table: client, layout: layout, tablet: tablet, hasHero: roster.selected != nil, status: status) {
                 // The Arena lobby scrolls the tiles with the heroes, as the join screen does.
                 VStack(alignment: .leading, spacing: 12) {
                     deviceAndMode
@@ -323,7 +326,7 @@ public struct PlayerView: View {
                 .onTapGesture { titleTapped() }
             if let bot = client.bot { BotBadge(level: bot.level) { showConfig = true } }
             Spacer()
-            if mode == "arena", let o = arena.opponent, let peer = arena.hub?.state.peers.first(where: { $0.peerKey == o.peerKey }) {
+            if arenaMode, let o = arena.opponent, let peer = arena.hub?.state.peers.first(where: { $0.peerKey == o.peerKey }) {
                 Text(peer.rttMs.map { "\($0) ms" } ?? "—").font(.px(.caption)).foregroundStyle(Palette.muted)
             } else if let peer = hostPeer, inRoom {
                 // In a room only: the lobby's connection panel already shows the ping.
@@ -349,7 +352,7 @@ public struct PlayerView: View {
             Text("THIS DEVICE · #\(DeviceCode.current)").font(.px(.caption2, .bold)).foregroundStyle(Palette.muted)
                 .accessibilityLabel("This device's code: \(DeviceCode.current.map(String.init).joined(separator: " "))")
         }
-        if arena.phase == .lobby && !(connected && mode == "raid") {
+        if arena.phase == .lobby && !(connected && !arenaMode) {
             ModeSwitch(mode: $mode)
             DittoCredit()
         }
@@ -509,7 +512,7 @@ public struct PlayerView: View {
         let accent: Color = warning.map { m, a in
             m.frozen ? RaidElement.ice.color : (a.kind == .heal ? Palette.ok : (a.signature ? Palette.gold : Palette.warn))
         } ?? (pending != nil ? Palette.ok : Color(red: 0.88, green: 0.63, blue: 0.23))
-        return VStack(alignment: .leading, spacing: 2) {
+        return MessageCardShell(accent: accent) {
             if rows.isEmpty {
                 // Nothing to say: the idle hint may use both lines.
                 Text(hint(for: nil)).font(.px(.callout)).foregroundStyle(Palette.muted)
@@ -543,18 +546,13 @@ public struct PlayerView: View {
                 Color.clear.frame(maxWidth: .infinity).modifier(ScaledHeight(base: Self.secondRowHeight))
             }
         }
-        // Inside the frame's border (message_frame's 9-slice: 35 × 29 px at 0.3 pt per px), so no row sits on the
-        // border or the side ornaments; fixed, so rows that grow with the text size stay inside.
-        .padding(.horizontal, Self.messageInset.width).padding(.vertical, Self.messageInset.height)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(MessageFrame(accent: accent))
+        // The frame and its insets: `MessageCardShell`, shared with the Arena.
         .contentShape(Rectangle())
         // A heal catch: tap or swipe up anywhere on the card (`HealCatch`: same timing, grading and accuracy).
         .onTapGesture { catchNow() }
         .gesture(DragGesture(minimumDistance: 20).onEnded { v in if v.translation.height < -30 { catchNow() } })
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { if fighting { catchFrame = $0 } }
-        .padding(.trailing, 3).padding(.bottom, 3) // the frame's drop shadow
-        .dynamicTypeSize(...Self.messageTextCap)
+        .messageCardFinish()
     }
 
     /// The pending heal catch answered now (a tap or swipe up on the Message card); nothing pending, nothing happens.
@@ -571,8 +569,6 @@ public struct PlayerView: View {
     /// at `messageTextCap`).
     static let firstRowHeight = CGFloat(FightMessage.Layout.firstLine)
     static let secondRowHeight = CGFloat(FightMessage.Layout.secondLine)
-    /// The rows' inset from the card's edges: clear of the frame's border (about 9 pt) and its side ornaments.
-    static let messageInset = CGSize(width: 13, height: CGFloat(FightMessage.Layout.inset))
 
     /// Something for the "other" row besides the idle hint.
     private func otherMessage(_ raid: PlayerRaidView, selectedCard: RaidCard?) -> Bool {
@@ -1029,7 +1025,7 @@ public struct PlayerView: View {
 
     /// The link the network sheet shows: the Arena opponent, else the Raid host.
     private var networkPeer: (peer: HubPeer?, role: String) {
-        if mode == "arena", let o = arena.opponent, let peer = arena.hub?.state.peers.first(where: { $0.peerKey == o.peerKey }) {
+        if arenaMode, let o = arena.opponent, let peer = arena.hub?.state.peers.first(where: { $0.peerKey == o.peerKey }) {
             return (peer, "Opponent")
         }
         return (hostPeer, "Host")
@@ -1038,7 +1034,7 @@ public struct PlayerView: View {
     /// Where this player is, for presence metadata (`at`): the mesh graph shows heroes in a
     /// lobby or game, and device codes elsewhere.
     private var presencePlace: PresencePlace {
-        if mode == "arena" {
+        if arenaMode {
             if case .lobby = arena.phase { return .menu }
             return .arena
         }
@@ -1049,24 +1045,36 @@ public struct PlayerView: View {
 
     /// Joined a Raid table, waiting for the host to start.
     private var inLobby: Bool {
-        guard mode == "raid", connected, !inRoom, case .connected = client.phase else { return false }
+        guard !arenaMode, connected, !inRoom, case .connected = client.phase else { return false }
         return true
     }
 
+    /// A tablet-sized window: its smallest side (safe area included, so it doesn't change with the orientation) is at
+    /// least `ArenaDuelLayout.tabletSwDp`. The Arena's column then fills the width (Android: `smallestScreenWidthDp`).
+    private static func isTablet(_ geo: GeometryProxy) -> Bool {
+        let i = geo.safeAreaInsets
+        let w = geo.size.width + i.leading + i.trailing, h = geo.size.height + i.top + i.bottom
+        return min(w, h) >= CGFloat(ArenaDuelLayout.tabletSwDp)
+    }
+
+    /// The Arena is on screen: the RAID / ARENA choice, or the `RR_ARENA_MOCK=2v2` look-only mock for this launch (which
+    /// never changes the saved choice).
+    private var arenaMode: Bool { mode == "arena" || arena.mock }
+
     /// The fight is on screen (not the Arena, the run's results or a room's results).
     private var fighting: Bool {
-        mode != "arena" && !(connected && client.results != nil) && inRoom && client.roomResults == nil
+        !arenaMode && !(connected && client.results != nil) && inRoom && client.roomResults == nil
     }
 
     /// The join screen is on screen (code, heroes).
     private var joining: Bool {
-        guard mode != "arena", !(connected && client.results != nil), !inRoom else { return false }
+        guard !arenaMode, !(connected && client.results != nil), !inRoom else { return false }
         if connected, case .connected = client.phase { return false }
         return true
     }
 
     /// The join screen and the Arena lobby scroll this device's code and the RAID / ARENA tiles with the rest.
-    private var tilesInScroll: Bool { joining || (mode == "arena" && arena.phase == .lobby) }
+    private var tilesInScroll: Bool { joining || (arenaMode && arena.phase == .lobby) }
 
     /// Playing a room (past the lobby).
     private var inRoom: Bool { connected && (client.raid?.monsterWireID != nil || client.roomIndex != nil) }
@@ -1687,6 +1695,8 @@ struct PowerBarView: View {
     var compact = false
     /// The power a new room just added after the results ("+6"), shown for a moment.
     var refill: Int? = nil
+    /// The pips' height: 12 in a fight; the Arena's party card uses `ArenaLayout.gaugeDp` (large: `gaugeLargeDp`).
+    var pipHeight: CGFloat = 12
 
     @ViewBuilder
     private var refillTag: some View {
@@ -1731,7 +1741,7 @@ struct PowerBarView: View {
                         Rectangle().fill(color).frame(width: geo.size.width * CGFloat(Swift.max(0, Swift.min(1, value - Double(i)))))
                     }
                 }
-                .frame(height: 12)
+                .frame(height: pipHeight)
             }
         }
     }
