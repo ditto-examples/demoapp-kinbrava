@@ -48,6 +48,9 @@ struct ArenaView<Shelf: View>: View {
                 arena.create(classID: table.classID, portraitID: table.portraitID)
             }
             .disabled(arena.catalogCards == nil || !arena.online || !hasHero)
+            // 2v2 isn't built yet: the button is shown and does nothing.
+            PixelButton("CREATE A 2V2 MATCH", icon: "plus") {}
+                .accessibilityHint("Not available yet")
             // Attached without Ditto (it failed to start): CREATE would do nothing, so say why. Android twin: ArenaLobby.
             if arena.catalogCards != nil, !arena.online {
                 Text(ArenaOffline.line(dittoError: status?.error))

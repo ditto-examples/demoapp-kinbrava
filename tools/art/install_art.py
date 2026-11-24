@@ -115,6 +115,11 @@ for set_name in ARENA_SETS:
         dest = f"background_arena_{i['id']}.png"
         assert dest not in files, f'{dest} comes from two sets'
         files[dest] = png
+# The player apps' Main screen backdrop (art/menu), as background_menu.png.
+for i, png in approved_items('menu'):
+    dest = f"background_{i['id']}.png"
+    assert dest not in files, f'{dest} comes from two sets'
+    files[dest] = png
 for wid, export, manifest, playback, config in ANIMATED:
     room = config['scene']['room_id']  # the animated boss's approved room (Ditto Office Cubes)
     assert room in wings, f'{room}: no balance wing with that id'

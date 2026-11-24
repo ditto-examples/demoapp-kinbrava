@@ -87,6 +87,8 @@ import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -104,6 +106,7 @@ import com.ditto.runeraid.net.ArenaClient
 import com.ditto.runeraid.net.DittoStatus
 import com.ditto.runeraid.net.HubPeer
 import com.ditto.runeraid.net.HubState
+import com.ditto.runeraid.net.MainMenu
 import com.ditto.runeraid.net.StreamHub
 import com.ditto.runeraid.net.PlayerMetadata
 import com.ditto.runeraid.android.presence.PresenceScreen
@@ -229,11 +232,15 @@ class MainActivity : ComponentActivity() {
         }
 
     private var missing by mutableStateOf(emptyList<String>())
-    private var modeArena by mutableStateOf(false)
+    /**
+     * The top screen the player chose: every launch starts on the Main screen ([MainMenu]), never a saved choice. What
+     * shows is [MainMenu.screen]: play in progress (a launch switch, bot mode) wins over the choice.
+     */
+    private var chosen by mutableStateOf(MainMenu.Screen.MENU)
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
-        outState.putBoolean("modeArena", modeArena)
+        outState.putString("screen", chosen.name)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -241,8 +248,9 @@ class MainActivity : ComponentActivity() {
         // Folding, unfolding and rotating recreate the activity; the clients live in RuneRaidApp, so
         // only this screen's own choice needs restoring, and the launch extras must not run again
         // (they would re-join the table or start another Arena match).
-        if (savedInstanceState != null) modeArena = savedInstanceState.getBoolean("modeArena")
-        else applyLaunchExtras()
+        if (savedInstanceState != null) {
+            chosen = MainMenu.Screen.entries.firstOrNull { it.name == savedInstanceState.getString("screen") } ?: MainMenu.Screen.MENU
+        } else applyLaunchExtras()
         missing = DittoSyncPermissions(this).missingPermissions().toList()
         setContent {
             Box(Modifier.fillMaxSize()) {
@@ -318,13 +326,13 @@ class MainActivity : ComponentActivity() {
         // Debug: --es effects auto|full|reduced picks the effects for this launch (not saved; Auto follows Game Mode).
         com.ditto.runeraid.net.EffectsChoice.fromArg(intent.getStringExtra("effects"))?.let { app.tableClient.launchEffects(it) }
         // Debug: --es arena create|join starts an Arena match (join = the first open one).
-        intent.getStringExtra("arena")?.let { modeArena = true; app.arenaClient.autoStart(it) }
+        intent.getStringExtra("arena")?.let { chosen = MainMenu.Screen.ARENA; app.arenaClient.autoStart(it) }
         // Debug: --es arenaStage lava_bridge forces the Arena's arena (backdrop and name) for this launch, never saved; an
         // unknown id is ignored (the match seed picks).
         intent.getStringExtra("arenaStage")?.let { app.arenaClient.stageOverride = it }
         // Debug: --es arenaMock 2v2 opens the Arena duel at once with look-only mock state (two opponents, a teammate; no
         // networking), for this launch only, never saved (ArenaMock).
-        intent.getStringExtra("arenaMock")?.let { if (it == "2v2") { modeArena = true; app.arenaClient.startMock(it) } }
+        intent.getStringExtra("arenaMock")?.let { if (it == "2v2") { chosen = MainMenu.Screen.ARENA; app.arenaClient.startMock(it) } }
         // Debug: --es dropLive 20:close|abandon|dup|orphan drops only rr_live once, 20 s after it connects (StreamHub.setTestDrop).
         intent.getStringExtra("dropLive")?.let { com.ditto.runeraid.net.StreamHub.setTestDrop(it) }
         // Debug: --es tcpConnect 10.0.2.2:4040 connects straight to a Mac host started with RR_TCP_LISTEN=4040.
@@ -364,7 +372,7 @@ class MainActivity : ComponentActivity() {
         if (app.arenaClient.state.value.phase != ArenaClient.Phase.Lobby) app.arenaClient.leave()
         app.roster.removeAll()
         app.tableClient.resetPlayer() // a fresh player id and no remembered code: the old seat can't be reclaimed
-        modeArena = false
+        chosen = MainMenu.Screen.MENU
         android.util.Log.i("RuneRaid", "players cleared from this device")
         openBook()
     }
@@ -413,6 +421,12 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                 }
+                // The top screen on show: the player's choice, unless play is in progress (MainMenu.screen). That then
+                // becomes the choice, so LEAVE comes back to that mode's lobby, not the Main screen.
+                val atTable by remember(tableState) { androidx.compose.runtime.derivedStateOf { tableState.value.phase != TableClient.Phase.Idle } }
+                val inMatch by remember(arenaState) { androidx.compose.runtime.derivedStateOf { arenaState.value.phase != ArenaClient.Phase.Lobby } }
+                val screen = MainMenu.screen(chosen, atTable, inMatch)
+                LaunchedEffect(screen) { chosen = screen }
                 val resultsUp by remember(tableState) { androidx.compose.runtime.derivedStateOf { tableState.value.results != null } }
                 LaunchedEffect(place) { app.dittoService.setPlace(place) }
                 // A fight (or its room results) on a window too short to play sideways (the Fold5's cover screen) is held
@@ -444,8 +458,10 @@ class MainActivity : ComponentActivity() {
                         HeroShelf(heroes, app.roster, app.tableClient.balance, onCreate = { book = "" }, onEdit = { book = it.id })
                     },
                     hasHero = heroes.selected != null,
-                    arenaMode = modeArena,
-                    onMode = { modeArena = it },
+                    screen = screen,
+                    canGoBack = MainMenu.canGoBack(screen, seated = tableState.value.phase is TableClient.Phase.Connected, inMatch = inMatch),
+                    // Back while still looking for the table or connecting gives that up.
+                    onScreen = { if (it == MainMenu.Screen.MENU && atTable) app.tableClient.leave(); chosen = it },
                     arenaState = arenaState,
                     arenaHub = arenaHub,
                     arenaClient = app.arenaClient,
@@ -521,8 +537,11 @@ private data class PlayerLayout(
 private fun PlayerScreen(
     shelf: @Composable () -> Unit,
     hasHero: Boolean,
-    arenaMode: Boolean,
-    onMode: (Boolean) -> Unit,
+    /** The top screen on show: the Main screen, Raid or the Arena. */
+    screen: MainMenu.Screen,
+    /** An idle lobby: the header's back arrow and the system Back go to the Main screen. */
+    canGoBack: Boolean,
+    onScreen: (MainMenu.Screen) -> Unit,
     /** The Arena's UiState as a reader: only the Arena screen's panels read it. */
     arenaState: androidx.compose.runtime.State<ArenaClient.UiState>,
     arenaHub: StreamHub?,
@@ -539,6 +558,9 @@ private fun PlayerScreen(
     onClearPlayers: () -> Unit,
     onOpenStats: (String) -> Unit,
 ) {
+    val arenaMode = screen == MainMenu.Screen.ARENA
+    val atMenu = screen == MainMenu.Screen.MENU
+    androidx.activity.compose.BackHandler(enabled = canGoBack) { onScreen(MainMenu.Screen.MENU) }
     // Which screen: derived from the State, so a State that doesn't change the screen recomposes nothing here.
     val route by remember(tableState) { androidx.compose.runtime.derivedStateOf { TableRoute.of(tableState.value) } }
     // Connected to the host: its own distinct flow (not the whole hub state, which changes with every ping).
@@ -552,7 +574,7 @@ private fun PlayerScreen(
     val pingHub = if (arenaMode) arenaHub else tableHub
     val pingKey = if (arenaMode) arenaRoute.opponentKey else route.hostKey
     val bot = remember(tableState) { androidx.compose.runtime.derivedStateOf { tableState.value.bot } }
-    // System Configuration: the cog; also 5 taps on the title within 3 s (the old BOT MODE shortcut) and the BOT badge.
+    // System Configuration: SETTINGS on the Main screen; also 5 taps on the brand within 3 s (test runs) and the BOT badge.
     var showConfig by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(openConfigAtLaunch) }
     var titleTaps by remember { mutableStateOf(emptyList<Long>()) }
     // Safe areas without the keyboard: only the join screen's scroll column makes room for it (imePadding), so the
@@ -561,7 +583,9 @@ private fun PlayerScreen(
     // one flat colour (ArenaBackgroundColor: user, 2026-11-23, the gradient cost the duel GPU time); every other screen on
     // the plain background.
     val fightScreen = !arenaMode && connected && !route.results && !route.roomResults && route.inRoom
-    BoxWithConstraints(Modifier.fillMaxSize().then(if (arenaMode) Modifier.background(ArenaBackgroundColor) else if (fightScreen) FightBackground else Modifier.background(Background))
+    // The Main screen's backdrop runs edge to edge, under the safe areas.
+    if (atMenu) MainMenuBackground()
+    BoxWithConstraints(Modifier.fillMaxSize().then(if (atMenu) Modifier else if (arenaMode) Modifier.background(ArenaBackgroundColor) else if (fightScreen) FightBackground else Modifier.background(Background))
         .windowInsetsPadding(WindowInsets.safeDrawing.exclude(WindowInsets.ime))) {
         val screenW = constraints.maxWidth.toFloat()
         val screenH = constraints.maxHeight.toFloat()
@@ -569,16 +593,18 @@ private fun PlayerScreen(
         val width = maxWidth
         val inRoomNow = connected && route.inRoom
         val fighting = !arenaMode && !(connected && route.results) && inRoomNow && !route.roomResults
-        val joining = !arenaMode && !(connected && route.results) && !inRoomNow && !(connected && route.atTable)
+        val joining = !atMenu && !arenaMode && !(connected && route.results) && !inRoomNow && !(connected && route.atTable)
         // A phone on its side (or a cover screen in landscape): the title row moves into a column (the join screen's
         // left column, the fight's side column) so the content gets the full height.
         val titleInColumn = layout.short && joining
-        val showModeTiles = arenaRoute.lobby && !(connected && !arenaMode)
 
-        // RUNE RAID (5 taps: System Configuration), the BOT badge, the ping, LEAVE in the lobby, the mesh graph and the cog.
+        // A lobby's header: the way back to the Main screen (an idle lobby only), the brand (5 taps: System
+        // Configuration, the test shortcut) and the mode ("RAID · WITH A HOST"), then the BOT badge, the ping and LEAVE.
+        // Settings and the Presence Viewer are on the Main screen only.
         @Composable
         fun TitleRow() {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (canGoBack) BackArrow { onScreen(MainMenu.Screen.MENU) }
                 GameBrand(modifier = Modifier.pointerInput(Unit) {
                         detectTapGestures {
                             val now = SystemClock.elapsedRealtime()
@@ -586,8 +612,12 @@ private fun PlayerScreen(
                             if (titleTaps.size >= 5) { titleTaps = emptyList(); showConfig = true }
                         }
                     })
+                screen.header?.let {
+                    Text(it, color = Gold, fontFamily = Pixelify, fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 2,
+                        modifier = Modifier.weight(1f, fill = false).semantics { heading() })
+                }
                 bot.value?.let { BotBadge(it.skill) { showConfig = true } }
-                Spacer(Modifier.weight(1f))
+                Spacer(Modifier.weight(0.01f))
                 // Arena duel, or a Raid room in progress; the lobby's connection panel already shows the ping.
                 val inRoom = connected && route.inRoom
                 if (arenaMode || inRoom) PingText(pingHub, pingKey, 12.sp, oneLine = false)
@@ -595,18 +625,7 @@ private fun PlayerScreen(
                 if (!arenaMode && connected && !inRoom && route.atTable) {
                     PixelButton("LEAVE", compact = true, tint = Color(0xFFFF7366), onClick = client::leave)
                 }
-                PresenceButton(onClick = onOpenPresence)
-                CogButton { showConfig = true }
             }
-        }
-
-        @Composable
-        fun ModeTiles() {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                ModeTile(!arenaMode, "RAID", "with a host", "mode_raid", Modifier.weight(1f)) { onMode(false) }
-                ModeTile(arenaMode, "ARENA", "1v1 · no host", "mode_arena", Modifier.weight(1f)) { onMode(true) }
-            }
-            DittoCredit()
         }
 
         @Composable
@@ -618,21 +637,29 @@ private fun PlayerScreen(
             }
         }
 
-        Column(
+        if (atMenu) {
+            MainMenuScreen(layout.short, layout.tight, status.deviceCode,
+                Modifier.padding(horizontal = 16.dp, vertical = if (layout.short) 8.dp else 16.dp)) { item ->
+                when (item) {
+                    MainMenu.Item.DEMO -> {}   // shown, does nothing yet
+                    MainMenu.Item.RAID -> onScreen(MainMenu.Screen.RAID)
+                    MainMenu.Item.ARENA -> onScreen(MainMenu.Screen.ARENA)
+                    MainMenu.Item.LEADERBOARDS -> onOpenStats("leaderboard")
+                    MainMenu.Item.SETTINGS -> showConfig = true
+                    MainMenu.Item.PRESENCE -> onOpenPresence()
+                }
+            }
+        } else Column(
             // Less padding top and bottom on a short window: every dp goes to the content.
             modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = if (layout.short) 8.dp else 16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            // The fight has its own one-line header (room, clock, score, ping, BOT, mesh, cog), so the monsters get the
-            // height; the RUNE RAID title row stays on every other screen.
+            // The fight has its own one-line header (room, clock, score, ping, BOT), so the monsters get the height; the
+            // lobby header stays on every other screen.
             if (!titleInColumn && !fighting) TitleRow()
-            // The join screen scrolls its tiles with the rest (they'd take the whole height of a phone on its side).
-            if (showModeTiles && !joining && !arenaMode) ModeTiles()
             val fill = Modifier.weight(1f)
             if (arenaMode) {
-                // The Arena lobby scrolls the tiles with the heroes, as the join screen does.
-                ArenaScreen(arenaState, arenaClient, tableState, layout, width, fill, shelf, hasHero,
-                    lobbyHeader = { if (showModeTiles) ModeTiles() }, dittoError = status.error)
+                ArenaScreen(arenaState, arenaClient, tableState, layout, width, fill, shelf, hasHero, dittoError = status.error)
             } else if (connected && route.results) {
                 // The run's end: VICTORY (the boss room's results) or the results panel, chosen from a derived value.
                 val end by remember(tableState) { androidx.compose.runtime.derivedStateOf { RunEnd.of(tableState.value) } }
@@ -655,14 +682,12 @@ private fun PlayerScreen(
             } else if (inRoomNow) {
                 Battle(tableState, client, screenH, layout, width, fill,
                     headerIcons = {
-                        // The fight's one-line header (RoomHeader): ping, BOT, mesh graph and cog, 22 dp drawn, 40 dp to tap.
-                        // The ping and the badge read their own values (PingText, the derived bot), not the fight's.
+                        // The fight's one-line header (RoomHeader): the ping and the BOT badge. Settings and the Presence
+                        // Viewer are on the Main screen only. Both read their own values (PingText, the derived bot).
                         PingText(tableHub, route.hostKey, 10.sp)
                         bot.value?.let { BotBadge(it.skill, compact = true) { showConfig = true } }
-                        PresenceButton(drawn = 22.dp, onClick = onOpenPresence)
-                        CogButton(drawn = 22.dp) { showConfig = true }
                     },
-                    // RUNE RAID isn't shown in a fight: 5 taps on the room label open System Configuration.
+                    // The brand isn't shown in a fight: 5 taps on the room label open System Configuration (test runs).
                     onRoomLabelTap = {
                         val now = SystemClock.elapsedRealtime()
                         titleTaps = (titleTaps + now).filter { now - it <= 3_000 }
@@ -673,13 +698,12 @@ private fun PlayerScreen(
                     LobbyScreen(table, hostState.value, layout.wide, fill, client.balance, onVote = client::voteDifficulty, onLeave = client::leave)
                 }
             } else if (layout.short) {
-                // A phone on its side: two columns that each scroll. The title, tiles and code on the left (the keyboard
+                // A phone on its side: two columns that each scroll. The header and the host card on the left (the keyboard
                 // shrinks only this one, and the CODE field scrolls into view), your heroes on the right.
                 Row(fill, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                     Column(Modifier.weight(1f).fillMaxHeight().imePadding().verticalScroll(androidx.compose.foundation.rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         TitleRow()
-                        if (showModeTiles) ModeTiles()
                         ReadTable(tableState) { table -> JoinCode(status, table, client, connected, hostState.value, hasHero) }
                     }
                     Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(androidx.compose.foundation.rememberScrollState()),
@@ -690,11 +714,10 @@ private fun PlayerScreen(
                     }
                 }
             } else {
-                // Tiles, code and heroes scroll together; the keyboard shrinks the scroll (imePadding) and the CODE
+                // The host card and the heroes scroll together; the keyboard shrinks the scroll (imePadding) and the CODE
                 // field scrolls into view.
                 Column(fill.imePadding().verticalScroll(androidx.compose.foundation.rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    if (showModeTiles) ModeTiles()
                     ReadTable(tableState) { table -> JoinCode(status, table, client, connected, hostState.value, hasHero) }
                     shelf()
                     if (connected) Text("Waiting for the host to start the room…", color = Muted)
@@ -756,7 +779,7 @@ private data class RunEnd(val results: TableClient.RaidResults, val victory: Boo
     }
 }
 
-/** What the screen around the Arena reads of its State: in the lobby (the RAID / ARENA tiles), and the opponent's peer key (ping, card). */
+/** What the screen around the Arena reads of its State: in the lobby, and the opponent's peer key (ping, card). */
 private data class ArenaRoute(val lobby: Boolean, val opponentKey: String?) {
     companion object {
         fun of(a: ArenaClient.UiState) = ArenaRoute(a.phase == ArenaClient.Phase.Lobby, a.opponent?.peerKey)
@@ -800,7 +823,10 @@ private fun PingText(hub: StreamHub?, peerKey: String?, fontSize: androidx.compo
     }
 }
 
-/** The CODE field and JOIN, the status line and this device's code. The heroes go under it (or beside it on a phone on its side). */
+/**
+ * The host card: the CODE field (the 4 letters on the host's screen) and JOIN, and the status line. The heroes go under
+ * it (or beside it on a phone on its side). This device's code is on the Main screen.
+ */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun JoinCode(status: DittoStatus, table: TableClient.UiState, client: TableClient, connected: Boolean, host: HubPeer?,
@@ -810,7 +836,11 @@ private fun JoinCode(status: DittoStatus, table: TableClient.UiState, client: Ta
     var focused by remember { mutableStateOf(false) }
     val imeBottom = WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current)
     LaunchedEffect(focused, imeBottom) { if (focused && imeBottom > 0) requester.bringIntoView() }
-    Row(Modifier.bringIntoViewRequester(requester), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(Modifier.fillMaxWidth().bringIntoViewRequester(requester).background(Panel, RoundedCornerShape(10.dp))
+        .border(1.5.dp, Muted.copy(alpha = 0.35f), RoundedCornerShape(10.dp)).padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Text("HOST", color = Muted, fontFamily = Pixelify, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         OutlinedTextField(
             value = table.code,
             onValueChange = client::setCode,
@@ -824,9 +854,19 @@ private fun JoinCode(status: DittoStatus, table: TableClient.UiState, client: Ta
         PixelButton("JOIN", enabled = table.code.length == 4 && status.started && hasHero, compact = true, onClick = client::join)
     }
     Text(phaseText(status, table, host, connected), color = if (connected) Ok else TextColor, fontFamily = Pixelify)
-    if (status.deviceCode.isNotEmpty()) {
-        Text("THIS DEVICE · #${status.deviceCode}", color = Muted, fontFamily = Pixelify, fontSize = 11.sp,
-            modifier = Modifier.semantics { contentDescription = "This device's code: ${status.deviceCode.toList().joinToString(" ")}" })
+    }
+}
+
+/** The lobby header's way back to the Main screen: a gold chevron, 40 dp to tap. */
+@Composable
+private fun BackArrow(onClick: () -> Unit) {
+    Box(Modifier.size(40.dp).clickable(role = Role.Button, onClickLabel = "Back to the main screen", onClick = onClick)
+        .semantics { contentDescription = "Back to the main screen" }, contentAlignment = Alignment.Center) {
+        androidx.compose.foundation.Canvas(Modifier.size(12.dp, 20.dp)) {
+            val path = androidx.compose.ui.graphics.Path().apply { moveTo(size.width, 0f); lineTo(0f, size.height / 2f); lineTo(size.width, size.height) }
+            drawPath(path, Gold, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 3.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round,
+                join = androidx.compose.ui.graphics.StrokeJoin.Round))
+        }
     }
 }
 
@@ -857,40 +897,6 @@ private fun ClassPortraitPicker(table: TableClient.UiState, client: TableClient)
                     .selectable(selected = selected, role = Role.RadioButton, onClick = { client.setPortrait(id) })
                     .semantics { contentDescription = "${Portraits.name(id)} portrait" },
             ) { PortraitDot(id, 64) }
-        }
-    }
-}
-
-/** Raid / Arena tile: pixel-art icon; the selected one gets the gold hero-card frame, the other stays readable on dark stone. */
-@Composable
-private fun ModeTile(selected: Boolean, title: String, subtitle: String, icon: String, modifier: Modifier, onClick: () -> Unit) {
-    val image = remember(icon) { Portraits.icon(icon) }
-    Box(
-        modifier
-            .heightIn(min = 92.dp)
-            .selectable(selected = selected, role = Role.Tab, onClick = onClick)
-            .semantics { contentDescription = "$title, $subtitle" },
-    ) {
-        if (selected) FramePanel("hero_card_frame", Modifier.matchParentSize())
-        else Box(Modifier.matchParentSize().padding(6.dp).background(Panel, RoundedCornerShape(10.dp)).border(1.5.dp, Muted.copy(alpha = 0.35f), RoundedCornerShape(10.dp)))
-        Row(
-            // Inside the frame's border on the selected tile (≈21 dp at 0.5 dp per image pixel).
-            Modifier.fillMaxWidth().padding(start = if (selected) 20.dp else 14.dp, end = if (selected) 20.dp else 10.dp, top = if (selected) 20.dp else 12.dp, bottom = if (selected) 20.dp else 12.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            if (image != null) {
-                androidx.compose.foundation.Image(
-                    bitmap = image, contentDescription = null, filterQuality = androidx.compose.ui.graphics.FilterQuality.None,
-                    alpha = if (selected) 1f else 0.75f,
-                    colorFilter = if (selected) null else androidx.compose.ui.graphics.ColorFilter.colorMatrix(androidx.compose.ui.graphics.ColorMatrix().apply { setToSaturation(0.35f) }),
-                    modifier = Modifier.size(40.dp),
-                )
-            }
-            Column {
-                Text(title, color = if (selected) Gold else TextColor, fontFamily = Pixelify, fontWeight = FontWeight.Black,
-                    fontSize = 18.sp, maxLines = 1, softWrap = false)
-                Text(subtitle, color = if (selected) TextColor else Muted, fontWeight = FontWeight.SemiBold, fontSize = 10.sp, maxLines = 1, softWrap = false)
-            }
         }
     }
 }
@@ -3016,8 +3022,6 @@ private val MessageAmber = Color(0xFFE0A13B)
 private fun ArenaScreen(state: androidx.compose.runtime.State<ArenaClient.UiState>, client: ArenaClient,
                         tableState: androidx.compose.runtime.State<TableClient.UiState>, layout: PlayerLayout,
                         width: androidx.compose.ui.unit.Dp, modifier: Modifier, shelf: @Composable () -> Unit, hasHero: Boolean,
-                        /** The RAID / ARENA tiles, at the top of the lobby's scroll. */
-                        lobbyHeader: @Composable () -> Unit = {},
                         /** Why Ditto didn't start (DittoService status), for the lobby's line when the Arena is offline. */
                         dittoError: String? = null) {
     val phase by remember(state) { androidx.compose.runtime.derivedStateOf { state.value.phase } }
@@ -3030,7 +3034,7 @@ private fun ArenaScreen(state: androidx.compose.runtime.State<ArenaClient.UiStat
     Column(modifier.then(if (phase == ArenaClient.Phase.Lobby) Modifier.verticalScroll(lobbyScroll) else Modifier),
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
         when (val p = phase) {
-            ArenaClient.Phase.Lobby -> { lobbyHeader(); ArenaLobby(state, client, stage, shelf, hasHero, dittoError) }
+            ArenaClient.Phase.Lobby -> { ArenaLobby(state, client, stage, shelf, hasHero, dittoError) }
             is ArenaClient.Phase.Waiting -> ArenaWaiting(
                 com.ditto.runeraid.net.ArenaMessage.lines(com.ditto.runeraid.net.ArenaMessagePhase.WAITING, stage, 0, null, null,
                     matchId = p.matchId), client::leave)
@@ -3155,6 +3159,8 @@ private fun ArenaLobby(state: androidx.compose.runtime.State<ArenaClient.UiState
     val dittoFailed by client.dittoFailedState.collectAsState()
     shelf()
     PixelButton("CREATE A 1V1 MATCH", Modifier.fillMaxWidth(), enabled = hasHero && online, onClick = client::create)
+    // 2v2 isn't built yet: the button is shown and does nothing.
+    PixelButton("CREATE A 2V2 MATCH", Modifier.fillMaxWidth().semantics { stateDescription = "Not available yet" }, onClick = {})
     // Ditto didn't start (the app never attached the Arena): CREATE would do nothing, so say why. Swift twin: ArenaView.lobby.
     // Always a reason once Ditto's start failed: its error text, or the generic line when there is none.
     if (!online && (dittoFailed || dittoError != null)) Text(com.ditto.runeraid.net.ArenaOffline.line(dittoError), color = Warn, fontSize = 12.sp)

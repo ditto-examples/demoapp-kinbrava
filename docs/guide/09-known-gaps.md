@@ -77,7 +77,6 @@ Guide: [10-records-leaderboard-claims.md](10-records-leaderboard-claims.md).
 
 - Unused `ClassPortraitPicker` (`ArenaView.swift`, `MainActivity.kt`) and `DiagnosticsView.swift`.
 - `RaidCatalog.shared` is duplicated in both Apple app files.
-- Android doesn't remember the RAID/ARENA choice between launches (Apple does, `@AppStorage("playMode")`).
 - The heal catch's 0.6 sweet spot is a hand-kept number on both phones (`HealCatchGrade.sweet` in RRFormat, `HealCatchGrade.SWEET` in android/net, tested with the same vectors). The heal percentages themselves now come from `balance.heal` (`CardText.summary` / `CardText.healCatch`).
 - `tools/build-all.sh --help` isn't handled (it starts the full build).
 

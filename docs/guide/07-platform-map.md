@@ -22,8 +22,10 @@ The Apple apps and the Android app implement the same player features separately
 
 | Screen | Apple | Android (app) |
 | --- | --- | --- |
-| Player root (header, mode switch, routing) | `PlayerView.swift` (`PlayerView`, `ModeSwitch`) | `MainActivity.kt` `PlayerScreen`, `ModeTile` |
-| Join panel | `PlayerView.joinPanel` | `JoinPanel` |
+| Player root (lobby header, routing) | `PlayerView.swift` (`PlayerView`) | `MainActivity.kt` `PlayerScreen` |
+| Main screen (buttons, backdrop) | `MainMenuView.swift` (`MainMenuView`, `MainMenuBackground`) | `MainMenuScreen.kt` (`MainMenuScreen`, `MainMenuBackground`) |
+| Main screen rules (buttons, which top screen shows, the way back) | `RRFormat/MainMenu.swift` | `android/net/.../MainMenu.kt` |
+| Raid join screen (host card: CODE + JOIN) | `PlayerView.joinPanel`, `hostCard` | `JoinCode` |
 | Hero shelf, spellbook (create/edit hero) | `CharacterViews.swift` (`HeroShelf`, `SpellbookView`, `PixelButton`, `ClassEmblem`) | `CharacterScreens.kt` (`HeroShelf`, `SpellbookScreen`, `PixelButton`, `ClassEmblem`) |
 | Raid lobby | `LobbyView.swift` (`LobbyView`, `LobbyHeroCard`, `ConnectionPanel`) | `LobbyScreen`, `LobbyHeroCard`, `ConnectionPanel` |
 | Battle | `PlayerView.battle`, `messageCard`, `HealCatchRow`, `MonsterTile`, `PartyStrip`, `HeroCard`, `PowerBarView` | `Battle` (`MessageCard`), `HealCatchRow`, `MonsterTile`, `PartyStrip`, `HeroCard`, `CastableCard` |

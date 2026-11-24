@@ -52,7 +52,9 @@ public struct PlayerView: View {
         var id: String { if case .edit(let h) = self { return h.id } else { return "new" } }
         var hero: HeroCharacter? { if case .edit(let h) = self { return h } else { return nil } }
     }
-    @AppStorage("playMode") private var mode = ProcessInfo.processInfo.environment["RR_ARENA"] != nil ? "arena" : "raid"
+    /// The top screen the player chose: every launch starts on the Main screen (`MainMenu`), never a saved choice.
+    /// `screen` is what shows: play in progress (a test switch, bot mode) wins over the choice.
+    @State private var chosen: MainMenu.Screen = ProcessInfo.processInfo.environment["RR_ARENA"] != nil ? .arena : .menu
     @State private var selected: UInt32?
     @State private var dragging: UInt32?
     @State private var dragOffset: CGSize = .zero
@@ -108,7 +110,7 @@ public struct PlayerView: View {
             VStack(alignment: .leading, spacing: 10) {
                 // The fight has its own one-line header (`roomHeader`: room, clock, score, ping, BOT, mesh, cog), so the
                 // monsters get the height; the RUNE RAID title row stays on every other screen.
-                if !fighting && !(layout.short && joining) { header }
+                if !atMenu && !fighting && !(layout.short && joining) { header }
                 content(size: geo.size, layout: layout, tablet: Self.isTablet(geo))
                     // Fills the rest of the screen, top aligned, so the flexible monster art and the
                     // join panel's scroll view get all the spare height (a Spacer here would split it).
@@ -124,10 +126,13 @@ public struct PlayerView: View {
             .dynamicTypeSize(...(fighting ? Self.fightTextCap : .accessibility5))
             .overlay { botFingerLayer }
         }
+        // Play in progress moved the screen (a launch switch, bot mode): that is now the choice, so LEAVE comes back to
+        // that mode's lobby, not the Main screen.
+        .onChange(of: screen) { _, now in chosen = now }
         // The fight: the charcoal gradient; the Arena (every phase): one flat colour (user, 2026-11-23, as Android's
         // ArenaBackgroundColor); every other screen keeps the dark violet.
         .background {
-            if arenaMode { ArenaBackground() } else if fighting { FightBackground() } else { Palette.background.ignoresSafeArea() }
+            if atMenu { MainMenuBackground() } else if arenaMode { ArenaBackground() } else if fighting { FightBackground() } else { Palette.background.ignoresSafeArea() }
         }
         .font(.px(.body)) // default for text without its own font
         .sheet(isPresented: $showConfig) {
@@ -171,13 +176,11 @@ public struct PlayerView: View {
     /// What fills the screen under the header: the Arena, the battle, the lobby or the join panel.
     @ViewBuilder
     private func content(size: CGSize, layout: PlayerLayout, tablet: Bool) -> some View {
-        if arenaMode {
+        if atMenu {
+            MainMenuView(layout: layout, large: min(size.width, size.height) >= 600) { pick($0) }
+        } else if arenaMode {
             ArenaView(arena: arena, table: client, layout: layout, tablet: tablet, hasHero: roster.selected != nil, status: status) {
-                // The Arena lobby scrolls the tiles with the heroes, as the join screen does.
-                VStack(alignment: .leading, spacing: 12) {
-                    deviceAndMode
-                    heroShelf
-                }
+                heroShelf
             }
         } else if connected, let results = client.results {
             if results.victory, let board = client.roomResults, board.lastRoom {
@@ -204,14 +207,13 @@ public struct PlayerView: View {
         } else if connected, case .connected = client.phase {
             LobbyView(client: client, host: hostPeer, wide: layout.wide) { client.leave() }
         } else if layout.short {
-            // A phone on its side: two columns that each scroll. The title, tiles and code on the left (the
+            // A phone on its side: two columns that each scroll. The header and the host card on the left (the
             // keyboard shrinks the screen and the CODE field scrolls into view), your heroes on the right.
             HStack(alignment: .top, spacing: 16) {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
                         header
-                        deviceAndMode
-                        codeRow
+                        hostCard
                     }
                     .padding(.bottom, 12)
                 }
@@ -229,10 +231,9 @@ public struct PlayerView: View {
             }
         } else {
             // Scrolls when the screen is short (closed foldable, phone in landscape).
-            // The tiles, code and heroes scroll together (the keyboard shrinks the scroll; the CODE field stays in view).
+            // The host card and the heroes scroll together (the keyboard shrinks the scroll; the CODE field stays in view).
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
-                    deviceAndMode
                     joinPanel
                 }
                 .padding(.bottom, 12)
@@ -318,14 +319,30 @@ public struct PlayerView: View {
 
     // MARK: Pieces
 
+    /// A lobby's header: the way back to the Main screen (an idle lobby only), the brand (5 taps: System
+    /// Configuration, the test shortcut) and the mode ("RAID · WITH A HOST"), then the BOT badge, the ping and LEAVE.
+    /// Settings and the Presence Viewer are on the Main screen only.
     private var header: some View {
-        VStack(alignment: .leading, spacing: 8) {
-        HStack {
+        HStack(spacing: 8) {
+            if MainMenu.canGoBack(screen: screen, seated: seated, inMatch: inMatch) {
+                // Still looking for the table or connecting: going back gives that up.
+                Button { if atTable { client.leave() }; chosen = .menu } label: {
+                    Image(systemName: "chevron.left").font(.px(size: 20, .bold)).foregroundStyle(Palette.gold)
+                        .frame(width: 40, height: 40).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Back to the main screen")
+            }
             GameBrand()
                 .fixedSize()
                 .onTapGesture { titleTapped() }
+            if let mode = screen.header {
+                Text(mode).font(.px(.callout, .bold)).foregroundStyle(Palette.gold)
+                    .lineLimit(2).minimumScaleFactor(0.7)
+                    .accessibilityAddTraits(.isHeader)
+            }
             if let bot = client.bot { BotBadge(level: bot.level) { showConfig = true } }
-            Spacer()
+            Spacer(minLength: 0)
             if arenaMode, let o = arena.opponent, let peer = arena.hub?.state.peers.first(where: { $0.peerKey == o.peerKey }) {
                 Text(peer.rttMs.map { "\($0) ms" } ?? "—").font(.px(.caption)).foregroundStyle(Palette.muted)
             } else if let peer = hostPeer, inRoom {
@@ -336,39 +353,34 @@ public struct PlayerView: View {
                 PixelButton("LEAVE", compact: true, tint: Color(red: 1, green: 0.45, blue: 0.4)) { client.leave() }
                     .accessibilityLabel("Leave the lobby")
             }
-            MeshGraphButton { showMesh = true }
-            CogButton { showConfig = true }
-        }
-        // The join screen scrolls these with the code and heroes (they'd take the whole height of a phone on its side).
-        if !tilesInScroll { deviceAndMode }
         }
     }
 
-    /// This device's code and the RAID / ARENA tiles.
-    @ViewBuilder
-    private var deviceAndMode: some View {
-        if presencePlace == .menu {
-            // Tells devices apart in the mesh graph until a hero joins a lobby.
-            Text("THIS DEVICE · #\(DeviceCode.current)").font(.px(.caption2, .bold)).foregroundStyle(Palette.muted)
-                .accessibilityLabel("This device's code: \(DeviceCode.current.map(String.init).joined(separator: " "))")
-        }
-        if arena.phase == .lobby && !(connected && !arenaMode) {
-            ModeSwitch(mode: $mode)
-            DittoCredit()
+    /// A Main screen button. DEMO does nothing yet.
+    private func pick(_ item: MainMenu.Item) {
+        switch item {
+        case .demo: break
+        case .raid: chosen = .raid
+        case .arena: chosen = .arena
+        case .leaderboards: showBoard = true
+        case .settings: showConfig = true
+        case .presence: showMesh = true
         }
     }
 
     private var joinPanel: some View {
         VStack(alignment: .leading, spacing: 12) {
-            codeRow
+            hostCard
             heroShelf
             if connected { Text("Waiting for the host to start the room…").foregroundStyle(Palette.muted).font(.px(.callout)) }
         }
     }
 
-    /// The CODE field and JOIN, the status line and any error. The heroes go under it (or beside it on a phone on its side).
-    @ViewBuilder
-    private var codeRow: some View {
+    /// The host card: the CODE field (the 4 letters on the host's screen) and JOIN, the status line and any error.
+    /// The heroes go under it (or beside it on a phone on its side).
+    private var hostCard: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("HOST").font(.px(.caption, .bold)).foregroundStyle(Palette.muted)
             HStack {
                 TextField("CODE", text: $client.code)
                     .font(.px(size: 32, .heavy))
@@ -378,6 +390,7 @@ public struct PlayerView: View {
                     .textInputAutocapitalization(.characters)
                     #endif
                     .onSubmit { client.join() }
+                    .accessibilityLabel("Host code")
                 PixelButton("JOIN", compact: true) { client.join() }
                     .disabled(client.code.count != 4 || !status.started || roster.selected == nil)
             }
@@ -385,6 +398,11 @@ public struct PlayerView: View {
             if let error = client.error ?? status.error {
                 Text(error).foregroundStyle(Palette.warn).font(.px(.callout))
             }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Palette.panel, in: RoundedRectangle(cornerRadius: 10))
+        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Palette.muted.opacity(0.35), lineWidth: 1.5))
     }
 
     /// The fight, as a game screen (`FightSection`): one column on a phone in portrait (and a closed foldable), top to
@@ -458,9 +476,9 @@ public struct PlayerView: View {
 
     /// The fight's one-line header (2026-11-22, the user: "make the header and icons smaller so the monsters can be
     /// bigger"): the room label ("ROOM 2/3 · ELITE · NORMAL"; "BOSS · ROOM 1/1 · DITTO OFFICE"), the room clock (or
-    /// ENRAGED!) and the score, then the ping, the BOT badge, the mesh graph and the cog (22 pt drawn, 40 pt to tap).
-    /// The room label shrinks first. RUNE RAID isn't shown in a fight: 5 taps on the room label open System
-    /// Configuration (the title's secret).
+    /// ENRAGED!) and the score, then the ping and the BOT badge. Settings and the Presence Viewer are on the Main screen
+    /// only. The room label shrinks first. The brand isn't shown in a fight: 5 taps on the room label open System
+    /// Configuration (the title's secret, for test runs).
     private func roomHeader(_ raid: PlayerRaidView) -> some View {
         let room = "ROOM \((client.roomIndex ?? 0) + 1)" + (client.roomCount > 0 ? "/\(client.roomCount)" : "")
         let kind = client.roomKind
@@ -479,8 +497,6 @@ public struct PlayerView: View {
                 Text(peer.rttMs.map { "\($0) ms" } ?? "—").font(.px(.caption2)).foregroundStyle(Palette.muted).lineLimit(1).fixedSize()
             }
             if let bot = client.bot { BotBadge(level: bot.level, compact: true) { showConfig = true } }
-            MeshGraphButton(drawn: 22) { showMesh = true }
-            CogButton(drawn: 22) { showConfig = true }
         }
     }
 
@@ -971,7 +987,7 @@ public struct PlayerView: View {
         // A fresh player id and no remembered code: the old seat can't be reclaimed by the next person.
         client.resetPlayer()
         arena.setPlayerID(client.playerIDData)
-        mode = "raid"
+        chosen = .menu
         AppLog.log("players cleared from this device")
         // After the sheet has gone: open the spellbook on a new hero.
         Task { @MainActor in
@@ -1057,9 +1073,23 @@ public struct PlayerView: View {
         return min(w, h) >= CGFloat(ArenaDuelLayout.tabletSwDp)
     }
 
-    /// The Arena is on screen: the RAID / ARENA choice, or the `RR_ARENA_MOCK=2v2` look-only mock for this launch (which
-    /// never changes the saved choice).
-    private var arenaMode: Bool { mode == "arena" || arena.mock }
+    /// At a Raid table, or on the way to one (looking it up, connecting).
+    private var atTable: Bool { client.phase != .idle || connected }
+
+    /// Seated at a Raid table (the lobby, a room, the results): LEAVE is the way out, not the back arrow.
+    private var seated: Bool { if case .connected = client.phase { return true } else { return false } }
+
+    /// An Arena match is waiting or on, or the `RR_ARENA_MOCK=2v2` look-only mock is up for this launch.
+    private var inMatch: Bool { arena.phase != .lobby || arena.mock }
+
+    /// The top screen on show (`MainMenu.screen`): the player's choice, unless play is in progress.
+    private var screen: MainMenu.Screen { MainMenu.screen(chosen: chosen, atTable: atTable, inMatch: inMatch) }
+
+    /// The Main screen is on screen.
+    private var atMenu: Bool { screen == .menu }
+
+    /// The Arena is on screen (its lobby, a match or the mock).
+    private var arenaMode: Bool { screen == .arena }
 
     /// The fight is on screen (not the Arena, the run's results or a room's results).
     private var fighting: Bool {
@@ -1068,13 +1098,10 @@ public struct PlayerView: View {
 
     /// The join screen is on screen (code, heroes).
     private var joining: Bool {
-        guard !arenaMode, !(connected && client.results != nil), !inRoom else { return false }
+        guard !atMenu, !arenaMode, !(connected && client.results != nil), !inRoom else { return false }
         if connected, case .connected = client.phase { return false }
         return true
     }
-
-    /// The join screen and the Arena lobby scroll this device's code and the RAID / ARENA tiles with the rest.
-    private var tilesInScroll: Bool { joining || (arenaMode && arena.phase == .lobby) }
 
     /// Playing a room (past the lobby).
     private var inRoom: Bool { connected && (client.raid?.monsterWireID != nil || client.roomIndex != nil) }
@@ -1744,61 +1771,6 @@ struct PowerBarView: View {
                 .frame(height: pipHeight)
             }
         }
-    }
-}
-
-/// Raid / Arena switch: two pixel-art tiles. The selected one gets the gold hero-card frame; the
-/// other stays readable on dark stone (light text, dimmed icon).
-struct ModeSwitch: View {
-    @Binding var mode: String
-
-    var body: some View {
-        HStack(spacing: 10) {
-            tile("raid", title: "RAID", subtitle: "with a host", icon: "mode_raid")
-            tile("arena", title: "ARENA", subtitle: "1v1 · no host", icon: "mode_arena")
-        }
-    }
-
-    private func tile(_ id: String, title: String, subtitle: String, icon: String) -> some View {
-        let selected = mode == id
-        return Button { withAnimation(.easeOut(duration: 0.15)) { mode = id } } label: {
-            HStack(spacing: 10) {
-                Group {
-                    if let cg = UIArt.icon(icon) {
-                        Image(decorative: cg, scale: 1).resizable().interpolation(.none).scaledToFit()
-                    } else {
-                        Image(systemName: id == "raid" ? "door.left.hand.closed" : "figure.fencing").font(.px(.title))
-                    }
-                }
-                .frame(width: 52, height: 52)
-                .saturation(selected ? 1 : 0.35)
-                .opacity(selected ? 1 : 0.75)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title).font(.px(size: 20, .heavy))
-                        .foregroundStyle(selected ? Palette.gold : Palette.text)
-                    Text(subtitle).font(.px(.caption, .semibold))
-                        .lineLimit(1).minimumScaleFactor(0.8)
-                        .foregroundStyle(selected ? Palette.text : Palette.muted)
-                }
-                Spacer(minLength: 0)
-            }
-            .padding(.leading, selected ? 22 : 14)
-            .padding(.trailing, 10)
-            .padding(.vertical, selected ? 20 : 12)
-            .frame(maxWidth: .infinity, minHeight: 92)
-            .background {
-                if selected {
-                    FramePanel("hero_card_frame")
-                } else {
-                    RoundedRectangle(cornerRadius: 10).fill(Palette.panel)
-                        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Palette.muted.opacity(0.35), lineWidth: 1.5))
-                        .padding(6)
-                }
-            }
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("\(title.capitalized), \(subtitle)")
-        .accessibilityAddTraits(selected ? [.isSelected, .isButton] : .isButton)
     }
 }
 
