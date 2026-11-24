@@ -64,6 +64,7 @@ Apple env vars (Mac: set on the binary in `Contents/MacOS/`; simulator: `SIMCTL_
 | `RR_TCP_LISTEN=4040` | TCP listener (for the Android emulator) |
 | `RR_MESH=1` | open the mesh graph at launch |
 | `RR_DROP_LIVE=20:close\|abandon\|dup\|orphan` | player: drop only `rr_live` once, 20 s after it connects (`--es dropLive …`); reconnect tests |
+| `RR_SPLASH=0` / `--ez splash false` | skip the Kinbrava Mesh launch splash for this launch (screenshots, taps right after launch); both apps show it ~2.8 s on every cold launch otherwise |
 | `RR_SNAPSHOT=1` | iOS: window PNG every 10 s → `Documents/snapshots/` |
 | `RR_ORIENTATION=landscape\|portrait` | iPhone: turn the window once at launch (works while the Mac is locked; iPads ignore it) |
 | `RR_USE_SERVER=1` | force server mode (breaks Data Streams, SF-011) |

@@ -17,6 +17,7 @@ struct RuneRaidHostApp: App {
     var body: some Scene {
         WindowGroup {
             HostLobbyView(table: table, bootstrap: dittoBootstrap)
+                .launchSplash() // Kinbrava Mesh / Powered by Ditto, each cold launch (RR_SPLASH=0 skips)
                 // Leaving during a run: save the run's record so far, so the players' codes find it (event stats).
                 .onChange(of: scenePhase) { _, phase in
                     guard phase == .background else { return }

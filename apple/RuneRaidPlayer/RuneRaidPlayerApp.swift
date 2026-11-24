@@ -12,6 +12,7 @@ struct RuneRaidPlayerApp: App {
     var body: some Scene {
         WindowGroup {
             PlayerView(client: client, arena: arena, roster: roster, status: dittoBootstrap.status, bootstrap: dittoBootstrap)
+                .launchSplash() // Kinbrava Mesh / Powered by Ditto, each cold launch (RR_SPLASH=0 skips)
                 #if os(macOS)
                 // Below this the one-column battle can't fit the hand (the window is resizable).
                 .frame(minWidth: 360, minHeight: 640)

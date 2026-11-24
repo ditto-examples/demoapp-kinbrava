@@ -18,6 +18,8 @@ There is no Android host. Hosts are the Apple `RuneRaidHost` app on iPad or Mac.
 
 ## Host (RuneRaidHost, iPad / Mac)
 
+**Launch splash (all three apps).** Every cold launch opens on the Kinbrava Mesh splash: the wordmark, the emblem, "Powered by" and the Ditto logo, centred on a navy-to-black radial glow. The backdrop is opaque at once (the black iOS launch screen, `apple/Branding/Launch.xcassets` `LaunchBackground`, and Android's black system splash with no icon, `values-v31/themes.xml`, lead straight into it), the art fades in (0.4 s), holds 2 s, and the whole splash fades out (0.4 s) over the first screen; a tap skips it. Once per process: Android remembers it in `RuneRaidApp.splashShown`, so folding or rotating doesn't show it again. Apple `.launchSplash()` (`RRNet/LaunchSplash.swift`) on `HostLobbyView` and `PlayerView`; Android `LaunchSplash` (`LaunchSplash.kt`) over `Content()` in `MainActivity`. Sizes: wordmark 190 / emblem 230 / Ditto 100 pt, or 230 / 250 / 120 when the shorter side is ≥ 600. `RR_SPLASH=0` / `--ez splash false` skip it. Mockup approved 2026-11-23.
+
 Entry: `RuneRaidHostApp` builds `TableHost(rules: SharedRaidRules())` and shows `HostLobbyView` (`RRNet/HostLobbyView.swift`). At launch it prints `RuneRaidRules.banner()`, starts Ditto, sets host presence metadata (`setHost(table:)`), then `table.start(ditto:)`.
 
 There is one host screen, a SwiftUI `NavigationSplitView` (`HostLobbyView`) with an inspector. **Naming used in code and docs:**

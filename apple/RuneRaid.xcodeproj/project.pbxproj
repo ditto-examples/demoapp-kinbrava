@@ -11,6 +11,8 @@
 		533076CC992EFA0976DB6881 /* RuneRaidHostApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2584EDD9B5D11F74405CE25E /* RuneRaidHostApp.swift */; };
 		A01000000000000000000001 /* Branding/KinbravaMesh.icon in Resources */ = {isa = PBXBuildFile; fileRef = A01000000000000000000003 /* Branding/KinbravaMesh.icon */; };
 		A01000000000000000000002 /* Branding/KinbravaMesh.icon in Resources */ = {isa = PBXBuildFile; fileRef = A01000000000000000000003 /* Branding/KinbravaMesh.icon */; };
+		A01000000000000000000006 /* Branding/Launch.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A01000000000000000000008 /* Branding/Launch.xcassets */; };
+		A01000000000000000000007 /* Branding/Launch.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A01000000000000000000008 /* Branding/Launch.xcassets */; };
 		BB50549BB822E7A494CB08A3 /* RuneRaidPlayerApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = D682D0CE3C1E91EFAACFB8F8 /* RuneRaidPlayerApp.swift */; };
 		DB8FEB1CDB12264B6DC6EFFB /* RRNet in Frameworks */ = {isa = PBXBuildFile; productRef = 0A8A5A2E0008B619C8B1360A /* RRNet */; };
 /* End PBXBuildFile section */
@@ -24,6 +26,7 @@
 		6A815C69D9E2A4181442727F /* RuneRaidHost.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = RuneRaidHost.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		92BC752DACA71696C32FD44D /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		A01000000000000000000003 /* Branding/KinbravaMesh.icon */ = {isa = PBXFileReference; lastKnownFileType = folder.icon; path = Branding/KinbravaMesh.icon; sourceTree = SOURCE_ROOT; };
+		A01000000000000000000008 /* Branding/Launch.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Branding/Launch.xcassets; sourceTree = SOURCE_ROOT; };
 		AF27596C227128664A1A3ABF /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		D682D0CE3C1E91EFAACFB8F8 /* RuneRaidPlayerApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RuneRaidPlayerApp.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -69,6 +72,7 @@
 			isa = PBXGroup;
 			children = (
 				A01000000000000000000003 /* Branding/KinbravaMesh.icon */,
+				A01000000000000000000008 /* Branding/Launch.xcassets */,
 				B0ADF6A651E6958FE2869A1A /* Config */,
 				7A8A1353E0B45DE9CE9B48F8 /* Packages */,
 				C5B8E7E7E00F4BDD72497EB4 /* RuneRaidHost */,
@@ -196,6 +200,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				A01000000000000000000001 /* Branding/KinbravaMesh.icon in Resources */,
+				A01000000000000000000006 /* Branding/Launch.xcassets in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -204,6 +209,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				A01000000000000000000002 /* Branding/KinbravaMesh.icon in Resources */,
+				A01000000000000000000007 /* Branding/Launch.xcassets in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

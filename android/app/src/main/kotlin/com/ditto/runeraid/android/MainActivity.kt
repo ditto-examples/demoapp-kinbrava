@@ -154,7 +154,7 @@ val BloodPublic get() = Blood
 val PanelPublic get() = Panel
 
 /** Pixelify Sans (SIL OFL 1.1, art/fonts): the game's only typeface, to match the pixel art. */
-private val Pixelify = FontFamily(
+internal val Pixelify = FontFamily(
     androidx.compose.ui.text.font.Font(R.font.pixelify_sans_regular, FontWeight.Normal),
     androidx.compose.ui.text.font.Font(R.font.pixelify_sans_medium, FontWeight.Medium),
     androidx.compose.ui.text.font.Font(R.font.pixelify_sans_semi_bold, FontWeight.SemiBold),
@@ -244,7 +244,15 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState != null) modeArena = savedInstanceState.getBoolean("modeArena")
         else applyLaunchExtras()
         missing = DittoSyncPermissions(this).missingPermissions().toList()
-        setContent { Content() }
+        setContent {
+            Box(Modifier.fillMaxSize()) {
+                Content()
+                // Kinbrava Mesh / Powered by Ditto over the first screen of a cold launch (`--ez splash false` skips it).
+                var splash by remember { mutableStateOf(!app.splashShown) }
+                if (splash) LaunchSplash(onDone = { splash = false })
+                LaunchedEffect(Unit) { app.splashShown = true }
+            }
+        }
         // The Compose root paints every pixel (Background, FightBackground or ArenaBackgroundColor under the safe-area padding), so the
         // theme's window background was a hidden full-window fill on every frame (Debug GPU overdraw: one level under
         // everything). Every frame repaints the whole window (guide 02), so it was paid ~18 times a second in a duel.
@@ -302,6 +310,8 @@ class MainActivity : ComponentActivity() {
         }
         // Debug: --ez config true opens System Configuration at launch (screenshots).
         openConfigAtLaunch = intent.getBooleanExtra("config", false)
+        // Debug: --ez splash false skips the launch splash (test runs, screenshots).
+        if (!intent.getBooleanExtra("splash", true)) app.splashShown = true
         statsAtLaunch = intent.getStringExtra("stats")
         // Debug: --es event Name turns event mode on for this launch (not saved).
         intent.getStringExtra("event")?.let { app.tableClient.launchEvent(it) }
