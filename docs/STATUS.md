@@ -10,7 +10,8 @@ Read `AGENTS.md` first, then this file, then `docs/07-prototype-plan.md` (Phase 
 - **Launch:** a remembered join code no longer joins by itself (the phone opens on the Main screen); `RR_JOIN_CODE` / `--es joinCode`, the Arena switches and a saved bot still go straight to play.
 - **After play:** LEAVE (Raid lobby, results) lands on the Raid join screen, "Back to the lobby" on the Arena lobby; each has the back arrow to the Main screen (the Raid one also while a join is still looking or connecting).
 - **Art (PixelLab, 5 generations, 2026-11-24):** `art/icons` `menu_demo` (spellbook) and `menu_leaderboards` (trophy), and the backdrop `art/menu` (a moonlit fantasy castle, `background_menu.png`; third try: the first had teal "mesh" beams the user asked to drop, the second stray light rays), installed in both apps.
-- **Checked:** RRFormat `MainMenuTests`, android/net `MainMenuTest`, Android debug compile; Main screen, Raid join screen and Arena lobby looked at on the iPhone simulator. **Not verified on hardware; Android screens not looked at yet** (no lab device was attached).
+- **Checked:** `tools/build-all.sh` 12/12 PASS; RRFormat `MainMenuTests`, android/net `MainMenuTest`. A raid on a Mac host with a physical Pixel 10a and the iPhone 18 Pro simulator as bots (Easy, won in 3:12), then both as humans: LEAVE on VICTORY → Raid join screen → back → Main screen. Pixel 10a: Arena match created, Cancel → Arena lobby → back → Main screen.
+- **Not verified:** a full Arena duel and "Back to the lobby" after it (needs two physical phones); the iPad host, iPhone 14, Fold5 and the other lab devices (not attached); `:shared:simulate` not run (no rules changed).
 
 ## Launch splash (2026-11-23, branch `start-screen`)
 
