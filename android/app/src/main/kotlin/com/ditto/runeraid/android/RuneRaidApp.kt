@@ -24,6 +24,8 @@ class RuneRaidApp : Application() {
     /** This app's Game Mode (performance = full effects), read again on every resume (MainActivity.onResume). */
     lateinit var gameMode: GameModeMonitor
         private set
+    /** The launch splash shows once per process (cold launch); folding or rotating doesn't show it again. */
+    var splashShown = false
 
     override fun onCreate() {
         super.onCreate()

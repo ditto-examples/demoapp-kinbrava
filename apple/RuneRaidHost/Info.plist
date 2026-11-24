@@ -41,7 +41,11 @@
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Kinbrava Mesh uses your local network to play with nearby players.</string>
 	<key>UILaunchScreen</key>
-	<dict/>
+	<dict>
+		<!-- Black (Branding/Launch.xcassets): leads into the in-app launch splash with no light flash. -->
+		<key>UIColorName</key>
+		<string>LaunchBackground</string>
+	</dict>
 	<key>UISupportedInterfaceOrientations~ipad</key>
 	<array>
 		<string>UIInterfaceOrientationLandscapeLeft</string>

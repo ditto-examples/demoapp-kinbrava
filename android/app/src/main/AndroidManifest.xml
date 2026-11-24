@@ -13,7 +13,7 @@
         android:label="Kinbrava Mesh"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
-        android:theme="@android:style/Theme.Material.NoActionBar">
+        android:theme="@style/Theme.Kinbrava">
         <!-- Supports the performance and battery modes; opts out of OEM downscaling and FPS override (res/xml). -->
         <meta-data
             android:name="android.game_mode_config"

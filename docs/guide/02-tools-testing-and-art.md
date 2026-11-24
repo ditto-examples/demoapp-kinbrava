@@ -39,6 +39,7 @@ All paths are under `apple/Packages/RRNet/Sources/RRNet/` unless shown.
 | `RR_TCP_LISTEN=4040` | Host or player: open a Ditto TCP listener on `0.0.0.0:<port>` (Android emulator access) | `DittoBootstrap.swift` |
 | `RR_MESH=1` | Open the mesh graph at launch (host lobby and player) | `HostLobbyView.swift`, `PlayerView.swift` |
 | `RR_DROP_LIVE=20:close\|abandon\|dup\|orphan` | Player: once, 20 s after `rr_live` connects, drop only `rr_live` (`rr_ctrl` untouched): `close` closes it, `abandon` forgets it without closing (half-open, the host keeps its end), `dup` tries a second `rr_live` while the first is open, `orphan` closes it and gives the next 3 `rr_live` connects a 25 ms handshake timeout (the host opens, the phone times out). Reconnect tests ([03 §Silence](03-networking.md)) | `StreamHub.swift` (`testDrop`) |
+| `RR_SPLASH=0` | skip the launch splash for this launch (Android `--ez splash false`); otherwise it covers the first ~2.8 s of every cold launch, so a tap or screenshot right after launch hits the splash | `LaunchSplash.swift` / `LaunchSplash.kt` |
 | `RR_SNAPSHOT=1` | iOS only: save the key window to `Documents/snapshots/NNN.png` every 10 s (no-op on macOS) | `DebugSnapshots.swift` |
 | `RR_USE_SERVER=1` | Use the Ditto server (connect URL + token) even when an offline license is set. Data Streams then fail (SF-011) | `DittoSettings.swift` |
 

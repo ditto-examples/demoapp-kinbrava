@@ -3,6 +3,11 @@
 Where the Rune Raid prototype stands, for the next agent session (Claude Code on the Mac).
 Read `AGENTS.md` first, then this file, then `docs/07-prototype-plan.md` (Phase 0 checklist).
 
+## Launch splash (2026-11-23, branch `start-screen`)
+
+- **What:** every cold launch of the host, the Apple player and the Android player opens on a Kinbrava Mesh splash (wordmark, emblem, "Powered by", Ditto logo; navy-to-black glow), ~2.8 s, tap to skip. One splash: the iOS launch screen and the Android 12+ system splash are plain black and lead into it. Details: guide 06, "Launch splash". Skip switch: `RR_SPLASH=0` / `--ez splash false`.
+- **Verified on hardware:** iPad Pro host and iPhone 11 player (iPhone 14 wasn't connected); Pixel 10, Pixel Tablet, Galaxy Z Fold5 inner screen and S20+ (Android 13) splash screenshots; a Pixel 10 cold-launch recording shows black, then the splash, then the menu (no second splash); tap-to-skip and no replay on rotation (Pixel 10). Installed on every Android lab device. Not run: a raid on the new build.
+
 ## PvP equal attack decks (2026-11-23)
 
 - **What:** every class has exactly 4 attacks in the PvP Arena, through a per-class `arenaDeck` in `balance/balance.json` (replaces `arenaCard`; Raid decks unchanged). Taunt is out of every PvP deck. New Arena-only cards: Shield Bash (108), Judgment (407), Scorch (209), Mana Shield (208), with approved PixelLab art installed in both apps. Siphon is 17 damage; Mage Arena HP 300; Mage weaknesses poison + ice, Rogue fire + ice (every class has a weakness another class can hit). `Balance.validate()` rejects a file with an unequal attack count. Fix wave: Shield Bash is cost 1, 8 physical; balance version 5 is the Arena rules version, written as `rules` in each `arenaMatches` document, and the lobby shows a match from another version as "needs update" (not joinable; auto-join skips it). Small fixes (2026-11-23): the Arena auto-play bot and `ArenaSim` share `ArenaBot` with a "stale card" rule (an attack held for 5 of its casts is played at 6+ power), so Shield Bash and Radiant Mark get cast; Rogue Arena HP 270 → 250 keeps every class 0.40–0.60; balance version 6.
