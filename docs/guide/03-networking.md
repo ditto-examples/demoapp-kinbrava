@@ -208,9 +208,10 @@ sequenceDiagram
 | `rules` | creator | the rules version: `balance.json` `version` (6 today). Added 2026-11-23; a document without it comes from an older build |
 | `createdAt` | creator | epoch ms |
 | `players.<playerId>` | each phone, only its own key | `{name, portraitId, peerKey, heroClass, team: 0}` |
-| `results.<playerId>` | each phone, only its own key | `{placed: 1 or 2, kos, damage, weaknessHits}` |
+| `ends.<playerId>` | each phone, only its own key, once | how the match ended for its hero: `{dead, ms, counter, hp, at, seq}` (`dead` with the knockout's `Hlc` stamp `ms`/`counter`, or standing with `hp` per mille; `at` and `seq` are the end's place in the hero's log). The other phone reads it when the stream didn't bring the ArenaKo (guide 05, "The result and the kill order") |
+| `results.<playerId>` | each phone, only its own key | `{placed: 1 or 2, kos, damage, weaknessHits, confirmed, verified, dispute}`; `confirmed: false` = "no result" (the other end never came), rewritten if it arrives; `verified`: the opponent's whole log arrived and was replayed; `dispute`: what in it the rules don't give (null = nothing) |
 
-Every write is `INSERT INTO arenaMatches DOCUMENTS (:doc) ON ID CONFLICT DO UPDATE` with only the fields that phone owns. `players` and `results` are maps, so two phones that upsert different keys at the same time both survive the per-key merge. The FINDINGS "Verified correct" table records this check.
+Every write is `INSERT INTO arenaMatches DOCUMENTS (:doc) ON ID CONFLICT DO UPDATE` with only the fields that phone owns. `players`, `ends` and `results` are maps, so two phones that upsert different keys at the same time both survive the per-key merge. The FINDINGS "Verified correct" table records this check.
 
 - Phones subscribe to `SELECT * FROM arenaMatches WHERE _id.eventId = :eventId`. The host subscribes to the same query (`TableHost.start`) because a relay forwards only documents it holds. FINDINGS records this check.
 - **Lobby list:** an observer on `… AND status = 'lobby'` keeps matches with exactly one player who isn't me, created in the last 10 minutes. A match whose `rules` differs from this phone's balance version, or is missing, stays in the list but is not joinable (`ArenaRules.joinable` / Swift `ArenaLobbyRules.joinable`): greyed out with "needs update", and `join` (also the `--es arena join` / `RR_ARENA=join` auto-join, so bots) refuses it. Different balances would mean different card numbers: an unknown card wire id does 0 damage on the other phone. Raid and `PROTOCOL_VERSION` are unaffected.
@@ -228,7 +229,7 @@ Each phone builds its own `StreamHub(role: arena)` once it sees an opponent (`fo
 | `connecting(matchID)` | `join()`, or the creator sees a second player |
 | `countdown(until)` | `ArenaHello` on `rr_ctrl`. Length is `countdownMs` from balance (3 s). |
 | `live` | countdown done. The hero is built from the shared `ArenaHero`, and a 66 ms loop sends `ArenaState` on 2 of every 3 ticks (about 10 Hz) and `ArenaAim` while dragging. |
-| `finished(outcome)` | KO on either side or `matchMs` reached. The phone writes its own `results` key and `status: "done"`. The streams stay up for `FINISH_LINGER_MS` (5 s, Swift `finishLingerMs`), then the loop stops and the hub closes; the result screen keeps the last state. |
+| `finished(outcome)` | Both heroes' ends are known (`resolve`: a knockout or `matchMs` fixes a phone's own end; it then waits for the other's, by ArenaKo or the document's `ends.<playerId>`, up to 10 s before showing "no result"; guide 05 "The result and the kill order"). The phone writes its own `results` key and `status: "done"`. The streams stay up for `FINISH_LINGER_MS` (5 s, Swift `finishLingerMs`), then the loop stops and the hub closes; the result screen keeps the last state. |
 
 The traffic is ArenaCast → the target applies it (`receiveHit`) → ArenaHit back. The KO'd phone sends `ArenaKo`. The target dedupes the last 64 `cast_id`s.
 

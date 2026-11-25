@@ -26,6 +26,10 @@ class ArenaHero(private val balance: Balance, val classId: String, startMs: Long
     private var reflectUntilMs = 0L
     private var markPct = 0
     private var poison: Poison? = null
+    /** My HP just before the damage that knocked me out ([voidKnockout]). */
+    private var hpBeforeKo = 0
+    /** Siphon healing that arrived while I was knocked out: mine again if the knockout is voided. */
+    private var healWhileDown = 0
 
     // Running totals for the results map.
     var damageDealt: Int = 0
@@ -79,7 +83,7 @@ class ArenaHero(private val balance: Balance, val classId: String, startMs: Long
             damage -= reflected
             reflectUntilMs = 0
         }
-        hp = (hp - damage).coerceAtLeast(0)
+        lose(damage)
         if (!knockedOut) {
             if (card.markPct > 0) markPct = card.markPct
             if (card.poisonPerTick > 0) {
@@ -98,9 +102,47 @@ class ArenaHero(private val balance: Balance, val classId: String, startMs: Long
         tick(nowMs)
         damageDealt += damage
         if (weakness) weaknessHits++
-        if (knockedOut) return
-        if (balance.cardByWireId(cardWireId)?.siphon == true) hp = minOf(maxHp, hp + damage)
-        if (reflected > 0) hp = (hp - reflected).coerceAtLeast(0)
+        val siphon = balance.cardByWireId(cardWireId)?.siphon == true
+        if (knockedOut) {
+            // My blow landed while I was down: if my knockout is voided ([voidKnockout]) its Siphon heal still counts.
+            if (siphon) healWhileDown += damage
+            return
+        }
+        if (siphon) hp = minOf(maxHp, hp + damage)
+        if (reflected > 0) lose(reflected)
+    }
+
+    /**
+     * My knockout never happened: the opponent was knocked out first ([ArenaEndRules]). Back to the HP from before
+     * it, plus the Siphon healing of my blows that landed meanwhile.
+     */
+    fun voidKnockout() {
+        if (knockedOut && hpBeforeKo > 0) hp = minOf(maxHp, hpBeforeKo + healWhileDown)
+        healWhileDown = 0
+    }
+
+    /**
+     * My blow that knocked the opponent out never happened: I was knocked out first, so their knockout is voided
+     * on their phone. Take it out of my totals ([damageDealt], [weaknessHits]), so both records tell the same match.
+     */
+    fun voidBlow(damage: Int, weakness: Boolean) {
+        damageDealt = (damageDealt - damage).coerceAtLeast(0)
+        if (weakness && weaknessHits > 0) weaknessHits--
+    }
+
+    /**
+     * Test runs only (`RR_ARENA_SUDDEN` / `--es arenaSudden`): knocked out now, as a last poison tick would do it,
+     * so two phones can be made to go down within one link delay of each other. Never called in play.
+     */
+    fun testKnockOut(nowMs: Long) {
+        tick(nowMs)
+        lose(hp)
+    }
+
+    private fun lose(damage: Int) {
+        if (damage <= 0 || hp <= 0) return
+        if (damage >= hp) hpBeforeKo = hp
+        hp = (hp - damage).coerceAtLeast(0)
     }
 
     /** Lands poison ticks that are due. [view] calls it too; returns the damage taken. */
@@ -111,7 +153,7 @@ class ArenaHero(private val balance: Balance, val classId: String, startMs: Long
         var dealt = 0
         while (at <= nowMs && at <= p.untilMs && hp > 0) {
             val d = minOf(hp, p.perTick)
-            hp -= d; dealt += d
+            lose(d); dealt += d
             at += balance.effects.poisonTickMs
         }
         poison = if (at > p.untilMs || hp == 0) null else p.copy(nextTickMs = at)

@@ -330,6 +330,10 @@ class MainActivity : ComponentActivity() {
         // Debug: --es arenaStage lava_bridge forces the Arena's arena (backdrop and name) for this launch, never saved; an
         // unknown id is ignored (the match seed picks).
         intent.getStringExtra("arenaStage")?.let { app.arenaClient.stageOverride = it }
+        // Debug: --es arenaSudden 20 knocks my Arena hero out 20 s into the match; --es arenaDelay 1000 delays every Arena
+        // rr_ctrl message to this phone by 1 s. For this launch, never saved (seeing a double knockout on real devices).
+        intent.getStringExtra("arenaSudden")?.toIntOrNull()?.let { app.arenaClient.testSuddenS = it }
+        intent.getStringExtra("arenaDelay")?.toLongOrNull()?.let { app.arenaClient.testDelayMs = it }
         // Debug: --es arenaMock 2v2 opens the Arena duel at once with look-only mock state (two opponents, a teammate; no
         // networking), for this launch only, never saved (ArenaMock).
         intent.getStringExtra("arenaMock")?.let { if (it == "2v2") { chosen = MainMenu.Screen.ARENA; app.arenaClient.startMock(it) } }

@@ -80,6 +80,50 @@ class ArenaTest {
     }
 
     @Test
+    fun aVoidedKnockoutGivesBackTheHpFromBeforeTheBlow() {
+        val m = ArenaHero(b, "mage", 0)
+        var before = m.hp
+        while (!m.knockedOut) { before = m.hp; m.receiveHit(wire("cleave"), 3f, 0) }
+        m.voidKnockout()
+        assertFalse(m.knockedOut)
+        assertEquals(before, m.hp)
+        val fresh = ArenaHero(b, "mage", 0)
+        fresh.voidKnockout() // standing: nothing to undo
+        assertEquals(fresh.maxHp, fresh.hp)
+    }
+
+    @Test
+    fun aVoidedKnockoutKeepsTheSiphonOfABlowThatLandedMeanwhile() {
+        val m = ArenaHero(b, "mage", 0)
+        var before = m.hp
+        while (!m.knockedOut) { before = m.hp; m.receiveHit(wire("cleave"), 1f, 0) }
+        m.recordHit(wire("siphon"), 17, false, 0, 10) // my Siphon landed on them while I was down
+        assertEquals(17, m.damageDealt)
+        m.voidKnockout()
+        assertEquals(minOf(m.maxHp, before + 17), m.hp)
+    }
+
+    @Test
+    fun aVoidedBlowLeavesTheTotals() {
+        val w = ArenaHero(b, "warrior", 0)
+        w.recordHit(wire("cleave"), 36, true, 0, 0); w.recordHit(wire("cleave"), 12, false, 0, 0)
+        w.voidBlow(36, true)
+        assertEquals(12, w.damageDealt)
+        assertEquals(0, w.weaknessHits)
+    }
+
+    @Test
+    fun theTestKnockoutCanBeVoidedLikeAnyOther() {
+        val m = ArenaHero(b, "mage", 0)
+        m.receiveHit(wire("cleave"), 1f, 0)
+        val before = m.hp
+        m.testKnockOut(100)
+        assertTrue(m.knockedOut)
+        m.voidKnockout()
+        assertEquals(before, m.hp)
+    }
+
+    @Test
     fun recordHitTallies() {
         val w = ArenaHero(b, "warrior", 0)
         w.recordHit(wire("cleave"), 36, true, 0, 0); w.recordHit(wire("cleave"), 12, false, 0, 0)

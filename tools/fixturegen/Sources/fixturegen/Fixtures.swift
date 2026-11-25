@@ -75,7 +75,7 @@ enum Fixtures {
         })))
         add("JoinRefused", envelope(seq: 50, .joinRefused(.with { $0.reason = .raidInProgress })))
         add("DifficultyVote", envelope(seq: 22, slot: 1, .difficultyVote(.with { $0.difficulty = .easy })))
-        add("Pong", envelope(seq: 46, .pong(.with { $0.clientTimeMs = 123_456_789 })))
+        add("Pong", envelope(seq: 46, .pong(.with { $0.clientTimeMs = 123_456_789; $0.responderTimeMs = 5_000_000_123 })))
         add("State", envelope(seq: 300, slot: 2, .state(.with {
             $0.tick = 9001
             $0.monsters = [
@@ -129,11 +129,19 @@ enum Fixtures {
             $0.knockedOut = true; $0.stunned = true; $0.stunImmune = true; $0.stunCharges = 2
         })))
         add("ArenaAim", envelope(seq: 78, .arenaAim(.with { $0.cardID = 210; $0.progress = 0.5 })))
-        add("ArenaCast", envelope(seq: 79, .arenaCast(.with { $0.castID = 12; $0.cardID = 210; $0.multiplier = 1.5 })))
+        add("ArenaCast", envelope(seq: 79, .arenaCast(.with {
+            $0.castID = 12; $0.cardID = 210; $0.multiplier = 1.5; $0.hlc = .with { $0.ms = 5_000_000_456; $0.counter = 3 }
+            $0.atMs = 61_234; $0.logSeq = 17
+        })))
         add("ArenaHit", envelope(seq: 80, .arenaHit(.with {
             $0.castID = 12; $0.hpChange = -18; $0.weakness = true; $0.blocked = true; $0.knockedOut = true; $0.reflected = 9  // negative sint32
+            $0.atMs = 61_300; $0.logSeq = 18
         })))
-        add("ArenaKo", envelope(seq: 81, .arenaKo(.with { $0.knockedOutBy = playerA })))
+        add("ArenaKo", envelope(seq: 81, .arenaKo(.with {
+            $0.knockedOutBy = playerA; $0.hlc = .with { $0.ms = 5_000_000_456; $0.counter = 3 }; $0.castID = 12; $0.standing = true; $0.hpPerMille = 875
+            $0.atMs = 89_999; $0.logSeq = 41
+        })))
+        add("ArenaNote", envelope(seq: 82, .arenaNote(.with { $0.logSeq = 19; $0.atMs = 61_350; $0.cardID = 208; $0.castID = 12 })))
 
         // ---------- Items ----------
         add("ItemClaim", envelope(seq: 90, .itemClaim(.with { $0.itemID = 6; $0.tapTimeMs = 1_731_800_000_123 })))  // > 2^32

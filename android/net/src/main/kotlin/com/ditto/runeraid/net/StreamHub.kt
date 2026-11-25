@@ -113,6 +113,8 @@ class StreamHub(
     private val liveness = StreamLiveness<StreamTopic>(SILENCE_LIMIT_MS, STREAM_SILENCE_LIMIT_MS)
     private val maxGapMs = HashMap<Key, Long>() // longest gap between messages per stream since the last stats line
     private val rtts = HashMap<String, ArrayDeque<Int>>()
+    /** Each peer's monotonic clock minus mine, from rr_ctrl Pongs ([clockOffsetMs]). */
+    private val clockOffsets = HashMap<String, com.ditto.runeraid.rules.ClockOffset>()
     private var names = mapOf<String, String>()
     /** Each peer's device code (presence metadata `code`), for the stats records. */
     private var codes = mapOf<String, String>()
@@ -161,7 +163,7 @@ class StreamHub(
                     val peer = candidate.peerKeyString()
                     // Logged before open, so "callback never ran" can be told from "opened, then closed".
                     note("accept ${topic.wire} from ${shortName(peer)}: candidate")
-                    val stream = candidate.open { msg -> inbound.trySend(Inbound(peer, topic, msg.payload())) }
+                    val stream = candidate.open { msg -> take(peer, topic) { msg.payload() } }
                     val replaced = register(stream, peer, topic, accepted = true)
                     note("accept ${topic.wire} from ${shortName(peer)}: opened${if (replaced) ", closed the older one" else ""}")
                     scope.launch {
@@ -220,7 +222,7 @@ class StreamHub(
                     reliability = topic.reliability,
                     timeoutMs = timeoutMs,
                 ) { candidate ->
-                    candidate.open { msg -> if (!gate.abandoned.get()) inbound.trySend(Inbound(peer, topic, msg.payload())) }
+                    candidate.open { msg -> if (!gate.abandoned.get()) take(peer, topic) { msg.payload() } }
                 }
                 register(stream, peer, topic, accepted = false)
                 helloProvider?.invoke(topic)?.let { send(it, peer, topic) }
@@ -291,6 +293,23 @@ class StreamHub(
         accs.forEach { it.close() }
         inbound.close()
         scope.cancel()
+    }
+
+    /**
+     * A message from a stream's receive callback into the hub's queue.
+     * SKILL-FINDING SF-021: `payload()` throws a fatal DittoException ("Resource … InternalDittoInbound is not active
+     * … Current state is Stopped") when the stream was closed while the message was on its way; uncaught in the
+     * callback it kills the app (seen 5 s after an Arena result, as the hub closed). A message for a closed stream
+     * is dropped instead.
+     */
+    private fun take(peer: String, topic: StreamTopic, payload: () -> ByteArray) {
+        val bytes = try {
+            payload()
+        } catch (t: Throwable) {
+            Log.w(TAG, "hub(${role.name.lowercase()}): dropped a ${topic.wire} message from ${shortName(peer)} on a closed stream: ${t.message}")
+            return
+        }
+        inbound.trySend(Inbound(peer, topic, bytes))
     }
 
     // ---- Stream bookkeeping ----
@@ -420,7 +439,7 @@ class StreamHub(
         val pong = envelope.pong
         when {
             // Pong on the same topic: keeps that stream's liveness fresh both ways.
-            ping != null -> send(Envelope(pong = Pong(client_time_ms = ping.client_time_ms)), item.peer, item.topic)
+            ping != null -> send(Envelope(pong = Pong(client_time_ms = ping.client_time_ms, responder_time_ms = monotonicMs())), item.peer, item.topic)
             pong != null -> {
                 if (item.topic != StreamTopic.CTRL) return // RTT (graph, CSV) is measured on rr_ctrl only
                 val rtt = nowMs32() - pong.client_time_ms // Int wrap = uint32 difference
@@ -428,6 +447,9 @@ class StreamHub(
                     val q = rtts.getOrPut(item.peer) { ArrayDeque() }
                     q.addLast(rtt)
                     if (q.size > 60) q.removeFirst()
+                    if (pong.responder_time_ms != 0L) {
+                        clockOffsets.getOrPut(item.peer) { com.ditto.runeraid.rules.ClockOffset() }.add(monotonicMs(), rtt, pong.responder_time_ms)
+                    }
                     transports[item.peer].orEmpty()
                 }
                 rttLog?.append(item.peer, shortName(item.peer), rtt, route)
@@ -435,6 +457,12 @@ class StreamHub(
             else -> _messages.tryEmit(HubMessage(item.peer, item.topic, envelope))
         }
     }
+
+    /**
+     * [peer]'s [monotonicMs] minus mine, measured from rr_ctrl Pongs (the shortest recent round trip); null before the
+     * first Pong. The Arena's match clock: the phone with the larger peer key adds it to its own clock (ArenaClient).
+     */
+    fun clockOffsetMs(peer: String): Long? = synchronized(lock) { clockOffsets[peer]?.offsetMs }
 
     // ---- Liveness, pings, metrics ----
 
@@ -566,8 +594,10 @@ class StreamHub(
          * 6: the Greenmaw jungle (Normal): jungle Wing values, jungle monster and Thunder Rush wire ids old builds don't know.
          * 7: Ditto Office (hidden run): the Office Cubes Wing, Adam Fish (362) and his moves 708–711 (a new heal kind), which an
          *    older phone can't name, warn about or draw; PhaseChange.special_run.
+         * 8: the Arena's kill order: ArenaCast.hlc and ArenaKo.hlc (a phone without them can't settle a double knockout the
+         *    same way as its opponent) and Pong.responder_time_ms (the clock offset behind the stamps).
          */
-        const val PROTOCOL_VERSION = 7
+        const val PROTOCOL_VERSION = 8
         private const val SILENCE_LIMIT_MS = 3_000L
         /**
          * One stream quiet while its peer still talks on the other topic ([StreamLiveness]). 5 s = 4 lost Pings in a
@@ -599,5 +629,8 @@ class StreamHub(
 
         /** Monotonic milliseconds truncated to 32 bits (Ping/Pong client_time_ms). */
         fun nowMs32(): Int = SystemClock.elapsedRealtime().toInt()
+
+        /** This device's monotonic clock in ms (Pong.responder_time_ms, [clockOffsetMs]). */
+        fun monotonicMs(): Long = SystemClock.elapsedRealtime()
     }
 }

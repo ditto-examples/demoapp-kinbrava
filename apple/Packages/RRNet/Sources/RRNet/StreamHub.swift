@@ -103,6 +103,8 @@ public final class StreamHub: @unchecked Sendable {
                                                        streamLimitMs: Int64(StreamHub.streamSilenceLimit * 1000))
     private var maxGapMs: [Key: Int64] = [:] // longest gap between messages per stream since the last stats line
     private var rtts: [String: [Int]] = [:]
+    /// Each peer's monotonic clock minus mine, from rr_ctrl Pongs (`clockOffsetMs`).
+    private var clockOffsets: [String: ClockOffset] = [:]
     private var names: [String: String] = [:]
     /// Each peer's device code (presence metadata `code`), for the stats records.
     private var codes: [String: String] = [:]
@@ -123,7 +125,9 @@ public final class StreamHub: @unchecked Sendable {
     /// 6: the Greenmaw jungle (Normal): jungle Wing values, jungle monster and Thunder Rush wire ids old builds don't know.
     /// 7: Ditto Office (hidden run): the Office Cubes Wing, Adam Fish (362) and his moves 708–711 (a new heal kind), which an
     /// older phone can't name, warn about or draw; PhaseChange.special_run.
-    public static let protocolVersion: UInt32 = 7
+    /// 8: the Arena's kill order: ArenaCast.hlc and ArenaKo.hlc (a phone without them can't settle a double knockout the
+    /// same way as its opponent) and Pong.responder_time_ms (the clock offset behind the stamps).
+    public static let protocolVersion: UInt32 = 8
     static let silenceLimit: TimeInterval = 3
     /// One stream quiet while its peer still talks on the other topic (StreamLiveness). 5 s = 4 lost Pings in a
     /// row; the longest gap measured on any stream in a Bluetooth-only Normal raid was 1.1 s (2026-11-20).
@@ -485,6 +489,7 @@ public final class StreamHub: @unchecked Sendable {
         case .ping(let ping):
             var pong = RREnvelope()
             pong.pong.clientTimeMs = ping.clientTimeMs
+            pong.pong.responderTimeMs = UInt64(clamping: Self.nowMs())
             send(pong, to: item.peer, on: item.topic) // same topic: keeps that stream's liveness fresh both ways
         case .pong(let pong):
             guard item.topic == .ctrl else { return } // RTT (graph, CSV) is measured on rr_ctrl only
@@ -492,6 +497,9 @@ public final class StreamHub: @unchecked Sendable {
             let transports: [String] = lock.withLock {
                 rtts[item.peer, default: []].append(rtt)
                 if rtts[item.peer]!.count > 60 { rtts[item.peer]!.removeFirst() }
+                if pong.responderTimeMs != 0 {
+                    clockOffsets[item.peer, default: ClockOffset()].add(nowMs: Self.nowMs(), rttMs: rtt, responderMs: Int64(clamping: pong.responderTimeMs))
+                }
                 return self.transports[item.peer] ?? []
             }
             rttLog?.append(peerKey: item.peer, peerDevice: shortName(item.peer), rttMs: rtt, transports: transports)
@@ -499,6 +507,10 @@ public final class StreamHub: @unchecked Sendable {
             messagesOut.yield(HubMessage(peerKey: item.peer, topic: item.topic, envelope: envelope))
         }
     }
+
+    /// `peer`'s monotonic clock (`nowMs`) minus mine, measured from rr_ctrl Pongs (the shortest recent round trip); nil
+    /// before the first Pong. The Arena's match clock: the phone with the larger peer key adds it to its own clock.
+    public func clockOffsetMs(_ peer: String) -> Int64? { lock.withLock { clockOffsets[peer]?.offsetMs } }
 
     // MARK: Liveness, pings, metrics
 
@@ -642,7 +654,7 @@ public final class StreamHub: @unchecked Sendable {
     }()
 
     /// Monotonic milliseconds (liveness).
-    static func nowMs() -> Int64 { Int64(DispatchTime.now().uptimeNanoseconds / 1_000_000) }
+    public static func nowMs() -> Int64 { Int64(DispatchTime.now().uptimeNanoseconds / 1_000_000) }
 
     /// Monotonic milliseconds, truncated to 32 bits (Ping/Pong client_time_ms).
     static func nowMs32() -> UInt32 {

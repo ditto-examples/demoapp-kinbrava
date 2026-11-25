@@ -10,6 +10,14 @@ import RRFormat
 //   joins merge without conflict (Ditto data-modeling skill: lenient MAP, per-key merge).
 // - Streams: both phones bind; the smaller peer key connects and sends ArenaHello first.
 // - ArenaState 10 Hz both ways (rr_live); ArenaCast → target applies → ArenaHit back (rr_ctrl).
+// - The result: each phone fixes how the match ended for its own hero once (`ArenaEnd`: knocked out at a hybrid
+//   logical clock stamp, or standing with an HP share) and sends it (ArenaKo, repeated; and `ends.<playerId>` in the
+//   match document, which survives a dropped stream). `resolve` shows a result only from both ends
+//   (`ArenaEndRules.result`), so two phones never show different results.
+// - The replay check: everything that changes my hero goes out as a numbered, timed log entry (ArenaCast, ArenaHit,
+//   ArenaNote), and an `ArenaWitnessRules` (the shared Kotlin `ArenaWitness`) replays the opponent's hero from theirs.
+//   It only watches: this phone uses what the other phone reports (so the two always show the same result), and a
+//   difference between the report and the rules is a dispute, written to the log and to `results`.
 
 public struct ArenaHeroSnapshot: Sendable, Equatable {
     public let hp: Int
@@ -53,11 +61,36 @@ public protocol ArenaHeroRules: AnyObject {
     func prepareCast(cardWireID: UInt32, nowMs: Int64) -> RaidCastStatus
     func receiveHit(cardWireID: UInt32, multiplier: Float, nowMs: Int64) -> ArenaHitResult
     func recordHit(cardWireID: UInt32, damage: Int, weakness: Bool, reflected: Int, nowMs: Int64)
+    /// My knockout never happened (the opponent was knocked out first, `ArenaEndRules`): back to the HP from before it.
+    func voidKnockout()
+    /// My blow that knocked the opponent out never happened (I was knocked out first): out of my totals again.
+    func voidBlow(damage: Int, weakness: Bool)
+    /// Test runs only (`RR_ARENA_SUDDEN`): knocked out now, as a last poison tick would do it.
+    func testKnockOut(nowMs: Int64)
     /// True for attack cards (sent as ArenaCast); self cards land on the caster.
     func sendsToOpponent(cardWireID: UInt32) -> Bool
     func snapshot(nowMs: Int64) -> ArenaHeroSnapshot
     var damageDealt: Int { get }
     var weaknessHits: Int { get }
+}
+
+/// The replay check on the opponent's hero; implemented by the app over the shared Kotlin `ArenaWitness`
+/// (shared/…/rules/ArenaWitness.kt, which explains it). All `localMs` are this phone's own clock.
+public protocol ArenaWitnessRules: AnyObject {
+    func iCast(castID: UInt32, cardWireID: UInt32, multiplier: Float, localMs: Int64)
+    func iAnswered(theirCastID: UInt32, damage: Int, weakness: Bool, reflected: Int, localMs: Int64)
+    func theyCast(seq: UInt32, atMs: Int64, castID: UInt32, cardWireID: UInt32, localMs: Int64)
+    /// Returns what my hit did by the rules (the replay), or the claim once the log can't be replayed any more. The
+    /// client uses the claim either way; the difference is kept in `dispute`.
+    func theyTook(seq: UInt32, atMs: Int64, myCastID: UInt32, claimed: ArenaHitResult, localMs: Int64) -> ArenaHitResult
+    func theyRecorded(seq: UInt32, atMs: Int64, theirCastID: UInt32, localMs: Int64)
+    /// Returns the end by the rules: the claim when it matches the replay or can't be checked, else the replayed one.
+    /// The client uses the claim either way; the difference is kept in `dispute`.
+    func theirEnd(claim: ArenaEnd, atMs: Int64, logSeq: UInt32, localMs: Int64, matchMinusLocalMs: Int64, clockKnown: Bool) -> ArenaEnd
+    /// False once a log entry was missed: nothing after it can be replayed.
+    var verified: Bool { get }
+    /// The first thing in their log the rules don't allow; nil while everything checks out.
+    var dispute: String? { get }
 }
 
 /// Arena rules from the shared Kotlin code (`ArenaHero`, `ArenaRules`, Balance.arena).
@@ -72,10 +105,13 @@ public protocol ArenaRulesProvider: AnyObject {
     func iConnect(myPeerKey: String, theirPeerKey: String) -> Bool
     /// The auto-play bot's card choice for one match (the shared Kotlin `ArenaBot`); nil: no auto-play casting.
     func makeBot() -> ArenaBotRules?
+    /// The replay check for an opponent of class `theirClassID`; nil: their claims are taken as they come.
+    func makeWitness(theirClassID: String) -> ArenaWitnessRules?
 }
 
 public extension ArenaRulesProvider {
     func makeBot() -> ArenaBotRules? { nil }
+    func makeWitness(theirClassID: String) -> ArenaWitnessRules? { nil }
 }
 
 /// The shared `ArenaBot` (shared/…/rules/ArenaBot.kt): defend, then the glowing weakness, then an attack held for
@@ -164,6 +200,14 @@ public final class ArenaClient {
     /// The `RR_ARENA_STAGE=<id>` test switch, read once at launch and never saved: forces the arena (backdrop and
     /// name); an unknown id is ignored and the match seed picks (`ArenaStage.pick`). Android: `--es arenaStage <id>`.
     public let stageOverride: String? = ProcessInfo.processInfo.environment["RR_ARENA_STAGE"]
+    /// Test switches for this launch, never saved (Android `--es arenaSudden` / `--es arenaDelay`), to see a knockout and
+    /// a double knockout on real devices. `RR_ARENA_SUDDEN=<s>`: my hero is knocked out that many seconds into the
+    /// match. `RR_ARENA_DELAY=<ms>`: every Arena message on rr_ctrl reaches this phone that much later (a slow link),
+    /// so two knockouts a moment apart cross in flight.
+    private let testSuddenS = Int(ProcessInfo.processInfo.environment["RR_ARENA_SUDDEN"] ?? "") ?? 0
+    private let testDelayMs = UInt64(ProcessInfo.processInfo.environment["RR_ARENA_DELAY"] ?? "") ?? 0
+    private var suddenDone = false
+    private var lateConsumer: Task<Void, Never>?
     /// The match's arena: both phones read the same `seed`, so they show the same one; the switch wins for this launch.
     public var stage: ArenaStage { ArenaStage.pick(seed: seed, override: stageOverride) }
     /// The selected hero's name (CharacterRoster), shown to opponents in the lobby.
@@ -196,6 +240,33 @@ public final class ArenaClient {
     private var aimProgress: Float = 0
     private var stopsToSend = 0
     private var resultsWritten = false
+    // The kill order. `clock` stamps my casts and hears the opponent's.
+    private var clock = HlcClock()
+    /// How the match ended for each hero, and the result (`resolve`); made in `found`, once the peer keys are known.
+    private var ends = EndTracker(mySmallerKey: true)
+    /// My clock when my end last went out: it is repeated every `ArenaEndRules.resendMs` until I have theirs.
+    private var endSentMs: Int64 = 0
+    /// "No result" is showing (their end never came): the real result replaces it when their end arrives.
+    private var unconfirmed = false
+    /// My blow that knocked them out (damage, weakness): out of my totals again if their knockout is voided.
+    private var koBlow: (damage: Int, weakness: Bool)?
+    // The replay check.
+    /// Replays the opponent's hero from their log; nil before the match is live or without a provider for it.
+    private var witness: ArenaWitnessRules?
+    /// My clock when my hero was made: log times (`at_ms`) count from it.
+    private var heroStartMs: Int64 = 0
+    /// My log entries so far.
+    private var logSeq: UInt32 = 0
+    /// My end's log position, as sent in ArenaKo and kept in the document.
+    private var endAtMs: Int64 = 0
+    private var endLogSeq: UInt32 = 0
+    /// Their end as the document has it, held back a moment: the stream's copy comes with the whole log before it.
+    private var docEnd: DocEnd?
+    struct DocEnd: Sendable { let claim: ArenaEnd; let atMs: Int64; let logSeq: UInt32; var seenMs: Int64 = 0 }
+    /// Their end from the document is used only after this long without the stream's copy. Kotlin twin: `DOC_END_AFTER_MS`.
+    static let docEndAfterMs: Int64 = 1_500
+    /// My peer key is the smaller one: my monotonic clock is the match clock, and an exact tie of stamps is mine.
+    private var smallerKey = true
     private let startUptime = DispatchTime.now().uptimeNanoseconds
     private let autoPlay = ProcessInfo.processInfo.environment["RR_AUTOPLAY"] == "1"
     private var lastAutoCast = Date.distantPast
@@ -226,6 +297,17 @@ public final class ArenaClient {
     public init() {}
 
     var nowMs: Int64 { Int64((DispatchTime.now().uptimeNanoseconds - startUptime) / 1_000_000) }
+
+    /// The match clock both phones stamp with: the monotonic clock of the phone with the smaller peer key. The other
+    /// phone adds its measured offset (`StreamHub.clockOffsetMs`). Until its first Pong it has no offset and follows
+    /// the stamps it hears instead (the time of its last stamp), so its stamps stay near the match clock and still
+    /// order cause before effect. Kotlin twin: `ArenaClient.matchNowMs`.
+    private var matchNowMs: Int64 {
+        let mine = StreamHub.nowMs()
+        if smallerKey { return mine }
+        guard let key = opponent?.peerKey, let offset = hub?.clockOffsetMs(key) else { return clock.last.ms }
+        return mine &+ offset
+    }
 
     public var catalogCards: RaidCatalog? { catalog }
     /// True once `attach` had a running Ditto: matches can be created and joined. When Ditto failed to start, `attach`
@@ -337,12 +419,16 @@ public final class ArenaClient {
         mockTicker?.cancel(); mockTicker = nil
         mock = false; otherOpponents = []; teammates = []
         lingerTask?.cancel(); lingerTask = nil
+        // Leaving while still waiting for their end: this phone's record is "no result" (theirs may still be decided).
+        if phase == .live, ends.mine != nil { finish(.draw, confirmed: false) }
         matchObserver?.cancel(); matchObserver = nil
         stopStreams()
         if case .waiting(let id) = phase { write(["_id": ["eventId": Self.eventID, "matchId": id], "status": "cancelled"]) }
         opponent = nil; me = nil; hero = nil; bot = nil; matchID = nil; liveSince = nil
         lastResult = nil; lastHitTaken = nil; resultsWritten = false; pending = [:]; seenCasts = []
         opponentHeroID = ""; opponentBot = false; lastClaim = nil; seed = 0
+        clock = HlcClock(); ends = EndTracker(mySmallerKey: true); endSentMs = 0; unconfirmed = false; koBlow = nil
+        witness = nil; heroStartMs = 0; logSeq = 0; endAtMs = 0; endLogSeq = 0; docEnd = nil; suddenDone = false
         phase = .lobby
     }
 
@@ -351,6 +437,7 @@ public final class ArenaClient {
     private func stopStreams() {
         loop?.cancel(); loop = nil
         consumer?.cancel(); consumer = nil
+        lateConsumer?.cancel(); lateConsumer = nil
         if hub != nil { AppLog.log("arena: streams stopped") }
         hub?.close(); hub = nil
     }
@@ -387,9 +474,24 @@ public final class ArenaClient {
                         ((p["portraitId"] ?? nil) as? NSNumber)?.intValue ?? 1)
             }
             let status = (v["status"] ?? nil) as? String ?? ""
+            // Their end, when the stream didn't bring it (dropped, or closed after the linger): `ends.<playerId>`.
+            let endsMap = (v["ends"] ?? nil) as? [String: Any?] ?? [:]
+            let theirEnds: [String: DocEnd] = endsMap.reduce(into: [:]) { out, entry in
+                guard entry.key != myID, let e = entry.value as? [String: Any?] else { return }
+                let dead = ((e["dead"] ?? nil) as? NSNumber)?.boolValue ?? false
+                let ms = ((e["ms"] ?? nil) as? NSNumber)?.int64Value ?? 0
+                let counter = ((e["counter"] ?? nil) as? NSNumber)?.int64Value ?? 0
+                let hp = ((e["hp"] ?? nil) as? NSNumber)?.intValue ?? 0
+                let at = ((e["at"] ?? nil) as? NSNumber)?.int64Value ?? 0
+                let seq = ((e["seq"] ?? nil) as? NSNumber)?.int64Value ?? 0
+                out[entry.key] = DocEnd(claim: ArenaEnd(death: dead ? Hlc.fromWire(ms: UInt64(clamping: ms), counter: UInt32(clamping: counter)) : nil,
+                                                        hpPerMille: dead ? 0 : min(max(hp, 0), 1000)),
+                                        atMs: max(0, at), logSeq: UInt32(clamping: seq))
+            }
             Task { @MainActor [weak self] in
-                guard let self, let o = others.sorted(by: { $0.0 < $1.0 }).first else { return }
+                guard let self, self.matchID == id, let o = others.sorted(by: { $0.0 < $1.0 }).first else { return }
                 self.found(opponent: ArenaOpponent(playerID: o.0, peerKey: o.1, name: o.2, classID: o.3, portraitID: o.4), status: status)
+                if var end = theirEnds[o.0], self.docEnd == nil { end.seenMs = self.nowMs; self.docEnd = end; self.resolve() }
             }
         }
     }
@@ -412,12 +514,36 @@ public final class ArenaClient {
         let hello = arenaHello()
         hub.helloProvider = { _ in hello }
         self.hub = hub
-        consumer = Task { [weak self] in
-            for await message in hub.messages { self?.handle(message) }
+        let lateNs = testDelayMs * 1_000_000
+        if lateNs == 0 {
+            consumer = Task { [weak self] in
+                for await message in hub.messages { self?.handle(message) }
+            }
+        } else {
+            // `RR_ARENA_DELAY`: one queue and one reader, so the late messages keep their order.
+            let (late, feed) = AsyncStream<(UInt64, HubMessage)>.makeStream()
+            lateConsumer = Task { [weak self] in
+                for await (due, message) in late {
+                    let now = DispatchTime.now().uptimeNanoseconds
+                    if due > now { try? await Task.sleep(nanoseconds: due - now) }
+                    self?.handle(message)
+                }
+            }
+            consumer = Task { [weak self] in
+                for await message in hub.messages {
+                    var hello = false
+                    if case .arenaHello = message.envelope.body { hello = true }
+                    if message.topic == .ctrl, !hello { feed.yield((DispatchTime.now().uptimeNanoseconds + lateNs, message)) }
+                    else { self?.handle(message) }
+                }
+                feed.finish()
+            }
         }
         do { try hub.bind() } catch { self.error = "Bind failed: \(error.localizedDescription)" }
         let myKey = ditto.presence.graph.localPeer.peerKey
-        if provider.iConnect(myPeerKey: myKey, theirPeerKey: opponent.peerKey) {
+        smallerKey = provider.iConnect(myPeerKey: myKey, theirPeerKey: opponent.peerKey)
+        ends = EndTracker(mySmallerKey: smallerKey)
+        if smallerKey {
             hub.connect(to: opponent.peerKey) // smaller peer key connects and says hello first
         }
     }
@@ -455,7 +581,11 @@ public final class ArenaClient {
         loop = Task { [weak self] in
             try? await Task.sleep(nanoseconds: UInt64(provider.countdownMs) * 1_000_000)
             guard let self else { return }
-            self.hero = provider.makeHero(classID: self.classID, startMs: self.nowMs)
+            self.heroStartMs = self.nowMs
+            self.hero = provider.makeHero(classID: self.classID, startMs: self.heroStartMs)
+            self.logSeq = 0
+            // An opponent class this build doesn't know can't be replayed: its claims are taken as they come.
+            self.witness = self.opponent.flatMap { o in self.catalog?.heroClass(o.classID).flatMap { provider.makeWitness(theirClassID: $0.id) } }
             self.liveSince = Date()
             self.phase = .live
             var n = 0
@@ -492,43 +622,169 @@ public final class ArenaClient {
         }
         if phase == .live {
             let timeUp = (liveSince.map { Date().timeIntervalSince($0) * 1000 } ?? 0) >= Double(provider.matchMs)
-            if mine.knockedOut || opponent.knockedOut || timeUp { finish() }
-            autoPlayTick(mine)
+            // My hero's match ends when it is knocked out or the clock runs out; the result needs their end too.
+            if testSuddenS > 0, !suddenDone, ends.mine == nil, let since = liveSince,
+               Date().timeIntervalSince(since) >= Double(testSuddenS) {
+                suddenDone = true
+                hero.testKnockOut(nowMs: nowMs)
+                AppLog.log("arena \(matchID ?? ""): test knockout after \(testSuddenS) s (RR_ARENA_SUDDEN)")
+            }
+            if hero.snapshot(nowMs: nowMs).knockedOut { endMine(dead: true) } else if timeUp { endMine(dead: false) }
+            resolve()
+            if ends.mine == nil { autoPlayTick(mine) }
+        } else {
+            resolve() // "no result" showing: still listening for their end
         }
     }
 
-    private func finish() {
-        guard let hero, let opponent, let provider, let matchID, phase == .live else { return }
-        let mine = hero.snapshot(nowMs: nowMs)
-        let outcome = provider.outcome(myHpPerMille: mine.hpPerMille, myKo: mine.knockedOut,
-                                       theirHpPerMille: opponent.maxHp > 0 ? opponent.hp * 1000 / opponent.maxHp : 0,
-                                       theirKo: opponent.knockedOut)
-        phase = .finished(outcome)
-        // The streams stop shortly after the result, not at "Back to the lobby" (finishLingerMs says why the pause).
-        lingerTask?.cancel()
-        let finishedHub = hub
-        lingerTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: Self.finishLingerMs * 1_000_000)
-            // Only this match's hub: a newer match (leave, then create or join within the pause) keeps its own.
-            guard !Task.isCancelled, let self, case .finished = self.phase, self.matchID == matchID, self.hub === finishedHub
-            else { return }
-            self.stopStreams()
+    /// The match is over for my hero: fix how (`ArenaEnd`), keep it in the match document and tell the opponent.
+    /// `dead`: knocked out, stamped now on my clock (the blow has landed; a cast's own stamp was heard first, so this is
+    /// later than it); else standing with my HP share. Once only: from here on nothing changes my hero.
+    private func endMine(dead: Bool) {
+        guard ends.mine == nil, let hero, let matchID else { return }
+        let t = nowMs
+        let end = dead ? ArenaEnd(death: clock.tick(nowMs: matchNowMs), hpPerMille: 0)
+                       : ArenaEnd(death: nil, hpPerMille: hero.snapshot(nowMs: t).hpPerMille)
+        guard ends.iEnded(end, nowMs: t) else { return }
+        endAtMs = t - heroStartMs; endLogSeq = logSeq
+        // My own key in `ends` only (a MAP keyed by player id: both phones' entries merge).
+        write(["_id": ["eventId": Self.eventID, "matchId": matchID],
+               "ends": [playerID: ["dead": dead, "ms": end.death?.ms ?? 0, "counter": end.death?.counter ?? 0, "hp": end.hpPerMille,
+                                  "at": endAtMs, "seq": Int(endLogSeq)]]])
+        sendEnd()
+    }
+
+    /// My end as ArenaKo. Sent again by `resolve` while I wait for theirs, and in answer to a repeat of theirs.
+    private func sendEnd() {
+        guard let opponent, let end = ends.mine else { return }
+        endSentMs = nowMs
+        var e = RREnvelope()
+        e.arenaKo.knockedOutBy = Data(opponent.playerID.utf8)
+        if let stamp = end.death {
+            e.arenaKo.hlc.ms = stamp.wire.ms
+            e.arenaKo.hlc.counter = stamp.wire.counter
+        } else {
+            e.arenaKo.standing = true
         }
-        if !resultsWritten {
+        e.arenaKo.hpPerMille = UInt32(clamping: end.hpPerMille)
+        e.arenaKo.atMs = UInt32(clamping: endAtMs)
+        e.arenaKo.logSeq = endLogSeq
+        hub?.send(e, to: opponent.peerKey, on: .ctrl)
+    }
+
+    /// Their end as their phone reports it, by the stream (`fromStream`) or the match document. The first one counts.
+    /// The replay checks it (`ArenaWitnessRules.theirEnd`) and a difference is logged as a dispute, but this phone uses
+    /// the report: both phones then hold the same two ends, whatever the replay says.
+    private func theyEnded(_ claimed: ArenaEnd, atMs: Int64, logSeq theirLogSeq: UInt32, fromStream: Bool) {
+        if ends.theirs != nil {
+            // A repeat after my result: they are still waiting, so they missed my end.
+            if fromStream, case .finished = phase { sendEnd() }
+            return
+        }
+        let t = nowMs
+        let offsetKnown = smallerKey || opponent.flatMap { hub?.clockOffsetMs($0.peerKey) } != nil
+        let replayed = witness?.theirEnd(claim: claimed, atMs: atMs, logSeq: theirLogSeq, localMs: t, matchMinusLocalMs: matchNowMs &- t,
+                                         clockKnown: offsetKnown)
+        if let replayed, replayed != claimed {
+            AppLog.log("arena \(matchID ?? ""): their end by the rules is \(replayed), their phone says \(claimed)")
+        }
+        _ = ends.theyEnded(claimed)
+        resolve()
+    }
+
+    /// The replay found something their phone reported that the rules don't give (nil: nothing, or no replay).
+    private var dispute: String? { witness?.dispute }
+
+    /// Show the result once both ends are known (`ArenaEndRules.result`); never before, so the two phones can't show
+    /// different ones. If both heroes were knocked out, the one knocked out first loses: the winner's own knockout is
+    /// undone (`voidKnockout`) and the loser's last blow leaves its totals (`voidBlow`). With no end from them for
+    /// `ArenaEndRules.giveUpMs` this phone shows "no result", and the real result as soon as their end does arrive.
+    /// Called on every message that can change the answer and on every tick.
+    private func resolve() {
+        guard let hero, let opponent else { return }
+        var live = false
+        switch phase {
+        case .live: live = true
+        case .finished where unconfirmed: break
+        default: return
+        }
+        // Their end from the document, when the stream hasn't brought it (with their whole log) after a moment.
+        if let d = docEnd, ends.theirs == nil, hub == nil || nowMs - d.seenMs >= Self.docEndAfterMs {
+            docEnd = nil
+            theyEnded(d.claim, atMs: d.atMs, logSeq: d.logSeq, fromStream: false)
+            return // theyEnded resolves
+        }
+        if live {
+            // Their end reached me while I was still playing: my hero's match ends here too.
+            if hero.snapshot(nowMs: nowMs).knockedOut { endMine(dead: true) } else if ends.theirs != nil { endMine(dead: false) }
+        }
+        switch ends.verdict(nowMs: nowMs) {
+        case .waiting:
+            if ends.mine != nil, nowMs - endSentMs >= ArenaEndRules.resendMs { sendEnd() }
+        case .noAnswer:
+            guard live else { return }
+            unconfirmed = true
+            AppLog.log("arena \(matchID ?? ""): no end from \(opponent.name) after \(ArenaEndRules.giveUpMs) ms; mine \(String(describing: ends.mine))")
+            lastResult = feedback(id: 0, text: "No result: lost the connection to \(opponent.name)", good: false, combo: false)
+            finish(.draw, confirmed: false)
+        case .decided(let outcome):
+            AppLog.log("arena \(matchID ?? "") ends: mine \(String(describing: ends.mine)), theirs \(String(describing: ends.theirs)) → \(outcome.rawValue)")
+            if ends.doubleKnockout {
+                if outcome == .win {
+                    hero.voidKnockout()
+                    lastResult = feedback(id: 0, text: "Double knockout: \(opponent.name) went down first", good: true, combo: false)
+                } else {
+                    if let blow = koBlow { hero.voidBlow(damage: blow.damage, weakness: blow.weakness) }
+                    lastHitTaken = feedback(id: 0, text: "Double knockout: you went down first", good: false, combo: false)
+                }
+            }
+            self.opponent?.knockedOut = ends.theirs?.death != nil && outcome == .win
+            // The replay only watches: a dispute is for the log and the `results` document, never for the screen.
+            if let why = dispute { AppLog.log("arena \(matchID ?? "") DISPUTED: \(opponent.name)'s phone: \(why)") }
+            unconfirmed = false
+            finish(outcome, confirmed: true)
+        }
+    }
+
+    /// `confirmed`: `outcome` comes from both ends (`resolve`); false = the "no result" this phone shows when their end
+    /// never came (no prize code; replaced, record and all, if their end arrives later).
+    private func finish(_ outcome: ArenaOutcome, confirmed: Bool) {
+        guard let hero, let opponent, let matchID else { return }
+        let first = phase == .live
+        if !first { guard case .finished = phase else { return } }
+        let mine = hero.snapshot(nowMs: nowMs)
+        me = mine
+        phase = .finished(outcome)
+        if first {
+            // The streams stop shortly after the result, not at "Back to the lobby" (finishLingerMs says why the pause).
+            lingerTask?.cancel()
+            let finishedHub = hub
+            lingerTask = Task { @MainActor [weak self] in
+                try? await Task.sleep(nanoseconds: Self.finishLingerMs * 1_000_000)
+                // Only this match's hub: a newer match (leave, then create or join within the pause) keeps its own.
+                guard !Task.isCancelled, let self, case .finished = self.phase, self.matchID == matchID, self.hub === finishedHub
+                else { return }
+                self.stopStreams()
+            }
+        }
+        if !resultsWritten || confirmed {
             resultsWritten = true
             // My own key in `results` only (conflict-free map merge).
             write(["_id": ["eventId": Self.eventID, "matchId": matchID], "status": "done",
-                   "results": [playerID: ["placed": outcome == .win ? 1 : 2, "kos": opponent.knockedOut ? 1 : 0,
-                                          "damage": hero.damageDealt, "weaknessHits": hero.weaknessHits]]])
-            AppLog.log("arena \(matchID) finished: \(outcome.rawValue), dealt \(hero.damageDealt), weakness hits \(hero.weaknessHits)")
-            saveRecord(matchID: matchID, outcome: outcome, hpLeft: mine.hp, damage: hero.damageDealt, opponent: opponent)
+                   "results": [playerID: ["placed": outcome == .win ? 1 : 2,
+                                          "kos": outcome == .win && ends.theirs?.death != nil ? 1 : 0,
+                                          "damage": hero.damageDealt, "weaknessHits": hero.weaknessHits, "confirmed": confirmed,
+                                          // The replay check: did their whole log reach me, and what (if anything) didn't follow the rules.
+                                          "verified": witness?.verified == true, "dispute": dispute]]])
+            AppLog.log("arena \(matchID) finished: \(outcome.rawValue)\(confirmed ? "" : " (no result)"), dealt \(hero.damageDealt), weakness hits \(hero.weaknessHits), match clock \(smallerKey ? "mine" : "offset \(hub?.clockOffsetMs(opponent.peerKey).map(String.init) ?? "none") ms"), last stamp \(clock.last), replay \(witness?.verified == true ? "verified" : "not verified")\(dispute.map { ", DISPUTE: \($0)" } ?? ""), my log \(logSeq) entries")
+            saveRecord(matchID: matchID, outcome: outcome, hpLeft: mine.hp, damage: hero.damageDealt, opponent: opponent, withClaim: confirmed)
         }
     }
 
     /// This phone's `arenaResults` record (one per match per side; the leaderboard joins the pair by match id) and its
     /// claim code: a fresh code per match, kept on this phone (`ClaimBook`); only its hash goes in the record. A bot
     /// (RR_AUTOPLAY) gets no code. Hashing and the write run off the main actor and never hold up the result screen.
-    private func saveRecord(matchID: String, outcome: ArenaOutcome, hpLeft: Int, damage: Int, opponent: ArenaOpponent) {
+    private func saveRecord(matchID: String, outcome: ArenaOutcome, hpLeft: Int, damage: Int, opponent: ArenaOpponent, withClaim: Bool) {
         guard let ditto else { return }
         let now = Int64(Date().timeIntervalSince1970 * 1000)
         let event = eventNameProvider()
@@ -539,7 +795,7 @@ public final class ArenaClient {
                                         classId: opponent.classID, portraitId: opponent.portraitID)
         let bots = autoPlay || opponentBot
         var claim: LocalClaim?
-        if !autoPlay {
+        if !autoPlay, withClaim {
             claim = ClaimBook().addArena(matchId: matchID, heroId: mySide.heroId, characterName: mySide.characterName,
                                          classId: classID, portraitId: portraitID, eventName: event, outcome: outcome.rawValue,
                                          hpLeft: hpLeft, damage: damage, opponentName: opponent.name, atMs: now)
@@ -586,45 +842,83 @@ public final class ArenaClient {
             opponent.incomingAt = aim.cardID == 0 ? .distantPast : Date()
             self.opponent = opponent
         case .arenaCast(let cast):
-            guard let hero, phase == .live else { return }
+            guard let hero else { return }
             if seenCasts.contains(cast.castID) { return } // reliable isn't once-only
             seenCasts.append(cast.castID)
             if seenCasts.count > 64 { seenCasts.removeFirst() }
-            let hit = hero.receiveHit(cardWireID: cast.cardID, multiplier: cast.multiplier, nowMs: nowMs)
+            let t = nowMs
+            // Their log entry first, also after my hero's match is over (nothing lands any more, but their log goes on).
+            witness?.theyCast(seq: cast.logSeq, atMs: Int64(cast.atMs), castID: cast.castID, cardWireID: cast.cardID, localMs: t)
+            guard phase == .live, ends.mine == nil else { return }
+            // Hear the cast's stamp: everything I stamp from here on (my knockout too) is later than it.
+            if cast.hasHlc {
+                let matchNow = matchNowMs
+                _ = clock.merge(Hlc.fromWire(ms: cast.hlc.ms, counter: cast.hlc.counter)
+                    .within(nowMs: matchNow, windowMs: ArenaEndRules.stampWindowMs), nowMs: matchNow)
+            }
+            let hit = hero.receiveHit(cardWireID: cast.cardID, multiplier: cast.multiplier, nowMs: t)
+            witness?.iAnswered(theirCastID: cast.castID, damage: hit.damage, weakness: hit.weakness, reflected: hit.reflected, localMs: t)
+            logSeq &+= 1
             var e = RREnvelope()
             e.arenaHit.castID = cast.castID
-            e.arenaHit.hpChange = -Int32(hit.damage)
+            e.arenaHit.hpChange = -Int32(clamping: hit.damage)
             e.arenaHit.weakness = hit.weakness
             e.arenaHit.knockedOut = hit.knockedOut
             e.arenaHit.blocked = hit.blocked
-            e.arenaHit.reflected = UInt32(hit.reflected)
+            e.arenaHit.reflected = UInt32(clamping: hit.reflected)
+            e.arenaHit.atMs = UInt32(clamping: t - heroStartMs)
+            e.arenaHit.logSeq = logSeq
             hub.send(e, to: opponent.peerKey, on: .ctrl)
             let name = catalog?.card(cast.cardID)?.name ?? "a card"
             let text = hit.blocked ? "Blocked \(opponent.name)'s \(name)!"
                 : "\(opponent.name) hit you with \(name): \(NumberText.grouped(hit.damage))\(hit.weakness ? " · WEAKNESS" : "")\(hit.reflected > 0 ? " · reflected \(hit.reflected)" : "")"
             lastHitTaken = feedback(id: cast.castID, text: text, good: hit.blocked, combo: hit.weakness)
             Haptics.hit(heavy: hit.weakness)
-            if hit.knockedOut {
-                var ko = RREnvelope()
-                ko.arenaKo.knockedOutBy = Data(opponent.playerID.utf8)
-                hub.send(ko, to: opponent.peerKey, on: .ctrl)
-                finish()
-            }
-        case .arenaHit(let hit):
+            if hit.knockedOut { endMine(dead: true); resolve() }
+        case .arenaHit(let msg):
             guard let hero else { return }
-            let card = pending.removeValue(forKey: hit.castID)
-            let damage = Int(-hit.hpChange)
-            hero.recordHit(cardWireID: card?.wireID ?? 0, damage: damage, weakness: hit.weakness, reflected: Int(hit.reflected), nowMs: nowMs)
+            let card = pending.removeValue(forKey: msg.castID)
+            let t = nowMs
+            // What my hit did, as their phone reports it (the replay checks the report and only notes a difference);
+            // then count it, as one log entry.
+            let hit = ArenaHitResult(damage: Int(-msg.hpChange), weakness: msg.weakness, knockedOut: msg.knockedOut,
+                                     blocked: msg.blocked, reflected: Int(msg.reflected))
+            _ = witness?.theyTook(seq: msg.logSeq, atMs: Int64(msg.atMs), myCastID: msg.castID, claimed: hit, localMs: t)
+            hero.recordHit(cardWireID: card?.wireID ?? 0, damage: hit.damage, weakness: hit.weakness, reflected: hit.reflected, nowMs: t)
+            // After my end my log is closed: the blow still counts in my totals, but nothing changes my hero's end.
+            if ends.mine == nil {
+                logSeq &+= 1
+                var note = RREnvelope()
+                note.arenaNote.logSeq = logSeq
+                note.arenaNote.atMs = UInt32(clamping: t - heroStartMs)
+                note.arenaNote.castID = msg.castID
+                hub.send(note, to: opponent.peerKey, on: .ctrl)
+            }
             me = hero.snapshot(nowMs: nowMs)
             let text = hit.blocked ? "\(card?.name ?? "Cast"): blocked!"
-                : "\(card?.name ?? "Cast") \(NumberText.grouped(damage))\(hit.weakness ? " · WEAKNESS ×3" : "")\(hit.reflected > 0 ? " · \(hit.reflected) reflected back" : "")\(hit.knockedOut ? " · KO!" : "")"
-            lastResult = feedback(id: hit.castID, text: text, good: !hit.blocked, combo: hit.weakness)
-            if hit.knockedOut { opponent.knockedOut = true; self.opponent = opponent; finish() }
-        case .arenaKo:
-            // Sent by the phone that was knocked out.
-            opponent.knockedOut = true
-            self.opponent = opponent
-            finish()
+                : "\(card?.name ?? "Cast") \(NumberText.grouped(hit.damage))\(hit.weakness ? " · WEAKNESS ×3" : "")\(hit.reflected > 0 ? " · \(hit.reflected) reflected back" : "")\(hit.knockedOut ? " · KO!" : "")"
+            lastResult = feedback(id: msg.castID, text: text, good: !hit.blocked, combo: hit.weakness)
+            if hit.knockedOut {
+                if hit.damage > 0 { koBlow = (hit.damage, hit.weakness) }
+                opponent.knockedOut = true
+                self.opponent = opponent
+            }
+            if me?.knockedOut == true { resolve() } // a reflected hit may have knocked me out
+        case .arenaNote(let note):
+            // Their log: a card they cast on themselves, or the moment they counted my answer to their cast.
+            if note.cardID != 0 {
+                witness?.theyCast(seq: note.logSeq, atMs: Int64(note.atMs), castID: 0, cardWireID: note.cardID, localMs: nowMs)
+            } else {
+                witness?.theyRecorded(seq: note.logSeq, atMs: Int64(note.atMs), theirCastID: note.castID, localMs: nowMs)
+            }
+        case .arenaKo(let msg):
+            // How the match ended for their hero, as their phone claims it: knocked out at a stamp (never later than
+            // now), or standing with an HP share.
+            let death: Hlc? = !msg.standing && msg.hasHlc
+                ? Hlc.fromWire(ms: msg.hlc.ms, counter: msg.hlc.counter).noLaterThan(nowMs: matchNowMs, windowMs: ArenaEndRules.stampWindowMs)
+                : nil
+            theyEnded(ArenaEnd(death: death, hpPerMille: death == nil ? Int(min(msg.hpPerMille, 1000)) : 0),
+                      atMs: Int64(msg.atMs), logSeq: msg.logSeq, fromStream: true)
         default:
             break
         }
@@ -633,19 +927,33 @@ public final class ArenaClient {
     // MARK: Casting and aiming
 
     public func cast(_ card: RaidCard) {
-        guard let hub, let hero, let opponent, phase == .live else { return }
-        switch hero.prepareCast(cardWireID: card.wireID, nowMs: nowMs) {
+        guard let hub, let hero, let opponent, phase == .live, ends.mine == nil else { return } // my hero's match may be over
+        let t = nowMs
+        switch hero.prepareCast(cardWireID: card.wireID, nowMs: t) {
         case .ok where !hero.sendsToOpponent(cardWireID: card.wireID):
-            // Shields, dodges, taunts and heals land on me; nothing to send.
+            // Shields, dodges, taunts and heals land on me: a log entry, so the other phone can replay them.
+            logSeq &+= 1
+            var note = RREnvelope()
+            note.arenaNote.logSeq = logSeq
+            note.arenaNote.atMs = UInt32(clamping: t - heroStartMs)
+            note.arenaNote.cardID = card.wireID
+            hub.send(note, to: opponent.peerKey, on: .ctrl)
             me = hero.snapshot(nowMs: nowMs)
             lastResult = feedback(id: 0, text: "\(card.name)!", good: true, combo: false)
         case .ok:
             let id = nextCastID
             nextCastID &+= 1
+            logSeq &+= 1
             var e = RREnvelope()
             e.arenaCast.castID = id
             e.arenaCast.cardID = card.wireID
             e.arenaCast.multiplier = 1.0
+            let stamp = clock.tick(nowMs: matchNowMs)
+            e.arenaCast.hlc.ms = stamp.wire.ms
+            e.arenaCast.hlc.counter = stamp.wire.counter
+            e.arenaCast.atMs = UInt32(clamping: t - heroStartMs)
+            e.arenaCast.logSeq = logSeq
+            witness?.iCast(castID: id, cardWireID: card.wireID, multiplier: 1.0, localMs: t)
             if hub.send(e, to: opponent.peerKey, on: .ctrl) { pending[id] = card }
             me = hero.snapshot(nowMs: nowMs)
         case .noPower:

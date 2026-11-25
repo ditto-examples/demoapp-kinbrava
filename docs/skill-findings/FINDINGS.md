@@ -22,6 +22,7 @@
 | [SF-018](SF-018.md) | swift-sdk's `deliverOn:` version table stops at 5.1.0; on 5.2.0 it is honoured (verified on iPad and iPhone 14) | swift-sdk | Missing | S3 | Verified |
 | [SF-019](SF-019.md) | The skills never mention `Rejected(InvalidTarget)`: on 5.2.0 it means no route to that peer key (offline, gone, or not found yet); a stale key from a document fails with it for good | data-streams, kotlin-sdk, swift-sdk | Missing | S2 | Verified (Pixel 10a + iPad, lab reproduction) | Pixel InvalidTarget | — |
 | [SF-020](SF-020.md) | Ditto 5.2.0 Android: the native network-interface sweep (~1/s, `ditto-transports-android-sys`) leaves its ConnectivityManager results as JNI local refs, so the Java heap grows ~8 MB/h with uptime; no skill mentions it | kotlin-sdk, ditto-mesh-networking | Missing | S2 | Verified (heap dumps, Pixel 10a + Fold5) | Ditto Office T4 | — |
+| [SF-021](SF-021.md) | Ditto 5.2.0 Kotlin: `DittoInbound.payload()` throws a fatal exception in the receive callback when the stream was closed meanwhile (the app dies); the skills' receive examples call it unguarded | kotlin-sdk, data-streams | Missing | S2 | Observed (once, Pixel 10a) | Arena result protocol | — |
 
 ## Verified correct
 

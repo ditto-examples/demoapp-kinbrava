@@ -1,6 +1,15 @@
 {
   "arenaKo" : {
-    "knockedOutBy" : "ABEiM0RVZneImaq7zN3u/w=="
+    "atMs" : 89999,
+    "castId" : 12,
+    "hlc" : {
+      "counter" : 3,
+      "ms" : "5000000456"
+    },
+    "hpPerMille" : 875,
+    "knockedOutBy" : "ABEiM0RVZneImaq7zN3u/w==",
+    "logSeq" : 41,
+    "standing" : true
   },
   "seq" : 81
 }

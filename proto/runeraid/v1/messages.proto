@@ -93,6 +93,9 @@ message Envelope {
     // Raid, host -> phone (20-29 are taken)
     RoomResults room_results = 41;             // rr_ctrl, to every phone: when a room's results open, whenever readiness
                                                // changes, and to a phone that (re)joins while they are up
+
+    // Arena, phone <-> phone (30-39 are taken)
+    ArenaNote arena_note = 42;                 // rr_ctrl, Arena, phone <-> phone: a log entry with no message of its own
   }
 }
 
@@ -137,7 +140,9 @@ message PhaseChange {
 message JoinRefused { JoinRefusal reason = 1; }
 // A player's difficulty pick in the lobby; the table's difficulty (PhaseChange.difficulty) is the majority.
 message DifficultyVote { Difficulty difficulty = 1; }
-message Pong { uint32 client_time_ms = 1; }
+// responder_time_ms: the responder's own monotonic clock (ms) as it answered. With the round trip it gives the clock
+// offset between two phones (ClockOffset), the time base of the Arena's Hlc stamps.
+message Pong { uint32 client_time_ms = 1; uint64 responder_time_ms = 2; }
 message MonsterState { uint32 id = 1; uint32 hp_pct = 2; Element glow = 3; bool frozen = 4; bool poisoned = 5; bool marked = 6;
   uint32 ability = 7;           // the telegraphed ability's wire id (0 = none winding up)
   uint32 ability_ms = 8;        // ms until it lands (the rules' countdown, includes freeze pauses)
@@ -234,9 +239,25 @@ message ArenaState {
   uint32 stun_charges = 9;
 }
 message ArenaAim { uint32 card_id = 1; float progress = 2; }  // only to the phone being aimed at; card_id 0 = stopped
-message ArenaCast { uint32 cast_id = 1; uint32 card_id = 2; float multiplier = 3; }  // attacker's buffs applied
-message ArenaHit { uint32 cast_id = 1; sint32 hp_change = 2; bool weakness = 3; bool blocked = 4; bool knocked_out = 5; uint32 reflected = 6; }  // reflected: Taunt damage back to the attacker
-message ArenaKo { bytes knocked_out_by = 1; }
+// A hybrid logical clock stamp on the match clock (the smaller peer key's monotonic ms; the other phone adds its
+// measured offset). Orders the two knockouts of a double knockout (rules: Hlc, ArenaEndRules).
+message HlcStamp { uint64 ms = 1; uint32 counter = 2; }
+// The Arena log (rules: ArenaWitness). Everything that changes a hero goes to the other phone in order, each entry
+// with log_seq (1, 2, 3… per hero) and at_ms (ms on that hero's own clock since the hero was made), so the other
+// phone can replay the hero and check every claim: ArenaCast (an attack cast), ArenaHit (a hit taken), ArenaNote
+// (a card cast on yourself; an ArenaHit counted). ArenaKo closes it with the entry count.
+message ArenaCast { uint32 cast_id = 1; uint32 card_id = 2; float multiplier = 3; HlcStamp hlc = 4; uint32 at_ms = 5; uint32 log_seq = 6; }  // attacker's buffs applied; hlc: when it was cast
+// A log entry with no message of its own. card_id != 0: I cast that card on myself. cast_id != 0: I counted your
+// ArenaHit for my cast cast_id (Siphon heals me, a reflected share hurts me).
+message ArenaNote { uint32 log_seq = 1; uint32 at_ms = 2; uint32 card_id = 3; uint32 cast_id = 4; }
+message ArenaHit { uint32 cast_id = 1; sint32 hp_change = 2; bool weakness = 3; bool blocked = 4; bool knocked_out = 5; uint32 reflected = 6; uint32 at_ms = 7; uint32 log_seq = 8; }  // reflected: Taunt damage back to the attacker
+// How the match ended for my hero, fixed once (rules: ArenaEnd, ArenaEndRules). Knocked out: hlc = the stamp of
+// the moment it happened, on my clock as the blow landed. Standing (the time-out, or your end reached me first):
+// standing = true, no hlc, hp_per_mille = my HP share then. Repeated every 300 ms until I have your end, and sent in
+// answer to yours, so every receiver must take repeats (the first counts). The result is a function of both ends.
+// knocked_out_by and cast_id are informational.
+// at_ms: my hero's clock when the end was fixed; log_seq: how many log entries came before it.
+message ArenaKo { bytes knocked_out_by = 1; HlcStamp hlc = 2; uint32 cast_id = 3; bool standing = 4; uint32 hp_per_mille = 5; uint32 at_ms = 6; uint32 log_seq = 7; }
 
 message ArenaStun { uint32 stun_id = 1; HeroClass from_class = 2; uint32 duration_ms = 3; }
 message ArenaStunResult { uint32 stun_id = 1; bool landed = 2; bool blocked = 3; bool immune = 4; }
