@@ -68,6 +68,7 @@ Guide: [10-records-leaderboard-claims.md](10-records-leaderboard-claims.md).
 - **StreamHub parity:** Swift `HubPeer.secondsSinceSeen` has no Kotlin twin; Swift `connectLoop` closes a stream that connects after cancellation, Kotlin doesn't.
 - **Declared but never sent:** `Vote`, `DoorHover`, `ArenaStun`, `ArenaStunResult`; `ArenaState` stun fields never set; `PhaseChange.doors` unused.
 - **No automated wire parity check between the Swift host and `SimHost`.** The Swift `TableHost` and the JVM `SimHost` fill the new State / MonsterState / PhaseChange / Hurt / Targeted fields the same way by reading, not by a test; a drift would only show on devices.
+- **The 1v1 Arena is fair, not cheat-proof (by decision, 2026-11-25).** Each phone reports its own hits and its own end and the other uses the report, so two phones always show the same result. The replay check (guide 05) only logs a dispute when a report and the rules differ; it changes nothing on screen, in the result or on the leaderboard. A referee comes with the Tournament mode (a host).
 - **`ArenaKo.knocked_out_by`** carries UTF-8 of the hex player id, not the raw 16 bytes `ArenaHello.player_id` uses (nothing reads it yet).
 - **Proto comment** says stale `seq` is dropped on `rr_live`; both hubs dedupe on both topics.
 - **`tables` document:** `status` is always `"open"`, `updatedAt` only set at launch; nothing closes the table. `joinCode` changes every launch while `tableNo` stays per install.
@@ -90,7 +91,7 @@ Guide: [10-records-leaderboard-claims.md](10-records-leaderboard-claims.md).
 
 - **Thin gate margins** (`docs/balance-sim.md`, 200 runs; `BalanceGatesTest`, 60 runs): Hard Expert × 3 wins +1 point (report 81 %) and +3 (test 83 %), Hard Expert × 2 +7 / +7; Easy Good gate test +2 (92 %, report +5); Hard Masher × 3 report 1 %, test 2 % (limit 5).
 - **The Lich Queen (315) and `bone_storm` are unused** by every difficulty (data kept for the dungeon group).
-- **Protocol 7** (4 with themed runs, 5 with the room results, 6 with the jungle, 7 with Ditto Office): builds from before can't share a table or an Arena match with new ones (the Hello is ignored). Every device must be updated together.
+- **Protocol 8** (4 with themed runs, 5 with the room results, 6 with the jungle, 7 with Ditto Office, 8 with the Arena's kill order): builds from before can't share a table or an Arena match with new ones (the Hello is ignored). Every device must be updated together.
 - **Hard and Normal numbers moved** to absorb the random draw: Forge Warden HP 200 (now Hard only: Normal draws from the jungle), Hard `hpPct` 172, `abilityEveryMs` 4.5 s, Iron Tyrant 160 HP / 32 damage.
 - **Minor, deferred:** a deck that ran dry would reshuffle and could repeat silently if the rules outgrow validation; no test pins distinct elite/boss weaknesses for castle; the castle and dungeon Ghouls share the name "Ghoul".
 - **Not seen on a physical device:** castle and lava-throne art, Blood Tithe, a full Hard run on the real iPad/phones (see `docs/STATUS.md`). The jungle (Normal) has been played on the iPad Pro 11, iPhone 14 and Pixel 10a.

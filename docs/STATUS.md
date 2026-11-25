@@ -121,7 +121,7 @@ Approved artwork is installed into Apple host/player and Android. Native menu ti
   - **RTT:** the same in normal rooms and Adam fights.
   - **Not reproduced:** the 21.76 % Fold5 spike.
   - Full tables: `task-4-report.md`.
-- **Phone protocol 7.** Every device at a table needs this generation.
+- **Phone protocol 8** (the Arena's kill order). Every device at a table needs this generation.
 - **Open:** `docs/guide/09-known-gaps.md` §Ditto Office.
 
 ## Pixel `Rejected(InvalidTarget)`: phones join a table whose host is in presence (2026-11-20)

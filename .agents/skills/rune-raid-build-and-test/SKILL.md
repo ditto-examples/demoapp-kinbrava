@@ -30,7 +30,7 @@ Destinations: `generic/platform=iOS Simulator`, `generic/platform=iOS`, `platfor
 
 Ids: host `com.ditto.runeraid.host`, player `com.ditto.runeraid.player`, Android `com.ditto.runeraid` / `com.ditto.runeraid.android.MainActivity`.
 
-Test runs and the results screen: after every cleared room all phones show CONTINUE (bots tap it after a reading time, `RR_AUTOPLAY=1` / `RR_HOST_BOTS`); a human who never taps just waits out the 10 s timeout, or the host taps its own CONTINUE. Protocol is 7: every device at a table needs the same build generation.
+Test runs and the results screen: after every cleared room all phones show CONTINUE (bots tap it after a reading time, `RR_AUTOPLAY=1` / `RR_HOST_BOTS`); a human who never taps just waits out the 10 s timeout, or the host taps its own CONTINUE. Protocol is 8 (the Arena's kill order): every device at a table or in an Arena match needs the same build generation.
 
 After editing `messages.proto`: add the fixture in `tools/fixturegen/Sources/fixturegen/Fixtures.swift`, regenerate, rerun both message tests. After editing `balance/balance.json`: rebuild (it's embedded by `:shared:generateBalance`).
 
@@ -59,6 +59,8 @@ Apple env vars (Mac: set on the binary in `Contents/MacOS/`; simulator: `SIMCTL_
 | `RR_ARENA=create\|join` | Arena match |
 | `RR_ARENA_STAGE=<id>` | Arena: force the arena (backdrop and name) for this launch, not saved (`--es arenaStage <id>`); ids in `ArenaStage` (RRFormat / android/net), e.g. `lava_bridge`; an unknown id is ignored and the match seed picks |
 | `RR_ARENA_MOCK=2v2` / `--es arenaMock 2v2` | Arena: open the duel at once with look-only 2v2 mock state (opponents Vex and Mara, teammate Gorin, you; no networking; power and HP tick), for this launch, never saved (`ArenaMock`, `ArenaClient.startMock` on both; Apple doesn't change the saved RAID / ARENA choice); your hand is your class's Arena deck; the arena is lava_bridge unless `RR_ARENA_STAGE` / `--es arenaStage` says otherwise |
+| `RR_ARENA_SUDDEN=20` / `--es arenaSudden 20` | Arena test, this launch only: my hero is knocked out 20 s into the match (`ArenaHero.testKnockOut`). One phone: a lone knockout. Both phones plus `RR_ARENA_DELAY`: a double knockout; read `arena <id> ends: mine …, theirs … → win\|lose` on both (opposite results, the earlier stamp loses) |
+| `RR_ARENA_DELAY=1000` / `--es arenaDelay 1000` | Arena test, this launch only: every Arena rr_ctrl message reaches this phone 1 s late (a slow link), so two knockouts a moment apart cross in flight |
 | `RR_RENAME_AFTER=20:Beta` | rename hero after 20 s |
 | `RR_TRANSPORTS=ble\|lan\|p2p\|all` | start with only these transports |
 | `RR_TCP_LISTEN=4040` | TCP listener (for the Android emulator) |

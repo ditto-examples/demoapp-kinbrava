@@ -26,6 +26,9 @@ struct ArenaMockTests {
             ArenaHitResult(damage: 0, weakness: false, knockedOut: false)
         }
         func recordHit(cardWireID: UInt32, damage: Int, weakness: Bool, reflected: Int, nowMs: Int64) {}
+        func voidKnockout() {}
+        func testKnockOut(nowMs: Int64) {}
+        func voidBlow(damage: Int, weakness: Bool) {}
         func sendsToOpponent(cardWireID: UInt32) -> Bool { true }
         func snapshot(nowMs: Int64) -> ArenaHeroSnapshot {
             ArenaHeroSnapshot(hp: maxHp, maxHp: maxHp, powerMilli: 0, hand: [1, 2, 3, 4], weakness: .fire, glowing: false,
