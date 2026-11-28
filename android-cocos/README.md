@@ -1,0 +1,183 @@
+# Rune Raid Cocos2d-x / C++ POC
+
+This is a separate Android Stage 0/1 experiment. It is not part of the existing Android player. An
+ordinary launch is Ditto-free; the draft C++ SDK runs only when explicitly requested with a POC
+launch extra. The interoperability target is unchanged Kotlin Android. Swift/SpriteKit is only the
+visual and behavioral reference: there is no C++↔Swift gate, Apple code change, or Apple-device
+requirement. The authoritative architecture, gates, and benchmark rules are in
+[`docs/superpowers/plans/2026-11-25-android-cocos2dx-poc.md`](../docs/superpowers/plans/2026-11-25-android-cocos2dx-poc.md).
+
+## Current scope
+
+- Official Cocos2d-x `v4` at the SHA pinned in `versions.manifest`.
+- An Arena-themed shell and deterministic `rogue_mage_v1` renderer using the canonical backdrop,
+  portraits, cards, nine-slice panels, and Pixelify Sans directly from the existing Android source
+  sets. Kotlin owns replay scheduling, combat, immutable render snapshots, and layout; C++ only
+  renders snapshots and handles touch visuals.
+- `arm64-v8a` only, with a separate application ID: `com.ditto.runeraid.cocos`.
+- No copied asset tree, game rules, or protobuf implementation. The existing app's only POC-related
+  change is the inert `--es arenaReplay rogue_mage_v1` hook; ordinary launches are unchanged. See
+  [REPLAY.md](REPLAY.md).
+- Opt-in C++ Ditto open, parameterized DQL, persistence, observer, configuration, and raw-byte Data
+  Streams smokes, plus the thin protocol-8 C++↔Kotlin Arena session. C++ carries opaque Wire
+  `Envelope` bytes only; Kotlin/`shared` owns all game, HLC, witness, ending, and record rules.
+- Stages 1B–5 passed on physical Android hardware (Pixel Tablet, Pixel 10a, Galaxy Z Fold5 inner
+  & cover at 120 Hz, and Galaxy S20+ Android 13 / API 33 including `P2PWiFi`), covering protocol-8
+  C++↔Kotlin matches in both peer-key roles, clean/ungraceful recovery (`RC7C`, `RU7A`), 3-peer
+  forced TCP relay, fault injection/20-match soak, Stage 2 parity + enhanced animations with user
+  visual sign-off (`2026-11-27`), device HWASAN, 30-min soak, and the clean Maven consumer streams.
+  See [`docs/ditto-cpp-datastreams/poc-recommendation.md`](../docs/ditto-cpp-datastreams/poc-recommendation.md).
+
+## Bootstrap
+
+Requirements: macOS, Python 3, Git, Java 17, the Android SDK, and the pinned draft C++ PR-stack
+checkout. Install the native tools with the Android CLI (or Android Studio):
+
+```sh
+android sdk install ndk/23.1.7779620 ndk/27.3.13750724 cmake/3.22.1 build-tools/36.0.0
+```
+
+The original draft AAR is not 16 KB compatible. Apply the recorded producer-side patch to the exact
+stack SHA, then build it. The patch adds 16 KB linker alignment for 64-bit `libditto.so` and uses an
+NDK whose bundled `libc++_shared.so` is also aligned:
+
+```sh
+export DITTO_CPP_STACK=/path/to/ditto-cpp-datastreams-201d6ef
+git -C "$DITTO_CPP_STACK" apply android-cocos/patches/ditto-cpp-16kb.patch
+PATH="$HOME/.rustup/toolchains/1.91.0-aarch64-apple-darwin/bin:$PATH" \
+  make -C "$DITTO_CPP_STACK" -j build-cpp-android
+```
+
+Install the verified artifacts and Cocos dependencies:
+
+```sh
+python3 android-cocos/tools/bootstrap.py \
+  --ditto-aar "$DITTO_CPP_STACK/sdks/kotlin/api/ditto-cpp/build/outputs/aar/ditto-cpp-release.aar" \
+  --ditto-ffi "$DITTO_CPP_STACK/sdks/kotlin/ditto-cinterop/build/dittoffi/android/arm64-v8a/libdittoffi.so" \
+  --ditto-support-aar "$DITTO_CPP_STACK/sdks/kotlin/ditto-internal/transports/build/outputs/aar/transports-release.aar" \
+  --ditto-support-aar "$DITTO_CPP_STACK/sdks/kotlin/ditto-internal/rustls/build/outputs/aar/rustls-release.aar" \
+  --ditto-support-aar "$DITTO_CPP_STACK/sdks/kotlin/ditto-internal/util/build/outputs/aar/util-release.aar" \
+  --ditto-support-aar "$DITTO_CPP_STACK/sdks/kotlin/ditto-cinterop/build/outputs/aar/ditto-cinterop-release.aar"
+```
+
+The bootstrap uses only the Python standard library, verifies exact source/artifact hashes, and keeps
+all downloaded/generated content under ignored `android-cocos/build/`. The standalone-AAR setup must
+explicitly include the support AARs: local `files(...)` dependencies discard Maven transitives. An
+independent review classified the initially missing FFI/runtime classes as a consumer integration
+error, not a confirmed SDK packaging defect. A clean Maven-only consumer passes dependency
+resolution, native loading, DQL/restart/configuration smokes, static 16 KB checks, and reliable /
+unreliable stream runs (`docs/ditto-cpp-datastreams/003-maven-consumer-reliable-tcp-discovery.md`).
+
+To verify an existing setup without downloading:
+
+```sh
+python3 android-cocos/tools/bootstrap.py --check
+```
+
+The git-ignored root `ditto.properties` must provide `dittoDatabaseId` and `dittoOfflineLicense` for
+native smoke launches. Never commit it.
+
+## Build and inspect
+
+From the repository root:
+
+```sh
+./gradlew :android-cocos:app:assembleCppDittoDebug :android-cocos:app:assembleCppDittoRelease
+python3 android-cocos/tools/check_16kb.py \
+  android-cocos/app/build/outputs/apk/cppDitto/debug/app-cppDitto-debug.apk
+python3 android-cocos/tools/check_16kb.py \
+  android-cocos/app/build/outputs/apk/cppDitto/release/app-cppDitto-release-unsigned.apk
+```
+
+Both APKs pass ZIP alignment and ELF `PT_LOAD` checks for every packaged native library after the
+patch. A cold-booted Android 17/API 37 arm64 emulator confirmed `PAGE_SIZE=16384` and passed native
+load, DQL/restart, and both raw-byte stream modes. Physical devices used for those regression runs
+report 4096-byte pages; emulator results remain correctness evidence, not hardware performance or
+radio evidence.
+
+The release build is intentionally unminified during the POC. Install a debug build for UI/correctness
+checks:
+
+```sh
+./gradlew :android-cocos:app:installCppDittoDebug
+adb shell am start -n com.ditto.runeraid.cocos/.MainActivity
+```
+
+The scene logs `RuneRaidCocos` touch, inset, surface, and lifecycle events. Touch, rotation,
+fold-sized recreation, ordinary background/foreground, and forced EGL recreation have passed on the
+emulator. Physical replay passes cover the Fold5 inner and awake/unlocked cover displays, Pixel 10a
+portrait/landscape, Pixel Tablet landscape, and Galaxy S20+ (Android 13), including font scale 1.3
+cases. Repeated launch and activity/EGL recreation preserve the active replay. Emulator results are
+not performance, radio, thermal, or hardware-validation evidence.
+
+For a one-shot forced activity/EGL recreation diagnostic:
+
+```sh
+adb shell am start -S -n com.ditto.runeraid.cocos/.MainActivity --ez cocosEglRecreate true
+```
+
+## Native Ditto smokes
+
+Run each mode with a force-stop/start so `verify` proves process-restart persistence without writing:
+
+```sh
+adb shell am start -S -n com.ditto.runeraid.cocos/.MainActivity --es dittoCppSmoke write
+adb shell am start -S -n com.ditto.runeraid.cocos/.MainActivity --es dittoCppSmoke verify
+adb shell am start -S -n com.ditto.runeraid.cocos/.MainActivity --es dittoCppSmoke disabled
+adb shell am start -S -n com.ditto.runeraid.cocos/.MainActivity --es dittoCppSmoke noSync
+adb logcat -d -s RuneRaidCocos
+```
+
+`disabled` omits `ngn_data_streams_enabled`; `noSync` enables it but deliberately does not start sync.
+Both must fail closed. DQL and stream waits run on a native worker, never on the Cocos render thread.
+Callbacks use bounded queues.
+
+For two emulators, start `reliableServer` or `unreliableServer` on the first, then the matching client
+on the second. The server listens on TCP 4040 and the client defaults to `10.0.2.2:4040`; set
+`adb -s <server> forward tcp:4040 tcp:4040` first. On physical devices, pass the server's actual
+Wi-Fi address instead:
+
+```sh
+adb -s <client> shell am start -S -n com.ditto.runeraid.cocos/.MainActivity \
+  --es dittoCppSmoke reliableClient --es dittoCppTcpServer 192.168.1.75:4040
+```
+
+Use `unreliableServer`/`unreliableClient` for the other arm. Reliable sends five 4096-byte echoes;
+unreliable sends five 1024-byte echoes and checks `max_send_size`. These are raw-byte C++↔C++ tests,
+not mixed-SDK Arena interoperability.
+
+## Arena recovery smoke
+
+The POC binds both Arena topics; the lower peer key connects. `--es dittoCppRecovery <seconds>:close`
+closes its current `rr_live` generation and exercises connector recovery. `<seconds>:abandon` instead
+retains that native stream without closing it, retires its generation locally, and leaves the peer to
+detect the half-open stream. `rr_ctrl` remains up. The abandoned stream's real old-generation messages
+and terminal close must be rejected and logged before the ungraceful scenario can pass.
+
+Use the physical runner with a fresh match ID; it selects the required complementary roles and fails
+if either the recovery or record marker is absent:
+
+```sh
+zsh tools/ditto-cpp/run-arena-recovery.sh clean <fresh-id> RFCW90F7G4B
+zsh tools/ditto-cpp/run-arena-recovery.sh ungraceful <fresh-id> RFCW90F7G4B
+```
+
+The clean run uses C++ profile `lo1` (lower/connect); the ungraceful run uses `default`
+(higher/accept). Both use the unchanged Fold5 Kotlin app and event `C++ Arena Smoke 🧪`. Logs and
+metadata are written under ignored `build/ditto-cpp-recovery/<match-id>/`. These controls are POC-only;
+production Android has no new recovery hook.
+
+## Native variants
+
+The planned arms remain separate:
+
+- **A:** existing Compose/Kotlin player.
+- **B:** Cocos renderer with the existing Kotlin Ditto/StreamHub control.
+- **C:** Cocos renderer with one C++ Ditto instance for documents, presence, and streams.
+
+Arms B and C must never be combined in one APK or process. Arm C must not depend on `:android:net`;
+it uses `:shared` and `:android:proto` only. Stages 1C–5 (including C++↔Kotlin matches, recovery,
+3-peer relay, Stage 2 parity + enhanced animations, Fold5 120 Hz cover/inner, Galaxy S20+ Android 13,
+controlled A/B/C release measurements, HWASAN, and 30-min soak) are complete on attached hardware;
+Pixel 6/6a low-end hardware was deferred (`not verified on hardware`). See
+[`docs/ditto-cpp-datastreams/poc-recommendation.md`](../docs/ditto-cpp-datastreams/poc-recommendation.md).

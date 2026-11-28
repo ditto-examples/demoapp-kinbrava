@@ -1,0 +1,50 @@
+cmake_minimum_required(VERSION 3.22)
+project(runeraid_cocos LANGUAGES CXX)
+
+if(NOT DEFINED COCOS2DX_ROOT_PATH)
+    message(FATAL_ERROR "COCOS2DX_ROOT_PATH is required; run tools/bootstrap-cocos.py first")
+endif()
+
+set(CMAKE_MODULE_PATH ${COCOS2DX_ROOT_PATH}/cmake/Modules/)
+include(CocosBuildSet)
+add_subdirectory(${COCOS2DX_ROOT_PATH}/cocos ${ENGINE_BINARY_PATH}/cocos/core)
+
+option(ENABLE_DITTO_CPP "Build and link the C++ Ditto SDK bridge" ON)
+set(RUNERAID_COCOS_SOURCES
+    AppDelegate.cpp
+    ArenaShellScene.cpp
+    main.cpp
+)
+
+if(ENABLE_DITTO_CPP)
+    if(NOT DEFINED DITTO_CPP_ROOT_PATH)
+        message(FATAL_ERROR "DITTO_CPP_ROOT_PATH is required when ENABLE_DITTO_CPP=ON; run tools/bootstrap.py --ditto-aar first")
+    endif()
+    add_library(ditto_cpp SHARED IMPORTED GLOBAL)
+    set_target_properties(ditto_cpp PROPERTIES
+        IMPORTED_LOCATION ${DITTO_CPP_ROOT_PATH}/prefab/modules/ditto/libs/android.${ANDROID_ABI}/libditto.so
+        INTERFACE_INCLUDE_DIRECTORIES ${DITTO_CPP_ROOT_PATH}/prefab/modules/ditto/include
+    )
+    list(APPEND RUNERAID_COCOS_SOURCES
+        DittoSmoke.cpp
+        NativeDittoFacade.cpp
+    )
+endif()
+
+add_library(runeraid_cocos SHARED ${RUNERAID_COCOS_SOURCES})
+
+add_subdirectory(${COCOS2DX_ROOT_PATH}/cocos/platform/android ${ENGINE_BINARY_PATH}/cocos/platform)
+target_link_libraries(runeraid_cocos
+    -Wl,--whole-archive cpp_android_spec -Wl,--no-whole-archive
+    cocos2d
+)
+if(ENABLE_DITTO_CPP)
+    target_link_libraries(runeraid_cocos ditto_cpp)
+endif()
+target_compile_definitions(runeraid_cocos PRIVATE ENABLE_DITTO_CPP=$<BOOL:${ENABLE_DITTO_CPP}>)
+target_include_directories(runeraid_cocos PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}
+    ${COCOS2DX_ROOT_PATH}/cocos/audio/include
+)
+target_compile_features(runeraid_cocos PRIVATE cxx_std_11)
+setup_cocos_app_config(runeraid_cocos)

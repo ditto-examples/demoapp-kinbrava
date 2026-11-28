@@ -3,6 +3,32 @@
 Where the Rune Raid prototype stands, for the next agent session (Claude Code on the Mac).
 Read `AGENTS.md` first, then this file, then `docs/07-prototype-plan.md` (Phase 0 checklist).
 
+## Android Cocos2d-x/C++ POC (2026-11-25, branch `android-cplusplus`)
+
+- **Scope:** the target is Android running C++. C++ interoperates with the unchanged Kotlin Android
+  player; Swift/SpriteKit is only the visual and behavioral reference. There is no C++↔Swift gate,
+  no Apple code change, and no Apple-device requirement. Production Android remains unchanged apart
+  from the existing inert `rogue_mage_v1` replay hook.
+- **Passed:** Task 2 document interoperability and Task 3 thin protocol-8 C++↔Kotlin Arena matches on
+  the physical Pixel Tablet and Galaxy Z Fold5, with C++ in both peer-key roles (`CP1E` lower/connect,
+  `CP1G` higher/accept). C++ carries opaque Wire `Envelope` bytes only; Kotlin/`shared` owns all game,
+  HLC, witness, ending, and record rules. Both sides derived identical death stamps and complementary
+  outcomes and wrote exactly one non-claimable result per hero, with no claims. Final Task 3 POC APK
+  SHA-256: `d2572333f90809fbf365d83264b2ec431a87039fc112b20ac6141410f5af273a`.
+- **Recovery passed:** clean lower-key reconnect `RC7C` and ungraceful higher-key disappearance `RU7A`
+  passed on the physical Pixel Tablet C++ POC and unchanged Fold5 Kotlin app. Both retained one
+  `rr_ctrl`, reopened `rr_live` once with two active streams, and wrote exactly two complementary
+  confirmed results with no claims. `RU7A` observed 44 stale messages and one stale close rejected by
+  generation. Recovery POC APK SHA-256:
+  `9f9c1afd8d4a6952114a0de3f5af5f38ffbd1e22c80f8f92f7e89d70b10f367a`.
+- **Stages 3, 4 & Stage 5 (Pixel 10a + Pixel Tablet) complete (2026-11-26/27):**
+  - **Stage 3/4:** persisted emoji/non-ASCII identity and event/bot prefs, 3-peer forced TCP relay (`RFCW90F7G4B`→`192.168.0.16:4040`→`5C091JEA328801` across `runs`, `arenaResults`, `claims`), shared `Leaderboard.arenaWins` with bot exclusion, `ends.<playerId>` fallback (`FBC1`, `FBK1`), crossing double-KO (`DK01`, `DK02`), 2 s / 10 s `dqlDelay` fault injection (`DQ02`, `DQ10`), 180 s timeout (`T180`), `rr_live` conflation (`WVND`), `rr_ctrl` overflow recovery (`CRUC`), refused duplicate streams (`streamRaceTest`), host ASAN/UBSAN (`callbacks=3`), and a 20-match / 53-stream-cycle mixed-SDK soak (`20/20 PASS`, `pidSame=yes`, `+27.1 MB` PSS) all passed.
+  - **Stage 5 (pooled release, Pixel 10a + Pixel Tablet + Galaxy Z Fold5):** `ArenaShellScene.cpp` pooling + `AppDelegate.cpp` `isCocosDirectorReady()` guard. On Pixel 10a `standard/full`, Cocos (Arms B/C) hits `60.0–60.1 fps` / `0.00%` SF jank / `0` App Deadline Missed (`1199/1199` On-time Present) vs Arm A `2.25%` gfxinfo jank / `6` App Deadline Missed / `3` Dropped Frames. Live `transports=lan` Pixel 10a ↔ Pixel Tablet: Arm C `58.4–59.5 fps`, `0.04–0.12%` SF jank, `1198/1199` On-time Present (`0` App Deadline Missed, `0` Dropped Frames), RTT p50/p95 `16–17 / 21–29 ms` (vs Arm A `13–15 / 20–75 ms`, `6` App Deadline Missed), `CALLBACK_TO_PUBLISH` p50 `4.42–4.73 ms`. On **Galaxy Z Fold5 (`RFCW90F7G4B`)** post-pool: Inner (`1812x2176`, `120 Hz`) & Cover (`904x2316`, `120 Hz`) both hit `119.7–119.8 fps` / `0.03%–0.07%` SF jank; Perfetto 20 s Fold5 Inner cut Arm C `onDrawFrame` `p90/p99` from `15.51 / 19.88 ms` to `6.26 / 7.73 ms` (`-59.6% / -61.1%`, under `8.33 ms`) and `GLThread` CPU `-21.4%`; live 120 Hz `transports=lan` Fold5 ↔ Pixel Tablet hit `120.0 fps` / `0.02%` SF jank (`REXU`, Arm C, `RTT p50/p95 = 13/28 ms`) and `120.0 fps` / `0.00%` SF jank (`VHYT`, Arm B, `RTT p50/p95 = 13/22 ms`). User visually approved the parity sheets (`build/ditto-cpp-replay/visual-approval/`). Device HWASAN (`UDYC`) passed with `0` errors/tombstones, and a 30-min `effects=full` / `standard` soak (`1823 s`) completed 8 cold restarts + 66 continuous `onNewIntent` cycles (`0` crashes, `0` new tombstones, `60.0 fps` / `0.00%` SF jank, `+38.0 MB` PSS).
+  - **Stage 2 enhanced-animation workload (measured separately, 2026-11-27):** Implemented behind `CocosEffectsChoice`/`CocosGameMode`, `CocosEventBuffer` (16-entry / 2500 ms `seq` ring), `KotlinEventTracker`, and an interruptible `fxRoot` layer in `ArenaShellScene.cpp` with unchanged shared gameplay timing. Signed 16 KB release baselines (`build/ditto-cpp-perf/stage2-enhanced/` & `s20plus-stage2/`) hold `60.0 fps` / `0.00%–0.13%` SF jank on Pixel 10a, `59.1–60.1 fps` / `0.06%–0.27%` on Pixel Tablet, `119.6–119.8 fps` / `0.03%–0.07%` on Fold5 inner/cover, and `60.1 fps` / `0.06%` on **Galaxy S20+** (`SM-G986U`, Android 13 / API 33, `1.40%–1.86%` HWUI jank on Arm A; `GameManager` `UNSUPPORTED` uses `--es effects full`). 20 s Perfetto `std-full` traces report `1,199/1,199` On-time Present (`0` App Deadline Missed) on Pixel 10a, `2,393` `onDrawFrame` calls (`119.7 fps`) on Fold5 inner, and `1,195` `onDrawFrame` calls / `1,204/1,204` SF `On-time Present` on Galaxy S20+. Live `effects=full` matches completed across Pixel 10a Arm C (`YWHP`, `KWYK`, `CERJ`), Fold5 Arm C (`JTAC`), Fold5 Arm B (`ADFW`), Galaxy S20+ Arm C over `P2PWiFi` (`VHAH`: `WIN`, `replayVerified=true`, `RTT p50/p95/p99 = 46/109/199 ms`, `0` crashes/tombstones), plus interactive tap-lift/drag/target-ring verification (`HCTD`).
+  - **Clean Maven consumer streams (`003`, 2026-11-27):** Exact unchanged consumer APK (`f007a90c...`) passed reliable Tablet↔Pixel 10a (`5 × 4096 B`), unreliable Tablet↔Pixel 10a (`5 × 1024 B`, `max_send_size=1410`), and reliable Tablet↔Fold5 (`5 × 4096 B`); `003` marked resolved (transient 2026-11-25 network/environment event).
+  - **POC Go/No-Go Recommendation (Deliverable 7):** See `docs/ditto-cpp-datastreams/poc-recommendation.md` (Conditional GO on Cocos + C++ Ditto `Arm C` with `Arm B` control retained until `002` 16 KB alignment lands upstream).
+  - **Deferred / not verified on hardware:** low-end Pixel 6/6a (not attached). Details: `docs/ditto-cpp-datastreams/next-tasks.md` and `stage1b-android-build.md`.
+
 ## Player Main screen and mode lobbies (2026-11-24, branch `new-main-screen`)
 
 - **Main screen (both player apps):** after the splash, a centred column over a backdrop: Kinbrava Mesh wordmark, emblem, six buttons with pixel art (DEMO, RAID W/HOST, ARENA PVP, LEADERBOARDS, SETTINGS, PRESENCE VIEWER), the device code and the Ditto credit. DEMO does nothing yet; LEADERBOARDS opens the existing leaderboard. Rules and text are twins (`MainMenu`, tested on both).

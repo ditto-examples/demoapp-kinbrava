@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Game Mode parity with android/app/src/main/res/xml/game_mode_config.xml: the POC opts out of
+     OEM backbuffer downscaling and FPS override so pixel art renders at the window's own rate and size. -->
+<game-mode-config
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    android:supportsPerformanceGameMode="true"
+    android:supportsBatteryGameMode="true"
+    android:allowGameDownscaling="false"
+    android:allowGameFpsOverride="false" />
