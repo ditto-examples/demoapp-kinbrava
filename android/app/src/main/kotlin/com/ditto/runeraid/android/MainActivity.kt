@@ -330,9 +330,21 @@ class MainActivity : ComponentActivity() {
         // Debug: --es arenaStage lava_bridge forces the Arena's arena (backdrop and name) for this launch, never saved; an
         // unknown id is ignored (the match seed picks).
         intent.getStringExtra("arenaStage")?.let { app.arenaClient.stageOverride = it }
+        // Debug: --es arenaSudden 20 knocks my Arena hero out 20 s into the match; --es arenaDelay 1000 delays every Arena
+        // rr_ctrl message to this phone by 1 s. For this launch, never saved (seeing a double knockout on real devices).
+        intent.getStringExtra("arenaSudden")?.toIntOrNull()?.let { app.arenaClient.testSuddenS = it }
+        intent.getStringExtra("arenaDelay")?.toLongOrNull()?.let { app.arenaClient.testDelayMs = it }
         // Debug: --es arenaMock 2v2 opens the Arena duel at once with look-only mock state (two opponents, a teammate; no
         // networking), for this launch only, never saved (ArenaMock).
         intent.getStringExtra("arenaMock")?.let { if (it == "2v2") { chosen = MainMenu.Screen.ARENA; app.arenaClient.startMock(it) } }
+        // Debug: --es arenaReplay rogue_mage_v1 runs the fixed Stage 0 parity workload through this screen. It writes no
+        // Arena streams, match documents, result records or prize codes, and never changes the selected hero.
+        intent.getStringExtra("arenaReplay")?.let {
+            if (it == com.ditto.runeraid.replay.ArenaReplay.ID) {
+                chosen = MainMenu.Screen.ARENA
+                app.arenaClient.startReplay(it)
+            }
+        }
         // Debug: --es dropLive 20:close|abandon|dup|orphan drops only rr_live once, 20 s after it connects (StreamHub.setTestDrop).
         intent.getStringExtra("dropLive")?.let { com.ditto.runeraid.net.StreamHub.setTestDrop(it) }
         // Debug: --es tcpConnect 10.0.2.2:4040 connects straight to a Mac host started with RR_TCP_LISTEN=4040.
@@ -3027,8 +3039,10 @@ private fun ArenaScreen(state: androidx.compose.runtime.State<ArenaClient.UiStat
     val phase by remember(state) { androidx.compose.runtime.derivedStateOf { state.value.phase } }
     val error by remember(state) { androidx.compose.runtime.derivedStateOf { state.value.error } }
     val seed by remember(state) { androidx.compose.runtime.derivedStateOf { state.value.seed } }
+    val replay by remember(state) { androidx.compose.runtime.derivedStateOf { state.value.localClassId != null } }
     // Both phones read the same seed, so they show the same arena; the switch wins for this launch (never saved).
-    val stage = remember(seed) { com.ditto.runeraid.net.ArenaStage.pick(seed, client.stageOverride) }
+    // The fixed replay always uses lava_bridge, even if an arenaStage extra was also supplied.
+    val stage = remember(seed, replay) { com.ditto.runeraid.net.ArenaStage.pick(seed, if (replay) null else client.stageOverride) }
     // The lobby scrolls when the screen is short (cover screen, phone in landscape).
     val lobbyScroll = androidx.compose.foundation.rememberScrollState()
     Column(modifier.then(if (phase == ArenaClient.Phase.Lobby) Modifier.verticalScroll(lobbyScroll) else Modifier),
@@ -3468,10 +3482,21 @@ private fun ArenaDuel(state: androidx.compose.runtime.State<ArenaClient.UiState>
                 }
             }
         }
-        val hero by remember(tableState) { androidx.compose.runtime.derivedStateOf { tableState.value.portraitId to tableState.value.classId } }
+        val savedHero by remember(tableState) { androidx.compose.runtime.derivedStateOf { tableState.value.portraitId to tableState.value.classId } }
+        val replayHero by remember(state) {
+            androidx.compose.runtime.derivedStateOf {
+                val s = state.value
+                val classId = s.localClassId
+                val portraitId = s.localPortraitId
+                if (classId != null && portraitId != null) portraitId to classId else null
+            }
+        }
+        val hero = replayHero ?: savedHero
         val power = remember(state) { { (state.value.me?.powerMilli ?: 0) / 1000.0 } }
-        // The hero's name follows a rename mid-match (CharacterRoster → ArenaClient.playerNameState).
-        val name = client.playerNameState.collectAsState().value.orEmpty()
+        // Real matches follow a rename mid-match; the replay's fixed identity is launch-local and never persisted.
+        val rosterName = client.playerNameState.collectAsState().value
+        val replayName by remember(state) { androidx.compose.runtime.derivedStateOf { state.value.localName } }
+        val name = replayName ?: rosterName.orEmpty()
         // Teammates (2v2; only the mock today) above you, each power read where its gauge draws.
         val team by remember(state) { androidx.compose.runtime.derivedStateOf { state.value.teammates.map { it.copy(powerMilli = 0) } } }
         val members = me?.let { m ->

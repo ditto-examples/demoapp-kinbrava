@@ -33,7 +33,9 @@ Files in `rules/`:
   clears them; bots take them only in `BotBrain.resultsMove`; tests `TreasureAfterClearTest.kt`).
 - `Abilities.kt`: `Telegraph`, `AbilityText.counters`, internal `Abilities` (pick, interval, damage).
 - `Combat.kt`: `MonsterState`, `Combo`, `Combat.resolveHit` (weakness ×3 or `resistPct` 50 %, ≥ 1 per damaging hit) / `tickPoison`.
-- `Arena.kt`: `ArenaHero` (each phone's own hero), `ArenaRules` (`result`, `iConnect`).
+- `Arena.kt`: `ArenaHero` (each phone's own hero; `voidKnockout` / `voidBlow` undo the later knockout of a double one), `ArenaRules` (`result`, `iConnect`).
+- `Hlc.kt`: the Arena's result. `Hlc` / `HlcClock` (hybrid logical clock stamps on every ArenaCast and every knockout), `ClockOffset` (the phones' clock offset from Pongs), `ArenaEnd` + `ArenaEndRules.result` + `EndTracker` (a phone never decides alone: the result is a function of both heroes' ends; of two knocked-out heroes the one knocked out first loses; tests `HlcTest`, with two-phone cases). Swift twins in RRFormat `Hlc.swift` with the same vectors (`HlcTests`): change both. Guide 05, "The result and the kill order".
+- `ArenaWitness.kt`: the 1v1 replay check (no host): a second `ArenaHero` fed the opponent's log, which logs a `dispute` when the opponent's phone reported something the rules don't give (tests `ArenaWitnessTest`). It only watches: results always use the reports, so both phones show the same one (a demo has to be fair, not cheat-proof). `ArenaHero` must stay exact integer rules on (card, time) inputs with no randomness, and every new input needs a log entry (`rune-raid-networking`, invariant 11).
 - `stats/` (own folder, `com.ditto.runeraid.stats`): `ClaimCode` (RR-XXXX-XXXX-XXX, 10 random + 1 check character, alphabet without 0 O 1 I L, 50,000-round SHA-256 hash), `Records`/`RecordDocs` (the `runs`, `arenaResults`, `claims` documents), `RunRecords.fromRoom`, `Leaderboard` (TOP TEAMS by difficulty, TOP DAMAGE, TOP HEALING, ARENA most wins; bots never ranked), `Claims`/`RecordLookup`, `PhoneCodes`, `LocalClaim`. Tests in `commonTest/.../stats/`. Swift twins live in `RRFormat` (same vectors). `RaidRoom.runStats()` and `roomsCleared` feed the run record. See `docs/guide/10-records-leaderboard-claims.md`.
 - `Power.kt` (`PowerBar`), `Weakness.kt`, `Scaling.kt`, `SeededRng.kt`, `PlayerNames.kt`, `RuneRaidRules.kt`.
 
@@ -94,7 +96,7 @@ parse; `Balance.validate()` rejects bad ids and ranges. **Rebuild after editing 
 5. Never name a Kotlin member Swift sees `self`, `description`, `hash` or `class` (Kotlin/Native
    export crashes the Apple apps; see `CardTarget.CASTER`).
 6. Use `SeededRng`, never `kotlin.random`, in rules.
-7. Raid time is host ms in arrival order; Arena time is each phone's own clock.
+7. Raid time is host ms in arrival order; Arena hero time is each phone's own clock, and Arena stamps (`Hlc`) ride the shared match clock.
 8. Swift and Kotlin screens change together (parity).
 
 ## Recipes
@@ -204,5 +206,5 @@ parse; `Balance.validate()` rejects bad ids and ranges. **Rebuild after editing 
   rest of the ability pool, elite affixes and two-phase bosses are slice 2.
 - Thin gate margins (Hard Expert×3 +1–3 points, Easy Good gate test +2, Hard Masher×3 1 % (test 2 %, limit 5)); no human playtest; the Lich Queen is unused by any difficulty
   of the slice-1 balance yet.
-- Arena: 1v1 only, no items/stuns; freeze, Backstab ×2 and combos do nothing 1v1.
+- Arena: 1v1 only, no items/stuns; fair but not cheat-proof (the replay check only logs); freeze, Backstab ×2 and combos do nothing 1v1.
 - `PlayerNames.problem` strips digits before its leetspeak replacements, so `sh1t` passes.

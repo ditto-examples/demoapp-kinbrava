@@ -1,6 +1,7 @@
 {
   "pong" : {
-    "clientTimeMs" : 123456789
+    "clientTimeMs" : 123456789,
+    "responderTimeMs" : "5000000123"
   },
   "seq" : 46
 }

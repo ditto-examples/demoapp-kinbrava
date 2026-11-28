@@ -1,7 +1,13 @@
 {
   "arenaCast" : {
+    "atMs" : 61234,
     "cardId" : 210,
     "castId" : 12,
+    "hlc" : {
+      "counter" : 3,
+      "ms" : "5000000456"
+    },
+    "logSeq" : 17,
     "multiplier" : 1.5
   },
   "seq" : 79

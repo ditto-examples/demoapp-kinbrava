@@ -130,6 +130,11 @@ final class SharedArenaRules: ArenaRulesProvider {
         ArenaRules.shared.iConnect(myPeerKey: myPeerKey, theirPeerKey: theirPeerKey)
     }
 
+    func makeWitness(theirClassID: String) -> ArenaWitnessRules? {
+        guard balance.classes.contains(where: { $0.id == theirClassID }) else { return nil }
+        return SharedArenaWitness(ArenaWitness(balance: balance, theirClassId: theirClassID))
+    }
+
     func makeBot() -> ArenaBotRules? { SharedArenaBot(ArenaBot(balance: balance, staleAfter: ArenaBot.companion.STALE_AFTER_CASTS)) }
 }
 
@@ -143,6 +148,47 @@ final class SharedArenaBot: ArenaBotRules {
                            hpPerMille: Int32(hpPerMille), shielded: shielded, opponentGlow: opponentGlow?.rawValue.uppercased())
             .map { UInt32(truncatingIfNeeded: $0.int32Value) }
     }
+}
+
+/// RRNet's `ArenaWitnessRules` over the shared Kotlin `ArenaWitness` (shared/…/rules/ArenaWitness.kt). Translation only.
+final class SharedArenaWitness: ArenaWitnessRules {
+    private let witness: ArenaWitness
+    init(_ witness: ArenaWitness) { self.witness = witness }
+    private func i32(_ v: UInt32) -> Int32 { Int32(truncatingIfNeeded: v) }
+
+    func iCast(castID: UInt32, cardWireID: UInt32, multiplier: Float, localMs: Int64) {
+        witness.iCast(castId: i32(castID), cardWireId: i32(cardWireID), multiplier: multiplier, localMs: localMs)
+    }
+
+    func iAnswered(theirCastID: UInt32, damage: Int, weakness: Bool, reflected: Int, localMs: Int64) {
+        witness.iAnswered(theirCastId: i32(theirCastID), damage: Int32(clamping: damage), weakness: weakness,
+                          reflected: Int32(clamping: reflected), localMs: localMs)
+    }
+
+    func theyCast(seq: UInt32, atMs: Int64, castID: UInt32, cardWireID: UInt32, localMs: Int64) {
+        witness.theyCast(seq: i32(seq), atMs: atMs, castId: i32(castID), cardWireId: i32(cardWireID), localMs: localMs)
+    }
+
+    func theyTook(seq: UInt32, atMs: Int64, myCastID: UInt32, claimed: ArenaHitResult, localMs: Int64) -> ArenaHitResult {
+        let c = ArenaHitOutcome(damage: Int32(clamping: claimed.damage), weakness: claimed.weakness, knockedOut: claimed.knockedOut,
+                                blocked: claimed.blocked, reflected: Int32(clamping: claimed.reflected))
+        let r = witness.theyTook(seq: i32(seq), atMs: atMs, myCastId: i32(myCastID), claimed: c, localMs: localMs)
+        return ArenaHitResult(damage: Int(r.damage), weakness: r.weakness, knockedOut: r.knockedOut, blocked: r.blocked, reflected: Int(r.reflected))
+    }
+
+    func theyRecorded(seq: UInt32, atMs: Int64, theirCastID: UInt32, localMs: Int64) {
+        witness.theyRecorded(seq: i32(seq), atMs: atMs, theirCastId: i32(theirCastID), localMs: localMs)
+    }
+
+    func theirEnd(claim: RRFormat.ArenaEnd, atMs: Int64, logSeq: UInt32, localMs: Int64, matchMinusLocalMs: Int64, clockKnown: Bool) -> RRFormat.ArenaEnd {
+        let e = witness.theirEnd(dead: claim.death != nil, stampMs: claim.death?.ms ?? 0, stampCounter: Int32(clamping: claim.death?.counter ?? 0),
+                                 hpPerMille: Int32(clamping: claim.hpPerMille), atMs: atMs, logSeq: i32(logSeq), localMs: localMs,
+                                 matchMinusLocalMs: matchMinusLocalMs, clockKnown: clockKnown)
+        return RRFormat.ArenaEnd(death: e.death.map { RRFormat.Hlc(ms: $0.ms, counter: Int($0.counter)) }, hpPerMille: Int(e.hpPerMille))
+    }
+
+    var verified: Bool { witness.verified }
+    var dispute: String? { witness.dispute }
 }
 
 final class SharedArenaHero: ArenaHeroRules {
@@ -166,6 +212,10 @@ final class SharedArenaHero: ArenaHeroRules {
         hero.recordHit(cardWireId: Int32(truncatingIfNeeded: cardWireID), damage: Int32(damage), weakness: weakness,
                        reflected: Int32(reflected), nowMs: nowMs)
     }
+
+    func voidKnockout() { hero.voidKnockout() }
+    func testKnockOut(nowMs: Int64) { hero.testKnockOut(nowMs: nowMs) }
+    func voidBlow(damage: Int, weakness: Bool) { hero.voidBlow(damage: Int32(clamping: damage), weakness: weakness) }
 
     func sendsToOpponent(cardWireID: UInt32) -> Bool { hero.sendsToOpponent(cardWireId: Int32(truncatingIfNeeded: cardWireID)) }
 

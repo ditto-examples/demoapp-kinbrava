@@ -25,3 +25,7 @@ include(":android:net")
 
 // Android player client.
 include(":android:app")
+
+// Separate Cocos2d-x/C++ Stage 1 POC. It never packages with the existing player app.
+include(":android-cocos:libcocos2dx")
+include(":android-cocos:app")

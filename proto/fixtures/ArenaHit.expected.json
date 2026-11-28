@@ -1,9 +1,11 @@
 {
   "arenaHit" : {
+    "atMs" : 61300,
     "blocked" : true,
     "castId" : 12,
     "hpChange" : -18,
     "knockedOut" : true,
+    "logSeq" : 18,
     "reflected" : 9,
     "weakness" : true
   },

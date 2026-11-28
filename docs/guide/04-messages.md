@@ -10,7 +10,7 @@ Every Data Streams send carries one protobuf `Envelope`, with no extra framing. 
 | `slot = 2` | Raid seat 0–3. `TableHost` sets it on `Welcome` and `State`. Arena leaves it at 0. |
 | `oneof body` | one message, field numbers 10–41 below |
 
-`protocol_version` in `Hello` and `ArenaHello` is `StreamHub.protocolVersion` = **7** (Kotlin `PROTOCOL_VERSION`; 2 came with hero death, 3 with the challenge engine, 4 with themed runs (the castle monsters 341–349, the ability `blood_tithe` 706 and the castle `Wing` values), 5 with the room results (`RoomResults` and `ContinueRoom`; an old phone would never show the results or send CONTINUE, so every room would wait out the 10 s timeout), 6 with Normal's Greenmaw jungle (the jungle monsters 351–361, the ability `thunder_rush` 707 and `Wing` 9–12; an old phone would show the jungle with blank names and sprites, and its bots couldn't read Thunder Rush), 7 with Ditto Office (Adam Fish 362, his moves 708–711 including the new heal kind, `Wing` 13 `OFFICE_CUBES` and `PhaseChange.special_run`; an old phone couldn't name, draw or warn about him). Receivers ignore a Hello with a different version (the host logs `ignoring Hello with protocol N`), so every device at a table needs the same build generation. Bump it only for breaking changes.
+`protocol_version` in `Hello` and `ArenaHello` is `StreamHub.protocolVersion` = **8** (Kotlin `PROTOCOL_VERSION`; 8 came with the Arena's kill order: `ArenaCast.hlc`, `ArenaKo` as each hero's end (`hlc`, `standing`, `hp_per_mille`) and `Pong.responder_time_ms`, without which two phones can't agree on a result; 2 came with hero death, 3 with the challenge engine, 4 with themed runs (the castle monsters 341–349, the ability `blood_tithe` 706 and the castle `Wing` values), 5 with the room results (`RoomResults` and `ContinueRoom`; an old phone would never show the results or send CONTINUE, so every room would wait out the 10 s timeout), 6 with Normal's Greenmaw jungle (the jungle monsters 351–361, the ability `thunder_rush` 707 and `Wing` 9–12; an old phone would show the jungle with blank names and sprites, and its bots couldn't read Thunder Rush), 7 with Ditto Office (Adam Fish 362, his moves 708–711 including the new heal kind, `Wing` 13 `OFFICE_CUBES` and `PhaseChange.special_run`; an old phone couldn't name, draw or warn about him). Receivers ignore a Hello with a different version (the host logs `ignoring Hello with protocol N`), so every device at a table needs the same build generation. Bump it only for breaking changes.
 
 ## Messages
 
@@ -21,7 +21,7 @@ Every Data Streams send carries one protobuf `Envelope`, with no extra framing. 
 | # | Message | Topic | Sender → receiver | Rate |
 | --- | --- | --- | --- | --- |
 | 13 | `Ping {client_time_ms}` | ctrl | every hub → every connected peer | 1/s |
-| 24 | `Pong {client_time_ms}` | ctrl | echo of a Ping | 1/s |
+| 24 | `Pong {client_time_ms, responder_time_ms}` | ctrl | echo of a Ping, plus the responder's monotonic clock in ms (uint64). From it and the round trip each hub keeps the peer's clock offset (`StreamHub.clockOffsetMs`, rules `ClockOffset`), the time base of the Arena's stamps | 1/s |
 
 ### Raid, phone → host
 
@@ -63,13 +63,16 @@ The `State` sub-messages are `MonsterState {id, hp_pct, glow, frozen, poisoned, 
 | 30 | `ArenaHello {player_id, hero_class, team, match_id, protocol_version, portrait_id, format, hero_id, bot_mode}` | both (connector), ctrl (reply) | the connecting phone on each stream; the accepting phone answers on ctrl | once |
 | 31 | `ArenaState {hp, max_hp, power_tenths, glow, shielded, knocked_out, stunned, stun_immune, stun_charges}` | live | `tickLive`. The stun fields aren't set yet. | ~10 Hz |
 | 32 | `ArenaAim {card_id, progress}` | live | `tickLive` while dragging. `card_id 0` is sent 3 times when the drag stops. | ~15 Hz while dragging |
-| 33 | `ArenaCast {cast_id, card_id, multiplier}` | ctrl | `cast` for attack cards (`multiplier` 1.0). Self cards aren't sent. | per card |
-| 34 | `ArenaHit {cast_id, hp_change (sint32), weakness, blocked, knocked_out, reflected}` | ctrl | the target, in reply to ArenaCast | per cast |
-| 35 | `ArenaKo {knocked_out_by}` | ctrl | the phone that was knocked out | once |
+| 33 | `ArenaCast {cast_id, card_id, multiplier, hlc, at_ms, log_seq}` | ctrl | `cast` for attack cards (`multiplier` 1.0). `hlc` (`HlcStamp {ms, counter}`): when it was cast, a hybrid logical clock stamp on the match clock. `at_ms`, `log_seq`: this entry of the caster's log (below) | per card |
+| 34 | `ArenaHit {cast_id, hp_change (sint32), weakness, blocked, knocked_out, reflected, at_ms, log_seq}` | ctrl | the target, in reply to ArenaCast: what the hit did, and this entry of the target's log. The attacker replays it and counts what the rules give | per cast |
+| 35 | `ArenaKo {knocked_out_by, hlc, cast_id, standing, hp_per_mille, at_ms, log_seq}` | ctrl | how the match ended for the sender's hero, fixed once: knocked out (`hlc` = the stamp of the moment the blow landed) or `standing` = true with `hp_per_mille` (the time-out, or the other end arrived first). Repeated every 300 ms until the sender has the other phone's end, and in answer to a repeat, so receivers take repeats (the first counts). The same end is written to `arenaMatches` `ends.<playerId>`. `at_ms`: the hero's clock when the end was fixed; `log_seq`: how many log entries came before it. `knocked_out_by` and `cast_id` are informational (guide 05, "The result and the kill order") | per match, repeated |
+| 42 | `ArenaNote {log_seq, at_ms, card_id, cast_id}` | ctrl | a log entry with no message of its own: `card_id` ≠ 0 = I cast that card on myself (shield, dodge, heal); `cast_id` ≠ 0 = I counted your ArenaHit for my cast (Siphon heals me, a reflected share hurts me) | per self card and per answered cast |
 | 38 | `ArenaStun` | ctrl | not sent yet | — |
 | 39 | `ArenaStunResult` | ctrl | not sent yet | — |
 
 **Event stats fields (appended, so the protocol stays 6).** `Hello.hero_id` (5) is the phone's `HeroCharacter.id`; `Hello.code_hash` (6) is the hash of the claim code for the next run (the code itself never leaves the phone); `Hello.bot_mode` (7) marks a phone that plays by itself, so its row is a bot row with no code. `PhaseChange.run_id` (12) is the run's id from the first room to the results (empty in the lobby). `ArenaHello.hero_id` (8) and `bot_mode` (9) tell the other phone who it plays, for its `arenaResults` record. Old builds ignore these fields: a new host with an old phone has no hero id (it keys the row by the player id) and no hash; an old host writes no records. See [10-records-leaderboard-claims.md](10-records-leaderboard-claims.md).
+
+**The Arena log.** `log_seq` counts a hero's log entries from 1 (ArenaCast, ArenaHit and ArenaNote share the count) and `at_ms` is ms on that hero's own clock since the hero was made (after the countdown). The other phone replays the hero from the log (`ArenaWitness`, guide 05 "The replay check"); a missing number stops the replay.
 
 `ArenaKo.knocked_out_by` is declared `bytes`. Both apps put the UTF-8 bytes of the opponent's **hex** player id in it, not the raw 16 bytes that `ArenaHello.player_id` carries. Nothing reads it.
 
