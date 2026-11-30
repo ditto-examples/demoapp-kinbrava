@@ -1,4 +1,5 @@
 #include "PlayerPage.h"
+#include "RoundedPanel.h"
 #include "AppDelegate.h"
 #include "platform/android/jni/JniHelper.h"
 #include "ui/CocosGUI.h"
@@ -29,8 +30,11 @@ Sprite* picture(Node* parent, const std::string& path, float width, float maxHei
 
 Label* label(Node* parent, const std::string& text, float size, const Color4B& color, bool bold = true) {
     const float density = JniHelper::callStaticFloatMethod(bridge, "displayDensity");
-    auto item = Label::createWithTTF(text, bold ? "pixelify_sans_bold.ttf" : "pixelify_sans_regular.ttf",
-                                     size * density);
+    const char* face = bold ? "pixelify_sans_bold.ttf" : "pixelify_sans_regular.ttf";
+    // Use Android font fallback for Unicode names, including combining characters and joined emoji.
+    const bool needsShaping = std::any_of(text.begin(), text.end(), [](unsigned char c) { return c >= 0x80; });
+    auto item = needsShaping ? Label::createWithSystemFont(text, face, size * density)
+                             : Label::createWithTTF(text, face, size * density);
     item->setScale(1 / density);
     item->setTextColor(color);
     parent->addChild(item);
@@ -482,6 +486,105 @@ void spellbook(Node* page, const rapidjson::Document& data, float x, float y, fl
                15 * font);
 }
 
+
+void leaderboard(Node* page, const rapidjson::Document& data, float x, float y, float w, float h,
+                 float font, float density, float offset) {
+    const Color4B boardGold(255, 214, 94, 255), boardText(242, 235, 217, 255), boardBg(20, 15, 28, 255);
+    const Color4F boardPanel(.13f, .10f, .18f, 1);
+    const float width = std::min(w, 688.f);
+    const float pad = std::min(14.f, width * .05f);
+    const float header = std::max(46.f, 38 * font);
+    const float rowHeight = std::max(38.f, 35 * font);
+    const bool hasEvent = data["event"].GetStringLength() > 0;
+    const float filterHeight = (hasEvent ? 53 : 32) * font;
+    const float noteHeight = 36 * font;
+    const auto& sections = data["sections"];
+    const auto sectionHeight = [&](const rapidjson::Value& section) {
+        return 2 * pad + 26 * font + section["entries"].Size() * rowHeight;
+    };
+    float need = header + 12 + filterHeight + noteHeight;
+    for (const auto& section : sections.GetArray())
+        need += sectionHeight(section) + 14;
+    if (sections.Empty())
+        need += 58 * font;
+    auto area = scroll(page, x + (w - width) / 2, y, Size(width, h), need, offset);
+    auto content = area->getInnerContainer();
+    float top = content->getContentSize().height;
+    auto text = [&](const std::string& value, float left, float bottom, float span, float height,
+                    float sp, Color4B color, TextHAlignment align = TextHAlignment::LEFT) {
+        auto t = label(content, value, sp * font, color);
+        t->setDimensions(std::max(1.f, span) * density, height * density);
+        t->setOverflow(Label::Overflow::SHRINK);
+        t->setAlignment(align, TextVAlignment::CENTER);
+        t->setPosition(Vec2(left + span / 2, bottom + height / 2));
+    };
+    const float closeWidth = std::min(width * .32f, 100.f * font);
+    text("LEADERBOARD", 0, top - header, width - closeWidth - 8, header, 24, gold);
+    button(content, "×  CLOSE", "back", "", true, width - closeWidth / 2, top - header / 2,
+           closeWidth, 15 * font, header, ButtonContent::Center);
+    top -= header + 12;
+    if (hasEvent) {
+        const float choice = (width - 8) / 2;
+        for (int i = 0; i < 2; ++i) {
+            const bool selected = data["allTime"].GetBool() == (i == 1);
+            const float left = i * (choice + 8);
+            const Rect rect(left, top - filterHeight + 5, choice, filterHeight - 5);
+            auto ink = DrawNode::create();
+            content->addChild(ink, -1);
+            auto border = Color4F(boardGold);
+            border.a = selected ? 1 : .4f;
+            roundedPanel(ink, rect, 10, selected ? Color4F(boardGold) : boardPanel, border, 1.5f);
+            const auto foreground = selected ? boardBg : boardText;
+            text(i ? "ALL TIME" : data["event"].GetString(), left + 4, top - filterHeight * .58f,
+                 choice - 8, filterHeight * .53f, 13, foreground, TextHAlignment::CENTER);
+            text(i ? "every record" : "this event", left + 4, rect.getMinY(), choice - 8,
+                 filterHeight * .38f, 9, foreground, TextHAlignment::CENTER);
+            textHit(content, i ? "allTime" : "thisEvent", rect.getMidX(), rect.getMidY(), choice, rect.size.height);
+        }
+    } else {
+        text("ALL TIME · no event set (System Configuration → EVENT)", 0, top - filterHeight,
+             width, filterHeight, 12, muted);
+    }
+    top -= filterHeight;
+    text("Bot runs and matches are never ranked. Updates as records sync in.", 0, top - noteHeight,
+         width, noteHeight, 12, muted);
+    top -= noteHeight;
+    if (sections.Empty())
+        text("No ranked runs or matches yet.", 0, top - 58 * font, width, 58 * font, 15, muted);
+    for (const auto& section : sections.GetArray()) {
+        const float sectionH = sectionHeight(section);
+        auto panel = DrawNode::create();
+        content->addChild(panel, -1);
+        roundedPanel(panel, Rect(1, top - sectionH, width - 2, sectionH), 12, boardPanel,
+                     Color4F(1.f, .84f, .37f, .25f));
+        top -= pad;
+        text(section["title"].GetString(), pad, top - 26 * font, width - pad * 2, 26 * font, 18, gold);
+        top -= 26 * font;
+        for (const auto& entry : section["entries"].GetArray()) {
+            const int rank = entry["rank"].GetInt();
+            const float rankW = std::min(26.f * font, width * .1f);
+            text(std::to_string(rank), pad, top - rowHeight, rankW, rowHeight, 18,
+                 rank == 1 ? gold : muted, TextHAlignment::RIGHT);
+            float left = pad + rankW + 8;
+            if (entry["portrait"].GetStringLength()) {
+                const float side = std::min(30.f, width * .09f);
+                if (auto face = picture(content, entry["portrait"].GetString(), side, side))
+                    face->setPosition(Vec2(left + side / 2, top - rowHeight / 2));
+                left += side + 8;
+            }
+            const float valueW = std::min(85.f * font, width * .24f);
+            const float names = width - pad - left - valueW - 4;
+            text(entry["name"].GetString(), left, top - rowHeight * .57f, names,
+                 rowHeight * .57f, 15, Color4B::WHITE);
+            text(entry["detail"].GetString(), left, top - rowHeight, names, rowHeight * .43f, 11, muted);
+            text(entry["value"].GetString(), width - pad - valueW, top - rowHeight, valueW,
+                 rowHeight, 17, gold, TextHAlignment::RIGHT);
+            top -= rowHeight;
+        }
+        top -= pad + 14;
+    }
+}
+
 } // namespace
 
 namespace player {
@@ -516,7 +619,7 @@ Node* makePage(const rapidjson::Document& data, float offset) {
     w = std::max(1.f, w - 32);
     h = std::max(1.f, h - (shortWindow ? 16 : 32));
     auto bg = LayerColor::create(
-        data.HasMember("join") ? Color4B(20, 15, 28, 255) : menu ? Color4B::BLACK : (route == "ARENA" ? Color4B(22, 22, 26, 255) : Color4B(26, 21, 36, 255)),
+        (data.HasMember("join") || route == "LEADERBOARDS") ? Color4B(20, 15, 28, 255) : menu ? Color4B::BLACK : (route == "ARENA" ? Color4B(22, 22, 26, 255) : Color4B(26, 21, 36, 255)),
         screenW, screenH);
     page->addChild(bg);
     if (menu) {
@@ -531,6 +634,10 @@ Node* makePage(const rapidjson::Document& data, float offset) {
     }
     if (data.HasMember("join")) {
         raidJoin(page, data["join"], x, y, w, h, font, shortWindow, offset);
+        return page;
+    }
+    if (route == "LEADERBOARDS") {
+        leaderboard(page, data, x, y, w, h, font, d, offset);
         return page;
     }
     if (route == "HERO") {

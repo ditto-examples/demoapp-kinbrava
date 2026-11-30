@@ -63,7 +63,9 @@ internal object CocosRaidScreen {
         }
         val title: String
         var subtitle = ""
+        val result = s.results
         val board = s.roomResults
+        val showBoard = board != null && (result == null || result.victory && board.lastRoom)
         if (stage == "lobby") {
             title = "LOBBY · TABLE ${s.code}"
             subtitle = s.tableEventText.orEmpty()
@@ -133,25 +135,33 @@ internal object CocosRaidScreen {
             })
             s.me?.let { row("you", "party", "YOU · POWER ${(raid?.powerTenths ?: 0)/10}/${balance.power.max}", 1, listOf(heroTile(it, false).put("power", raid?.powerTenths ?: 0).put("powerMax", balance.power.max))) }
         } else {
-            val result = s.results
-            val showBoard = board != null && (result == null || result.victory && board.lastRoom)
             title = result?.title ?: board?.title.orEmpty().uppercase()
             if (showBoard) {
-                subtitle = "+${NumberText.grouped(board.roomPoints)} POINTS · SCORE ${NumberText.grouped(board.score)}"
+                subtitle = if (board.lastRoom) "+${NumberText.grouped(board.roomPoints)} BOSS ROOM · FINAL SCORE ${NumberText.grouped(board.score)}"
+                    else "+${NumberText.grouped(board.roomPoints)} POINTS · SCORE ${NumberText.grouped(board.score)}"
+                if (board.lastRoom) row("victory", "victory", "", 0, listOf(cell("VICTORY")))
+                row("boardTitle", "boardTitle", "", 0, listOf(cell(board.title.uppercase(), subtitle)))
                 val stats = board.rows.map(board::stats)
                 val columns = listOf(stats.map { it.damage }, stats.map { it.healing }, stats.map { it.saves })
                 val stars = columns.map(ResultsRanking::stars)
-                if (board.lastRoom) line("whole", board.title.uppercase(), "WHOLE RUN")
-                row("stats", "metrics", "", 0, listOf("HERO", "DAMAGE", "HEALING", "SAVES").map { cell(it) })
-                board.rows.forEachIndexed { i,r ->
-                    val tag = if (board.lastRoom) "" else if (r.away) "AWAY" else if (r.continued) "READY" else "…"
-                    row("seat${r.slot}", "metrics", "", 0, listOf(cell(name(seat(r.slot)), tag, image = seat(r.slot)?.let { CocosArenaAssets.portrait(it.portraitId) }.orEmpty())) + columns.mapIndexed { j,col ->
-                        cell(NumberText.grouped(col[i]), picked = stars[j][i])
-                    })
+                if (board.lastRoom) line("whole", "WHOLE RUN")
+                fun scoreRow(id: String, cells: List<JSONObject>) = row(id, "scoreRow", "", 0, cells)
+                val labels = listOf("HERO", "DAMAGE", "HEALING", "SAVES") + if (board.lastRoom) emptyList() else listOf("")
+                scoreRow("stats", labels.map { cell(it) })
+                board.rows.forEachIndexed { i, r ->
+                    val hero = seat(r.slot)
+                    val identity = cell(name(hero), image = hero?.let { CocosArenaAssets.portrait(it.portraitId) }.orEmpty())
+                        .put("slot", r.slot).put("mine", r.slot == s.mySlot)
+                    val statsCells = columns.mapIndexed { j, col -> cell(NumberText.grouped(col[i]), picked = stars[j][i]) }
+                    val ready = if (board.lastRoom) emptyList() else listOf(cell(when {
+                        r.away -> "AWAY"
+                        r.continued -> ""
+                        else -> "…"
+                    }).put("continued", r.continued && !r.away))
+                    scoreRow("seat${r.slot}", listOf(identity) + statsCells + ready)
                 }
                 val idx = board.rows.indexOfFirst { it.slot == s.mySlot }
                 val rank = ResultsRanking.rankLine(columns[0], columns[1], columns[2], idx)
-                line("summary", "${if (board.lastRoom) "RUN" else "ROOM"} TIME ${roomClockText(if (board.lastRoom) board.runMs else board.roomMs)} · COMBOS ${if (board.lastRoom) board.runCombos else board.combos}", rank.orEmpty(), 1)
                 if (!board.lastRoom && board.kind == "treasure") {
                     val full = TreasureLabel.full(raid?.belt?.size ?: 0, balance.raid.beltSlots)
                     val loot = raid?.treasure.orEmpty().map { item ->
@@ -163,8 +173,9 @@ internal object CocosRaidScreen {
                     row("loot", "choices", "TREASURE · ${TreasureLabel.header(raid?.belt?.size ?: 0, balance.raid.beltSlots)}", 1,
                         loot.ifEmpty { listOf(cell(TreasureLabel.emptyLine(raid != null))) })
                 }
+                line("summary", "${if (board.lastRoom) "RUN" else "ROOM"} TIME ${roomClockText(if (board.lastRoom) board.runMs else board.roomMs)} · COMBOS ${if (board.lastRoom) board.runCombos else board.combos}", rank.orEmpty(), 1)
                 if (!board.lastRoom) row("continue", "button", "${board.ready}/${board.needed} READY · ${board.secondsLeft(now)} s", 1,
-                    listOf(cell(if (s.continueWaiting) "WAITING FOR OTHERS…" else "CONTINUE", action = "continue/${board.roomIndex}", enabled = s.canContinue)))
+                    listOf(cell(if (s.continueWaiting) "WAITING FOR OTHERS… ${board.ready}/${board.needed}" else "CONTINUE", action = "continue/${board.roomIndex}", enabled = s.canContinue)))
             } else if (result != null) subtitle = "ROOMS CLEARED ${result.roomsCleared} · SCORE ${NumberText.grouped(result.score)}"
             if (result != null) {
                 s.runClaim?.let { claim ->
@@ -201,6 +212,7 @@ internal object CocosRaidScreen {
             listOf(cell("TAP OR SWIPE UP", action = "catch/${pending.catchId}")))
         return JSONObject().put("page", "RAID_TABLE").put("phase", stage).put("context", context(s))
             .put("title", title).put("subtitle", subtitle).put("reduced", reduced)
+            .put("scoreboard", showBoard).put("finalBoard", board?.lastRoom == true)
             .put("observed", raid?.receivedAtMs ?: 0)
             .put("backdrop", if (stage == "fight" && s.roomWing.isNotEmpty()) RoomBackdrop.assetPath(s.roomWing) else "")
             .put("history", JSONArray(if (stage == "lobby") peer?.rttHistory.orEmpty() else emptyList()))

@@ -152,6 +152,44 @@ class RaidScreenDeviceTest {
         }
     }
 
+    @Test
+    fun leaderboardRespectsEventRankingAndTopTen() {
+        val runs = (1..12).map { i ->
+            val name = if (i == 11) "Mira 🧙" else "Hero $i"
+            val player = RunPlayerRow("hero-$i", "D-$i", name, "mage", 1, false, 10 * i, i, 0, null)
+            RunRecord.create("run-$i", 1000, 60_000L + i, "TEST", "Table $i",
+                if (i == 12) "Other event" else "Game Night", "hard", RunOutcome.WON, 1000 * i, 3, listOf(player))
+        }
+        val records = StatsRecords(runs = runs + runs.last().copy(runId = "practice", score = 1_000_000, hasBots = true))
+        val eventJson = leaderboardPage(records, "Game Night", false)
+        fun leaders(snapshot: String) = JSONObject(snapshot).getJSONArray("sections").getJSONObject(0).getJSONArray("entries")
+        assertEquals(10, leaders(eventJson).length())
+        assertEquals("Mira 🧙", leaders(eventJson).getJSONObject(0).getString("name"))
+        val allTime = leaders(leaderboardPage(records, "Game Night", true))
+        assertEquals("12,000", allTime.getJSONObject(0).getString("value"))
+        assertEquals("Hero 12", allTime.getJSONObject(0).getString("name"))
+        assertEquals(0, JSONObject(leaderboardPage(records, "No such event", false)).getJSONArray("sections").length())
+
+        val context = instrumentation.targetContext
+        val activity = instrumentation.startActivitySync(Intent(context, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+            .putExtra("splash", false)) as MainActivity
+        try {
+            instrumentation.runOnMainSync { CocosReplayBridge.closeNavigation() }
+            val portrait = activity.resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT
+            val before = frame(activity, portrait)
+            instrumentation.runOnMainSync { CocosReplayBridge.publishPage(eventJson) }
+            val rendered = frame(activity, portrait, before)
+            before.recycle()
+            File(context.getExternalFilesDir(null), "leaderboard-fixture.png").outputStream().use {
+                assertTrue(rendered.compress(Bitmap.CompressFormat.PNG, 100, it))
+            }
+            rendered.recycle()
+        } finally {
+            instrumentation.runOnMainSync { activity.finish() }
+        }
+    }
+
     /** Wait for the GL surface, orientation, and a visibly different frame before taking the screenshot. */
     private fun frame(activity: MainActivity, portrait: Boolean, previous: Bitmap? = null): Bitmap {
         val deadline = SystemClock.elapsedRealtime() + 8_000

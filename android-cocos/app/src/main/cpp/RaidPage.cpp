@@ -1,4 +1,5 @@
 #include "RaidPage.h"
+#include "RoundedPanel.h"
 #include "RaidMonsterSprite.h"
 #include "AppDelegate.h"
 #include "platform/android/jni/JniHelper.h"
@@ -65,10 +66,53 @@ float rowHeight(const std::string& style, bool shortWindow, float font) {
     return style == "choices" ? 58 * font : 46 * font;
 }
 
+void placeScroll(Scroll* scroll, Size viewport, float contentHeight, bool reset) {
+    const Size inner(viewport.width, std::max(viewport.height, contentHeight));
+    if (!reset && scroll->getContentSize().equals(viewport) && scroll->getInnerContainerSize().equals(inner))
+        return;
+    float offset = reset ? 0
+                         : scroll->getInnerContainerSize().height + scroll->getInnerContainerPosition().y -
+                               scroll->getContentSize().height;
+    scroll->setContentSize(viewport);
+    scroll->setInnerContainerSize(inner);
+    scroll->setInnerContainerPosition(
+        Vec2(0, std::min(0.f, viewport.height - inner.height + std::max(0.f, offset))));
+}
+
+void attachTo(Node* child, Node* parent) {
+    if (child->getParent() == parent)
+        return;
+    child->retain();
+    child->removeFromParentAndCleanup(false);
+    parent->addChild(child);
+    child->release();
+}
+
+void drawVictoryCrown(DrawNode* ink, Vec2 origin, float side) {
+    // Occupied rows of SwiftUI's 16 x 16 PixelCrown, starting at pixel (2, 3).
+    static constexpr char rows[][13] = {"#....##....#", "##..####..##", "###.####.###",
+                                        "############", "############", "##XX####XX##",
+                                        "##XX####XX##", "############", "############"};
+    const float unit = side / 16;
+    for (int y = 0; y < 9; ++y) {
+        for (int x = 0; x < 12; ++x) {
+            const char pixel = rows[y][x];
+            if (pixel == '.')
+                continue;
+            const Vec2 at = origin + Vec2((x + 2) * unit, (12 - y) * unit);
+            ink->drawSolidRect(at, at + Vec2(unit, unit), pixel == '#' ? Color4F(gold) : red);
+        }
+    }
+}
+
+const Color4B seatColors[] = {Color4B(255, 107, 92, 255), Color4B(92, 173, 255, 255),
+                              Color4B(115, 224, 122, 255), Color4B(255, 204, 77, 255)};
+
 bool starts(const std::string& s, const char* prefix) { return s.find(prefix) == 0; }
 struct Row {
     const rapidjson::Value* data;
     float x, width, top, height, heading;
+    int pane;
 };
 } // namespace
 
@@ -92,6 +136,15 @@ bool RaidPage::init() {
     area->setDirection(Scroll::Direction::VERTICAL);
     area->setScrollBarEnabled(false);
     addChild(area);
+    resultsSide = Scroll::create();
+    resultsSide->setDirection(Scroll::Direction::VERTICAL);
+    resultsSide->setScrollBarEnabled(false);
+    resultsSide->setVisible(false);
+    addChild(resultsSide);
+    for (int i = 0; i < 2; ++i) {
+        resultsPanels[i] = DrawNode::create();
+        (i == 0 ? area : resultsSide)->getInnerContainer()->addChild(resultsPanels[i], -2);
+    }
     title = label(this, 20);
     subtitle = label(this, 13);
     leave = Button::create();
@@ -299,7 +352,15 @@ void RaidPage::apply(const rapidjson::Document& data) {
     mode->setVisible(!fighting);
     if (!fighting)
         textAt(mode, "RAID · WITH A HOST", brandX, headerY - strip / 2, right - brandX, strip, gold, true);
-    const float head = strip + (fighting ? 32 * font : 36 * font + (sub.empty() ? 0 : 18 * font));
+    const bool board = data["scoreboard"].GetBool();
+    const bool split = board && shortWindow;
+    const bool paneChanged = split != splitBoard;
+    splitBoard = split;
+    resultsSide->setVisible(split);
+    title->setVisible(!board);
+    subtitle->setVisible(!board);
+    const float head =
+        board ? strip : strip + (fighting ? 32 * font : 36 * font + (sub.empty() ? 0 : 18 * font));
     if (fighting) {
         const float available = std::max(1.f, right - left);
         textAt(title, data["title"].GetString(), left, bottom + h - head, available * .52f, head, gold, true);
@@ -310,13 +371,17 @@ void RaidPage::apply(const rapidjson::Document& data) {
         textAt(subtitle, sub, left, bottom + h - head, w, 20 * font, muted, stage == "lobby");
     }
     const Size viewport(w, std::max(1.f, h - head - 4));
-    area->setPosition(Vec2(left, bottom));
+    const float sideWidth = split ? std::min(380.f, w * .34f) : 0;
+    const float mainWidth = split ? w - 12 - sideWidth : (board ? std::min(640.f, w) : w);
+    const float padding = board ? (shortWindow ? 10.f : 16.f) : 0;
+    area->setPosition(Vec2(left + (board && !split ? (w - mainWidth) / 2 : 0), bottom));
+    resultsSide->setPosition(Vec2(left + mainWidth + 12, bottom));
     const float colWidth = wide ? (w - 14) / 2 : w;
-    float used[] = {0, 0};
+    float used[] = {padding, padding};
     float beltTop = -1;
     std::vector<Row> rows;
     for (const auto& group : data["groups"].GetArray()) {
-        int col = wide ? group["side"].GetInt() : 0;
+        int col = (board ? split : wide) ? group["side"].GetInt() : 0;
         std::string style = group["style"].GetString();
         float rh = rowHeight(style, shortWindow, font);
         if (style == "monsters" && wide)
@@ -328,6 +393,16 @@ void RaidPage::apply(const rapidjson::Document& data) {
         }
         float heading = group["heading"].GetStringLength() ? 18 * font : 0;
         const std::string id = group["id"].GetString();
+        if (board) {
+            if (style == "scoreRow")
+                rh = id == "stats" ? 18 * font : (shortWindow ? 28 : 36) * font;
+            if (style == "boardTitle")
+                rh = (shortWindow ? 37 : 50) * font;
+            if (style == "victory")
+                rh = (shortWindow ? 32 : 48) * font;
+            if (id == "whole")
+                rh = 16 * font;
+        }
         const bool sharedFoot =
             stage == "fight" && shortWindow && (id == "belt" || (id == "you" && beltTop >= 0));
         float top = used[col];
@@ -336,8 +411,12 @@ void RaidPage::apply(const rapidjson::Document& data) {
         if (sharedFoot && id == "you")
             top = beltTop;
         float width = sharedFoot ? (colWidth - 8) / 2 : colWidth;
-        rows.push_back({&group, col * (colWidth + 14) + (sharedFoot && id == "you" ? width + 8 : 0), width,
-                        top, rh, heading});
+        float x = col * (colWidth + 14) + (sharedFoot && id == "you" ? width + 8 : 0);
+        if (board) {
+            width = (col == 0 ? mainWidth : sideWidth) - 2 * padding;
+            x = padding;
+        }
+        rows.push_back({&group, x, width, top, rh, heading, split ? col : 0});
         used[col] = std::max(used[col], top + rh + heading + (shortWindow ? 5 : 8));
     }
     if (stage == "fight") {
@@ -355,18 +434,21 @@ void RaidPage::apply(const rapidjson::Document& data) {
             used[1] *= scale;
         }
     }
-    const Size inner(w, std::max(viewport.height, std::max(used[0], used[1])));
-    if (changed || !area->getContentSize().equals(viewport) || !area->getInnerContainerSize().equals(inner)) {
-        const float offset = changed
-                                 ? 0
-                                 : area->getInnerContainerSize().height +
-                                       area->getInnerContainerPosition().y - area->getContentSize().height;
-        area->setContentSize(viewport);
-        area->setInnerContainerSize(inner);
-        area->setInnerContainerPosition(
-            Vec2(0, std::min(0.f, viewport.height - inner.height + std::max(0.f, offset))));
+    placeScroll(area, Size(mainWidth, viewport.height),
+                (split ? used[0] : std::max(used[0], used[1])) + padding, changed || paneChanged);
+    if (split)
+        placeScroll(resultsSide, Size(sideWidth, viewport.height), used[1] + padding, changed || paneChanged);
+    for (int i = 0; i < 2; ++i) {
+        auto ink = resultsPanels[i];
+        ink->clear();
+        if (!board || (i == 1 && !split))
+            continue;
+        auto scroll = i == 0 ? area : resultsSide;
+        const auto size = scroll->getInnerContainerSize();
+        const float height = used[i] + padding;
+        roundedPanel(ink, Rect(1, size.height - height + 1, size.width - 2, height - 2), 12, panel,
+                     Color4F(.72f, .56f, .20f, 1));
     }
-    auto body = area->getInnerContainer();
     std::set<std::string> seen, named;
     waiting = nullptr;
     if (changed)
@@ -381,11 +463,13 @@ void RaidPage::apply(const rapidjson::Document& data) {
         const auto& group = *row.data;
         const std::string id = group["id"].GetString(), style = group["style"].GetString();
         const std::string heading = group["heading"].GetString();
-        float x = row.x, y = inner.height - row.top;
+        auto body = (row.pane ? resultsSide : area)->getInnerContainer();
+        float x = row.x, y = body->getContentSize().height - row.top;
         if (!heading.empty()) {
             auto& lab = headings[id];
             if (!lab)
                 lab = label(body, 12);
+            attachTo(lab, body);
             textAt(lab, heading, x, y - row.heading, row.width, row.heading, muted, true);
             named.insert(id);
         }
@@ -421,9 +505,21 @@ void RaidPage::apply(const rapidjson::Document& data) {
         const auto& cells = group["cells"];
         const int count = static_cast<int>(cells.Size());
         int columns = id == "heroes" ? std::max(3, count) : count;
-        const float gap = 5, width = std::max(1.f, (row.width - (columns - 1) * gap) / std::max(1, columns));
+        const float gap = style == "scoreRow" ? 0 : 5;
+        const float defaultWidth = std::max(1.f, (row.width - (columns - 1) * gap) / std::max(1, columns));
         for (int i = 0; i < count; ++i) {
             const auto& c = cells[i];
+            float width = defaultWidth, cellX = x + i * (width + gap);
+            if (style == "scoreRow") {
+                const float stat = std::min(shortWindow ? 50.f : 56.f, row.width * .19f);
+                const float ready = count == 5 ? std::min(26.f, row.width * .09f) : 0;
+                const float hero = row.width - 2.8f * stat - ready;
+                const float widths[] = {hero, stat, stat, .8f * stat, ready};
+                cellX = x;
+                for (int col = 0; col < i; ++col)
+                    cellX += widths[col];
+                width = widths[i];
+            }
             const std::string key = id + "/" + std::to_string(i);
             seen.insert(key);
             auto& t = tiles[key];
@@ -434,16 +530,18 @@ void RaidPage::apply(const rapidjson::Document& data) {
                 body->addChild(t.hit);
                 t.ink = DrawNode::create();
                 t.hit->addChild(t.ink, 1);
-                t.name = label(t.hit, style == "metrics" ? 13 : 15);
+                t.name = label(
+                    t.hit, style == "victory" ? 30 : (style == "scoreRow" || style == "metrics" ? 13 : 15));
                 t.detail = label(t.hit, 12);
                 t.hit->addTouchEventListener(
                     [this, key](Ref*, ui::Widget::TouchEventType e) { touch(key, e); });
             }
+            attachTo(t.hit, body);
             t.action = c["action"].GetString();
             t.enabled = c["enabled"].GetBool();
             const bool picked = c["picked"].GetBool();
             t.hit->setContentSize(Size(width, row.height));
-            t.hit->setPosition(Vec2(x + i * (width + gap), y));
+            t.hit->setPosition(Vec2(cellX, y));
             t.hit->setPropagateTouchEvents(
                 !(starts(t.action, "card/") || starts(t.action, "potion/") || starts(t.action, "catch/")));
             t.hit->setTouchEnabled(!t.action.empty() && t.enabled);
@@ -477,9 +575,9 @@ void RaidPage::apply(const rapidjson::Document& data) {
             if (style == "monsters")
                 t.ink->drawSolidRect(Vec2(0, row.height - 35 * font), Vec2(width, row.height),
                                      Color4F(0, 0, 0, .72f));
-            else if (style != "line" && !t.frame)
+            else if (style != "line" && !board && !t.frame)
                 t.ink->drawSolidRect(Vec2::ZERO, Vec2(width, row.height), panel);
-            if (picked && style != "metrics")
+            if (picked && style != "metrics" && style != "scoreRow")
                 t.ink->drawRect(Vec2(1, 1), Vec2(width - 1, row.height - 1), Color4F(gold));
             const std::string art = c["image"].GetString();
             if (t.art != art) {
@@ -576,6 +674,58 @@ void RaidPage::apply(const rapidjson::Document& data) {
                 textAt(t.cost, std::to_string(c["cost"].GetInt()), 2, row.height - 2 * radius - 2, 2 * radius,
                        2 * radius, paper);
             }
+            if (style == "scoreRow") {
+                const bool player = cells[0].HasMember("slot");
+                const auto tint = player ? seatColors[cells[0]["slot"].GetUint() % 4] : muted;
+                if (player && i == 0) {
+                    const bool mine = cells[0]["mine"].GetBool();
+                    Color4F fill = mine ? Color4F(tint) : Color4F::BLACK;
+                    fill.a = .18f;
+                    roundedPanel(t.ink, Rect(1, 1, row.width - 2, row.height - 2), 6, fill,
+                                 mine ? Color4F(tint) : fill);
+                }
+                float tx = 3;
+                if (t.image) {
+                    const float side = std::min(row.height - 5, width * .3f);
+                    const auto size = t.image->getContentSize();
+                    t.image->setScale(side / std::max(size.width, size.height));
+                    t.image->setPosition(Vec2(4 + side / 2, row.height / 2));
+                    tx += side + 4;
+                }
+                const bool ready = count == 5 && i == 4;
+                if (player && ready && c.HasMember("continued") && c["continued"].GetBool()) {
+                    // Pixelify Sans has no checkmark glyph. Draw it at the score row's scale.
+                    t.name->setString("");
+                    const Vec2 center(width / 2, row.height / 2);
+                    const float k = std::min(width, row.height) / 20;
+                    const Vec2 elbow = center + Vec2(-k, -3 * k);
+                    t.ink->drawSegment(center + Vec2(-5 * k, k), elbow, k, green);
+                    t.ink->drawSegment(elbow, center + Vec2(6 * k, 5 * k), k, green);
+                } else {
+                    textAt(t.name, cellText, tx, 0, width - tx - 2, row.height,
+                           !player ? muted : (i == 0 ? tint : (picked ? gold : paper)), i == 0);
+                }
+            }
+            if (style == "victory") {
+                t.name->setDimensions(0, 0);
+                t.name->setTextColor(gold);
+                const float side = std::min(row.height, (shortWindow ? 30.f : 44.f) * font);
+                const float gap = 10 * font;
+                const float natural = t.name->getContentSize().width;
+                const float scale = std::min((shortWindow ? 28.f : 40.f) / (30 * density),
+                                             std::max(1.f, width - side - gap) / std::max(1.f, natural));
+                t.name->setScale(scale);
+                const float textWidth = natural * scale;
+                const float left = (width - textWidth - side - gap) / 2;
+                drawVictoryCrown(t.ink, Vec2(left, (row.height - side) / 2), side);
+                t.name->setPosition(Vec2(left + side + gap + textWidth / 2, row.height / 2));
+            }
+            if (style == "boardTitle" || (board && style == "line")) {
+                textAt(t.name, cellText, 3, baseY + detailH, width - 6, top - baseY - detailH,
+                       style == "boardTitle" ? (data["finalBoard"].GetBool() ? paper : gold) : muted);
+                textAt(t.detail, c["detail"].GetString(), 3, baseY, width - 6, detailH,
+                       id == "summary" ? gold : paper);
+            }
             if (style == "metrics" && t.image) {
                 const float size = std::min(row.height * .66f, width * .26f);
                 t.image->setScale(
@@ -586,7 +736,7 @@ void RaidPage::apply(const rapidjson::Document& data) {
                 textAt(t.detail, c["detail"].GetString(), size + 5, 0, width - size - 7, row.height * .43f,
                        muted, true);
             }
-            if (style == "metrics" && picked) {
+            if ((style == "metrics" || style == "scoreRow") && picked) {
                 const float radius = std::min(7.f, width * .11f);
                 const Vec2 center(width * .19f, row.height / 2);
                 for (int point = 0; point < 10; ++point) {

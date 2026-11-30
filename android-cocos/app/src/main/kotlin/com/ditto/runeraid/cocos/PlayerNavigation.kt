@@ -20,7 +20,9 @@ import com.ditto.runeraid.net.describeLinks
 import com.ditto.runeraid.net.TableClient
 import com.ditto.runeraid.net.TablePhase
 import com.ditto.runeraid.rules.PlayerNames
-import com.ditto.runeraid.stats.Leaderboard
+import com.ditto.runeraid.stats.PlayerRank
+import com.ditto.runeraid.stats.RunLabel
+import com.ditto.runeraid.rules.NumberText
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -44,6 +46,8 @@ internal class PlayerNavigation(
     private val raidActions = CocosRaidActions(table)
     private var page = "MENU"
     private var overlayReturn = "MENU"
+    private var boardReturn = "MENU"
+    private var allTime = false
     private var botPanel = false
     private var botSkill = BotSkill.GOOD
     private var botClass = "mage"
@@ -164,6 +168,7 @@ internal class PlayerNavigation(
             if (table.state.value.phase != TablePhase.Idle) table.leave()
         }
         page = when (page) {
+            "LEADERBOARDS" -> boardReturn
             "HERO" -> lobby
             "SETTINGS", "PRESENCE" -> overlayReturn
             else -> "MENU"
@@ -205,10 +210,20 @@ internal class PlayerNavigation(
                 if (id.contains("/aim/") || id.endsWith("/endAim")) return
             }
             id == "back" -> back()
+            page == "SETTINGS" && id == "leaderboard" -> {
+                boardReturn = "SETTINGS"
+                page = "LEADERBOARDS"
+                allTime = false
+            }
+            page == "LEADERBOARDS" && (id == "thisEvent" || id == "allTime") -> allTime = id == "allTime"
             page == "MENU" -> {
                 val item = MainMenu.Item.entries.firstOrNull { it.name == id && it.opens } ?: return
                 overlayReturn = "MENU"
                 page = item.name
+                if (page == "LEADERBOARDS") {
+                    boardReturn = "MENU"
+                    allTime = false
+                }
                 if (page == "SETTINGS") readBotSettings()
                 if (page == "RAID" || page == "ARENA") lobby = page
             }
@@ -388,6 +403,7 @@ internal class PlayerNavigation(
                 val event = table.settings.effective.value.event
                 row(if (event.enabled) "EVENT MODE · ON" else "EVENT MODE · OFF", "eventToggle")
                 if (event.enabled) row(event.name.ifBlank { "EVENT NAME" }, "eventName")
+                row("LEADERBOARD", "leaderboard")
                 row("NETWORK PERMISSIONS", "permissions")
                 "SYSTEM CONFIGURATION"
             }
@@ -397,19 +413,9 @@ internal class PlayerNavigation(
                 "PRESENCE VIEWER"
             }
             "LEADERBOARDS" -> {
-                val records = service.stats?.data?.value ?: StatsRecords()
-                val board = Leaderboard.build(records.runs, records.arena, table.settings.effective.value.event.eventName)
-                board.teams.forEach { team ->
-                    row(team.difficulty.uppercase())
-                    team.teams.forEach { row("${it.rank}. ${it.names.joinToString()} · ${it.score}") }
-                }
-                row("TOP DAMAGE")
-                board.damage.forEach { row("${it.rank}. ${it.name} · ${it.value}") }
-                row("TOP HEALING")
-                board.healing.forEach { row("${it.rank}. ${it.name} · ${it.value}") }
-                row("ARENA WINS")
-                board.arena.forEach { row("${it.rank}. ${it.name} · ${it.wins}") }
-                "LEADERBOARDS"
+                val event = table.settings.effective.value.event.eventName
+                emit(leaderboardPage(service.stats?.data?.value ?: StatsRecords(), event, allTime))
+                return
             }
             else -> error("Unknown player page $page")
         }
@@ -432,4 +438,34 @@ internal class PlayerNavigation(
             CocosReplayBridge.publishPage(snapshot)
         }
     }
+}
+
+
+/** Uses the same rankings and tie-breaks as the Compose player. Cocos supplies layout and input. */
+internal fun leaderboardPage(records: StatsRecords, event: String?, allTime: Boolean): String {
+    val boards = StatsModels.boards(records, event, allTime)
+    val sections = JSONArray()
+    fun entry(rank: Int, name: String, value: String, detail: String, portrait: Int? = null) =
+        JSONObject().put("rank", rank).put("name", name).put("value", value).put("detail", detail)
+            .put("portrait", portrait?.let(CocosArenaAssets::portrait).orEmpty())
+    fun section(title: String, entries: List<JSONObject>) {
+        if (entries.isNotEmpty()) sections.put(JSONObject().put("title", title).put("entries", JSONArray(entries)))
+    }
+    fun player(p: PlayerRank) = entry(p.rank, p.name, NumberText.grouped(p.value),
+        listOf(StatsModels.whenText(p.playedAtMs), p.tableLabel, RunLabel.word(p.difficulty))
+            .filter(String::isNotEmpty).joinToString(" · "), p.portraitId)
+
+    for (board in boards.teams) section("TOP TEAMS · ${RunLabel.title(board.difficulty)}", board.teams.take(10).map { team ->
+        entry(team.rank, StatsModels.team(team.names), NumberText.grouped(team.score),
+            listOf(StatsModels.whenText(team.playedAtMs), team.tableLabel).filter(String::isNotEmpty).joinToString(" · "))
+    })
+    section("TOP DAMAGE", boards.damage.take(10).map(::player))
+    section("TOP HEALING", boards.healing.take(10).map(::player))
+    section("ARENA · MOST WINS", boards.arena.take(10).map { a ->
+        val matches = if (a.matches == 1) "match" else "matches"
+        entry(a.rank, a.name, "${NumberText.grouped(a.wins)} W",
+            "${NumberText.grouped(a.matches)} $matches · ${a.winPercent}% wins · last ${StatsModels.whenText(a.lastPlayedAtMs)}", a.portraitId)
+    })
+    return JSONObject().put("page", "LEADERBOARDS").put("event", event.orEmpty().uppercase())
+        .put("allTime", allTime || event == null).put("sections", sections).toString()
 }

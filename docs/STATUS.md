@@ -14,7 +14,7 @@ Read `AGENTS.md` first, then this file, then `docs/07-prototype-plan.md` (Phase 
   emulator, checked opening the spellbook, Back, and launching with a saved hero and join code.
   Compared the empty shelf with the PR's iPhone simulator in both orientations. Captures:
   `build/parity/raid-join-comparison.png`. Routine UI checks use virtual devices until the
-  full performance and multiplayer passes. The Pixel Fold AVD retained Raid through cover
+  full performance passes. The Pixel Fold AVD retained Raid through cover
   rotation and unfolding; opening the spellbook and using Android Back worked on both displays.
   Android accessibility inspection sees the Cocos surface without individually labelled controls.
   TalkBack navigation remains open.
@@ -43,11 +43,29 @@ Read `AGENTS.md` first, then this file, then `docs/07-prototype-plan.md` (Phase 
   wind-up, reduced-motion pose, freeze and thaw were checked using consecutive GL captures;
   per-device timestamps and changed-pixel counts are in `boss-motion/frames.csv` beside the
   screen captures.
-- Before retiring Compose, exercise these actions against the physical iPad host, compare the
-  remaining Raid/Arena screens and animation timings with SwiftUI, finish settings and prize
-  history, port the interactive mesh graph and expose the Cocos controls to TalkBack. Full
-  matches, reconnects, fold transitions during play and sustained release performance need
-  hardware coverage. Live testing requires the lab's ignored Ditto configuration.
+- Two full three-room Raids ran against a physical iPad Pro 11-inch (M4). In the first, a Pixel 6
+  bot and a manually controlled Pixel Tablet cleric reached the boss and lost. Casting Heal spent
+  power and replaced the card, Continue advanced the rooms, and the tablet's prize QR decoded
+  after the host record synced. In the second, a landscape Galaxy S20+ and a SwiftUI iPhone
+  simulator played together and won with 5,449 points. Closing the S20+'s live stream during
+  combat triggered a reconnect in 327 ms while the control stream stayed up. The warrior dealt
+  447 damage, continued after both intermediate rooms, and displayed a QR matching the saved claim.
+  Captures are local under `build/parity/live-rcqa/`. The iPad was returned to LABX.
+- Raid results now use the SwiftUI score columns, seat colors, ready indicators and whole-run
+  labels. In short landscape windows, the rankings and prize/continue controls scroll independently.
+  On the S20+, scrolling the prize panel left the ranking rows stationary. Confirmed fixture prize
+  codes scanned in both orientations, and pending codes stayed hidden. The ready check and
+  victory crown were verified on the S20+ in both orientations.
+- The Cocos leaderboard opens from Main, Settings, or the launch switch. It shows up to ten
+  entries per board with score, rank, portrait and details. On the S20+, the event filter showed
+  the correct empty state, All Time showed synced damage, healing and Arena wins, and both routes
+  returned to their originating screen. A deterministic ranked dataset checked the ten-row limit,
+  event filtering and bot exclusion on the Pixel Fold emulator's cover and inner displays.
+  Captures are in `build/parity/leaderboard/`.
+- Before retiring Compose, compare the remaining Raid/Arena screens and animation timings with
+  SwiftUI, finish settings and prize history, port the interactive mesh graph, and expose controls
+  to TalkBack. Verify a physical iPhone player, room transitions while folding, and sustained
+  release performance on older and newer devices.
 - Verified locally with the `kotlinDitto` flavor. Cocos debug and release builds, Cocos unit tests,
   Android core tests, shared rules tests and all 18 Raid balance gates passed. The release APK
   passed the 16 KB ZIP and ELF checks. The full build script passed 8 of 12 steps. Its signed iOS
@@ -64,8 +82,7 @@ Read `AGENTS.md` first, then this file, then `docs/07-prototype-plan.md` (Phase 
   One Pixel 3a XL run reached 33.27 ms at p95. These are offline replay samples; live and sustained
   performance are still open. Per-run values are in `build/parity/offline-arena-release.csv`.
 - The installed physical iPhone 14 has an additional Tournament menu entry absent from the checked-out
-  SwiftUI and shared sources. Tournament is separate work. PR #6 is the agreed parity reference. Live matches and
-  the `cppDitto` build require the lab configuration and pinned SDK artifacts.
+  SwiftUI and shared sources. Tournament is separate work. PR #6 is the agreed parity reference. The `cppDitto` build requires its pinned SDK artifacts.
 
 ## Android Cocos2d-x/C++ POC (2026-11-25, branch `android-cplusplus`)
 

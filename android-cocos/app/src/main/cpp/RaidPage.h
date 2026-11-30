@@ -28,7 +28,9 @@ class RaidPage final : public cocos2d::Node {
         std::string action, art, framePath;
         bool enabled = false;
     };
-    cocos2d::ui::ScrollView* area = nullptr;
+    cocos2d::ui::ScrollView *area = nullptr, *resultsSide = nullptr;
+    cocos2d::DrawNode* resultsPanels[2] = {};
+    bool splitBoard = false;
     cocos2d::LayerColor* background = nullptr;
     cocos2d::Label *title = nullptr, *subtitle = nullptr, *waiting = nullptr;
     cocos2d::ui::Button *leave = nullptr, *settings = nullptr, *presence = nullptr;
