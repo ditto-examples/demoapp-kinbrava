@@ -6,6 +6,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
+import com.ditto.runeraid.net.WordSafeBreak
 
 /**
  * A step-based auto size that also never breaks a word: from [max] down to [min] in [step]s, the first size whose
@@ -37,8 +38,6 @@ class WordSafeAutoSize(private val min: TextUnit, private val max: TextUnit, pri
          * "+4/|s"; words are what spaces separate). [lineEnds]: each line's end offset (exclusive), as
          * `TextLayoutResult.getLineEnd`.
          */
-        fun breaksAWord(text: String, lineEnds: List<Int>): Boolean = lineEnds.dropLast(1).any { end ->
-            end in 1 until text.length && !text[end - 1].isWhitespace() && !text[end].isWhitespace()
-        }
+        fun breaksAWord(text: String, lineEnds: List<Int>): Boolean = WordSafeBreak.breaksAWord(text, lineEnds)
     }
 }

@@ -27,8 +27,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ditto.runeraid.android.PixelButton
 import com.ditto.runeraid.android.PortraitDotPublic
+import com.ditto.runeraid.net.NodeLook
+import com.ditto.runeraid.net.PeerNode
 import com.ditto.runeraid.net.PeerPlatform
 import com.ditto.runeraid.net.PlayerMetadata
+import com.ditto.runeraid.net.codeLabel
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale

@@ -4,6 +4,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import com.ditto.runeraid.net.TableClient
+import com.ditto.runeraid.net.TablePhase
 import com.ditto.runeraid.rules.Balance
 import com.ditto.runeraid.rules.CardDef
 import com.ditto.runeraid.rules.HeroLife
@@ -37,7 +38,7 @@ class FightInputsTest {
         downMs = 0, shielded = false, guarded = false, taunting = false, name = "H$slot", life = life)
 
     private fun state(monsters: List<TableClient.MonsterView>, heroes: List<TableClient.HeroView>, belt: List<Int> = emptyList()) =
-        TableClient.UiState(phase = TableClient.Phase.Connected(0), raid = TableClient.RaidView(monsters, heroes, emptyList(),
+        TableClient.UiState(phase = TablePhase.Connected(0), raid = TableClient.RaidView(monsters, heroes, emptyList(),
             score = 0, powerTenths = 100, hand = emptyList(), receivedAtMs = 0, belt = belt, mySlot = 0))
 
     private class Setup(initial: TableClient.UiState, balance: Balance) {

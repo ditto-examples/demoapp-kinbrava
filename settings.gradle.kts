@@ -21,6 +21,7 @@ include(":shared:proto")
 
 // Stream messages generated from proto/ (Wire), used by the Android app from Phase 3.
 include(":android:proto")
+include(":android:core")
 include(":android:net")
 
 // Android player client.

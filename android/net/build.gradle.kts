@@ -18,6 +18,8 @@ android {
 }
 
 dependencies {
+    // Pure-Kotlin models, state types, and presentation/networking helpers shared with cppDitto.
+    api(project(":android:core"))
     // Generated stream messages (Wire), from proto/runeraid/v1/messages.proto.
     api(project(":android:proto"))
     // Align the SDK's transitive telemetry modules with the tracestate DoS fix (Ditto kotlin-sdk skill).

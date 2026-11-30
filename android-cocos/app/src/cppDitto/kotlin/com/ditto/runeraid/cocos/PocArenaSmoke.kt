@@ -52,7 +52,7 @@ sealed interface PocMatchAction {
  * lives in [PocArenaSession] and `:shared`.
  */
 object PocArenaSmoke {
-    private const val TAG = "RuneRaidCocos"
+    private const val TAG = "RuneRaid"
 
     /** The isolated event of the Task 3/4 scripted smoke. Nothing here is claimable. */
     const val EVENT_NAME = "C++ Arena Smoke 🧪"
@@ -243,6 +243,16 @@ object PocArenaSmoke {
             var openedNow = false
             try {
                 if (!nativeOpened) {
+                    NativeDitto.setStreamListener(object : NativeDitto.StreamListener {
+                        override fun onStreamOpen(peer: String, topic: String, generation: Long) =
+                            this@PocArenaSmoke.onStreamOpen(peer, topic, generation)
+
+                        override fun onStreamMessage(peer: String, topic: String, generation: Long, payload: ByteArray) =
+                            this@PocArenaSmoke.onStreamMessage(peer, topic, generation, payload)
+
+                        override fun onStreamClosed(peer: String, topic: String, generation: Long, status: Int) =
+                            this@PocArenaSmoke.onStreamClosed(peer, topic, generation, status)
+                    })
                     NativeDitto.open(
                         "${appContext.filesDir.absolutePath}/ditto-cpp-poc-$profileName",
                         BuildConfig.DITTO_DATABASE_ID,

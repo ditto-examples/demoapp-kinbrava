@@ -6,6 +6,7 @@ import android.content.Intent
 import android.os.SystemClock
 import android.util.Log
 import com.ditto.runeraid.net.ArenaClient
+import com.ditto.runeraid.net.ArenaPhase
 import com.ditto.runeraid.net.CharacterRoster
 import com.ditto.runeraid.net.DittoService
 import com.ditto.runeraid.net.DittoSettings
@@ -44,7 +45,7 @@ import kotlin.math.ceil
  * behavior matches Arm A while Cocos drives rendering.
  */
 object PocNetworkingLauncher {
-    private const val TAG = "RuneRaidCocos"
+    private const val TAG = "RuneRaid"
     private const val DITTO_SMOKE_EXTRA = "dittoCppSmoke"
     private const val DITTO_DOCUMENT_EXTRA = "dittoCppDocuments"
     private const val DITTO_ARENA_EXTRA = "dittoCppArena"
@@ -114,6 +115,25 @@ object PocNetworkingLauncher {
         }
 
     @JvmStatic
+    fun setInitialPortrait(portraitId: Int) {
+        runtime?.tableClient?.setPortrait(portraitId)
+    }
+
+    @JvmStatic
+    fun onAppCreate(app: RuneRaidApp) {
+        ensureRuntime(app)
+    }
+
+    @JvmStatic
+    fun missingPermissions(context: Context): List<String> =
+        com.ditto.kotlin.transports.DittoSyncPermissions(context).missingPermissions().toList()
+
+    @JvmStatic
+    fun onPermissionsResult(context: Context) {
+        runtime?.dittoService?.refreshPermissions()
+    }
+
+    @JvmStatic
     fun hasExclusiveLaunchMode(intent: Intent): Boolean {
         val hasCppExtra = intent.getStringExtra(DITTO_SMOKE_EXTRA) != null ||
             intent.getStringExtra(DITTO_DOCUMENT_EXTRA) != null ||
@@ -162,7 +182,7 @@ object PocNetworkingLauncher {
         }
         intent.getStringExtra(ARENA_EXTRA)?.let { mode ->
             liveJob?.cancel()
-            if (rt.arenaClient.state.value.phase != ArenaClient.Phase.Lobby) {
+            if (rt.arenaClient.state.value.phase != ArenaPhase.Lobby) {
                 rt.arenaClient.leave()
             }
             val driver = object : CocosArenaDriver {
@@ -205,11 +225,11 @@ object PocNetworkingLauncher {
                 }.collectLatest { (ui, table, extras) ->
                     val (playerName, hubState) = extras
                     when (val p = ui.phase) {
-                        is ArenaClient.Phase.Waiting -> currentMatchId = p.matchId
-                        is ArenaClient.Phase.Connecting -> currentMatchId = p.matchId
-                        ArenaClient.Phase.Lobby -> currentMatchId = null
-                        is ArenaClient.Phase.Countdown, ArenaClient.Phase.Live -> Unit
-                        is ArenaClient.Phase.Finished -> {
+                        is ArenaPhase.Waiting -> currentMatchId = p.matchId
+                        is ArenaPhase.Connecting -> currentMatchId = p.matchId
+                        ArenaPhase.Lobby -> currentMatchId = null
+                        is ArenaPhase.Countdown, ArenaPhase.Live -> Unit
+                        is ArenaPhase.Finished -> {
                             val finishedId = currentMatchId ?: "<none>"
                             if (rttLoggedForMatch != finishedId) {
                                 rttLoggedForMatch = finishedId
@@ -247,7 +267,7 @@ object PocNetworkingLauncher {
                         CocosReplayBridge.publishLiveState(state)
                     }
                     publishOnce()
-                    if (ui.phase is ArenaClient.Phase.Countdown) {
+                    if (ui.phase is ArenaPhase.Countdown) {
                         while (isActive) {
                             delay(100)
                             publishOnce()
@@ -369,27 +389,27 @@ object PocNetworkingLauncher {
         val elapsedMs: Long
         var result: ArenaResult? = null
         when (val p = ui.phase) {
-            ArenaClient.Phase.Lobby, is ArenaClient.Phase.Waiting -> {
+            ArenaPhase.Lobby, is ArenaPhase.Waiting -> {
                 phase = CocosReplayPhase.WAITING
                 countdownSeconds = 0
                 elapsedMs = 0L
             }
-            is ArenaClient.Phase.Connecting -> {
+            is ArenaPhase.Connecting -> {
                 phase = CocosReplayPhase.CONNECTING
                 countdownSeconds = 0
                 elapsedMs = 0L
             }
-            is ArenaClient.Phase.Countdown -> {
+            is ArenaPhase.Countdown -> {
                 phase = CocosReplayPhase.COUNTDOWN
                 countdownSeconds = ceil((p.untilMs - nowMs).coerceAtLeast(0L) / 1000.0).toInt().coerceAtLeast(1)
                 elapsedMs = 0L
             }
-            ArenaClient.Phase.Live -> {
+            ArenaPhase.Live -> {
                 phase = CocosReplayPhase.LIVE
                 countdownSeconds = 0
                 elapsedMs = ui.liveSinceMs?.let { (nowMs - it).coerceAtLeast(0L) } ?: 0L
             }
-            is ArenaClient.Phase.Finished -> {
+            is ArenaPhase.Finished -> {
                 phase = CocosReplayPhase.FINISHED
                 countdownSeconds = 0
                 elapsedMs = lastLiveElapsedMs.coerceIn(0L, balance.arena.matchMs)
@@ -441,12 +461,12 @@ object PocNetworkingLauncher {
         private var wasOppKo = false
         private var wasLocalKo = false
         private var lastOppHp: Int? = null
-        private var activePhase: ArenaClient.Phase? = null
+        private var activePhase: ArenaPhase? = null
 
         fun update(ui: ArenaClient.UiState, nowMs: Long): List<CocosPresentationEvent> {
             val phase = ui.phase
-            if (phase is ArenaClient.Phase.Waiting || phase is ArenaClient.Phase.Connecting || phase is ArenaClient.Phase.Lobby) {
-                if (activePhase !is ArenaClient.Phase.Waiting && activePhase !is ArenaClient.Phase.Connecting) {
+            if (phase is ArenaPhase.Waiting || phase is ArenaPhase.Connecting || phase is ArenaPhase.Lobby) {
+                if (activePhase !is ArenaPhase.Waiting && activePhase !is ArenaPhase.Connecting) {
                     buffer.clear()
                     nextSeq = 1L
                     lastResultSeq = ui.lastResult?.seq ?: 0L
@@ -561,7 +581,7 @@ object PocNetworkingLauncher {
                     emit(nowMs, CocosEventKind.SHIELD, CocosEventSide.OPPONENT, CocosEventSide.OPPONENT, label = "SHIELD")
                 }
                 val prevHp = lastOppHp
-                if (phase is ArenaClient.Phase.Live && prevHp != null && opp.hp > prevHp) {
+                if (phase is ArenaPhase.Live && prevHp != null && opp.hp > prevHp) {
                     val delta = opp.hp - prevHp
                     emit(nowMs, CocosEventKind.HEAL, CocosEventSide.OPPONENT, CocosEventSide.OPPONENT, amount = delta, label = "+$delta")
                 }

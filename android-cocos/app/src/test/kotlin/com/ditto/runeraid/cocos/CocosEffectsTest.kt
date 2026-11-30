@@ -1,5 +1,9 @@
 package com.ditto.runeraid.cocos
 
+import com.ditto.runeraid.net.EffectsChoice
+import com.ditto.runeraid.net.EffectsLevel
+import com.ditto.runeraid.net.GameModeKind
+import com.ditto.runeraid.net.effectsLevel
 import com.ditto.runeraid.replay.ArenaReplay
 import com.ditto.runeraid.rules.Balance
 import kotlin.test.Test
@@ -10,24 +14,24 @@ import kotlin.test.assertTrue
 class CocosEffectsTest {
     @Test
     fun effectsGatingMatchesAndroidGameModeRules() {
-        assertEquals(CocosEffectsChoice.AUTO, CocosEffectsChoice.fromArg("auto"))
-        assertEquals(CocosEffectsChoice.FULL, CocosEffectsChoice.fromArg("FULL"))
-        assertEquals(CocosEffectsChoice.REDUCED, CocosEffectsChoice.fromArg("reduced"))
-        assertEquals(null, CocosEffectsChoice.fromArg("unknown"))
+        assertEquals(EffectsChoice.AUTO, EffectsChoice.fromArg("auto"))
+        assertEquals(EffectsChoice.FULL, EffectsChoice.fromArg("FULL"))
+        assertEquals(EffectsChoice.REDUCED, EffectsChoice.fromArg("reduced"))
+        assertEquals(null, EffectsChoice.fromArg("unknown"))
 
-        assertEquals(CocosGameMode.STANDARD, CocosGameMode.fromGameManager(1))
-        assertEquals(CocosGameMode.PERFORMANCE, CocosGameMode.fromGameManager(2))
-        assertEquals(CocosGameMode.BATTERY, CocosGameMode.fromGameManager(3))
-        assertEquals(CocosGameMode.STANDARD, CocosGameMode.fromGameManager(4))
-        assertEquals(CocosGameMode.UNSUPPORTED, CocosGameMode.fromGameManager(0))
+        assertEquals(GameModeKind.STANDARD, GameModeKind.fromGameManager(1))
+        assertEquals(GameModeKind.PERFORMANCE, GameModeKind.fromGameManager(2))
+        assertEquals(GameModeKind.BATTERY, GameModeKind.fromGameManager(3))
+        assertEquals(GameModeKind.STANDARD, GameModeKind.fromGameManager(4))
+        assertEquals(GameModeKind.UNSUPPORTED, GameModeKind.fromGameManager(0))
 
-        assertFalse(CocosEffects.isReduced(CocosGameMode.PERFORMANCE, CocosEffectsChoice.AUTO))
-        assertTrue(CocosEffects.isReduced(CocosGameMode.STANDARD, CocosEffectsChoice.AUTO))
-        assertTrue(CocosEffects.isReduced(CocosGameMode.BATTERY, CocosEffectsChoice.AUTO))
-        assertTrue(CocosEffects.isReduced(CocosGameMode.UNSUPPORTED, CocosEffectsChoice.AUTO))
+        assertEquals(EffectsLevel.FULL, effectsLevel(GameModeKind.PERFORMANCE, EffectsChoice.AUTO))
+        assertEquals(EffectsLevel.REDUCED, effectsLevel(GameModeKind.STANDARD, EffectsChoice.AUTO))
+        assertEquals(EffectsLevel.REDUCED, effectsLevel(GameModeKind.BATTERY, EffectsChoice.AUTO))
+        assertEquals(EffectsLevel.REDUCED, effectsLevel(GameModeKind.UNSUPPORTED, EffectsChoice.AUTO))
 
-        assertFalse(CocosEffects.isReduced(CocosGameMode.STANDARD, CocosEffectsChoice.FULL))
-        assertTrue(CocosEffects.isReduced(CocosGameMode.PERFORMANCE, CocosEffectsChoice.REDUCED))
+        assertEquals(EffectsLevel.FULL, effectsLevel(GameModeKind.STANDARD, EffectsChoice.FULL))
+        assertEquals(EffectsLevel.REDUCED, effectsLevel(GameModeKind.PERFORMANCE, EffectsChoice.REDUCED))
     }
 
     @Test

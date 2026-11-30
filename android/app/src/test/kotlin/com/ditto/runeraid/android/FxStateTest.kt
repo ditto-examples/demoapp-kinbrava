@@ -1,5 +1,6 @@
 package com.ditto.runeraid.android
 
+import com.ditto.runeraid.net.FxEffect
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals

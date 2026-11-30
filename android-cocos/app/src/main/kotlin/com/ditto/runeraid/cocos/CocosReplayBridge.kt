@@ -1,9 +1,15 @@
 package com.ditto.runeraid.cocos
 
+import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
+import com.ditto.runeraid.net.EffectsChoice
+import com.ditto.runeraid.net.EffectsLevel
+import com.ditto.runeraid.net.GameModeKind
+import com.ditto.runeraid.net.MainMenu
+import com.ditto.runeraid.net.effectsLevel
 import com.ditto.runeraid.replay.ArenaReplay
 import com.ditto.runeraid.rules.Balance
 
@@ -15,16 +21,11 @@ internal interface CocosArenaDriver {
 }
 
 /**
- * Java-friendly process singleton for MainActivity. The logical replay or live match snapshot lives here,
+ * Java-friendly process singleton for MainActivity. The logical game/replay state lives here,
  * outside the C++ scene, so activity/EGL recreation only changes the render target.
- *
- * MainActivity integration: expose `public void nativeRenderReplay(String json)` (a native or ordinary method), call
- * `start(ArenaReplay.ID, this)` once for offline replay or `startLive(driver)` for live Arena, `attach(this)` after
- * recreation, `detach(this)` on destruction, and `stop()`/`stopLive(driver)` explicitly when finishing. Detaching
- * alone never stops the logical replay or live match.
  */
 object CocosReplayBridge {
-    private const val TAG = "RuneRaidCocos"
+    private const val TAG = "RuneRaid"
     private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
     private val scheduler = object : CocosReplayScheduler {
         override fun postDelayed(delayMs: Long, runnable: Runnable) {
@@ -36,6 +37,7 @@ object CocosReplayBridge {
         }
     }
 
+    private var appContext: Context? = null
     private var controller: CocosReplayController? = null
     private var liveDriver: CocosArenaDriver? = null
     private var liveState: CocosReplayState? = null
@@ -44,18 +46,72 @@ object CocosReplayBridge {
     private var latestJson: String? = null
     private var viewport = CocosReplayViewport.fromPixels(360, 640, 1f, 1f)
     private var selected = false
-    private var effectsChoice = CocosEffectsChoice.AUTO
-    private var gameMode = CocosGameMode.UNSUPPORTED
+    private var effectsChoice = EffectsChoice.AUTO
+    private var gameMode = GameModeKind.UNSUPPORTED
     private var loggedPhase: CocosReplayPhase? = null
+    private val pendingPreloadPaths = LinkedHashSet<String>()
+    private val pendingReleasePaths = LinkedHashSet<String>()
+
+    @Volatile
+    internal var backHandler: (() -> Boolean)? = null
 
     @JvmStatic
     @Synchronized
-    fun isReducedEffects(): Boolean = CocosEffects.isReduced(gameMode, effectsChoice)
+    fun init(app: RuneRaidApp) {
+        appContext = app.applicationContext
+    }
+
+    @JvmStatic
+    @Synchronized
+    fun queuePreloadAssets(paths: List<String>) {
+        pendingPreloadPaths.addAll(paths)
+    }
+
+    @JvmStatic
+    @Synchronized
+    fun releaseTextures(paths: List<String>) {
+        pendingReleasePaths.addAll(paths)
+    }
+
+    @JvmStatic
+    fun drainPendingPreloadPaths(): List<String> = synchronized(this) {
+        if (pendingPreloadPaths.isEmpty()) emptyList()
+        else pendingPreloadPaths.toList().also { pendingPreloadPaths.clear() }
+    }
+
+    @JvmStatic
+    fun drainPendingReleasePaths(): List<String> = synchronized(this) {
+        if (pendingReleasePaths.isEmpty()) emptyList()
+        else pendingReleasePaths.toList().also { pendingReleasePaths.clear() }
+    }
+
+    @JvmStatic
+    fun handleBackPressed(): Boolean = backHandler?.invoke() == true
+
+    @JvmStatic
+    fun buzz(ms: Long) {
+        CocosHaptics.buzz(appContext ?: attached, ms)
+    }
+
+    @JvmStatic
+    fun buzzWarning() {
+        CocosHaptics.buzzWarning(appContext ?: attached)
+    }
+
+    @JvmStatic
+    @Synchronized
+    fun applyLaunchExtras(extras: LaunchExtras) {
+        // Extended in Batch 2/3 when all-route UI & networking controllers are wired.
+    }
+
+    @JvmStatic
+    @Synchronized
+    fun isReducedEffects(): Boolean = effectsLevel(gameMode, effectsChoice) == EffectsLevel.REDUCED
 
     @JvmStatic
     @Synchronized
     fun setEffectsChoice(arg: String?) {
-        val next = CocosEffectsChoice.fromArg(arg) ?: CocosEffectsChoice.AUTO
+        val next = EffectsChoice.fromArg(arg) ?: EffectsChoice.AUTO
         if (effectsChoice == next) return
         val wasReduced = isReducedEffects()
         effectsChoice = next
@@ -70,7 +126,12 @@ object CocosReplayBridge {
     @JvmStatic
     @Synchronized
     fun setGameMode(gameManagerMode: Int) {
-        val next = CocosGameMode.fromGameManager(gameManagerMode)
+        setGameMode(GameModeKind.fromGameManager(gameManagerMode))
+    }
+
+    @JvmStatic
+    @Synchronized
+    fun setGameMode(next: GameModeKind) {
         if (gameMode == next) return
         val wasReduced = isReducedEffects()
         gameMode = next
@@ -254,6 +315,59 @@ object CocosReplayBridge {
         val driver = synchronized(this) { liveDriver } ?: return
         driver.endAim()
     }
+
+    @JvmStatic
+    fun setPortraitLock(inRoom: Boolean, resultsUp: Boolean = false) {
+        mainHandler.post {
+            val activity = synchronized(this) { attached } ?: return@post
+            val smallestWidthDp = activity.resources.configuration.smallestScreenWidthDp
+            val hold = com.ditto.runeraid.net.ScreenFit.lockPortrait(
+                inRoom = inRoom && !resultsUp,
+                smallestWidthDp = smallestWidthDp,
+            )
+            activity.setPortraitLock(hold)
+        }
+    }
+
+    @JvmStatic
+    fun setKeepScreenOn(keepOn: Boolean) {
+        mainHandler.post {
+            val activity = synchronized(this) { attached } ?: return@post
+            activity.setKeepScreenOn(keepOn)
+        }
+    }
+
+    @JvmStatic
+    fun requestPermissions() {
+        mainHandler.post {
+            val activity = synchronized(this) { attached } ?: return@post
+            activity.requestSyncPermissions()
+        }
+    }
+
+    @JvmStatic
+    fun showTextInput(
+        fieldId: String,
+        title: String,
+        initialText: String,
+        hint: String,
+        maxLength: Int,
+        allCaps: Boolean,
+    ) {
+        mainHandler.post {
+            val activity = synchronized(this) { attached } ?: return@post
+            activity.showTextInputDialog(fieldId, title, initialText, hint, maxLength, allCaps)
+        }
+    }
+
+    @JvmStatic
+    fun onTextInputResult(fieldId: String, text: String, submitted: Boolean) {
+        Log.i(TAG, "text input field=$fieldId submitted=$submitted len=${text.length}")
+        textInputListener?.invoke(fieldId, text, submitted)
+    }
+
+    @Volatile
+    internal var textInputListener: ((fieldId: String, text: String, submitted: Boolean) -> Unit)? = null
 
     private fun pushLatest() {
         val activity = attached ?: return

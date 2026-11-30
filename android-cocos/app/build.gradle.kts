@@ -119,6 +119,7 @@ android {
 
 dependencies {
     implementation(project(":android-cocos:libcocos2dx"))
+    implementation(project(":android:core"))
     implementation(project(":shared"))
     implementation(project(":shared:proto"))
     implementation(libs.kotlinx.serialization.json)
@@ -130,12 +131,11 @@ dependencies {
     "cppDittoImplementation"(files(dittoCppAar))
     "cppDittoImplementation"(fileTree(dittoCppSupport) { include("*.aar") })
     "cppDittoImplementation"("org.jetbrains.kotlin:kotlin-reflect:${libs.versions.kotlin.get()}")
+    "cppDittoImplementation"(libs.kotlinx.coroutines.android)
     "kotlinDittoImplementation"(project(":android:net"))
     "kotlinDittoImplementation"(libs.kotlinx.coroutines.android)
     // Local AAR file dependencies do not carry the draft's implementation metadata.
     implementation("org.jetbrains.kotlin:kotlin-stdlib:${libs.versions.kotlin.get()}")
     implementation("androidx.core:core:1.9.0")
     testImplementation("org.jetbrains.kotlin:kotlin-test-junit:${libs.versions.kotlin.get()}")
-    // Test-only golden parity with the production layout; never linked into the cppDitto APK.
-    testImplementation(project(":android:net"))
 }

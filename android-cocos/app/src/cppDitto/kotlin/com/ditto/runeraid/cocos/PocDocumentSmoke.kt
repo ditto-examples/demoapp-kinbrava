@@ -15,7 +15,7 @@ import kotlinx.serialization.json.put
 
 /** Explicitly launched Task 2 document spike. No Arena streams, claims, or leaderboard UI. */
 object PocDocumentSmoke {
-    private const val TAG = "RuneRaidCocos"
+    private const val TAG = "RuneRaid"
     private const val MATCH_SUBSCRIPTION_QUERY =
         "SELECT * FROM arenaMatches WHERE _id.eventId = :eventId"
     private const val MATCH_QUERY =

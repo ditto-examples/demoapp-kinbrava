@@ -27,6 +27,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ditto.runeraid.android.PixelButton
 import com.ditto.runeraid.net.DittoService
 import com.ditto.runeraid.net.MeshSnapshot
+import com.ditto.runeraid.net.PresenceGraphModel
+import com.ditto.runeraid.net.PresencePeerSearch
+import com.ditto.runeraid.net.toGraphModel
 
 /**
  * Full-screen presence graph (opened from the presence icon next to the cog). Hosts the graph

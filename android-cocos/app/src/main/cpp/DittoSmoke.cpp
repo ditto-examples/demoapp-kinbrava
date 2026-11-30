@@ -33,7 +33,7 @@ using ditto::DittoDataStreamSendStatus;
 using ditto::QueryResult;
 using nlohmann::json;
 
-constexpr char kLogTag[] = "RuneRaidCocos";
+constexpr char kLogTag[] = "RuneRaid";
 constexpr char kDocumentId[] = "rogue-mage-v1";
 constexpr char kTopic[] = "rr_cpp_smoke";
 constexpr size_t kMessageCount = 5;

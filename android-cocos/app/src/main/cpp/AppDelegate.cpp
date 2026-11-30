@@ -41,7 +41,7 @@ Java_com_ditto_runeraid_cocos_MainActivity_nativeSetSafeArea(
         safeArea.right = right;
         safeArea.bottom = bottom;
     }
-    __android_log_print(ANDROID_LOG_INFO, "RuneRaidCocos",
+    __android_log_print(ANDROID_LOG_INFO, "RuneRaid",
                         "safe area px left=%d top=%d right=%d bottom=%d", left, top, right, bottom);
     if (!isCocosDirectorReady()) return;
     auto* director = Director::getInstance();
@@ -59,12 +59,12 @@ void AppDelegate::initGLContextAttrs() {
 }
 
 bool AppDelegate::applicationDidFinishLaunching() {
-    __android_log_print(ANDROID_LOG_INFO, "RuneRaidCocos", "application launch thread=%zu",
+    __android_log_print(ANDROID_LOG_INFO, "RuneRaid", "application launch thread=%zu",
                         std::hash<std::thread::id>()(std::this_thread::get_id()));
     auto director = Director::getInstance();
     auto view = director->getOpenGLView();
     if (view == nullptr) {
-        view = GLViewImpl::create("Rune Raid Cocos POC");
+        view = GLViewImpl::create("Rune Raid");
         director->setOpenGLView(view);
     }
 
@@ -85,7 +85,7 @@ bool AppDelegate::applicationDidFinishLaunching() {
 }
 
 void AppDelegate::applicationScreenSizeChanged(int newWidth, int newHeight) {
-    __android_log_print(ANDROID_LOG_INFO, "RuneRaidCocos", "surface size %d x %d", newWidth, newHeight);
+    __android_log_print(ANDROID_LOG_INFO, "RuneRaid", "surface size %d x %d", newWidth, newHeight);
     auto director = Director::getInstance();
     auto view = director->getOpenGLView();
     if (view == nullptr || newWidth <= 0 || newHeight <= 0) return;
@@ -95,11 +95,11 @@ void AppDelegate::applicationScreenSizeChanged(int newWidth, int newHeight) {
 }
 
 void AppDelegate::applicationDidEnterBackground() {
-    __android_log_print(ANDROID_LOG_INFO, "RuneRaidCocos", "application background");
+    __android_log_print(ANDROID_LOG_INFO, "RuneRaid", "application background");
     Director::getInstance()->stopAnimation();
 }
 
 void AppDelegate::applicationWillEnterForeground() {
-    __android_log_print(ANDROID_LOG_INFO, "RuneRaidCocos", "application foreground");
+    __android_log_print(ANDROID_LOG_INFO, "RuneRaid", "application foreground");
     Director::getInstance()->startAnimation();
 }

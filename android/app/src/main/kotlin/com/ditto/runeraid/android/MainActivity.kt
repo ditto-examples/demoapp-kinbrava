@@ -108,9 +108,20 @@ import com.ditto.runeraid.net.HubPeer
 import com.ditto.runeraid.net.HubState
 import com.ditto.runeraid.net.MainMenu
 import com.ditto.runeraid.net.StreamHub
+import com.ditto.runeraid.net.countdownTenths
+import com.ditto.runeraid.net.effectsLevel
+import com.ditto.runeraid.net.flashOn
+import com.ditto.runeraid.net.roomClockSeconds
+import com.ditto.runeraid.net.roomClockSecondsText
+import com.ditto.runeraid.net.roomClockText
+import com.ditto.runeraid.net.tenthsText
+import com.ditto.runeraid.net.waitingDots
 import com.ditto.runeraid.net.PlayerMetadata
 import com.ditto.runeraid.android.presence.PresenceScreen
 import com.ditto.runeraid.net.StreamTopic
+import com.ditto.runeraid.net.ArenaPhase
+import com.ditto.runeraid.net.PopTarget
+import com.ditto.runeraid.net.TablePhase
 import com.ditto.runeraid.net.TableClient
 import com.ditto.runeraid.net.CardKind
 import com.ditto.runeraid.net.FightArm
@@ -303,7 +314,7 @@ class MainActivity : ComponentActivity() {
         intent.getStringExtra("joinCode")?.let { code ->
             // Already at (or joining) this table (a repeated `am start`): leave it alone; join() would start the lookup over.
             val s = app.tableClient.state.value
-            if (code.uppercase() == s.code && s.phase != TableClient.Phase.Idle) return@let
+            if (code.uppercase() == s.code && s.phase != TablePhase.Idle) return@let
             app.tableClient.setCode(code); app.tableClient.join()
         }
         if (intent.getBooleanExtra("autoAim", false)) app.tableClient.autoAim = true
@@ -380,8 +391,8 @@ class MainActivity : ComponentActivity() {
      */
     private fun clearPlayers(openBook: () -> Unit) {
         app.tableClient.stopBot()
-        if (app.tableClient.state.value.phase != TableClient.Phase.Idle) app.tableClient.leave()
-        if (app.arenaClient.state.value.phase != ArenaClient.Phase.Lobby) app.arenaClient.leave()
+        if (app.tableClient.state.value.phase != TablePhase.Idle) app.tableClient.leave()
+        if (app.arenaClient.state.value.phase != ArenaPhase.Lobby) app.arenaClient.leave()
         app.roster.removeAll()
         app.tableClient.resetPlayer() // a fresh player id and no remembered code: the old seat can't be reclaimed
         chosen = MainMenu.Screen.MENU
@@ -426,17 +437,17 @@ class MainActivity : ComponentActivity() {
                         val table = tableState.value
                         val inRoom = table.raid?.monsters?.isNotEmpty() == true || table.roomIndex != null
                         when {
-                            arenaState.value.phase != ArenaClient.Phase.Lobby -> PlayerMetadata.Place.ARENA
-                            table.phase is TableClient.Phase.Connected && inRoom -> PlayerMetadata.Place.RAID
-                            table.phase is TableClient.Phase.Connected -> PlayerMetadata.Place.LOBBY
+                            arenaState.value.phase != ArenaPhase.Lobby -> PlayerMetadata.Place.ARENA
+                            table.phase is TablePhase.Connected && inRoom -> PlayerMetadata.Place.RAID
+                            table.phase is TablePhase.Connected -> PlayerMetadata.Place.LOBBY
                             else -> PlayerMetadata.Place.MENU
                         }
                     }
                 }
                 // The top screen on show: the player's choice, unless play is in progress (MainMenu.screen). That then
                 // becomes the choice, so LEAVE comes back to that mode's lobby, not the Main screen.
-                val atTable by remember(tableState) { androidx.compose.runtime.derivedStateOf { tableState.value.phase != TableClient.Phase.Idle } }
-                val inMatch by remember(arenaState) { androidx.compose.runtime.derivedStateOf { arenaState.value.phase != ArenaClient.Phase.Lobby } }
+                val atTable by remember(tableState) { androidx.compose.runtime.derivedStateOf { tableState.value.phase != TablePhase.Idle } }
+                val inMatch by remember(arenaState) { androidx.compose.runtime.derivedStateOf { arenaState.value.phase != ArenaPhase.Lobby } }
                 val screen = MainMenu.screen(chosen, atTable, inMatch)
                 LaunchedEffect(screen) { chosen = screen }
                 val resultsUp by remember(tableState) { androidx.compose.runtime.derivedStateOf { tableState.value.results != null } }
@@ -471,7 +482,7 @@ class MainActivity : ComponentActivity() {
                     },
                     hasHero = heroes.selected != null,
                     screen = screen,
-                    canGoBack = MainMenu.canGoBack(screen, seated = tableState.value.phase is TableClient.Phase.Connected, inMatch = inMatch),
+                    canGoBack = MainMenu.canGoBack(screen, seated = tableState.value.phase is TablePhase.Connected, inMatch = inMatch),
                     // Back while still looking for the table or connecting gives that up.
                     onScreen = { if (it == MainMenu.Screen.MENU && atTable) app.tableClient.leave(); chosen = it },
                     arenaState = arenaState,
@@ -776,7 +787,7 @@ private data class TableRoute(
         fun of(t: TableClient.UiState) = TableRoute(
             inRoom = t.raid?.monsters?.isNotEmpty() == true || t.roomIndex != null,
             results = t.results != null, roomResults = t.roomResults != null,
-            atTable = t.phase is TableClient.Phase.Connected, hostKey = t.hostPeerKey,
+            atTable = t.phase is TablePhase.Connected, hostKey = t.hostPeerKey,
         )
     }
 }
@@ -794,7 +805,7 @@ private data class RunEnd(val results: TableClient.RaidResults, val victory: Boo
 /** What the screen around the Arena reads of its State: in the lobby, and the opponent's peer key (ping, card). */
 private data class ArenaRoute(val lobby: Boolean, val opponentKey: String?) {
     companion object {
-        fun of(a: ArenaClient.UiState) = ArenaRoute(a.phase == ArenaClient.Phase.Lobby, a.opponent?.peerKey)
+        fun of(a: ArenaClient.UiState) = ArenaRoute(a.phase == ArenaPhase.Lobby, a.opponent?.peerKey)
     }
 }
 
@@ -1494,7 +1505,7 @@ private fun Monsters(fight: Fight, layout: PlayerLayout, heightDp: Float) {
                     // Always Rock's three-count for the animated monster (shared AbilityCounts).
                     beatStartsMs = beats,
                     modifier = Modifier.fillMaxWidth(), onTap = onTap)
-                FightPops(fight, TableClient.PopTarget.Monster(index), Modifier.matchParentSize(), soft = true)
+                FightPops(fight, PopTarget.Monster(index), Modifier.matchParentSize(), soft = true)
             }
             }
         }
@@ -1504,7 +1515,7 @@ private fun Monsters(fight: Fight, layout: PlayerLayout, heightDp: Float) {
 
 /** One card's or monster's pops, selected from the State (a new pop or one expiring recomposes only this). */
 @Composable
-private fun FightPops(fight: Fight, target: TableClient.PopTarget, modifier: Modifier, soft: Boolean = false) {
+private fun FightPops(fight: Fight, target: PopTarget, modifier: Modifier, soft: Boolean = false) {
     val pops by remember(fight, target) { androidx.compose.runtime.derivedStateOf { fight.state.value.pops.filter { it.target == target } } }
     PopLayer(pops, modifier, soft = soft)
 }
@@ -1531,7 +1542,7 @@ private fun Party(fight: Fight, layout: PlayerLayout, heightDp: Float) {
         else FightSection.compactParty(heightDp, layout.tight, lootOnFloor = false)
     val onPlaced: (Int, androidx.compose.ui.layout.LayoutCoordinates) -> Unit = remember(fight) { { slot, c -> fight.frames.heroes.place(slot, c) } }
     val onTap: (Int) -> Unit = remember(fight) { { slot -> fight.actions.tapHero(slot) } }
-    val pops: @Composable (Int, Modifier) -> Unit = remember(fight) { { slot, modifier -> FightPops(fight, TableClient.PopTarget.Hero(slot), modifier) } }
+    val pops: @Composable (Int, Modifier) -> Unit = remember(fight) { { slot, modifier -> FightPops(fight, PopTarget.Hero(slot), modifier) } }
     PartyStrip(p.mates, p.mySlot, compact = compact, slim = layout.short,
         columns = if (layout.wide && !layout.short) 2 else null,
         pops = pops,
@@ -1652,7 +1663,7 @@ private fun You(fight: Fight, layout: PlayerLayout, barPower: () -> Double) {
         }
         HeroLifeOverlay(hero, compact = true)
         if (you.targeted) TargetTag(Modifier.align(Alignment.TopCenter))
-        FightPops(fight, TableClient.PopTarget.Hero(slot), Modifier.matchParentSize())
+        FightPops(fight, PopTarget.Hero(slot), Modifier.matchParentSize())
     }
 }
 
@@ -2935,10 +2946,10 @@ private fun CastableCard(
 
 private fun phaseText(status: DittoStatus, table: TableClient.UiState, host: HubPeer?, connected: Boolean): String =
     when (val phase = table.phase) {
-        TableClient.Phase.Idle -> if (status.started) "Enter the code on the host screen." else "Starting Ditto…"
-        is TableClient.Phase.LookingUp -> "Looking for table ${phase.code}…"
-        is TableClient.Phase.Connecting -> if (connected) "Connected, waiting for Welcome…" else "Found the host, connecting…"
-        is TableClient.Phase.Connected ->
+        TablePhase.Idle -> if (status.started) "Enter the code on the host screen." else "Starting Ditto…"
+        is TablePhase.LookingUp -> "Looking for table ${phase.code}…"
+        is TablePhase.Connecting -> if (connected) "Connected, waiting for Welcome…" else "Found the host, connecting…"
+        is TablePhase.Connected ->
             if (!connected || host == null) "Reconnecting…"
             else "Connected · ${host.rttMs?.let { "$it ms" } ?: "—"} · ${describeLinks(host.transports)}"
     }
@@ -3045,27 +3056,27 @@ private fun ArenaScreen(state: androidx.compose.runtime.State<ArenaClient.UiStat
     val stage = remember(seed, replay) { com.ditto.runeraid.net.ArenaStage.pick(seed, if (replay) null else client.stageOverride) }
     // The lobby scrolls when the screen is short (cover screen, phone in landscape).
     val lobbyScroll = androidx.compose.foundation.rememberScrollState()
-    Column(modifier.then(if (phase == ArenaClient.Phase.Lobby) Modifier.verticalScroll(lobbyScroll) else Modifier),
+    Column(modifier.then(if (phase == ArenaPhase.Lobby) Modifier.verticalScroll(lobbyScroll) else Modifier),
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
         when (val p = phase) {
-            ArenaClient.Phase.Lobby -> { ArenaLobby(state, client, stage, shelf, hasHero, dittoError) }
-            is ArenaClient.Phase.Waiting -> ArenaWaiting(
+            ArenaPhase.Lobby -> { ArenaLobby(state, client, stage, shelf, hasHero, dittoError) }
+            is ArenaPhase.Waiting -> ArenaWaiting(
                 com.ditto.runeraid.net.ArenaMessage.lines(com.ditto.runeraid.net.ArenaMessagePhase.WAITING, stage, 0, null, null,
                     matchId = p.matchId), client::leave)
-            is ArenaClient.Phase.Connecting -> {
+            is ArenaPhase.Connecting -> {
                 val name by remember(state) { androidx.compose.runtime.derivedStateOf { state.value.opponent?.name } }
                 ArenaWaiting(com.ditto.runeraid.net.ArenaMessage.lines(com.ditto.runeraid.net.ArenaMessagePhase.CONNECTING, stage, 0,
                     name, null), client::leave)
             }
             // One call site for both, so the arena and the opponent stay put when the countdown goes live.
-            is ArenaClient.Phase.Countdown, ArenaClient.Phase.Live -> {
+            is ArenaPhase.Countdown, ArenaPhase.Live -> {
                 // Text grows with the font scale up to the fight's cap, as in Raid (the Fold5 cover at 1.3 keeps the hand).
                 val outer = androidx.compose.ui.platform.LocalDensity.current
                 androidx.compose.runtime.CompositionLocalProvider(
                     androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(outer.density, outer.fontScale.coerceAtMost(FIGHT_FONT_SCALE_MAX)),
                 ) { ArenaDuel(state, client, tableState, layout, width, stage, Modifier.weight(1f)) }
             }
-            is ArenaClient.Phase.Finished -> ArenaFinished(state, p.result, client, layout, stage)
+            is ArenaPhase.Finished -> ArenaFinished(state, p.result, client, layout, stage)
         }
         error?.let { Text(it, color = Warn, fontSize = 12.sp) }
     }
@@ -3420,8 +3431,8 @@ private fun ArenaDuel(state: androidx.compose.runtime.State<ArenaClient.UiState>
     var selected by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<Int?>(null) }
     // The opponent card on screen (its coordinates from onPlaced, read as root px when a card is dropped).
     val opponentFrame = remember { FrameSlot() }
-    val countdownUntil by remember(state) { androidx.compose.runtime.derivedStateOf { (state.value.phase as? ArenaClient.Phase.Countdown)?.untilMs } }
-    val live by remember(state) { androidx.compose.runtime.derivedStateOf { state.value.phase == ArenaClient.Phase.Live } }
+    val countdownUntil by remember(state) { androidx.compose.runtime.derivedStateOf { (state.value.phase as? ArenaPhase.Countdown)?.untilMs } }
+    val live by remember(state) { androidx.compose.runtime.derivedStateOf { state.value.phase == ArenaPhase.Live } }
     // How many opponents and party cards (1 and 1 in a real 1v1; the 2v2 mock has 2 and 2).
     val opponents by remember(state) { androidx.compose.runtime.derivedStateOf { 1 + state.value.otherOpponents.size } }
     val partySize by remember(state) { androidx.compose.runtime.derivedStateOf { 1 + state.value.teammates.size } }

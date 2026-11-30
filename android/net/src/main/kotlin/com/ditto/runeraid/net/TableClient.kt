@@ -64,233 +64,20 @@ class TableClient(
     private val dittoService: DittoService,
 ) {
 
-    sealed interface Phase {
-        data object Idle : Phase
-        data class LookingUp(val code: String) : Phase
-        data class Connecting(val host: String) : Phase
-        data class Connected(val slot: Int) : Phase
-    }
-
-    data class UiState(
-        val code: String = "",
-        val phase: Phase = Phase.Idle,
-        val hostPeerKey: String? = null,
-        val error: String? = null,
-        /** True while the transports were set by the host (not by this phone's own picker). */
-        val transportsSetByHost: Boolean = false,
-        val classId: String = "warrior",
-        val portraitId: Int = 1,
-        val raid: RaidView? = null,
-        val lastResult: CastFeedback? = null,
-        val roomIndex: Int? = null,
-        val roomKind: String = "normal",
-        /**
-         * The room's wing (balance id, PhaseChange.wing): the monster panel shows that room's background, the same art the
-         * host draws. Keeps the last known wing ([RoomBackdrop]); "" before the first. A late joiner gets it from the phase
-         * the host sends on join.
-         */
-        val roomWing: String = "",
-        val pendingCatch: PendingCatch? = null,
-        val lastHurt: HurtFeedback? = null,
-        /** Recent pops (the last 2 s); each party card and monster shows its own. */
-        val pops: List<Pop> = emptyList(),
-        /** The raid's difficulty (from the host's PhaseChange). */
-        val difficulty: Difficulty? = null,
-        /** The host fixed the difficulty (System Configuration): votes don't count (PhaseChange.difficulty_set_by_host). */
-        val difficultySetByHost: Boolean = false,
-        /** A hidden run chosen for the next run or this one ("ditto_office"; PhaseChange.special_run), "" for a normal run. */
-        val specialRun: String = "",
-        /** The table's event name and label, from the host's `tables` document (empty when the host has no event). */
-        val hostEvent: TableEvent = TableEvent(),
-        /** Rooms in the run, the boss room included (PhaseChange.room_count; 0 = unknown). */
-        val roomCount: Int = 0,
-        /** The last telegraph the host warned this phone about (Targeted). */
-        val lastTargeted: TargetedAlert? = null,
-        /** An Interrupt was sent and the host hasn't settled it yet: the button stays off ([InterruptGate]). */
-        val interruptPending: Boolean = false,
-        /** Set when the raid is over (lost, or ended by the host) until the host goes back to the lobby. */
-        val results: RaidResults? = null,
-        /** Bot mode: this phone plays by itself (the shared BotPlayer); null = off. */
-        val bot: BotSettings? = null,
-        /** The bot's recent moves as finger gestures, for the touch dot and the card lift. */
-        val botGestures: List<BotGesture> = emptyList(),
-        /** The room results the host sent (RoomResults), until the next room starts; after the boss, into VICTORY. */
-        val roomResults: RoomResultsBoard? = null,
-        /** Between rooms (results up, not the boss room's): cards, belt potions and Interrupt are off; a Treasure room's loot is claimable then. */
-        val betweenRooms: Boolean = false,
-        /** The CONTINUE button is live ([ContinueGate]). */
-        val canContinue: Boolean = false,
-        /** This phone continued: "Waiting for others…". */
-        val continueWaiting: Boolean = false,
-        /** The power the next room started with (balance `raid.betweenRoomPower`, up to the max) and when, for "+6". */
-        val powerRefill: Pair<Int, Long>? = null,
-        /**
-         * This phone's prize code for the run that just ended (its row kept on this phone), until the lobby; null for a
-         * run played as a bot or one this phone didn't see start. The results screen shows it once a record holds it.
-         */
-        val runClaim: com.ditto.runeraid.stats.LocalClaim? = null,
-    ) {
-        val botActive: Boolean get() = bot != null
-        /** "Table 4 · DevCon" for the lobby (null when the host shares neither). */
-        val tableEventText: String? get() = TableEventLabel.text(hostEvent.tableLabel, hostEvent.eventName)
-        /** Seated in a raid in progress (a room has started; the results aren't up). */
-        val inRaid: Boolean get() = mySlot != null && results == null && (roomIndex != null || raid?.monsters?.isNotEmpty() == true)
-        val mySlot: Int? get() = (phase as? Phase.Connected)?.slot
-        /** Your hero: the raid view's own (computed once per view) unless the seat changed since that State. */
-        val me: HeroView? get() = raid?.let { r -> if (r.mySlot == mySlot) r.me else r.heroes.firstOrNull { it.slot == mySlot } }
-        /** The other heroes: the raid view's list (one instance per view, reused while unchanged) unless the seat changed. */
-        val teammates: List<HeroView> get() = raid?.let { r -> if (r.mySlot == mySlot) r.teammates else r.heroes.filter { it.slot != mySlot } }.orEmpty()
-    }
-
-    /**
-     * A number or word shown on one party card or monster for a moment, so you can see a cast land:
-     * a heal (+21), a hit (-18), a support card's name, a failed cast, or just a flash. Twin of RRNet's `Pop`.
-     */
-    data class Pop(
-        val id: Int, val target: PopTarget, val text: String, val kind: PopKind, val atMs: Long,
-        /** Damage on a hero: the monster that dealt it (its outline color), null otherwise. */
-        val source: Int? = null,
-    )
-
-    /**
-     * How a raid ended. [victory]: the boss fell. [defeat]: no connected hero was left up. Neither: the
-     * host ended it. [roomCount]: rooms in the run, the boss room included (0 = unknown).
-     */
-    data class RaidResults(val defeat: Boolean, val roomsCleared: Int, val score: Int, val victory: Boolean = false, val roomCount: Int = 0) {
-        /** VICTORY, DEFEAT or RAID OVER. */
-        val title: String get() = if (victory) "VICTORY" else if (defeat) "DEFEAT" else "RAID OVER"
-    }
-
-    /**
-     * A telegraph on this phone, from the host's Targeted (it buzzes; the countdown comes from the State). [damage]: the hit
-     * uncountered. [ability]: the telegraph it belongs to, bound from the next State (0 = not seen yet).
-     */
-    data class TargetedAlert(val id: Int, val monsterIndex: Int, val damage: Int, val ability: Int = 0)
-    sealed interface PopTarget {
-        data class Hero(val slot: Int) : PopTarget
-        data class Monster(val index: Int) : PopTarget
-    }
-    enum class PopKind { HEAL, DAMAGE, INFO, FLASH }
-
-    data class MonsterView(
-        val index: Int,
-        val wireId: Int,
-        val hpPercent: Int,
-        /** Glowing weakness, null while dark. */
-        val glow: Element?,
-        val frozen: Boolean,
-        val poisoned: Boolean,
-        val marked: Boolean,
-        /** The telegraphed ability it's winding up (wire id; 0 = none). */
-        val ability: Int = 0,
-        /** Ms until it lands when the State arrived (the rules' countdown: freeze pauses included). */
-        val abilityMs: Int = 0,
-        /** The whole wind-up (the sweep's full length). */
-        val abilityWindupMs: Int = 0,
-        /** The hero a charge is aimed at (slot); null = every hero (a slam). */
-        val abilityTarget: Int? = null,
-        /** The run's boss. */
-        val boss: Boolean = false,
-    ) {
-        val alive: Boolean get() = hpPercent > 0
-        /** Winding up an ability right now. */
-        val telegraphing: Boolean get() = ability != 0 && alive
-    }
-
-    data class HeroView(
-        val slot: Int,
-        val classId: String,
-        val portraitId: Int,
-        val hp: Int,
-        val maxHp: Int,
-        val downMs: Int,
-        val shielded: Boolean,
-        val guarded: Boolean,
-        val taunting: Boolean,
-        /** Hero name (from the player's presence metadata, via the host); empty if not known yet. */
-        val name: String = "",
-        val life: HeroLife = HeroLife.UP,
-        /** The full revive window (for the red sweep); [downMs] is what's left. */
-        val reviveWindowMs: Int = 0,
-        /** The phone is gone: protection bubble (no hits, clock paused). */
-        val away: Boolean = false,
-        /** While away: ms left in the bubble (0 = the card reads AWAY). */
-        val shieldMs: Int = 0,
-        /** The monster that hit this hero last (null = none yet), for the damage number's color. */
-        val hitBy: Int? = null,
-        /** This player's difficulty vote in the lobby (null = none yet). */
-        val vote: Difficulty? = null,
-        /** A host bot (no phone): shown with a BOT tag. */
-        val bot: Boolean = false,
-    ) {
-        /** Can't act: unconscious or dead. */
-        val down: Boolean get() = life != HeroLife.UP
-        val hpFraction: Float get() = if (maxHp == 0) 0f else hp.toFloat() / maxHp
-    }
-
-    /** A potion in the State's loot. [claimed] / [takenBySlot]: who took it (null while on the floor, or the taker's seat is gone). */
-    data class LootView(val lootId: Int, val itemId: Int, val name: String, val claimed: Boolean = false, val takenBySlot: Int? = null)
-
-    /** What the phone shows of the room, from the host's State (10 Hz, rr_live). */
-    data class RaidView(
-        val monsters: List<MonsterView>,
-        val heroes: List<HeroView>,
-        /** The potions nobody took yet (what a claim, or a bot, can still take). */
-        val loot: List<LootView>,
-        val score: Int,
-        val powerTenths: Int,
-        val hand: List<Int>,
-        val receivedAtMs: Long,
-        /** Your belt potions (loot wire ids). */
-        val belt: List<Int> = emptyList(),
-        /** The room clock when the State arrived (ms before the monsters enrage). */
-        val roomMsLeft: Int = 0,
-        /** The room clock ran out: the monsters hit harder and faster until the room is cleared. */
-        val enraged: Boolean = false,
-        /** Your Interrupt for the run is unused. */
-        val interruptReady: Boolean = false,
-        /** Every potion on a Treasure room's results, taken ones included (the TREASURE row labels each with its taker). */
-        val treasure: List<LootView> = emptyList(),
-        /** The seat [me] and [teammates] were worked out for (the phone's slot when the State arrived). */
-        val mySlot: Int? = null,
-        /**
-         * Every hero but yours. Derived from [heroes] and [mySlot]: leave it to the default (or to [RaidStateMerger], which
-         * reuses the previous list while it is unchanged); a `copy` that changes [heroes] or [mySlot] must not pass it.
-         */
-        val teammates: List<HeroView> = heroes.filter { it.slot != mySlot },
-    ) {
-        /** Your hero (one of [heroes], so it is reused whenever that hero is). */
-        val me: HeroView? = heroes.firstOrNull { it.slot == mySlot }
-
-        /** The monster winding up an ability (the room has at most one telegraph at a time). */
-        val telegraph: MonsterView? get() = monsters.firstOrNull { it.telegraphing }
-
-        /** Ms until [m]'s ability lands at [nowMs]: the State's countdown, run on locally (not while it's frozen). */
-        fun abilityMsLeft(m: MonsterView, nowMs: Long): Int {
-            val elapsed = if (m.frozen) 0L else (nowMs - receivedAtMs).coerceAtLeast(0)
-            return (m.abilityMs - elapsed).coerceAtLeast(0).toInt()
-        }
-
-        /** The room clock at [nowMs] (stopped once the room is cleared or the monsters enrage). */
-        fun roomMsLeftAt(nowMs: Long): Int =
-            if (cleared || enraged) roomMsLeft else (roomMsLeft - (nowMs - receivedAtMs).coerceAtLeast(0)).coerceAtLeast(0).toInt()
-
-        /** The first living monster (what a card with no target hits). */
-        val monster: MonsterView? get() = monsters.firstOrNull { it.alive } ?: monsters.firstOrNull()
-        val frozen: Boolean get() = monster?.frozen ?: false
-        val cleared: Boolean get() = monsters.isNotEmpty() && monsters.none { it.alive }
-    }
-
-    /** A heal to catch on this phone: tap or swipe up inside the window. */
-    data class PendingCatch(val catchId: Int, val fromSlot: Int, val windowMs: Int, val receivedAtMs: Long)
-
-    /** [seq]: the client's feedback order, shared with [CastFeedback] (see [FeedbackLine]). */
-    data class HurtFeedback(val id: Int, val text: String, val protected: Boolean, val knockedDown: Boolean, val seq: Long = 0)
-
-    data class CastFeedback(val id: Int, val text: String, val good: Boolean, val combo: Boolean, val seq: Long = 0)
-
-    /** Bot mode settings (remembered until turned off). [joinCode] null = the nearest table. */
-    data class BotSettings(val skill: BotSkill, val classId: String, val joinCode: String?)
+    typealias Phase = TablePhase
+    typealias UiState = TableUiState
+    typealias Pop = com.ditto.runeraid.net.Pop
+    typealias RaidResults = com.ditto.runeraid.net.RaidResults
+    typealias TargetedAlert = com.ditto.runeraid.net.TargetedAlert
+    typealias PopKind = com.ditto.runeraid.net.PopKind
+    typealias MonsterView = com.ditto.runeraid.net.MonsterView
+    typealias HeroView = com.ditto.runeraid.net.HeroView
+    typealias LootView = com.ditto.runeraid.net.LootView
+    typealias RaidView = com.ditto.runeraid.net.RaidView
+    typealias PendingCatch = com.ditto.runeraid.net.PendingCatch
+    typealias HurtFeedback = com.ditto.runeraid.net.HurtFeedback
+    typealias CastFeedback = com.ditto.runeraid.net.CastFeedback
+    typealias BotSettings = com.ditto.runeraid.net.BotSettings
 
     private val prefs = context.getSharedPreferences("runeraid", Context.MODE_PRIVATE)
     private val store = PrefsStore(prefs)
@@ -389,7 +176,7 @@ class TableClient(
                 val fromHost = message.peerKey == _state.value.hostPeerKey
                 val welcome = e.welcome
                 if (welcome != null) {
-                    _state.update { it.copy(phase = Phase.Connected(welcome.slot)) }
+                    _state.update { it.copy(phase = TablePhase.Connected(welcome.slot)) }
                     // A new session: the host's replayed results say whether it has our CONTINUE.
                     synchronized(continueGate) { continueGate.onWelcome() }
                     syncContinue()
@@ -954,7 +741,7 @@ class TableClient(
         if (_state.value.classId != classId) setClass(classId)
         val b = BotPlayer(balance, skill, classId, Random.nextLong())
         // Already seated (bot mode turned on at the table): the bot plays from the next State.
-        (_state.value.phase as? Phase.Connected)?.let { b.seated(it.slot) }
+        (_state.value.phase as? TablePhase.Connected)?.let { b.seated(it.slot) }
         bot = b
         _state.update { it.copy(bot = BotSettings(skill, classId, joinCode), error = null) }
         resendHello() // bot mode: no claim code, the row counts as a bot
@@ -967,7 +754,7 @@ class TableClient(
                 val (outputs, gestures) = synchronized(current) { current.tick(now) to current.gestures }
                 outputs.forEach { route(it.bytes) }
                 if (gestures != _state.value.botGestures) _state.update { it.copy(botGestures = gestures) }
-                if (_state.value.phase == Phase.Idle && now - lastJoinTryMs >= BOT_RETRY_MS) {
+                if (_state.value.phase == TablePhase.Idle && now - lastJoinTryMs >= BOT_RETRY_MS) {
                     lastJoinTryMs = now
                     if (joinCode != null) { setCode(joinCode); join() } else joinNearest()
                 }
@@ -1029,7 +816,7 @@ class TableClient(
                     .sortedWith(compareBy<JSONObject> { refused(it.optString("hostPeerKey")) }
                         .thenByDescending { it.optString("hostPeerKey") in direct }.thenByDescending { it.optString("updatedAt") })
                     .firstOrNull() ?: return@launch
-                if (_state.value.phase != Phase.Idle) return@launch
+                if (_state.value.phase != TablePhase.Idle) return@launch
                 setCode(best.optString("joinCode"))
                 join()
             } catch (t: Throwable) {
@@ -1089,7 +876,7 @@ class TableClient(
         prefs.edit().putString("lastJoinCode", code).apply()
         observer?.close()
         tableCandidates = null
-        _state.update { it.copy(phase = Phase.LookingUp(code)) }
+        _state.update { it.copy(phase = TablePhase.LookingUp(code)) }
         try {
             observer = ditto.store.registerObserver(
                 "SELECT * FROM tables WHERE _id.eventId = :eventId AND joinCode = :code AND status = 'open'",
@@ -1127,7 +914,7 @@ class TableClient(
         myRunStats = null
         hub?.disconnect()
         _state.update {
-            it.copy(hostPeerKey = null, phase = Phase.Idle, raid = null, roomIndex = null, lastResult = null,
+            it.copy(hostPeerKey = null, phase = TablePhase.Idle, raid = null, roomIndex = null, lastResult = null,
                 lastHurt = null, pendingCatch = null, transportsSetByHost = false, pops = emptyList(), results = null, difficulty = null,
                 difficultySetByHost = false, specialRun = "", roomWing = "", hostEvent = TableEvent(), lastTargeted = null, interruptPending = false, roomResults = null, powerRefill = null,
                 runClaim = null)
@@ -1211,7 +998,7 @@ class TableClient(
     private fun found(host: String, code: String) {
         val current = _state.value
         if (code != current.code || host == current.hostPeerKey) return
-        _state.update { it.copy(hostPeerKey = host, phase = Phase.Connecting(host)) }
+        _state.update { it.copy(hostPeerKey = host, phase = TablePhase.Connecting(host)) }
         hub?.connect(host)
         startAimLoop()
     }

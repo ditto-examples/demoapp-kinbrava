@@ -62,7 +62,7 @@ class PocRttLog private constructor(
     }
 
     companion object {
-        private const val TAG = "RuneRaidCocos"
+        private const val TAG = "RuneRaid"
         const val HEADER = "wall_time_ms,role,local_device,peer_key,peer_device,rtt_ms,transports\n"
 
         private fun clean(s: String) = s.replace(",", " ")

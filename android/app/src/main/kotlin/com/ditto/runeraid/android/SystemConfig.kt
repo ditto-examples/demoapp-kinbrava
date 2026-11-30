@@ -37,6 +37,8 @@ import androidx.compose.ui.unit.sp
 import com.ditto.runeraid.bot.BotSkill
 import com.ditto.runeraid.net.DittoStatus
 import com.ditto.runeraid.net.EffectsChoice
+import com.ditto.runeraid.net.EffectsLevel
+import com.ditto.runeraid.net.GameModeKind
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ditto.runeraid.net.EventSettings
 import com.ditto.runeraid.net.TableClient

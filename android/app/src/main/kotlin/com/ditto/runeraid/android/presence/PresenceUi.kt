@@ -45,6 +45,8 @@ import com.ditto.runeraid.android.GoldPublic
 import com.ditto.runeraid.android.MutedPublic
 import com.ditto.runeraid.android.PixelifyPublic
 import com.ditto.runeraid.android.TextColorPublic
+import com.ditto.runeraid.net.PeerSearchMatch
+import com.ditto.runeraid.net.PresencePeerSearch
 
 /** The app palette (MainActivity.kt), for the presence screen. */
 internal val Bg get() = BackgroundPublic

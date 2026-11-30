@@ -2390,7 +2390,7 @@ class PocArenaSession(
     }
 
     companion object {
-        private const val TAG = "RuneRaidCocos"
+        private const val TAG = "RuneRaid"
         private const val EVENT_ID = "dev"
         private const val PROTOCOL_VERSION = 8
         private const val DOC_END_AFTER_MS = 1_500L
