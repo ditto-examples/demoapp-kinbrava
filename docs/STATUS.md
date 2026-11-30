@@ -18,6 +18,13 @@ Read `AGENTS.md` first, then this file, then `docs/07-prototype-plan.md` (Phase 
   rotation and unfolding; opening the spellbook and using Android Back worked on both displays.
   Android accessibility inspection sees the Cocos surface without individually labelled controls.
   TalkBack navigation remains open.
+- Physical UI smoke test on Pixel 6, Pixel 3a XL, Galaxy S20+ (SM-G986U, wireless ADB)
+  and Pixel Tablet: opened Raid and the spellbook in portrait, rotated with the book open, and
+  used Back to reach Raid and Main in landscape. On the tablet, corrected portrait row height
+  to match the SwiftUI book and checked selecting a second-row face after rotation.
+  All four Android devices completed the offline Arena replay with the same outcome at 28.5 s.
+  The iPad Pro 11-inch (M4) host published LABX. Xcode reached the iPhone 13 Pro but lacked
+  a current provisioning profile for the player. Local captures are in `build/parity/lab-requested/`.
 - Navigation now reaches the Raid and Arena lobbies, hero creation/editing, and initial settings,
   leaderboard and peer views. Create/join and results return are wired to the existing Arena
   session. The Raid fight, room and run results, bot controls, prize codes, full interactive mesh

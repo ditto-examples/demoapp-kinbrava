@@ -366,7 +366,8 @@ void spellbook(Node* page, const rapidjson::Document& data, float x, float y, fl
     const Color4B ink(59, 38, 23, 255), faded(107, 79, 51, 255), brass(184, 133, 31, 255);
     const float pad = std::min(40.f, w * .12f);
     const float usable = w - 2 * pad;
-    const float cell = (usable - 32) / 5;
+    const float columnWidth = std::max(1.f, (usable - 32) / 5);
+    const float diameter = std::min(52.f, columnWidth);
     const auto& rows = data["rows"];
     int classes = 0;
     for (const auto& row : rows.GetArray())
@@ -375,7 +376,7 @@ void spellbook(Node* page, const rapidjson::Document& data, float x, float y, fl
     const int faces = static_cast<int>(rows.Size()) - classes;
     const float heading = 46 * font;
     const float classHeight = std::max(56.f, 38 * font);
-    const float faceHeight = (cell + 8) * ((faces + 4) / 5);
+    const float faceHeight = (diameter + 8) * ((faces + 4) / 5);
     const float need =
         100 + heading + 154 * font + ((classes + 1) / 2) * (classHeight + 10) + faceHeight + 2 * 64 + 54;
     auto area = scroll(page, x, y, Size(w, h), need, offset);
@@ -451,25 +452,24 @@ void spellbook(Node* page, const rapidjson::Document& data, float x, float y, fl
         const auto& row = rows[i + classes];
         auto hit = Button::create();
         hit->ignoreContentAdaptWithSize(false);
-        hit->setContentSize(Size(cell, cell));
-        hit->setPosition(Vec2(pad + cell / 2 + (i % 5) * (cell + 8), top - cell / 2));
+        hit->setContentSize(Size(diameter, diameter));
+        hit->setPosition(Vec2(pad + columnWidth / 2 + (i % 5) * (columnWidth + 8), top - diameter / 2));
         content->addChild(hit);
         pick(hit, row["action"].GetString());
-        const float diameter = std::min(50.f, cell);
         auto clip = ClippingNode::create();
         auto disc = DrawNode::create();
         disc->drawSolidCircle(Vec2::ZERO, diameter / 2, 0, 40, Color4F::WHITE);
         clip->setStencil(disc);
-        clip->setPosition(Vec2(cell / 2, cell / 2));
+        clip->setPosition(Vec2(diameter / 2, diameter / 2));
         hit->addChild(clip);
         picture(clip, row["asset"].GetString(), diameter);
         if (!row["enabled"].GetBool()) {
             auto ring = DrawNode::create(3);
-            ring->drawCircle(Vec2(cell / 2, cell / 2), diameter / 2, 0, 40, false, Color4F(brass));
+            ring->drawCircle(Vec2(diameter / 2, diameter / 2), diameter / 2, 0, 40, false, Color4F(brass));
             hit->addChild(ring);
         }
         if (i % 5 == 4 || i + 1 == faces)
-            top -= cell + 8;
+            top -= diameter + 8;
     }
     button(content, "SAVE", "save", "", true, w / 2, top - 28, usable, 18 * font);
     top -= 64;
