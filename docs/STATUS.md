@@ -27,8 +27,27 @@ Read `AGENTS.md` first, then this file, then `docs/07-prototype-plan.md` (Phase 
   a current provisioning profile for the player. Local captures are in `build/parity/lab-requested/`.
 - Navigation now reaches the Raid and Arena lobbies, hero creation/editing, and initial settings,
   leaderboard and peer views. Create/join and results return are wired to the existing Arena
-  session. The Raid fight, room and run results, bot controls, prize codes, full interactive mesh
-  graph, complete settings and visual/animation parity across these screens are outstanding.
+  session. Once a host welcomes the player, Raid shows its seated lobby, fight, room scoreboard,
+  treasure, continue and final results. Card and potion taps and drags, interrupts, heal catches and
+  difficulty votes use the existing Kotlin TableClient. The final prize card waits for the synced
+  record before revealing the code and QR. System Configuration can start or stop a Raid bot,
+  choose its class, skill and table, and edit the event. The one-launch autoplay uses the same bot.
+- Device tests publish local table states to the real Cocos scene, rotate the surface, capture
+  each phase, and distinguish a pending prize from a QR confirmed by a fixture record. Pixel 6,
+  Pixel 3a XL, Galaxy S20+ and Pixel Tablet ran the suite. Cover and inner layouts ran on the API
+  35 Pixel Fold emulator. SwiftUI comparisons use the same two heroes and an iPhone simulator.
+  Test evidence is in `build/parity/raid-fixtures/` and `build/parity/raid-table/`. Pixel 6a
+  emulator touch tests exercised bot settings, launch-only autoplay, and event naming.
+- Animated monster sheets use the existing Kotlin MonsterAnimator to choose the clip and frame.
+  Cocos draws each cropped pose at its position in the original canvas. The hidden boss's
+  wind-up, reduced-motion pose, freeze and thaw were checked using consecutive GL captures;
+  per-device timestamps and changed-pixel counts are in `boss-motion/frames.csv` beside the
+  screen captures.
+- Before retiring Compose, exercise these actions against the physical iPad host, compare the
+  remaining Raid/Arena screens and animation timings with SwiftUI, finish settings and prize
+  history, port the interactive mesh graph and expose the Cocos controls to TalkBack. Full
+  matches, reconnects, fold transitions during play and sustained release performance need
+  hardware coverage. Live testing requires the lab's ignored Ditto configuration.
 - Verified locally with the `kotlinDitto` flavor. Cocos debug and release builds, Cocos unit tests,
   Android core tests, shared rules tests and all 18 Raid balance gates passed. The release APK
   passed the 16 KB ZIP and ELF checks. The full build script passed 8 of 12 steps. Its signed iOS

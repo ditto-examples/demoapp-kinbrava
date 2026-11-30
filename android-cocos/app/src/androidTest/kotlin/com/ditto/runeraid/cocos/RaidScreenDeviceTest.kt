@@ -1,0 +1,277 @@
+package com.ditto.runeraid.cocos
+
+import android.app.UiAutomation
+import android.content.Intent
+import android.content.res.Configuration
+import android.graphics.Bitmap
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.provider.Settings
+import android.view.PixelCopy
+import android.view.Surface
+import androidx.test.platform.app.InstrumentationRegistry
+import com.ditto.runeraid.net.HeroView
+import com.ditto.runeraid.net.HubPeer
+import com.ditto.runeraid.net.LootView
+import com.ditto.runeraid.net.MonsterView
+import com.ditto.runeraid.net.RaidResults
+import com.ditto.runeraid.net.RaidView
+import com.ditto.runeraid.net.RoomResultsBoard
+import com.ditto.runeraid.net.StatsModels
+import com.ditto.runeraid.net.StatsRecords
+import com.ditto.runeraid.net.StreamTopic
+import com.ditto.runeraid.net.TableEvent
+import com.ditto.runeraid.net.TablePhase
+import com.ditto.runeraid.net.TableUiState
+import com.ditto.runeraid.rules.Balance
+import com.ditto.runeraid.rules.Difficulty
+import com.ditto.runeraid.rules.Element
+import com.ditto.runeraid.stats.ClaimCode
+import com.ditto.runeraid.stats.LocalClaim
+import com.ditto.runeraid.stats.RunOutcome
+import com.ditto.runeraid.stats.RunPlayerRow
+import com.ditto.runeraid.stats.RunRecord
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlin.math.abs
+
+/** Exercises the Cocos render path with local table snapshots and no dependency on a live Ditto connection. */
+class RaidScreenDeviceTest {
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    @Test
+    fun rendersRaidPhasesInBothOrientations() {
+        val context = instrumentation.targetContext
+        val intent = Intent(context, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+            .putExtra("splash", false)
+        val activity = instrumentation.startActivitySync(intent) as MainActivity
+        val automation = instrumentation.uiAutomation
+        val resolver = context.contentResolver
+        val previousRotation = Settings.System.getInt(resolver, Settings.System.USER_ROTATION, Surface.ROTATION_0)
+        val rotationWasAutomatic = Settings.System.getInt(resolver, Settings.System.ACCELEROMETER_ROTATION, 0) == 1
+        val rotation = activity.windowManager.defaultDisplay.rotation
+        val quarterTurn = rotation == Surface.ROTATION_90 || rotation == Surface.ROTATION_270
+        val portraitNow = activity.resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT
+        val naturalPortrait = portraitNow != quarterTurn
+        val captureDir = File(context.getExternalFilesDir(null), "raid-screen-test").apply { mkdirs() }
+        try {
+            instrumentation.runOnMainSync { CocosReplayBridge.closeNavigation() }
+            for (portrait in listOf(true, false)) {
+                val desiredRotation = if (portrait == naturalPortrait) Surface.ROTATION_0 else Surface.ROTATION_90
+                assertTrue("Unable to rotate display", automation.setRotation(desiredRotation))
+                val orientation = if (portrait) "portrait" else "landscape"
+                var previous = frame(activity, portrait)
+                for ((screen, state) in states()) {
+                    val phase = if (screen == "saving") "end" else screen
+                    val json = CocosRaidScreen.build(state, host, Balance.default, null, state.raid!!.receivedAtMs,
+                        reduced = true, claimRow = state.runClaim?.let { prizeStatus(it, screen == "end") })
+                    val page = JSONObject(json)
+                    assertEquals("RAID_TABLE", page.getString("page"))
+                    assertEquals(phase, page.getString("phase"))
+                    val rows = page.getJSONArray("groups")
+                    val groups = (0 until rows.length()).map(rows::getJSONObject).associateBy { it.getString("id") }
+                    val required = when (phase) {
+                        "lobby" -> listOf("heroes", "difficulty", "ping")
+                        "fight" -> listOf("monsters", "party", "hand", "belt", "you", "interrupt")
+                        "results" -> listOf("stats", "loot", "continue")
+                        else -> listOf("whole", "stats", "code")
+                    }
+                    assertTrue("$phase is missing ${required - groups.keys}", groups.keys.containsAll(required))
+                    fun cells(group: String): List<JSONObject> {
+                        val values = groups.getValue(group).getJSONArray("cells")
+                        return (0 until values.length()).map(values::getJSONObject)
+                    }
+                    when (phase) {
+                        "lobby" -> {
+                            assertEquals(listOf("Hazel", "Mira"), cells("heroes").map { it.getString("text") })
+                            assertEquals("24 ms", cells("ping").single().getString("text"))
+                        }
+                        "fight" -> {
+                            assertEquals(listOf("Cleave", "Shatter Strike", "Flame Brand", "Shield Wall"),
+                                cells("hand").map { it.getString("text") })
+                            assertEquals("interrupt/0", cells("interrupt").single().getString("action"))
+                        }
+                        "results" -> {
+                            assertEquals("Health Potion", cells("loot").single().getString("text"))
+                            assertEquals("continue/1", cells("continue").single().getString("action"))
+                        }
+                        "end" -> {
+                            assertEquals("VICTORY", page.getString("title").uppercase())
+                            val code = state.runClaim!!.code
+                            if (screen == "saving") {
+                                assertEquals("SAVING YOUR PRIZE CODE…", cells("code").single().getString("text"))
+                                assertTrue(!cells("code").single().has("qr"))
+                                assertTrue("Unconfirmed prize code is visible", !json.contains(code))
+                            } else {
+                                assertTrue(json.contains("SAVE THIS CODE TO CLAIM A PRIZE"))
+                                assertEquals(code, cells("code").single().getString("detail"))
+                                val qr = cells("code").single().getJSONArray("qr")
+                                assertTrue("Confirmed prize QR is incomplete", qr.length() >= 21 &&
+                                    (0 until qr.length()).all { qr.getString(it).length == qr.length() })
+                            }
+                        }
+                    }
+                    instrumentation.runOnMainSync { CocosReplayBridge.publishPage(json) }
+                    val current = frame(activity, portrait, previous)
+                    File(captureDir, "$screen-$orientation.png").outputStream().use {
+                        assertTrue(current.compress(Bitmap.CompressFormat.PNG, 100, it))
+                    }
+                    if (screen == "end" && !portrait) {
+                        val x = current.width * 3 / 4
+                        val start = current.height * 4 / 5
+                        val end = start - current.height / 12
+                        automation.executeShellCommand("input swipe $x $start $x $end 650").use { descriptor ->
+                            android.os.ParcelFileDescriptor.AutoCloseInputStream(descriptor).use { it.readBytes() }
+                        }
+                        val scrolled = frame(activity, portrait)
+                        File(captureDir, "end-scrolled-landscape.png").outputStream().use {
+                            assertTrue(scrolled.compress(Bitmap.CompressFormat.PNG, 100, it))
+                        }
+                        scrolled.recycle()
+                    }
+                    previous.recycle()
+                    previous = current
+                }
+                previous.recycle()
+                if (portrait) {
+                    val fight = states().first { it.first == "fight" }.second
+                    RaidMonsterMotionCheck(activity, instrumentation, fight, host, File(captureDir, "boss-motion")).verify()
+                }
+            }
+        } finally {
+            instrumentation.runOnMainSync { activity.finish() }
+            automation.setRotation(if (rotationWasAutomatic) UiAutomation.ROTATION_UNFREEZE else previousRotation)
+        }
+    }
+
+    /** Wait for the GL surface, orientation, and a visibly different frame before taking the screenshot. */
+    private fun frame(activity: MainActivity, portrait: Boolean, previous: Bitmap? = null): Bitmap {
+        val deadline = SystemClock.elapsedRealtime() + 8_000
+        val surface = activity.glSurfaceView
+        var candidate: Bitmap? = null
+        var stableSince = 0L
+        do {
+            val width = surface.width
+            val height = surface.height
+            if (surface.holder.surface.isValid && width > 0 && height > 0 && (width < height) == portrait) {
+                val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+                val copied = CountDownLatch(1)
+                var result = PixelCopy.ERROR_UNKNOWN
+                PixelCopy.request(surface, bitmap, { status ->
+                    result = status
+                    copied.countDown()
+                }, mainHandler)
+                check(copied.await(2, TimeUnit.SECONDS)) { "PixelCopy timed out" }
+                if (result == PixelCopy.SUCCESS && visibleChange(bitmap, previous)) {
+                    val last = candidate
+                    val time = SystemClock.elapsedRealtime()
+                    if (last == null || visibleChange(bitmap, last)) stableSince = time
+                    last?.recycle()
+                    if (time - stableSince >= 250) return bitmap
+                    candidate = bitmap
+                } else {
+                    bitmap.recycle()
+                    candidate?.recycle()
+                    candidate = null
+                }
+            }
+            SystemClock.sleep(100)
+        } while (SystemClock.elapsedRealtime() < deadline)
+        candidate?.recycle()
+        error("The Cocos surface did not present a new ${if (portrait) "portrait" else "landscape"} frame")
+    }
+
+    private fun visibleChange(frame: Bitmap, previous: Bitmap?): Boolean {
+        var changed = 0
+        for (row in 1..40) {
+            for (column in 1..40) {
+                val x = frame.width * column / 41
+                val y = frame.height * row / 41
+                val rgb = frame.getPixel(x, y)
+                val old = previous?.getPixel(x * previous.width / frame.width, y * previous.height / frame.height) ?: 0
+                fun difference(shift: Int) = abs(((rgb ushr shift) and 255) - ((old ushr shift) and 255))
+                if (difference(16) + difference(8) + difference(0) > 48) changed++
+            }
+        }
+        return changed >= 16
+    }
+
+    private fun prizeStatus(claim: LocalClaim, recorded: Boolean): StatsModels.CodeRow {
+        val hash = requireNotNull(ClaimCode.digestOf(claim.code))
+        val players = listOf(RunPlayerRow("hazel", "D-TEST", "Hazel", "warrior", 1, false, 112, 0, 1, hash))
+        val run = RunRecord.create(claim.recordId, 1000, 57_000, "TEST", "Demo table", "Game Night", "hard",
+            RunOutcome.WON, 1200, 3, players)
+        val records = StatsRecords(runs = if (recorded) listOf(run) else emptyList())
+        return StatsModels.codeRow(claim, hash, records)
+    }
+
+    private val host = HubPeer(
+        peerKey = "host", deviceName = "iPad",
+        openTopics = setOf(StreamTopic.CTRL, StreamTopic.LIVE),
+        rttMs = 24, rttMedianMs = 21, rttHistory = listOf(18, 21, 31, 19, 25, 22, 24),
+        transports = listOf("LAN"), receivedPerSec = mapOf(StreamTopic.CTRL to 2, StreamTopic.LIVE to 10),
+    )
+
+    private fun states(): List<Pair<String, TableUiState>> {
+        val now = SystemClock.elapsedRealtime()
+        val balance = Balance.default
+        fun hero(slot: Int, name: String, classId: String, portraitId: Int) = HeroView(
+            slot = slot, name = name, classId = classId, portraitId = portraitId,
+            hp = 78, maxHp = 100, downMs = 0, shielded = false, guarded = false, taunting = false,
+            vote = Difficulty.HARD,
+        )
+        val party = listOf(hero(0, "Hazel", "warrior", 1), hero(1, "Mira", "cleric", 4))
+        val seated = RaidView(
+            monsters = emptyList(), heroes = party, loot = emptyList(), score = 0,
+            powerTenths = 80, hand = emptyList(), mySlot = 0, receivedAtMs = now,
+        )
+        val lobby = TableUiState(
+            code = "TEST", phase = TablePhase.Connected(0), raid = seated, hostPeerKey = host.peerKey,
+            difficulty = Difficulty.HARD, hostEvent = TableEvent("Game Night", "Demo table"),
+        )
+        val monster = MonsterView(
+            index = 0, wireId = balance.monsters.first().wireId, hpPercent = 67,
+            glow = Element.FIRE, frozen = false, marked = true, poisoned = false,
+            ability = 701, abilityTarget = 0, abilityMs = 2_800, abilityWindupMs = 4_000,
+        )
+        val battle = lobby.copy(
+            roomIndex = 0, roomCount = 3, roomWing = "fungal_cavern",
+            raid = seated.copy(
+                monsters = listOf(monster), hand = listOf("cleave", "shatter_strike", "flame_brand", "shield_wall")
+                    .map { balance.card(it).wireId },
+                roomMsLeft = 48_000, belt = listOf(balance.lootItem("health_potion").wireId), interruptReady = true,
+            ),
+        )
+        val stats = RoomResultsBoard.Stats(60, 0, 1)
+        val board = RoomResultsBoard(
+            roomIndex = 1, kind = "treasure", wingName = "Crypt", roomCount = 3, roomPoints = 300,
+            score = 700, roomMs = 20_000, runMs = 56_000, combos = 2, runCombos = 3,
+            rows = listOf(
+                RoomResultsBoard.Row(0, stats, stats.copy(damage = 112), false, false),
+                RoomResultsBoard.Row(1, stats.copy(damage = 0, healing = 22), stats.copy(healing = 49), true, false),
+            ),
+            ready = 1, needed = 2, msLeft = 9_000, lastRoom = false, receivedAtMs = now,
+        )
+        val loot = LootView(17, balance.lootItem("health_potion").wireId, "Health Potion")
+        val cleared = battle.copy(
+            roomIndex = 1, roomKind = "treasure", roomWing = "crypt",
+            raid = battle.raid!!.copy(treasure = listOf(loot), loot = listOf(loot), score = 700),
+            roomResults = board, canContinue = true, betweenRooms = true,
+        )
+        val victory = cleared.copy(
+            roomIndex = 2, roomKind = "boss", betweenRooms = false, canContinue = false,
+            roomResults = board.copy(roomIndex = 2, kind = "boss", lastRoom = true, score = 1_200),
+            runClaim = LocalClaim(code = "RR-7KQ4-2M9X-PA7", kind = "run", recordId = "fixture-run", characterName = "Hazel"),
+            results = RaidResults(defeat = false, roomsCleared = 3, score = 1_200, victory = true, roomCount = 3),
+        )
+        return listOf("lobby" to lobby, "fight" to battle, "results" to cleared, "saving" to victory, "end" to victory)
+    }
+}

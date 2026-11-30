@@ -26,7 +26,11 @@ the brand in short landscape windows. Raid and Arena open their player lobbies. 
 Raid's join screen shows the host code, connection status, and hero shelf. On short landscape
 windows the host card and shelf scroll separately. The spellbook shares the player's existing
 Kotlin roster, class catalog and name validation.
-The Cocos Raid battle, full settings, presence graph, prizes and results still need work.
+After the host seats the player, the Cocos Raid scene displays difficulty voting, connection
+history, combat, treasure, and room and run results. Taps and drags go through the Kotlin
+TableClient. The results screen displays a scannable prize code once the host record has synced.
+Settings support human and bot play, class, skill, join code or nearest table, event naming and
+effects. See [the current parity checklist](../docs/STATUS.md) for outstanding screens and tests.
 
 To build and exercise the shared renderer using the Kotlin Ditto SDK from Maven:
 
@@ -36,7 +40,11 @@ python3 android-cocos/tools/bootstrap.py --kotlin-only
 ```
 
 The Main screen and spellbook work offline. Joining a real table or starting a match
-uses the lab configuration in the ignored root `ditto.properties`.
+uses the lab configuration in the ignored root `ditto.properties`. To exercise Raid rendering
+without a host, install the Kotlin Ditto debug app and its instrumentation APK on a dedicated
+test device. From the repository root, Gradle can install and run both with
+`./gradlew :android-cocos:app:connectedKotlinDittoDebugAndroidTest`. The Raid test captures
+portrait and landscape PNGs under the app's external files directory in `raid-screen-test/`.
 
 ## Bootstrap
 
