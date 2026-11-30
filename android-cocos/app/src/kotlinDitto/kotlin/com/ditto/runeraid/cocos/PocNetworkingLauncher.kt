@@ -180,104 +180,114 @@ object PocNetworkingLauncher {
                 rt.dittoService.setTransports(transportMode)
             }
         }
-        intent.getStringExtra(ARENA_EXTRA)?.let { mode ->
-            liveJob?.cancel()
-            if (rt.arenaClient.state.value.phase != ArenaPhase.Lobby) {
+        val launch = LaunchExtras.fromIntent(intent)
+        val context = activity.applicationContext
+        CocosReplayBridge.openNavigation(rt.appScope, launch, rt.tableClient, rt.arenaClient, rt.dittoService, rt.roster) { start ->
+            bindArena(context, rt, start)
+        }
+        launch.arena?.let { mode -> bindArena(context, rt) { rt.arenaClient.autoStart(mode) } }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private fun bindArena(context: Context, rt: KotlinDittoRuntime, start: () -> Unit) {
+        liveJob?.cancel()
+        if (rt.arenaClient.state.value.phase != ArenaPhase.Lobby) {
+            rt.arenaClient.leave()
+        }
+        val driver = object : CocosArenaDriver {
+            override fun cast(cardId: String) {
+                rt.arenaClient.balance.cards.firstOrNull { it.id == cardId }?.let(rt.arenaClient::cast)
+            }
+
+            override fun aim(cardId: String, progress: Float) {
+                rt.arenaClient.balance.cards.firstOrNull { it.id == cardId }?.let { card ->
+                    rt.arenaClient.aim(card.wireId, progress)
+                }
+            }
+
+            override fun endAim() {
+                rt.arenaClient.endAim()
+            }
+
+            override fun leave() {
+                liveJob?.cancel()
+                liveJob = null
+                liveDriver = null
                 rt.arenaClient.leave()
             }
-            val driver = object : CocosArenaDriver {
-                override fun cast(cardId: String) {
-                    rt.arenaClient.balance.cards.firstOrNull { it.id == cardId }?.let(rt.arenaClient::cast)
-                }
-
-                override fun aim(cardId: String, progress: Float) {
-                    rt.arenaClient.balance.cards.firstOrNull { it.id == cardId }?.let { card ->
-                        rt.arenaClient.aim(card.wireId, progress)
-                    }
-                }
-
-                override fun endAim() {
-                    rt.arenaClient.endAim()
-                }
-
-                override fun leave() {
-                    rt.arenaClient.leave()
-                }
-            }
-            liveDriver = driver
-            CocosReplayBridge.startLive(driver)
-            var currentMatchId: String? = null
-            var lastLiveElapsedMs = 0L
-            var rttLoggedForMatch: String? = null
-            val eventTracker = KotlinEventTracker(rt.arenaClient.balance)
-            val externalDir = activity.getExternalFilesDir(null)
-            liveJob = rt.appScope.launch(Dispatchers.Main) {
-                val hubStateFlow = rt.arenaClient.hubState.flatMapLatest { hub ->
-                    hub?.state ?: flowOf(null)
-                }
-                combine(
-                    rt.arenaClient.state,
-                    rt.tableClient.state,
-                    rt.arenaClient.playerNameState,
-                    hubStateFlow,
-                ) { ui, table, playerName, hubState ->
-                    Triple(ui, table, playerName to hubState)
-                }.collectLatest { (ui, table, extras) ->
-                    val (playerName, hubState) = extras
-                    when (val p = ui.phase) {
-                        is ArenaPhase.Waiting -> currentMatchId = p.matchId
-                        is ArenaPhase.Connecting -> currentMatchId = p.matchId
-                        ArenaPhase.Lobby -> currentMatchId = null
-                        is ArenaPhase.Countdown, ArenaPhase.Live -> Unit
-                        is ArenaPhase.Finished -> {
-                            val finishedId = currentMatchId ?: "<none>"
-                            if (rttLoggedForMatch != finishedId) {
-                                rttLoggedForMatch = finishedId
-                                logKotlinRttSummary(
-                                    matchId = finishedId,
-                                    localDevice = hubState?.localName?.ifBlank { "android" } ?: "android",
-                                    hubState = hubState,
-                                    externalDir = externalDir,
-                                )
-                            }
-                        }
-                    }
-                    fun publishOnce() {
-                        val nowMs = SystemClock.elapsedRealtime()
-                        val events = eventTracker.update(ui, nowMs)
-                        val state = toCocosState(
-                            ui = ui,
-                            table = table,
-                            playerName = playerName,
-                            selectedHeroName = rt.roster.state.value.selected?.name,
-                            hubState = hubState,
-                            matchId = currentMatchId,
-                            autoPlay = rt.arenaClient.autoPlay,
-                            stageOverride = rt.arenaClient.stageOverride,
-                            balance = rt.arenaClient.balance,
-                            lastLiveElapsedMs = lastLiveElapsedMs,
-                            events = events,
-                            nowMs = nowMs,
-                        )
-                        if (state.phase == CocosReplayPhase.LIVE) {
-                            lastLiveElapsedMs = state.elapsedMs
-                        } else if (state.phase == CocosReplayPhase.WAITING) {
-                            lastLiveElapsedMs = 0L
-                        }
-                        CocosReplayBridge.publishLiveState(state)
-                    }
-                    publishOnce()
-                    if (ui.phase is ArenaPhase.Countdown) {
-                        while (isActive) {
-                            delay(100)
-                            publishOnce()
-                        }
-                    }
-                }
-            }
-            Log.i(TAG, "DITTO_KOTLIN_ARENA autoStart mode=$mode")
-            rt.arenaClient.autoStart(mode)
         }
+        liveDriver = driver
+        CocosReplayBridge.startLive(driver)
+        var currentMatchId: String? = null
+        var lastLiveElapsedMs = 0L
+        var rttLoggedForMatch: String? = null
+        val eventTracker = KotlinEventTracker(rt.arenaClient.balance)
+        val externalDir = context.getExternalFilesDir(null)
+        liveJob = rt.appScope.launch(Dispatchers.Main) {
+            val hubStateFlow = rt.arenaClient.hubState.flatMapLatest { hub ->
+                hub?.state ?: flowOf(null)
+            }
+            combine(
+                rt.arenaClient.state,
+                rt.tableClient.state,
+                rt.arenaClient.playerNameState,
+                hubStateFlow,
+            ) { ui, table, playerName, hubState ->
+                Triple(ui, table, playerName to hubState)
+            }.collectLatest { (ui, table, extras) ->
+                val (playerName, hubState) = extras
+                when (val p = ui.phase) {
+                    is ArenaPhase.Waiting -> currentMatchId = p.matchId
+                    is ArenaPhase.Connecting -> currentMatchId = p.matchId
+                    ArenaPhase.Lobby -> currentMatchId = null
+                    is ArenaPhase.Countdown, ArenaPhase.Live -> Unit
+                    is ArenaPhase.Finished -> {
+                        val finishedId = currentMatchId ?: "<none>"
+                        if (rttLoggedForMatch != finishedId) {
+                            rttLoggedForMatch = finishedId
+                            logKotlinRttSummary(
+                                matchId = finishedId,
+                                localDevice = hubState?.localName?.ifBlank { "android" } ?: "android",
+                                hubState = hubState,
+                                externalDir = externalDir,
+                            )
+                        }
+                    }
+                }
+                fun publishOnce() {
+                    val nowMs = SystemClock.elapsedRealtime()
+                    val events = eventTracker.update(ui, nowMs)
+                    val state = toCocosState(
+                        ui = ui,
+                        table = table,
+                        playerName = playerName,
+                        selectedHeroName = rt.roster.state.value.selected?.name,
+                        hubState = hubState,
+                        matchId = currentMatchId,
+                        autoPlay = rt.arenaClient.autoPlay,
+                        stageOverride = rt.arenaClient.stageOverride,
+                        balance = rt.arenaClient.balance,
+                        lastLiveElapsedMs = lastLiveElapsedMs,
+                        events = events,
+                        nowMs = nowMs,
+                    )
+                    if (state.phase == CocosReplayPhase.LIVE) {
+                        lastLiveElapsedMs = state.elapsedMs
+                    } else if (state.phase == CocosReplayPhase.WAITING) {
+                        lastLiveElapsedMs = 0L
+                    }
+                    CocosReplayBridge.publishLiveState(state)
+                }
+                publishOnce()
+                if (ui.phase is ArenaPhase.Countdown) {
+                    while (isActive) {
+                        delay(100)
+                        publishOnce()
+                    }
+                }
+            }
+        }
+        start()
     }
 
     private fun logKotlinRttSummary(
@@ -324,7 +334,7 @@ object PocNetworkingLauncher {
 
     @JvmStatic
     fun onFinish(intent: Intent) {
-        if (intent.getStringExtra(ARENA_EXTRA) != null) {
+        if (liveDriver != null) {
             liveJob?.cancel()
             liveJob = null
             liveDriver?.let { CocosReplayBridge.stopLive(it) }

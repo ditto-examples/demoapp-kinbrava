@@ -130,6 +130,10 @@ def main() -> int:
         help="verify the existing generated checkout without fetching missing inputs",
     )
     parser.add_argument(
+        "--kotlin-only", action="store_true",
+        help="prepare the Cocos renderer for the kotlinDitto flavor without the private C++ SDK",
+    )
+    parser.add_argument(
         "--ditto-aar",
         type=Path,
         help="install the pinned draft C++ Android AAR built by make -j build-cpp-android",
@@ -164,6 +168,10 @@ def main() -> int:
     else:
         checkout_source(config, source)
         install_prebuilts(config, source, archive)
+
+    if arguments.kotlin_only:
+        print(f"Cocos2d-x renderer ready: {source}")
+        return 0
 
     ditto_aar = DEPS_ROOT / "ditto-cpp" / "ditto-cpp-release.aar"
     if arguments.ditto_aar is not None:

@@ -78,6 +78,12 @@ public final class MainActivity extends Cocos2dxActivity {
             throw new IllegalArgumentException("Choose only one native Ditto smoke or replay mode");
         }
         PocNetworkingLauncher.onBeforeSuperCreate(getIntent());
+        if (!extras.getShowSplash()) {
+            RuneRaidApp app = RuneRaidApp.from(this);
+            if (app != null) {
+                app.setSplashShown(true);
+            }
+        }
         super.setEnableVirtualButton(false);
         super.onCreate(savedInstanceState);
         if (!isTaskRoot()) {
@@ -90,10 +96,12 @@ public final class MainActivity extends Cocos2dxActivity {
         attributes.layoutInDisplayCutoutMode =
                 WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
         getWindow().setAttributes(attributes);
+        installWindowBack();
         installSafeAreaListener();
 
         CocosReplayBridge.attach(this);
-        if (savedInstanceState == null) {
+        boolean ordinaryPlayer = !networkMode || PocNetworkingLauncher.isLiveArenaMode(getIntent());
+        if (savedInstanceState == null || (ordinaryPlayer && !CocosReplayBridge.hasPlayerNavigation())) {
             applyLaunchExtras(extras);
             PocNetworkingLauncher.onCreate(this, getIntent());
             if (validReplay != null) {
@@ -156,6 +164,18 @@ public final class MainActivity extends Cocos2dxActivity {
         super.onPause();
     }
 
+    // Android 13+ dispatches gesture navigation directly to the window. The GL
+    // view's key listener alone only sees legacy back buttons on older releases.
+    private android.window.OnBackInvokedCallback windowBack;
+
+    private void installWindowBack() {
+        if (Build.VERSION.SDK_INT >= 33) {
+            windowBack = this::onBackPressed;
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                    android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, windowBack);
+        }
+    }
+
     @Override
     @SuppressWarnings("deprecation")
     public void onBackPressed() {
@@ -167,15 +187,17 @@ public final class MainActivity extends Cocos2dxActivity {
 
     @Override
     protected void onDestroy() {
+        if (Build.VERSION.SDK_INT >= 33 && windowBack != null) {
+            getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(windowBack);
+            windowBack = null;
+        }
         if (activeInputDialog != null) {
             activeInputDialog.dismiss();
             activeInputDialog = null;
         }
         if (isFinishing()) {
             PocNetworkingLauncher.onFinish(getIntent());
-            if (replayStarted) {
-                CocosReplayBridge.stop();
-            }
+            CocosReplayBridge.closeNavigation();
         }
         CocosReplayBridge.detach(this);
         super.onDestroy();
@@ -306,12 +328,6 @@ public final class MainActivity extends Cocos2dxActivity {
     }
 
     private void applyLaunchExtras(LaunchExtras extras) {
-        if (!extras.getShowSplash()) {
-            RuneRaidApp app = RuneRaidApp.from(this);
-            if (app != null) {
-                app.setSplashShown(true);
-            }
-        }
         CocosReplayBridge.setEffectsChoice(extras.getEffects());
         CocosReplayBridge.applyLaunchExtras(extras);
         refreshGameMode();

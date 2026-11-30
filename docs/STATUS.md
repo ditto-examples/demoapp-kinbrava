@@ -3,6 +3,44 @@
 Where the Rune Raid prototype stands, for the next agent session (Claude Code on the Mac).
 Read `AGENTS.md` first, then this file, then `docs/07-prototype-plan.md` (Phase 0 checklist).
 
+## Android Cocos player UI (2026-11-30, branch `android-cplusplus`)
+
+- Ordinary launches now show the timed, skippable branded splash and the Cocos Main screen. The
+  menu uses the six entries defined by this revision of `MainMenu`. Short landscape windows split
+  the brand and scrolling buttons. Resize and fold events redraw against the current surface and
+  its safe insets. The spellbook keeps its draft while the window changes size.
+- Raid join now shows the branded header, host code, live join status, hero shelf and spellbook
+  actions. Short landscape uses independently scrolling host and hero columns. On the Pixel 6a
+  emulator, checked opening the spellbook, Back, and launching with a saved hero and join code.
+  Compared the empty shelf with the PR's iPhone simulator in both orientations. Captures:
+  `build/parity/raid-join-comparison.png`. Routine UI checks use virtual devices until the
+  full performance and multiplayer passes. The Pixel Fold AVD retained Raid through cover
+  rotation and unfolding; opening the spellbook and using Android Back worked on both displays.
+  Android accessibility inspection sees the Cocos surface without individually labelled controls.
+  TalkBack navigation remains open.
+- Navigation now reaches the Raid and Arena lobbies, hero creation/editing, and initial settings,
+  leaderboard and peer views. Create/join and results return are wired to the existing Arena
+  session. The Raid fight, room and run results, bot controls, prize codes, full interactive mesh
+  graph, complete settings and visual/animation parity across these screens are outstanding.
+- Verified locally with the `kotlinDitto` flavor. Cocos debug and release builds, Cocos unit tests,
+  Android core tests, shared rules tests and all 18 Raid balance gates passed. The release APK
+  passed the 16 KB ZIP and ELF checks. The full build script passed 8 of 12 steps. Its signed iOS
+  device builds lacked provisioning and its macOS signing failed; both macOS targets subsequently
+  built with ad hoc signing.
+- Menu captures in `build/parity/` compare a SwiftUI iPhone simulator build of the PR with physical
+  Android phones in portrait and landscape. The Pixel 3a XL, Galaxy A51, Pixel 6a and Pixel 10a
+  displayed the menu; the Galaxy Z Fold5 displayed it on cover and inner screens. The SM-X400 locked
+  before its menu comparison. On the Pixel 10a, tested opening Arena and the spellbook, rotating
+  while the book was open, and using system Back twice to return to the Main screen.
+- Three short portrait runs of the signed `kotlinDitto` release with the deterministic Arena replay
+  and full effects sampled SurfaceFlinger presentation times for about four seconds of live replay
+  per run. FPS ranges: Pixel 3a XL 56.7–58.5, SM-A515U 59.1–59.6, Pixel 6a 59.7, Pixel 10a 60.0.
+  One Pixel 3a XL run reached 33.27 ms at p95. These are offline replay samples; live and sustained
+  performance are still open. Per-run values are in `build/parity/offline-arena-release.csv`.
+- The installed physical iPhone 14 has an additional Tournament menu entry absent from the checked-out
+  SwiftUI and shared sources. Tournament is separate work. PR #6 is the agreed parity reference. Live matches and
+  the `cppDitto` build require the lab configuration and pinned SDK artifacts.
+
 ## Android Cocos2d-x/C++ POC (2026-11-25, branch `android-cplusplus`)
 
 - **Scope:** the target is Android running C++. C++ interoperates with the unchanged Kotlin Android

@@ -123,11 +123,6 @@ dependencies {
     implementation(project(":shared"))
     implementation(project(":shared:proto"))
     implementation(libs.kotlinx.serialization.json)
-    if (!dittoCppAar.isFile) {
-        throw GradleException(
-            "Missing ${dittoCppAar}. Run android-cocos/tools/bootstrap.py --ditto-aar <path> first.",
-        )
-    }
     "cppDittoImplementation"(files(dittoCppAar))
     "cppDittoImplementation"(fileTree(dittoCppSupport) { include("*.aar") })
     "cppDittoImplementation"("org.jetbrains.kotlin:kotlin-reflect:${libs.versions.kotlin.get()}")

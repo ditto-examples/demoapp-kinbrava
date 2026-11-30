@@ -1,32 +1,42 @@
-# Rune Raid Cocos2d-x / C++ POC
+# Rune Raid Cocos2d-x Android player
 
-This is a separate Android Stage 0/1 experiment. It is not part of the existing Android player. An
-ordinary launch is Ditto-free; the draft C++ SDK runs only when explicitly requested with a POC
-launch extra. The interoperability target is unchanged Kotlin Android. Swift/SpriteKit is only the
-visual and behavioral reference: there is no C++↔Swift gate, Apple code change, or Apple-device
-requirement. The authoritative architecture, gates, and benchmark rules are in
-[`docs/superpowers/plans/2026-11-25-android-cocos2dx-poc.md`](../docs/superpowers/plans/2026-11-25-android-cocos2dx-poc.md).
+This Android player uses Cocos2d-x v4 for drawing and touch input. Both networking flavors use the
+same Kotlin Multiplatform game rules and generated messages as the Apple and Compose apps. The
+SwiftUI player supplies the visual reference. See the [original experiment plan](../docs/superpowers/plans/2026-11-25-android-cocos2dx-poc.md)
+for the separate renderer and SDK benchmarks.
 
 ## Current scope
 
-- Official Cocos2d-x `v4` at the SHA pinned in `versions.manifest`.
-- An Arena-themed shell and deterministic `rogue_mage_v1` renderer using the canonical backdrop,
-  portraits, cards, nine-slice panels, and Pixelify Sans directly from the existing Android source
-  sets. Kotlin owns replay scheduling, combat, immutable render snapshots, and layout; C++ only
-  renders snapshots and handles touch visuals.
-- `arm64-v8a` only, with a separate application ID: `com.ditto.runeraid.cocos`.
-- No copied asset tree, game rules, or protobuf implementation. The existing app's only POC-related
-  change is the inert `--es arenaReplay rogue_mage_v1` hook; ordinary launches are unchanged. See
-  [REPLAY.md](REPLAY.md).
-- Opt-in C++ Ditto open, parameterized DQL, persistence, observer, configuration, and raw-byte Data
-  Streams smokes, plus the thin protocol-8 C++↔Kotlin Arena session. C++ carries opaque Wire
-  `Envelope` bytes only; Kotlin/`shared` owns all game, HLC, witness, ending, and record rules.
+- Both flavors package the installed Android art and Pixelify Sans from the canonical source sets.
+- The `cppDitto` flavor uses the pinned native Ditto SDK for networking and persistence. The
+  `kotlinDitto` flavor uses the Kotlin SDK. Both install on arm64 devices alongside the Compose player.
+- The deterministic `rogue_mage_v1` Arena replay exercises the renderer offline. See [REPLAY.md](REPLAY.md).
 - Stages 1B–5 passed on physical Android hardware (Pixel Tablet, Pixel 10a, Galaxy Z Fold5 inner
   & cover at 120 Hz, and Galaxy S20+ Android 13 / API 33 including `P2PWiFi`), covering protocol-8
   C++↔Kotlin matches in both peer-key roles, clean/ungraceful recovery (`RC7C`, `RU7A`), 3-peer
   forced TCP relay, fault injection/20-match soak, Stage 2 parity + enhanced animations with user
   visual sign-off (`2026-11-27`), device HWASAN, 30-min soak, and the clean Maven consumer streams.
   See [`docs/ditto-cpp-datastreams/poc-recommendation.md`](../docs/ditto-cpp-datastreams/poc-recommendation.md).
+
+## Android player UI
+
+The Cocos player opens on the branded splash and Main screen. The Main screen uses the
+SwiftUI single-column layout and switches to independently scrolling menu buttons beside
+the brand in short landscape windows. Raid and Arena open their player lobbies. The
+Raid's join screen shows the host code, connection status, and hero shelf. On short landscape
+windows the host card and shelf scroll separately. The spellbook shares the player's existing
+Kotlin roster, class catalog and name validation.
+The Cocos Raid battle, full settings, presence graph, prizes and results still need work.
+
+To build and exercise the shared renderer using the Kotlin Ditto SDK from Maven:
+
+```sh
+python3 android-cocos/tools/bootstrap.py --kotlin-only
+./gradlew :android-cocos:app:assembleKotlinDittoDebug :android-cocos:app:testKotlinDittoDebugUnitTest
+```
+
+The Main screen and spellbook work offline. Joining a real table or starting a match
+uses the lab configuration in the ignored root `ditto.properties`.
 
 ## Bootstrap
 

@@ -23,6 +23,7 @@ public:
     CREATE_FUNC(ArenaShellScene);
 
 private:
+    cocos2d::Node* playerPage = nullptr;
     struct CardHit {
         cocos2d::Rect rect;
         std::string id;

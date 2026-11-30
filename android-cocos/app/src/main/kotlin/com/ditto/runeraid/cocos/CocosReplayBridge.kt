@@ -45,12 +45,63 @@ object CocosReplayBridge {
     private var attached: MainActivity? = null
     private var latestJson: String? = null
     private var viewport = CocosReplayViewport.fromPixels(360, 640, 1f, 1f)
+    private var inRaidRoom = false
     private var selected = false
     private var effectsChoice = EffectsChoice.AUTO
     private var gameMode = GameModeKind.UNSUPPORTED
     private var loggedPhase: CocosReplayPhase? = null
     private val pendingPreloadPaths = LinkedHashSet<String>()
     private val pendingReleasePaths = LinkedHashSet<String>()
+
+    private var navigation: PlayerNavigation? = null
+
+    internal fun openNavigation(
+        scope: kotlinx.coroutines.CoroutineScope, launch: LaunchExtras,
+        table: com.ditto.runeraid.net.TableClient, arena: com.ditto.runeraid.net.ArenaClient,
+        service: com.ditto.runeraid.net.DittoService, roster: com.ditto.runeraid.net.CharacterRoster,
+        start: (() -> Unit) -> Unit,
+    ) {
+        navigation?.close()
+        val pages = PlayerNavigation(table, arena, service, roster, start)
+        navigation = pages
+        backHandler = {
+            when {
+                liveDriver != null || controller != null -> { leave(); true }
+                else -> pages.back()
+            }
+        }
+        textInputListener = pages::input
+        pages.open(scope, launch)
+    }
+
+    @JvmStatic
+    fun hasPlayerNavigation() = navigation != null
+
+    @JvmStatic
+    @Synchronized
+    fun closeNavigation() {
+        navigation?.close()
+        navigation = null
+        inRaidRoom = false
+        backHandler = null
+        textInputListener = null
+        controller?.stop()
+        controller = null
+        latestJson = null
+    }
+
+    @JvmStatic
+    fun pick(action: String) {
+        mainHandler.post { navigation?.action(action) }
+    }
+
+    @Synchronized
+    internal fun publishPage(json: String) {
+        if (liveDriver == null && controller == null) {
+            latestJson = json
+            pushLatest()
+        }
+    }
 
     @Volatile
     internal var backHandler: (() -> Boolean)? = null
@@ -60,6 +111,21 @@ object CocosReplayBridge {
     fun init(app: RuneRaidApp) {
         appContext = app.applicationContext
     }
+
+    @JvmStatic
+    @Synchronized
+    fun consumeSplash(): Boolean {
+        val app = appContext as? RuneRaidApp ?: return false
+        if (app.splashShown) return false
+        app.splashShown = true
+        return true
+    }
+
+    @JvmStatic
+    fun displayDensity() = appContext?.resources?.displayMetrics?.density ?: 1f
+
+    @JvmStatic
+    fun displayFontScale() = appContext?.resources?.configuration?.fontScale ?: 1f
 
     @JvmStatic
     @Synchronized
@@ -226,6 +292,7 @@ object CocosReplayBridge {
     @Synchronized
     fun attach(activity: MainActivity) {
         attached = activity
+        applyPortraitHold()
         pushLatest()
     }
 
@@ -268,8 +335,12 @@ object CocosReplayBridge {
                 }
             }
             driver?.leave()
-            activity?.nativeClearReplay()
-            activity?.finish()
+            if (navigation != null) {
+                navigation?.returnToArena()
+            } else {
+                activity?.nativeClearReplay()
+                activity?.finish()
+            }
         }
     }
 
@@ -279,6 +350,7 @@ object CocosReplayBridge {
         // The Compose Arena decides "tablet" from the device's smallestScreenWidthDp, not from the window; use the same
         // value when the attached activity can tell us, so the two renderers agree on every device.
         val smallestWidthDp = attached?.resources?.configuration?.smallestScreenWidthDp
+        applyPortraitHold()
         val next = CocosReplayViewport.fromPixels(widthPx, heightPx, density, fontScale, smallestWidthDp)
         if (viewport == next) return
         viewport = next
@@ -316,17 +388,18 @@ object CocosReplayBridge {
         driver.endAim()
     }
 
-    @JvmStatic
-    fun setPortraitLock(inRoom: Boolean, resultsUp: Boolean = false) {
-        mainHandler.post {
-            val activity = synchronized(this) { attached } ?: return@post
-            val smallestWidthDp = activity.resources.configuration.smallestScreenWidthDp
-            val hold = com.ditto.runeraid.net.ScreenFit.lockPortrait(
-                inRoom = inRoom && !resultsUp,
-                smallestWidthDp = smallestWidthDp,
-            )
-            activity.setPortraitLock(hold)
-        }
+    @Synchronized
+    internal fun setInRoom(inRoom: Boolean) {
+        inRaidRoom = inRoom
+        applyPortraitHold()
+    }
+
+    private fun applyPortraitHold() {
+        val activity = attached ?: return
+        val hold = com.ditto.runeraid.net.ScreenFit.lockPortrait(
+            inRoom = inRaidRoom, smallestWidthDp = activity.resources.configuration.smallestScreenWidthDp,
+        )
+        activity.setPortraitLock(hold)
     }
 
     @JvmStatic

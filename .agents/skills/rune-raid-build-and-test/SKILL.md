@@ -13,6 +13,14 @@ Full detail: [repo and build](../../../docs/guide/01-repo-and-build.md) · [tool
 
 Then, for finished work: `./gradlew :shared:simulate` (balance gates), install the final build on the **physical** lab devices (iPad host, iPhone 14, Galaxy Z Fold5, Pixel 10a) and play a run on them. Simulators and the emulator are fine (and fastest) for UI work while building, but they can't test Bluetooth, P2P Wi-Fi/AWDL, radio range or real touch, so the last pass is always on hardware. Report what ran where and list anything seen only on a simulator as "not verified on hardware". Leave the iPad host on plain `RR_HOST_CODE=LABX` and no test state (bot mode, test heroes, switches) on any device. Policy: `AGENTS.md` §How we test.
 
+The Cocos Android player has a separate build. For offline UI parity work, use
+`python3 android-cocos/tools/bootstrap.py --kotlin-only`, then
+`./gradlew :android-cocos:app:assembleKotlinDittoDebug :android-cocos:app:testKotlinDittoDebugUnitTest`.
+During the Cocos UI port, compare the PR #6 SwiftUI simulator build with the Android phone
+emulator in portrait and landscape. Fold and unfold the foldable emulator while the screen is open.
+The local API 35 AVDs are `Kinbrava_Pixel_6a` and `Kinbrava_Pixel_Fold`. Use the physical
+lab for full performance and final device checks. The normal-launch menu and spellbook are reachable by touch. See [android-cocos/README.md](../../../android-cocos/README.md).
+
 ## Command cheat sheet (repo root)
 
 | Task | Command |

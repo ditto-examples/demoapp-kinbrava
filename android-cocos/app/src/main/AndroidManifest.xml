@@ -13,6 +13,7 @@
     <application
         android:name=".RuneRaidApp"
         android:allowBackup="false"
+        android:enableOnBackInvokedCallback="true"
         android:appCategory="game"
         android:icon="@mipmap/ic_launcher"
         android:label="Kinbrava Mesh"

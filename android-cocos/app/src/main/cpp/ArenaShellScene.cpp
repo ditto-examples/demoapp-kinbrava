@@ -1,4 +1,6 @@
 #include "ArenaShellScene.h"
+#include "LaunchSplash.h"
+#include "PlayerPage.h"
 #include "AppDelegate.h"
 
 #include <algorithm>
@@ -494,6 +496,7 @@ bool ArenaShellScene::init() {
     const auto json = currentReplayJson();
     if (json.empty()) renderFallback();
     else applyReplayJson(json);
+    LaunchSplash::showOnColdLaunch(this);
     return true;
 }
 
@@ -533,6 +536,7 @@ void ArenaShellScene::refreshRunningScene() {
     if (director == nullptr) return;
     auto scene = dynamic_cast<ArenaShellScene*>(director->getRunningScene());
     if (scene == nullptr) return;
+    if (auto splash = scene->getChildByName<LaunchSplash*>("launch-splash")) splash->layout();
     scene->appliedRevision.clear();
     const auto json = currentReplayJson();
     if (json.empty()) scene->renderFallback();
@@ -1034,37 +1038,10 @@ void ArenaShellScene::renderFallback() {
     dragVelocityY = 0.0f;
     backPressed = false;
     opponentPressed = false;
-    const auto frameOrigin = Director::getInstance()->getVisibleOrigin();
-    const auto frameSize = Director::getInstance()->getVisibleSize();
-    const auto insets = currentSafeAreaInsets();
-    const Vec2 origin(frameOrigin.x + insets.left, frameOrigin.y + insets.bottom);
-    const Size size(frameSize.width - insets.left - insets.right,
-                    frameSize.height - insets.top - insets.bottom);
-    const Vec2 center(origin.x + size.width * 0.5f, origin.y + size.height * 0.5f);
-    auto backdrop = acquireSprite(replayRoot, "backgrounds/background_arena_lava_bridge.png", -2);
-    if (backdrop != nullptr) {
-        const float scale = std::max(size.width / backdrop->getContentSize().width,
-                                     size.height * 0.48f / backdrop->getContentSize().height);
-        backdrop->setScale(scale);
-        backdrop->setPosition(Vec2(center.x, origin.y + size.height * 0.61f));
+    if (playerPage) {
+        playerPage->removeFromParent();
+        playerPage = nullptr;
     }
-    auto message = ArenaSceneOps::frame(*this, "ui/message_frame.png",
-                                        Rect(origin.x + 20, origin.y + size.height - 136,
-                                             size.width - 40, 116),
-                                        Rect(35, 29, 291, 105));
-    if (message != nullptr) replayRoot->addChild(message, 3);
-    addLabel(replayRoot, "LAVA BRIDGE", Vec2(center.x, origin.y + size.height - 62), 34,
-             color("E0A13B"), true);
-    addLabel(replayRoot, "COCOS2D-X TOOLCHAIN SHELL", Vec2(center.x, origin.y + size.height - 98), 20);
-    auto portrait = acquireSprite(replayRoot, "portraits/portrait_01.png", 2);
-    if (portrait != nullptr) {
-        portrait->setScale(192.0f / portrait->getContentSize().width);
-        portrait->setPosition(Vec2(center.x, center.y + 30));
-    }
-    addLabel(replayRoot, "GORIN  ·  WARRIOR", Vec2(center.x, center.y - 112), 28, Color4B::WHITE, true);
-    addLabel(replayRoot, "WEAK: FIRE  x3", Vec2(center.x, center.y - 146), 22, color("FF613D"));
-    addLabel(replayRoot, "LAUNCH WITH --es arenaReplay rogue_mage_v1", Vec2(center.x, origin.y + 48), 18,
-             color("E0A13B"));
 }
 
 void ArenaShellScene::applyReplayJson(const std::string& json,
@@ -1091,6 +1068,25 @@ void ArenaShellScene::applyReplayJson(const std::string& json,
         __android_log_print(ANDROID_LOG_ERROR, kLogTag, "invalid replay render snapshot");
         return;
     }
+    if (document.HasMember("page")) {
+        float offset = 0;
+        if (playerPage) {
+            if (playerPage->getName() == document["page"].GetString()) offset = player::scrollOffset(playerPage);
+            playerPage->removeFromParent();
+        }
+        if (replayRoot) replayRoot->setVisible(false);
+        resetFxState();
+        interactive = false;
+        appliedRevision.clear();
+        playerPage = player::makePage(document,offset);
+        addChild(playerPage, 5);
+        return;
+    }
+    if (playerPage) {
+        playerPage->removeFromParent();
+        playerPage = nullptr;
+    }
+    if (replayRoot) replayRoot->setVisible(true);
     std::string revision = text(document, "revision");
     if (revision.empty() && member(document, "revision") != nullptr && member(document, "revision")->IsNumber()) {
         revision = std::to_string(static_cast<long long>(number(document, "revision")));
@@ -1702,6 +1698,7 @@ void ArenaShellScene::refreshSelection() {
 }
 
 bool ArenaShellScene::onTouchBegan(Touch* touch, Event*) {
+    if (playerPage) return false;
     if (replayRoot == nullptr) return false;
     const auto point = touch->getLocation();
     if (backRect.containsPoint(point)) {
