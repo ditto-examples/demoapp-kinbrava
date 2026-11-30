@@ -1,0 +1,723 @@
+#include "RaidPage.h"
+#include "RaidMonsterSprite.h"
+#include "AppDelegate.h"
+#include "platform/android/jni/JniHelper.h"
+#include <algorithm>
+#include <cmath>
+#include <set>
+#include <limits>
+#include <time.h>
+
+USING_NS_CC;
+namespace {
+using Button = ui::Button;
+using Scroll = ui::ScrollView;
+constexpr auto bridge = "com/ditto/runeraid/cocos/CocosReplayBridge";
+const Color4B gold(255, 214, 94, 255), muted(186, 173, 209, 255), paper(242, 235, 217, 255);
+const Color4F panel(.13f, .10f, .18f, 1), green(.45f, .85f, .55f, 1), red(.85f, .25f, .25f, 1);
+
+// UIWidget normally reports a release outside its bounds as CANCELED. A dragged card
+// still needs the release coordinates. An OS cancellation continues through onTouchCancelled.
+class RaidButton final : public Button {
+  public:
+    CREATE_FUNC(RaidButton);
+    void onTouchEnded(Touch* touch, Event* event) override {
+        if (!isPropagateTouchEvents())
+            setHighlighted(true);
+        Button::onTouchEnded(touch, event);
+    }
+};
+
+long long uptimeMs() {
+    timespec ts{};
+    clock_gettime(CLOCK_BOOTTIME, &ts);
+    return ts.tv_sec * 1000LL + ts.tv_nsec / 1000000;
+}
+
+void textAt(Label* label, const std::string& value, float x, float y, float width, float height,
+            const Color4B& color, bool left = false) {
+    if (label->getString() != value)
+        label->setString(value);
+    label->setTextColor(color);
+    label->setAlignment(left ? TextHAlignment::LEFT : TextHAlignment::CENTER, TextVAlignment::CENTER);
+    label->setDimensions(std::max(1.f, width) / label->getScale(), std::max(1.f, height) / label->getScale());
+    label->setOverflow(Label::Overflow::SHRINK);
+    label->setPosition(Vec2(x + width / 2, y + height / 2));
+}
+
+float rowHeight(const std::string& style, bool shortWindow, float font) {
+    if (style == "connection")
+        return 150 + 36 * font;
+    if (style == "monsters")
+        return 220;
+    if (style == "prize")
+        return shortWindow ? 132 + 42 * font : 194 + 68 * font;
+    if (style == "cards")
+        return (shortWindow ? 68 : 87) + 32 * font;
+    if (style == "heroes")
+        return 78 + 46 * font;
+    if (style == "party")
+        return (shortWindow ? 34 : 46) + 30 * font;
+    if (style == "metrics")
+        return 37 * font;
+    if (style == "line")
+        return 28 * font;
+    return style == "choices" ? 58 * font : 46 * font;
+}
+
+bool starts(const std::string& s, const char* prefix) { return s.find(prefix) == 0; }
+struct Row {
+    const rapidjson::Value* data;
+    float x, width, top, height, heading;
+};
+} // namespace
+
+Label* RaidPage::label(Node* parent, float sp) {
+    auto item = Label::createWithTTF("", "pixelify_sans_bold.ttf", sp * font * density);
+    item->setScale(1 / density);
+    parent->addChild(item, 3);
+    return item;
+}
+
+bool RaidPage::init() {
+    if (!Node::init())
+        return false;
+    density = JniHelper::callStaticFloatMethod(bridge, "displayDensity");
+    font = JniHelper::callStaticFloatMethod(bridge, "displayFontScale");
+    setName("RAID_TABLE");
+    setScale(density);
+    background = LayerColor::create(Color4B(20, 15, 28, 255));
+    addChild(background, -1);
+    area = Scroll::create();
+    area->setDirection(Scroll::Direction::VERTICAL);
+    area->setScrollBarEnabled(false);
+    addChild(area);
+    title = label(this, 20);
+    subtitle = label(this, 13);
+    leave = Button::create();
+    leave->ignoreContentAdaptWithSize(false);
+    leave->setContentSize(Size(78, 38));
+    addChild(leave, 3);
+    auto border = ui::Scale9Sprite::create(Rect(28, 24, 249, 77), "ui/button_frame.png");
+    if (border) {
+        border->setContentSize(Size(78 / .35f, 38 / .35f));
+        border->setScale(.35f);
+        border->setPosition(Vec2(39, 19));
+        leave->addChild(border);
+    }
+    textAt(label(leave, 14), "LEAVE", 0, 0, 78, 38, Color4B(255, 124, 105, 255));
+    leave->addClickEventListener([this](Ref*) { send("leave"); });
+    auto headerButton = [this](const char* art, const char* command) {
+        auto button = Button::create();
+        button->ignoreContentAdaptWithSize(false);
+        button->setContentSize(Size(36, 36));
+        if (auto icon = Sprite::create(art)) {
+            icon->getTexture()->setAliasTexParameters();
+            icon->setScale(22 / std::max(icon->getContentSize().width, icon->getContentSize().height));
+            icon->setPosition(Vec2(18, 18));
+            button->addChild(icon);
+        }
+        button->addClickEventListener([this, command](Ref*) { send(command); });
+        addChild(button, 3);
+        return button;
+    };
+    settings = headerButton("icons/cog.png", "settings");
+    presence = headerButton("icons/presence.png", "presence");
+    auto brand = [this](const char* art) {
+        auto sprite = Sprite::create(art);
+        if (sprite) {
+            sprite->getTexture()->setAliasTexParameters();
+            sprite->setAnchorPoint(Vec2(0, .5f));
+            addChild(sprite);
+        }
+        return sprite;
+    };
+    emblem = brand("branding/emblem.png");
+    wordmark = brand("branding/wordmark-stacked.png");
+    mode = label(this, 13);
+    scheduleUpdate();
+    return true;
+}
+
+void RaidPage::send(const std::string& action) {
+    if (!action.empty())
+        JniHelper::callStaticVoidMethod(bridge, "pick", context + action);
+}
+
+void RaidPage::cancelGesture() {
+    if (dragging)
+        send("endAim");
+    if (dragImage) {
+        dragImage->removeFromParent();
+        dragImage = nullptr;
+    }
+    dragging = false;
+    pressed.clear();
+    heldAction.clear();
+}
+
+void RaidPage::touch(const std::string& key, ui::Widget::TouchEventType event) {
+    using E = ui::Widget::TouchEventType;
+    auto found = tiles.find(key);
+    if (found == tiles.end())
+        return;
+    auto& tile = found->second;
+    if (event == E::BEGAN) {
+        if (!tile.enabled)
+            return;
+        cancelGesture();
+        pressed = key;
+        heldAction = tile.action;
+        start = tile.hit->getTouchBeganPosition();
+        return;
+    }
+    if (pressed != key)
+        return;
+    if (event == E::CANCELED || heldAction != tile.action || !tile.enabled) {
+        cancelGesture();
+        return;
+    }
+    const bool moved = event == E::MOVED;
+    const Vec2 point = moved ? tile.hit->getTouchMovePosition() : tile.hit->getTouchEndPosition();
+    const bool source = starts(heldAction, "card/") || starts(heldAction, "potion/");
+    const float distance = point.distance(start) / density;
+    if (source && distance > 8 && !dragging) {
+        dragging = true;
+        if (tile.image) {
+            dragImage = Sprite::create(tile.art);
+            if (dragImage) {
+                dragImage->setScale(52 / dragImage->getContentSize().height);
+                dragImage->setOpacity(220);
+                addChild(dragImage, 10);
+            }
+        }
+        lastAim = -1;
+    }
+    if (dragImage)
+        dragImage->setPosition(convertToNodeSpace(point));
+    if (moved) {
+        if (dragging && starts(heldAction, "card/") && elapsed - lastAim > .06f) {
+            lastAim = elapsed;
+            const auto p = convertToNodeSpace(point);
+            float left = 0, right = background->getContentSize().width;
+            bool first = true;
+            for (const auto& target : tiles)
+                if (starts(target.second.action, "monster/")) {
+                    const auto box = target.second.hit->getBoundingBox();
+                    const auto origin =
+                        convertToNodeSpace(area->getInnerContainer()->convertToWorldSpace(box.origin));
+                    left = first ? origin.x : std::min(left, origin.x);
+                    right = first ? origin.x + box.size.width : std::max(right, origin.x + box.size.width);
+                    first = false;
+                }
+            send("aim/" + heldAction.substr(5) + "/" +
+                 std::to_string((p.x - left) / std::max(1.f, right - left)) + "/" +
+                 std::to_string(1 - p.y / background->getContentSize().height));
+        }
+        return;
+    }
+    if (dragging) {
+        std::string target;
+        for (const auto& entry : tiles) {
+            const auto& t = entry.second;
+            if (!(starts(t.action, "hero/") || starts(t.action, "monster/")) || !t.enabled)
+                continue;
+            if (Rect(Vec2::ZERO, t.hit->getContentSize()).containsPoint(t.hit->convertToNodeSpace(point))) {
+                target = t.action;
+                break;
+            }
+        }
+        if (target.empty() && point.y - start.y > 90 * density) {
+            target = "release/0";
+            // A flick across the monster row picks the living monster under that horizontal fraction.
+            if (starts(heldAction, "card/")) {
+                float nearest = std::numeric_limits<float>::max();
+                for (const auto& item : tiles) {
+                    const auto& t = item.second;
+                    if (!starts(t.action, "monster/") || !t.enabled)
+                        continue;
+                    const float dx =
+                        std::abs(t.hit->convertToNodeSpace(point).x - t.hit->getContentSize().width / 2);
+                    if (dx < nearest) {
+                        nearest = dx;
+                        target = "release/" + t.action.substr(8);
+                    }
+                }
+            }
+        }
+        if (!target.empty())
+            send("drop/" + heldAction + "/" + target);
+    } else if (distance < 10 || (starts(heldAction, "catch/") && point.y > start.y + 16 * density)) {
+        send(heldAction);
+    }
+    cancelGesture();
+}
+
+void RaidPage::apply(const rapidjson::Document& data) {
+    const float d = density;
+    const auto px = Director::getInstance()->getVisibleSize();
+    const auto safe = currentSafeAreaInsets();
+    const float left = safe.left / d + 12;
+    const float bottom = safe.bottom / d + 8;
+    const float w = std::max(1.f, (px.width - safe.left - safe.right) / d - 24);
+    const float h = std::max(1.f, (px.height - safe.top - safe.bottom) / d - 16);
+    const bool wide = w + 24 >= 600 && w + 24 >= (h + 16) * .85f;
+    const bool shortWindow = wide && h + 16 < 520;
+    std::string next = data["context"].GetString();
+    const bool changed = next != context;
+    const bool resized = !background->getContentSize().equals(Size(px.width / d, px.height / d));
+    if (changed || resized)
+        cancelGesture();
+    context = next;
+    stage = data["phase"].GetString();
+    reduced = data["reduced"].GetBool();
+    background->setContentSize(Size(px.width / d, px.height / d));
+    const bool canLeave = stage == "lobby";
+    leave->setVisible(canLeave);
+    leave->setPosition(Vec2(left + w - 39, bottom + h - 20));
+    const std::string sub = data["subtitle"].GetString();
+    const bool fighting = stage == "fight";
+    const float strip = fighting ? 0.f : (shortWindow ? 32.f : 42.f);
+    const float headerY = bottom + h - (fighting ? 17 : strip / 2);
+    float right = left + w - (canLeave ? 82 : 0);
+    settings->setPosition(Vec2(right - 18, headerY));
+    presence->setPosition(Vec2(right - 53, headerY));
+    right -= 74;
+    const float brandScale = std::min(1.f, (right - left) / 240.f);
+    float brandX = left;
+    auto placeBrand = [&](Sprite* sprite, float width) {
+        if (!sprite)
+            return;
+        sprite->setVisible(!fighting);
+        const auto size = sprite->getContentSize();
+        sprite->setScale(std::min(width * brandScale / size.width, strip * .8f / size.height));
+        sprite->setPosition(Vec2(brandX, headerY));
+        brandX += width * brandScale + 4;
+    };
+    placeBrand(emblem, 22);
+    placeBrand(wordmark, 94);
+    mode->setVisible(!fighting);
+    if (!fighting)
+        textAt(mode, "RAID · WITH A HOST", brandX, headerY - strip / 2, right - brandX, strip, gold, true);
+    const float head = strip + (fighting ? 32 * font : 36 * font + (sub.empty() ? 0 : 18 * font));
+    if (fighting) {
+        const float available = std::max(1.f, right - left);
+        textAt(title, data["title"].GetString(), left, bottom + h - head, available * .52f, head, gold, true);
+        textAt(subtitle, sub, left + available * .52f, bottom + h - head, available * .48f, head, muted);
+    } else {
+        textAt(title, data["title"].GetString(), left, bottom + h - strip - 32 * font, w, 32 * font, gold,
+               stage == "lobby");
+        textAt(subtitle, sub, left, bottom + h - head, w, 20 * font, muted, stage == "lobby");
+    }
+    const Size viewport(w, std::max(1.f, h - head - 4));
+    area->setPosition(Vec2(left, bottom));
+    const float colWidth = wide ? (w - 14) / 2 : w;
+    float used[] = {0, 0};
+    float beltTop = -1;
+    std::vector<Row> rows;
+    for (const auto& group : data["groups"].GetArray()) {
+        int col = wide ? group["side"].GetInt() : 0;
+        std::string style = group["style"].GetString();
+        float rh = rowHeight(style, shortWindow, font);
+        if (style == "monsters" && wide)
+            rh = viewport.height - 8;
+        if (style == "line") {
+            const auto& c = group["cells"][0];
+            if (c["detail"].GetStringLength() || c["text"].GetStringLength() > 42)
+                rh += 18 * font;
+        }
+        float heading = group["heading"].GetStringLength() ? 18 * font : 0;
+        const std::string id = group["id"].GetString();
+        const bool sharedFoot =
+            stage == "fight" && shortWindow && (id == "belt" || (id == "you" && beltTop >= 0));
+        float top = used[col];
+        if (sharedFoot && id == "belt")
+            beltTop = top;
+        if (sharedFoot && id == "you")
+            top = beltTop;
+        float width = sharedFoot ? (colWidth - 8) / 2 : colWidth;
+        rows.push_back({&group, col * (colWidth + 14) + (sharedFoot && id == "you" ? width + 8 : 0), width,
+                        top, rh, heading});
+        used[col] = std::max(used[col], top + rh + heading + (shortWindow ? 5 : 8));
+    }
+    if (stage == "fight") {
+        // Fit the portrait hand and both landscape columns together on phone-height windows.
+        // Very small windows can still scroll instead of shrinking controls past readability.
+        const float total = std::max(used[0], used[1]);
+        if (total > viewport.height) {
+            const float scale = std::max(.77f, viewport.height / total);
+            for (auto& row : rows) {
+                row.top *= scale;
+                row.height *= scale;
+                row.heading *= scale;
+            }
+            used[0] *= scale;
+            used[1] *= scale;
+        }
+    }
+    const Size inner(w, std::max(viewport.height, std::max(used[0], used[1])));
+    if (changed || !area->getContentSize().equals(viewport) || !area->getInnerContainerSize().equals(inner)) {
+        const float offset = changed
+                                 ? 0
+                                 : area->getInnerContainerSize().height +
+                                       area->getInnerContainerPosition().y - area->getContentSize().height;
+        area->setContentSize(viewport);
+        area->setInnerContainerSize(inner);
+        area->setInnerContainerPosition(
+            Vec2(0, std::min(0.f, viewport.height - inner.height + std::max(0.f, offset))));
+    }
+    auto body = area->getInnerContainer();
+    std::set<std::string> seen, named;
+    waiting = nullptr;
+    if (changed)
+        lastPop = -1;
+    if (monsterScene)
+        monsterScene->setVisible(false);
+    if (history)
+        history->setVisible(false);
+    if (catchBar)
+        catchBar->setVisible(false);
+    for (const auto& row : rows) {
+        const auto& group = *row.data;
+        const std::string id = group["id"].GetString(), style = group["style"].GetString();
+        const std::string heading = group["heading"].GetString();
+        float x = row.x, y = inner.height - row.top;
+        if (!heading.empty()) {
+            auto& lab = headings[id];
+            if (!lab)
+                lab = label(body, 12);
+            textAt(lab, heading, x, y - row.heading, row.width, row.heading, muted, true);
+            named.insert(id);
+        }
+        y -= row.heading + row.height;
+        if (id == "monsters") {
+            if (!monsterScene) {
+                monsterScene = ui::Layout::create();
+                monsterScene->setClippingEnabled(true);
+                monsterScene->setTouchEnabled(false);
+                body->addChild(monsterScene, -1);
+            }
+            monsterScene->setContentSize(Size(row.width, row.height));
+            monsterScene->setPosition(Vec2(x, y));
+            monsterScene->setVisible(true);
+            const std::string path = data["backdrop"].GetString();
+            if (path != landscapePath) {
+                if (landscape)
+                    landscape->removeFromParent();
+                landscape = path.empty() ? nullptr : Sprite::create(path);
+                if (landscape) {
+                    landscape->getTexture()->setAliasTexParameters();
+                    landscape->setColor(Color3B(185, 185, 185));
+                    monsterScene->addChild(landscape);
+                }
+                landscapePath = path;
+            }
+            if (landscape) {
+                const auto size = landscape->getContentSize();
+                landscape->setScale(std::max(row.width / size.width, row.height / size.height));
+                landscape->setPosition(Vec2(row.width / 2, row.height / 2));
+            }
+        }
+        const auto& cells = group["cells"];
+        const int count = static_cast<int>(cells.Size());
+        int columns = id == "heroes" ? std::max(3, count) : count;
+        const float gap = 5, width = std::max(1.f, (row.width - (columns - 1) * gap) / std::max(1, columns));
+        for (int i = 0; i < count; ++i) {
+            const auto& c = cells[i];
+            const std::string key = id + "/" + std::to_string(i);
+            seen.insert(key);
+            auto& t = tiles[key];
+            if (!t.hit) {
+                t.hit = RaidButton::create();
+                t.hit->ignoreContentAdaptWithSize(false);
+                t.hit->setAnchorPoint(Vec2::ZERO);
+                body->addChild(t.hit);
+                t.ink = DrawNode::create();
+                t.hit->addChild(t.ink, 1);
+                t.name = label(t.hit, style == "metrics" ? 13 : 15);
+                t.detail = label(t.hit, 12);
+                t.hit->addTouchEventListener(
+                    [this, key](Ref*, ui::Widget::TouchEventType e) { touch(key, e); });
+            }
+            t.action = c["action"].GetString();
+            t.enabled = c["enabled"].GetBool();
+            const bool picked = c["picked"].GetBool();
+            t.hit->setContentSize(Size(width, row.height));
+            t.hit->setPosition(Vec2(x + i * (width + gap), y));
+            t.hit->setPropagateTouchEvents(
+                !(starts(t.action, "card/") || starts(t.action, "potion/") || starts(t.action, "catch/")));
+            t.hit->setTouchEnabled(!t.action.empty() && t.enabled);
+            std::string frame = c["frame"].GetString();
+            if (style == "heroes" || style == "connection")
+                frame = "ui/hero_card_frame.png";
+            if (style == "party")
+                frame = "ui/you_card_frame.png";
+            if (style == "button")
+                frame = "ui/button_frame.png";
+            if (frame != t.framePath) {
+                if (t.frame)
+                    t.frame->removeFromParent();
+                t.frame = nullptr;
+                if (!frame.empty()) {
+                    Rect caps = style == "button"
+                                    ? Rect(28, 24, 249, 77)
+                                    : (style == "cards" ? Rect(27, 30, 140, 245) : Rect(42, 51, 108, 158));
+                    t.frame = ui::Scale9Sprite::create(caps, frame);
+                    if (t.frame)
+                        t.hit->addChild(t.frame);
+                }
+                t.framePath = frame;
+            }
+            if (t.frame) {
+                t.frame->setScale(.36f);
+                t.frame->setContentSize(Size(width / .36f, row.height / .36f));
+                t.frame->setPosition(Vec2(width / 2, row.height / 2));
+            }
+            t.ink->clear();
+            if (style == "monsters")
+                t.ink->drawSolidRect(Vec2(0, row.height - 35 * font), Vec2(width, row.height),
+                                     Color4F(0, 0, 0, .72f));
+            else if (style != "line" && !t.frame)
+                t.ink->drawSolidRect(Vec2::ZERO, Vec2(width, row.height), panel);
+            if (picked && style != "metrics")
+                t.ink->drawRect(Vec2(1, 1), Vec2(width - 1, row.height - 1), Color4F(gold));
+            const std::string art = c["image"].GetString();
+            if (t.art != art) {
+                if (t.animated) {
+                    t.animated->removeFromParent();
+                    t.animated = nullptr;
+                }
+                if (t.image)
+                    t.image->removeFromParent();
+                t.image = art.empty() ? nullptr : Sprite::create(art);
+                if (t.image) {
+                    t.image->getTexture()->setAliasTexParameters();
+                    t.hit->addChild(t.image, 2);
+                }
+                if (style == "monsters") {
+                    t.animated = RaidMonsterSprite::create(c["artId"].GetInt(), t.image);
+                    if (t.animated)
+                        t.hit->addChild(t.animated, 2);
+                }
+                t.art = art;
+            }
+            float top = row.height - 3;
+            if (t.image) {
+                const float room = std::max(10.f, row.height - (style == "cards" ? 33 : 37) * font);
+                const auto size = t.image->getContentSize();
+                t.image->setScale(std::min((width - 8) / size.width, room / size.height));
+                t.image->setPosition(Vec2(width / 2, top - room / 2));
+                top -= room;
+            }
+            const bool connection = style == "connection";
+            const bool line = style == "line" || connection;
+            const bool hasDetail = c["detail"].GetStringLength() != 0;
+            float baseY = connection ? 122 : (c["meter"].GetDouble() >= 0 ? 6 : 2);
+            float detailH =
+                hasDetail ? std::max(10.f, (top - baseY) * (style == "choices" ? .65f : .48f)) : 0;
+            const auto color =
+                !t.enabled ? muted
+                           : (picked || style == "button" || style == "choices" || connection ? gold : paper);
+            std::string cellText = c["text"].GetString();
+            if (id == "wait") {
+                waiting = t.name;
+                cellText += std::string(reduced ? 3 : int(elapsed * 2) % 4, '.');
+            }
+            textAt(t.name, cellText, 4, baseY + detailH, width - 8, std::max(8.f, top - baseY - detailH),
+                   color, line);
+            textAt(t.detail, c["detail"].GetString(), 4, baseY, width - 8, std::max(1.f, detailH), muted,
+                   line);
+            const float fraction = static_cast<float>(c["meter"].GetDouble());
+            if (fraction >= 0 && style != "monsters") {
+                t.ink->drawSolidRect(Vec2(4, 1), Vec2(width - 4, 5), Color4F::BLACK);
+                t.ink->drawSolidRect(Vec2(4, 1), Vec2(4 + (width - 8) * std::min(1.f, fraction), 5),
+                                     style == "monsters" ? red : green);
+            }
+            if (style == "monsters") {
+                const float strip = std::min(36 * font, row.height * .38f);
+                if (t.animated) {
+                    t.animated->setContentSize(Size(width - 6, row.height - strip));
+                    t.animated->setPosition(Vec2(3, 0));
+                    t.animated->observe(c["ability"].GetInt(), c["left"].GetInt(), c["windup"].GetInt(),
+                                        c["frozen"].GetBool(), data["observed"].GetInt64(), reduced);
+                }
+                if (t.image) {
+                    const auto size = t.image->getContentSize();
+                    t.image->setScale(std::min((width - 6) / size.width, (row.height - strip) / size.height));
+                    t.image->setPosition(Vec2(width / 2, size.height * t.image->getScale() / 2));
+                }
+                textAt(t.name, cellText, 2, row.height - strip / 2, width - 4, strip / 2, paper);
+                textAt(t.detail, c["detail"].GetString(), 2, row.height - strip + 2, width - 4, strip / 2,
+                       gold);
+                t.ink->drawSolidRect(Vec2(4, row.height - strip - 4), Vec2(width - 4, row.height - strip),
+                                     Color4F::BLACK);
+                t.ink->drawSolidRect(Vec2(4, row.height - strip - 4),
+                                     Vec2(4 + (width - 8) * fraction, row.height - strip), red);
+            }
+            if (c.HasMember("power")) {
+                const int maxPower = c["powerMax"].GetInt();
+                const float available = c["power"].GetInt() / 10.f;
+                const float span = (width - 8) / std::max(1, maxPower);
+                for (int n = 0; n < maxPower; ++n) {
+                    const float x = 4 + n * span;
+                    t.ink->drawSolidRect(Vec2(x, 6), Vec2(x + span - 1, 10), Color4F::BLACK);
+                    const float fill = std::min(1.f, std::max(0.f, available - n));
+                    if (fill > 0)
+                        t.ink->drawSolidRect(Vec2(x, 6), Vec2(x + (span - 1) * fill, 10),
+                                             Color4F(1, .54f, .17f, 1));
+                }
+            }
+            if (style == "cards" && c.HasMember("cost")) {
+                const float radius = std::min(11.f, width * .15f);
+                t.ink->drawSolidCircle(Vec2(radius + 2, row.height - radius - 2), radius, 0, 16,
+                                       Color4F(.13f, .35f, .62f, 1));
+                if (!t.cost)
+                    t.cost = label(t.hit, 12);
+                textAt(t.cost, std::to_string(c["cost"].GetInt()), 2, row.height - 2 * radius - 2, 2 * radius,
+                       2 * radius, paper);
+            }
+            if (style == "metrics" && t.image) {
+                const float size = std::min(row.height * .66f, width * .26f);
+                t.image->setScale(
+                    size / std::max(t.image->getContentSize().width, t.image->getContentSize().height));
+                t.image->setPosition(Vec2(size / 2 + 3, row.height / 2));
+                textAt(t.name, cellText, size + 5, hasDetail ? row.height * .43f : 0, width - size - 7,
+                       hasDetail ? row.height * .55f : row.height, paper, true);
+                textAt(t.detail, c["detail"].GetString(), size + 5, 0, width - size - 7, row.height * .43f,
+                       muted, true);
+            }
+            if (style == "metrics" && picked) {
+                const float radius = std::min(7.f, width * .11f);
+                const Vec2 center(width * .19f, row.height / 2);
+                for (int point = 0; point < 10; ++point) {
+                    auto vertex = [&](int i) {
+                        const float a = (.5f + i * .2f) * 3.14159265f;
+                        const float r = (i % 2 == 0 ? radius : radius * .43f);
+                        return center + Vec2(std::cos(a) * r, std::sin(a) * r);
+                    };
+                    t.ink->drawTriangle(center, vertex(point), vertex(point + 1), Color4F(gold));
+                }
+            }
+            if (c.HasMember("qr")) {
+                const auto& qr = c["qr"];
+                const int count = qr.Size();
+                const float unit = std::max(1.f, std::floor(std::min({shortWindow ? 132.f : 176.f, width - 10,
+                                                                      row.height - 40 * font}) *
+                                                            density / (count + 8))) /
+                                   density;
+                const float size = (count + 8) * unit, x = (width - size) / 2, y = (row.height - size) / 2;
+                t.ink->drawSolidRect(Vec2(x, y), Vec2(x + size, y + size), Color4F::WHITE);
+                for (int qy = 0; qy < count; ++qy)
+                    for (int qx = 0; qx < count; ++qx) {
+                        if (qr[qy].GetString()[qx] != '1')
+                            continue;
+                        Vec2 at(x + (qx + 4) * unit, y + (count + 3 - qy) * unit);
+                        t.ink->drawSolidRect(at, at + Vec2(unit, unit), Color4F::BLACK);
+                    }
+                textAt(t.name, cellText, 4, y + size, width - 8, y, gold);
+                textAt(t.detail, c["detail"].GetString(), 4, 0, width - 8, y, paper);
+            }
+            if (connection) {
+                if (!history) {
+                    history = DrawNode::create(2);
+                    body->addChild(history, 2);
+                }
+                history->setVisible(true);
+                history->clear();
+                history->setPosition(Vec2(x + 16, y + 10));
+                float gw = std::max(1.f, width - 32);
+                history->drawSolidRect(Vec2::ZERO, Vec2(gw, 104), Color4F(0, 0, 0, .6f));
+                const auto& samples = data["history"];
+                int peak = 100;
+                for (const auto& sample : samples.GetArray())
+                    peak = std::max(peak, sample.GetInt());
+                float guide = 10400.f / peak;
+                for (float p = 0; p < gw; p += 6)
+                    history->drawLine(Vec2(p, guide), Vec2(std::min(p + 3, gw), guide), Color4F(muted));
+                Vec2 prev;
+                for (unsigned j = 0; j < samples.Size(); ++j) {
+                    Vec2 v((60.f - samples.Size() + j) * gw / 59, 104.f * samples[j].GetInt() / peak);
+                    if (j)
+                        history->drawLine(prev, v, Color4F(gold));
+                    prev = v;
+                }
+            }
+            if (id == "catch") {
+                if (!catchBar) {
+                    catchBar = DrawNode::create();
+                    body->addChild(catchBar, 3);
+                }
+                catchBar->setPosition(Vec2(x + 5, y + 4));
+                catchBar->setContentSize(Size(width - 10, 5));
+                catchBar->setVisible(true);
+            }
+        }
+    }
+    for (auto it = tiles.begin(); it != tiles.end();) {
+        if (seen.count(it->first)) {
+            ++it;
+            continue;
+        }
+        if (pressed == it->first)
+            cancelGesture();
+        it->second.hit->removeFromParent();
+        it = tiles.erase(it);
+    }
+    for (auto it = headings.begin(); it != headings.end();) {
+        if (named.count(it->first)) {
+            ++it;
+            continue;
+        }
+        it->second->removeFromParent();
+        it = headings.erase(it);
+    }
+    for (const auto& pop : data["pops"].GetArray()) {
+        int seq = pop["id"].GetInt();
+        if (seq <= lastPop)
+            continue;
+        lastPop = seq;
+        const std::string target = pop["target"].GetString();
+        for (const auto& entry : tiles) {
+            const auto& t = entry.second;
+            if (t.action != target)
+                continue;
+            const std::string type = pop["kind"].GetString();
+            const Color4B tint = type == "HEAL" ? Color4B(green) : (type == "DAMAGE" ? Color4B(red) : gold);
+            const auto size = t.hit->getContentSize();
+            if (!reduced) {
+                auto flash = LayerColor::create(tint, size.width, size.height);
+                t.hit->addChild(flash, 4);
+                flash->setOpacity(90);
+                flash->runAction(Sequence::create(FadeOut::create(.5f), RemoveSelf::create(), nullptr));
+            }
+            const std::string message = pop["text"].GetString();
+            if (!message.empty()) {
+                auto popText = label(t.hit, 20);
+                popText->setLocalZOrder(5);
+                textAt(popText, message, 0, size.height * .35f, size.width, 24, tint);
+                if (!reduced)
+                    popText->runAction(EaseSineOut::create(MoveBy::create(.5f, Vec2(0, 20))));
+                popText->runAction(Sequence::create(DelayTime::create(.8f), FadeOut::create(.4f),
+                                                    RemoveSelf::create(), nullptr));
+            }
+            break;
+        }
+    }
+    catchAt = data["catchAt"].GetInt64();
+    catchDuration = data["catchMs"].GetInt();
+}
+
+void RaidPage::update(float dt) {
+    const int tick = int(elapsed * 2);
+    elapsed += dt;
+    if (waiting && !reduced && tick != int(elapsed * 2))
+        waiting->setString("Waiting for the host to start" + std::string(int(elapsed * 2) % 4, '.'));
+    if (catchBar && catchBar->isVisible() && catchDuration > 0) {
+        float w = catchBar->getContentSize().width;
+        float pos = std::max(0.f, std::min(1.f, (uptimeMs() - catchAt) / catchDuration)) * w;
+        catchBar->clear();
+        catchBar->drawSolidRect(Vec2::ZERO, Vec2(w, 5), Color4F::BLACK);
+        catchBar->drawSolidRect(Vec2(.5f * w, 0), Vec2(.7f * w, 5), Color4F(gold));
+        catchBar->drawSolidRect(Vec2(pos - 1, -1), Vec2(pos + 1, 6), Color4F::WHITE);
+    }
+}

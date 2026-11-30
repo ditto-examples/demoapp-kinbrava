@@ -31,6 +31,7 @@ android {
         targetSdk = libs.versions.android.targetSdk.get().toInt()
         versionCode = 1
         versionName = "0.1.0-poc"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         buildConfigField("String", "DITTO_DATABASE_ID", "\"${dittoSetting("dittoDatabaseId", "DITTO_DATABASE_ID")}\"")
         buildConfigField("String", "DITTO_CONNECT_URL", "\"${dittoSetting("dittoConnectUrl", "DITTO_CONNECT_URL")}\"")
@@ -123,6 +124,7 @@ dependencies {
     implementation(project(":shared"))
     implementation(project(":shared:proto"))
     implementation(libs.kotlinx.serialization.json)
+    implementation(libs.qrcodegen)
     "cppDittoImplementation"(files(dittoCppAar))
     "cppDittoImplementation"(fileTree(dittoCppSupport) { include("*.aar") })
     "cppDittoImplementation"("org.jetbrains.kotlin:kotlin-reflect:${libs.versions.kotlin.get()}")
@@ -132,5 +134,6 @@ dependencies {
     // Local AAR file dependencies do not carry the draft's implementation metadata.
     implementation("org.jetbrains.kotlin:kotlin-stdlib:${libs.versions.kotlin.get()}")
     implementation("androidx.core:core:1.9.0")
+    androidTestImplementation("androidx.test:runner:1.7.0")
     testImplementation("org.jetbrains.kotlin:kotlin-test-junit:${libs.versions.kotlin.get()}")
 }

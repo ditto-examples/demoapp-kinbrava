@@ -1,6 +1,7 @@
 #include "ArenaShellScene.h"
 #include "LaunchSplash.h"
 #include "PlayerPage.h"
+#include "RaidPage.h"
 #include "AppDelegate.h"
 
 #include <algorithm>
@@ -1066,6 +1067,21 @@ void ArenaShellScene::applyReplayJson(const std::string& json,
     document.Parse(json.c_str());
     if (document.HasParseError() || !document.IsObject()) {
         __android_log_print(ANDROID_LOG_ERROR, kLogTag, "invalid replay render snapshot");
+        return;
+    }
+    if (document.HasMember("page") && text(document, "page") == "RAID_TABLE") {
+        auto raid = dynamic_cast<RaidPage*>(playerPage);
+        if (!raid) {
+            if (playerPage) playerPage->removeFromParent();
+            if (replayRoot) replayRoot->setVisible(false);
+            resetFxState();
+            interactive = false;
+            appliedRevision.clear();
+            raid = RaidPage::create();
+            playerPage = raid;
+            addChild(raid, 5);
+        }
+        raid->apply(document);
         return;
     }
     if (document.HasMember("page")) {

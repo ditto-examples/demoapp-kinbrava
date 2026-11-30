@@ -1,8 +1,13 @@
 package com.ditto.runeraid.cocos
 
+import android.os.SystemClock
+import com.ditto.runeraid.bot.BotSkill
+import com.ditto.runeraid.net.EventSettings
 import com.ditto.runeraid.net.ArenaClient
 import com.ditto.runeraid.net.ArenaOffline
 import com.ditto.runeraid.net.ArenaPhase
+import com.ditto.runeraid.net.ClaimHashes
+import com.ditto.runeraid.net.StatsModels
 import com.ditto.runeraid.net.CharacterRoster
 import com.ditto.runeraid.net.DittoService
 import com.ditto.runeraid.net.EffectsChoice
@@ -19,6 +24,8 @@ import com.ditto.runeraid.stats.Leaderboard
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -34,7 +41,14 @@ internal class PlayerNavigation(
     private val roster: CharacterRoster,
     private val startMatch: (() -> Unit) -> Unit,
 ) {
+    private val raidActions = CocosRaidActions(table)
     private var page = "MENU"
+    private var overlayReturn = "MENU"
+    private var botPanel = false
+    private var botSkill = BotSkill.GOOD
+    private var botClass = "mage"
+    private var nearest = true
+    private var botCode = ""
     private var lobby = "RAID"
     private var draft = HeroCharacter(name = "", classId = "warrior", portraitId = 1)
     private var triedSave = false
@@ -49,6 +63,12 @@ internal class PlayerNavigation(
             extras.statsScreen == "leaderboard" -> "LEADERBOARDS"
             extras.joinCode != null || table.state.value.phase != TablePhase.Idle -> "RAID"
             else -> "MENU"
+        }
+        readBotSettings()
+        if (extras.autoAim) table.autoAim = true
+        if (extras.autoPlay && extras.arena == null) {
+            startBot(BotSkill.GOOD, extras.classId ?: table.state.value.classId, extras.joinCode, remember = false)
+            if (page == "MENU") page = "RAID"
         }
         if (extras.joinCode != null && extras.arena == null && table.state.value.phase == TablePhase.Idle) {
             table.setCode(extras.joinCode)
@@ -67,16 +87,61 @@ internal class PlayerNavigation(
                 }.distinctUntilChanged().collect { (place, inRoom) ->
                     service.setPlace(place)
                     CocosReplayBridge.setInRoom(inRoom)
-                    CocosReplayBridge.setKeepScreenOn(place != PlayerMetadata.Place.MENU)
                 }
             }
+            launch {
+                combine(table.state, arena.state) { raid, match ->
+                    raid.botActive || raid.phase is TablePhase.Connected || match.phase != ArenaPhase.Lobby
+                }.distinctUntilChanged().collect { CocosReplayBridge.setKeepScreenOn(it) }
+            }
             launch { roster.state.collect { publish() } }
-            launch { table.state.collect { if (page == "RAID") publish() } }
+            launch {
+                table.state.collect {
+                    raidActions.sync(it)
+                    if (page == "MENU" && it.phase != TablePhase.Idle) {
+                        page = "RAID"
+                        lobby = page
+                    }
+                    if (page == "RAID") publish()
+                }
+            }
+            launch {
+                table.state.map { if (it.phase == TablePhase.Idle) null else table.hub }
+                    .distinctUntilChanged().collectLatest { hub ->
+                        hub?.state?.map { it.peers.find { peer -> peer.peerKey == table.state.value.hostPeerKey } }
+                            ?.distinctUntilChanged()?.collect { if (page == "RAID") publish() }
+                    }
+            }
+            launch {
+                table.state.map { it.pendingCatch }.distinctUntilChanged().collectLatest { pending ->
+                    if (pending != null) {
+                        delay((pending.receivedAtMs + pending.windowMs - SystemClock.elapsedRealtime()).coerceAtLeast(0))
+                        if (table.state.value.pendingCatch == pending) table.answerCatch(false, 0f)
+                    }
+                }
+            }
+            launch {
+                table.state.map { it.roomResults?.takeUnless { b -> b.lastRoom }?.roomIndex }
+                    .distinctUntilChanged().collectLatest { room ->
+                        while (room != null && table.state.value.roomResults?.secondsLeft(SystemClock.elapsedRealtime()) != 0) {
+                            delay(250)
+                            if (page == "RAID") publish()
+                        }
+                    }
+            }
+            launch {
+                table.state.map { it.runClaim?.code }.distinctUntilChanged().collectLatest { code ->
+                    if (code != null) {
+                        ClaimHashes.hash(code)
+                        if (page == "RAID") publish()
+                    }
+                }
+            }
             launch { arena.state.collect { if (page == "ARENA" && it.phase == ArenaPhase.Lobby) publish() } }
             launch { table.settings.effective.collect { if (page == "SETTINGS" || page == "LEADERBOARDS") publish() } }
             launch { service.status.collectLatest {
                 publish()
-                service.stats?.data?.collect { if (page == "LEADERBOARDS") publish() }
+                service.stats?.data?.collect { if (page == "LEADERBOARDS" || (page == "RAID" && table.state.value.runClaim != null)) publish() }
             } }
         }
         last = ""
@@ -98,17 +163,53 @@ internal class PlayerNavigation(
             if (table.state.value.phase is TablePhase.Connected) return true
             if (table.state.value.phase != TablePhase.Idle) table.leave()
         }
-        page = if (page == "HERO") lobby else "MENU"
+        page = when (page) {
+            "HERO" -> lobby
+            "SETTINGS", "PRESENCE" -> overlayReturn
+            else -> "MENU"
+        }
         publish()
         return true
     }
 
+    private fun readBotSettings() {
+        val bot = table.state.value.bot
+        botPanel = bot != null
+        botSkill = bot?.skill ?: BotSkill.GOOD
+        botClass = bot?.classId ?: "mage"
+        nearest = bot?.joinCode == null
+        botCode = bot?.joinCode ?: table.state.value.code
+    }
+
+    private fun startBot(skill: BotSkill, requestedClass: String, join: String?, remember: Boolean = true) {
+        val heroClass = table.balance.classes.firstOrNull { it.id == requestedClass } ?: return
+        if (!table.state.value.inRaid) {
+            val name = "Bot ${heroClass.name}"
+            val existing = roster.state.value.characters.firstOrNull { it.name == name }
+            if (existing == null) roster.save(HeroCharacter(name = name, classId = heroClass.id, portraitId = Portraits.ids.random()))
+            else roster.select(existing.id)
+        }
+        table.startBot(skill, heroClass.id, join, remember)
+    }
+
     fun action(id: String) {
         when {
+            id.startsWith("raid/") && page == "RAID" -> {
+                val state = table.state.value
+                val command = id.removePrefix(CocosRaidScreen.context(state))
+                if (command == "settings" || command == "presence") {
+                    overlayReturn = page
+                    page = if (command == "settings") "SETTINGS" else "PRESENCE"
+                    if (page == "SETTINGS") readBotSettings()
+                } else raidActions.handle(id)
+                if (id.contains("/aim/") || id.endsWith("/endAim")) return
+            }
             id == "back" -> back()
             page == "MENU" -> {
                 val item = MainMenu.Item.entries.firstOrNull { it.name == id && it.opens } ?: return
+                overlayReturn = "MENU"
                 page = item.name
+                if (page == "SETTINGS") readBotSettings()
                 if (page == "RAID" || page == "ARENA") lobby = page
             }
             (id == "new" || id.startsWith("edit/")) && (page == "ARENA" ||
@@ -144,6 +245,28 @@ internal class PlayerNavigation(
                 val match = arena.state.value.openMatches.find { it.matchId == id.substringAfter('/') && it.joinable } ?: return
                 startMatch { arena.join(match) }
             }
+            page == "SETTINGS" && id == "human" -> {
+                botPanel = false
+                if (table.state.value.botActive) table.stopBot()
+            }
+            page == "SETTINGS" && id == "bot" -> botPanel = true
+            page == "SETTINGS" && id.startsWith("skill/") -> BotSkill.entries.find { it.name == id.substringAfter('/') }?.let { botSkill = it }
+            page == "SETTINGS" && id.startsWith("botClass/") -> table.balance.classes.find { it.id == id.substringAfter('/') }?.let { botClass = it.id }
+            page == "SETTINGS" && id == "nearest" -> nearest = true
+            page == "SETTINGS" && id == "botCode" -> {
+                nearest = false
+                CocosReplayBridge.showTextInput("botCode", "Host code", botCode, "CODE", 4, true)
+            }
+            page == "SETTINGS" && id == "startBot" && botPanel && (nearest || botCode.length == 4) -> {
+                startBot(botSkill, botClass, botCode.takeUnless { nearest })
+                page = "RAID"
+            }
+            page == "SETTINGS" && id == "eventToggle" -> {
+                val event = table.settings.effective.value.event
+                table.setEvent(event.copy(enabled = !event.enabled))
+            }
+            page == "SETTINGS" && id == "eventName" -> CocosReplayBridge.showTextInput("eventName", "Event name",
+                table.settings.effective.value.event.name, "Event name", EventSettings.MAX_LENGTH, false)
             id.startsWith("effects/") -> EffectsChoice.fromArg(id.substringAfter('/'))?.let {
                 table.setEffects(it)
                 CocosReplayBridge.setEffectsChoice(it.name)
@@ -155,6 +278,8 @@ internal class PlayerNavigation(
 
     fun input(field: String, value: String, submitted: Boolean) {
         if (!submitted) return
+        if (page == "SETTINGS" && field == "eventName") table.setEvent(table.settings.effective.value.event.copy(name = value.trim().take(EventSettings.MAX_LENGTH)))
+        if (page == "SETTINGS" && field == "botCode") botCode = value.uppercase().filter { it in 'A'..'Z' }.take(4)
         if (field == "name" && page == "HERO") draft = draft.copy(name = PlayerNames.clean(value))
         if (field == "code" && page == "RAID") {
             table.setCode(value)
@@ -175,7 +300,7 @@ internal class PlayerNavigation(
             TablePhase.Idle -> if (status.started) "Enter the code on the host screen." else "Starting Ditto…"
             is TablePhase.LookingUp -> "Looking for table ${phase.code}…"
             is TablePhase.Connecting -> if (connected) "Connected, waiting for Welcome…" else "Found the host, connecting…"
-            is TablePhase.Connected -> if (connected && host != null)
+            is TablePhase.Connected -> if (connected)
                 "Connected · ${host.rttMs?.let { "$it ms" } ?: "—"} · ${describeLinks(host.transports)}" else "Reconnecting…"
         }
         val shelf = roster.state.value
@@ -191,12 +316,23 @@ internal class PlayerNavigation(
     }
 
     private fun publish() {
+        val tableState = table.state.value
+        if (page == "RAID" && tableState.phase is TablePhase.Connected) {
+            val host = table.hub?.state?.value?.peers?.find { it.peerKey == tableState.hostPeerKey }
+            if (host?.openTopics?.contains(StreamTopic.CTRL) == true) {
+                val claimRow = tableState.runClaim?.let { claim ->
+                    StatsModels.codeRow(claim, ClaimHashes.get(claim.code), service.stats?.data?.value ?: StatsRecords())
+                }
+                emit(CocosRaidScreen.build(tableState, host, table.balance, raidActions.selected,
+                    SystemClock.elapsedRealtime(), CocosReplayBridge.isReducedEffects(), claimRow))
+                return
+            }
+        }
         val rows = JSONArray()
         fun row(text: String, id: String = "", asset: String = "", enabled: Boolean = true) {
             rows.put(JSONObject().put("text", text).put("action", id).put("asset", asset).put("enabled", enabled))
         }
         val selected = roster.state.value.selected
-        val tableState = table.state.value
         val status = service.status.value
         val title = when (page) {
             "MENU" -> {
@@ -205,11 +341,7 @@ internal class PlayerNavigation(
             }
             "RAID" -> {
                 if (tableState.phase is TablePhase.Connected) {
-                    row("LOBBY · TABLE ${tableState.code}")
-                    tableState.tableEventText?.let { row(it) }
-                    tableState.raid?.heroes?.sortedBy { it.slot }?.forEach { hero ->
-                        row(table.playerName(hero.slot))
-                    }
+                    row("Reconnecting to table ${tableState.code}…")
                     row("LEAVE", "leaveRaid")
                 }
                 MainMenu.Screen.RAID.header!!
@@ -241,6 +373,21 @@ internal class PlayerNavigation(
             "SETTINGS" -> {
                 row("EFFECTS")
                 EffectsChoice.entries.forEach { row(it.name, "effects/${it.name}", enabled = it != table.settings.effective.value.effects) }
+                row("PLAYER")
+                row("HUMAN", "human", enabled = botPanel)
+                row("BOT", "bot", enabled = !botPanel)
+                if (botPanel) {
+                    row("SKILL")
+                    listOf(BotSkill.CASUAL, BotSkill.GOOD, BotSkill.EXPERT).forEach { row(it.name, "skill/${it.name}", enabled = it != botSkill) }
+                    row("CLASS")
+                    table.balance.classes.forEach { row(it.name, "botClass/${it.id}", enabled = it.id != botClass) }
+                    row("NEAREST TABLE", "nearest", enabled = !nearest)
+                    row("HOST CODE · ${botCode.ifEmpty { "ENTER CODE" }}", "botCode")
+                    row(if (tableState.botActive) "RESTART BOT" else "START BOT", "startBot", enabled = nearest || botCode.length == 4)
+                }
+                val event = table.settings.effective.value.event
+                row(if (event.enabled) "EVENT MODE · ON" else "EVENT MODE · OFF", "eventToggle")
+                if (event.enabled) row(event.name.ifBlank { "EVENT NAME" }, "eventName")
                 row("NETWORK PERMISSIONS", "permissions")
                 "SYSTEM CONFIGURATION"
             }
@@ -276,6 +423,10 @@ internal class PlayerNavigation(
                     put("canDelete", roster.state.value.characters.size > 1 && roster.state.value.characters.any { it.id == draft.id })
                 }
             }.toString()
+        emit(snapshot)
+    }
+
+    private fun emit(snapshot: String) {
         if (last != snapshot) {
             last = snapshot
             CocosReplayBridge.publishPage(snapshot)
