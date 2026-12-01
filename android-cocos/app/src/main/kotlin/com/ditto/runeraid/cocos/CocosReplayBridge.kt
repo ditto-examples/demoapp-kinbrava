@@ -1,6 +1,10 @@
 package com.ditto.runeraid.cocos
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
+import android.os.Build
+import android.os.PersistableBundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -62,7 +66,9 @@ object CocosReplayBridge {
         start: (() -> Unit) -> Unit,
     ) {
         navigation?.close()
-        val pages = PlayerNavigation(table, arena, service, roster, start)
+        val context = checkNotNull(appContext)
+        val prefs = context.getSharedPreferences(CocosPrefsStore.PREFS_NAME, Context.MODE_PRIVATE)
+        val pages = PlayerNavigation(table, arena, service, roster, prefs, start)
         navigation = pages
         backHandler = {
             when {
@@ -173,6 +179,14 @@ object CocosReplayBridge {
     @JvmStatic
     @Synchronized
     fun isReducedEffects(): Boolean = effectsLevel(gameMode, effectsChoice) == EffectsLevel.REDUCED
+
+    @Synchronized
+    internal fun gameModeName(): String = when (gameMode) {
+        GameModeKind.PERFORMANCE -> "Performance"
+        GameModeKind.STANDARD -> "Standard"
+        GameModeKind.BATTERY -> "Battery saver"
+        GameModeKind.UNSUPPORTED -> "Not available"
+    }
 
     @JvmStatic
     @Synchronized
@@ -408,6 +422,25 @@ object CocosReplayBridge {
             val activity = synchronized(this) { attached } ?: return@post
             activity.setKeepScreenOn(keepOn)
         }
+    }
+
+    internal fun confirmClearPlayers(onConfirm: () -> Unit) {
+        val activity = attached ?: return
+        android.app.AlertDialog.Builder(activity)
+            .setTitle("Clear every player from this device?")
+            .setMessage("Every hero on this device is removed and the next person starts fresh. Saved run records aren't touched.")
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton("Clear players") { _, _ -> onConfirm() }
+            .show()
+    }
+
+    internal fun copyPrizeCode(code: String) {
+        val activity = attached ?: return
+        val clip = ClipData.newPlainText("Rune Raid prize code", code)
+        clip.description.extras = PersistableBundle().apply { putBoolean("android.content.extra.IS_SENSITIVE", true) }
+        activity.getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)
+        if (Build.VERSION.SDK_INT < 33)
+            android.widget.Toast.makeText(activity, "Prize code copied", android.widget.Toast.LENGTH_SHORT).show()
     }
 
     @JvmStatic

@@ -1,5 +1,6 @@
 package com.ditto.runeraid.cocos
 
+import android.content.SharedPreferences
 import android.os.SystemClock
 import com.ditto.runeraid.bot.BotSkill
 import com.ditto.runeraid.net.EventSettings
@@ -17,9 +18,12 @@ import com.ditto.runeraid.net.MainMenu
 import com.ditto.runeraid.net.StatsRecords
 import com.ditto.runeraid.net.StreamTopic
 import com.ditto.runeraid.net.describeLinks
+import com.ditto.runeraid.net.TransportSet
 import com.ditto.runeraid.net.TableClient
 import com.ditto.runeraid.net.TablePhase
 import com.ditto.runeraid.rules.PlayerNames
+import com.ditto.runeraid.stats.LocalClaim
+import com.ditto.runeraid.stats.LocalClaims
 import com.ditto.runeraid.stats.PlayerRank
 import com.ditto.runeraid.stats.RunLabel
 import com.ditto.runeraid.rules.NumberText
@@ -27,6 +31,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
@@ -41,13 +46,23 @@ internal class PlayerNavigation(
     private val arena: ArenaClient,
     private val service: DittoService,
     private val roster: CharacterRoster,
+    private val prefs: SharedPreferences,
     private val startMatch: (() -> Unit) -> Unit,
 ) {
     private val raidActions = CocosRaidActions(table)
     private var page = "MENU"
     private var overlayReturn = "MENU"
+    private val codesHero = MutableStateFlow<String?>(null)
+    private var history: List<LocalClaim>? = null
+    private var expandedHash: String? = null
     private var boardReturn = "MENU"
     private var allTime = false
+    private var presenceReturn = "MENU"
+    private var openedRadios = TransportSet.ALL
+    private var radios = TransportSet.ALL
+    private var radioHint = ""
+    private var openedEvent = EventSettings()
+    private var eventDraft = EventSettings()
     private var botPanel = false
     private var botSkill = BotSkill.GOOD
     private var botClass = "mage"
@@ -64,11 +79,12 @@ internal class PlayerNavigation(
         page = when {
             extras.openMesh -> "PRESENCE"
             extras.openConfig -> "SETTINGS"
+            extras.statsScreen == "codes" -> "CODES"
             extras.statsScreen == "leaderboard" -> "LEADERBOARDS"
             extras.joinCode != null || table.state.value.phase != TablePhase.Idle -> "RAID"
             else -> "MENU"
         }
-        readBotSettings()
+        readSettings()
         if (extras.autoAim) table.autoAim = true
         if (extras.autoPlay && extras.arena == null) {
             startBot(BotSkill.GOOD, extras.classId ?: table.state.value.classId, extras.joinCode, remember = false)
@@ -100,6 +116,19 @@ internal class PlayerNavigation(
             }
             launch { roster.state.collect { publish() } }
             launch {
+                codesHero.collectLatest { hero ->
+                    if (hero != null) watchPrizeHistory(prefs).collectLatest entries@{ entries ->
+                        if (codesHero.value != hero) return@entries
+                        history = LocalClaims.forHero(entries, hero)
+                        publish()
+                        for (claim in history.orEmpty().asReversed()) {
+                            if (ClaimHashes.get(claim.code) == null && ClaimHashes.hash(claim.code) != null &&
+                                codesHero.value == hero) publish()
+                        }
+                    }
+                }
+            }
+            launch {
                 table.state.collect {
                     raidActions.sync(it)
                     if (page == "MENU" && it.phase != TablePhase.Idle) {
@@ -113,7 +142,7 @@ internal class PlayerNavigation(
                 table.state.map { if (it.phase == TablePhase.Idle) null else table.hub }
                     .distinctUntilChanged().collectLatest { hub ->
                         hub?.state?.map { it.peers.find { peer -> peer.peerKey == table.state.value.hostPeerKey } }
-                            ?.distinctUntilChanged()?.collect { if (page == "RAID") publish() }
+                            ?.distinctUntilChanged()?.collect { if (page == "RAID" || page == "SETTINGS") publish() }
                     }
             }
             launch {
@@ -143,16 +172,23 @@ internal class PlayerNavigation(
             }
             launch { arena.state.collect { if (page == "ARENA" && it.phase == ArenaPhase.Lobby) publish() } }
             launch { table.settings.effective.collect { if (page == "SETTINGS" || page == "LEADERBOARDS") publish() } }
-            launch { service.status.collectLatest {
+            launch { service.status.collectLatest { status ->
+                if (page == "SETTINGS" && status.started && radios == openedRadios) {
+                    openedRadios = status.transportSet
+                    radios = openedRadios
+                }
                 publish()
-                service.stats?.data?.collect { if (page == "LEADERBOARDS" || (page == "RAID" && table.state.value.runClaim != null)) publish() }
+                service.stats?.data?.collect { if (page == "LEADERBOARDS" || page == "CODES" || (page == "RAID" && table.state.value.runClaim != null)) publish() }
             } }
         }
         last = ""
         publish()
     }
 
-    fun close() { subscription?.cancel() }
+    fun close() {
+        if (page == "SETTINGS") saveSettings()
+        subscription?.cancel()
+    }
 
     fun returnToArena() {
         lobby = "ARENA"
@@ -167,17 +203,31 @@ internal class PlayerNavigation(
             if (table.state.value.phase is TablePhase.Connected) return true
             if (table.state.value.phase != TablePhase.Idle) table.leave()
         }
+        if (page == "SETTINGS") saveSettings()
         page = when (page) {
-            "LEADERBOARDS" -> boardReturn
+            "CODES", "LEADERBOARDS" -> boardReturn
             "HERO" -> lobby
-            "SETTINGS", "PRESENCE" -> overlayReturn
+            "SETTINGS" -> overlayReturn
+            "PRESENCE" -> presenceReturn
             else -> "MENU"
         }
         publish()
         return true
     }
 
-    private fun readBotSettings() {
+    private fun saveSettings() {
+        if (radios != openedRadios) table.setLocalTransports(radios)
+        if (eventDraft != openedEvent) table.setEvent(eventDraft)
+        openedRadios = radios
+        openedEvent = eventDraft
+    }
+
+    private fun readSettings() {
+        openedRadios = if (service.status.value.started) service.status.value.transportSet else service.savedTransports()
+        radios = openedRadios
+        radioHint = ""
+        openedEvent = table.settings.effective.value.event
+        eventDraft = openedEvent
         val bot = table.state.value.bot
         botPanel = bot != null
         botSkill = bot?.skill ?: BotSkill.GOOD
@@ -204,13 +254,44 @@ internal class PlayerNavigation(
                 val command = id.removePrefix(CocosRaidScreen.context(state))
                 if (command == "settings" || command == "presence") {
                     overlayReturn = page
+                    if (command == "presence") presenceReturn = page
                     page = if (command == "settings") "SETTINGS" else "PRESENCE"
-                    if (page == "SETTINGS") readBotSettings()
+                    if (page == "SETTINGS") readSettings()
                 } else raidActions.handle(id)
                 if (id.contains("/aim/") || id.endsWith("/endAim")) return
             }
             id == "back" -> back()
+            page == "CODES" && (id.startsWith("prize/") || id.startsWith("copy/prize/")) -> {
+                val hash = id.substringAfterLast('/')
+                val hero = roster.state.value.selected?.id ?: return
+                val claim = history.orEmpty().find { it.heroId == hero && ClaimHashes.get(it.code) == hash } ?: return
+                val records = service.stats?.data?.value ?: StatsRecords()
+                if (!StatsModels.codeRow(claim, hash, records).showCode) return
+                if (id.startsWith("copy/")) CocosReplayBridge.copyPrizeCode(claim.code)
+                else expandedHash = if (expandedHash == hash) null else hash
+            }
+            page == "SETTINGS" && id == "clearPlayers" -> CocosReplayBridge.confirmClearPlayers {
+                if (page == "SETTINGS" && subscription?.isActive == true) {
+                    saveSettings()
+                    table.stopBot()
+                    if (table.state.value.phase != TablePhase.Idle) table.leave()
+                    if (arena.state.value.phase != ArenaPhase.Lobby) arena.leave()
+                    roster.removeAll()
+                    table.resetPlayer()
+                    draft = HeroCharacter(name = "", classId = "warrior", portraitId = Portraits.ids.random())
+                    triedSave = false
+                    lobby = "MENU"
+                    page = "HERO"
+                    publish()
+                }
+            }
+            page == "SETTINGS" && id == "codes" -> {
+                saveSettings()
+                boardReturn = "SETTINGS"
+                page = "CODES"
+            }
             page == "SETTINGS" && id == "leaderboard" -> {
+                saveSettings()
                 boardReturn = "SETTINGS"
                 page = "LEADERBOARDS"
                 allTime = false
@@ -219,12 +300,13 @@ internal class PlayerNavigation(
             page == "MENU" -> {
                 val item = MainMenu.Item.entries.firstOrNull { it.name == id && it.opens } ?: return
                 overlayReturn = "MENU"
+                presenceReturn = "MENU"
                 page = item.name
                 if (page == "LEADERBOARDS") {
                     boardReturn = "MENU"
                     allTime = false
                 }
-                if (page == "SETTINGS") readBotSettings()
+                if (page == "SETTINGS") readSettings()
                 if (page == "RAID" || page == "ARENA") lobby = page
             }
             (id == "new" || id.startsWith("edit/")) && (page == "ARENA" ||
@@ -260,6 +342,22 @@ internal class PlayerNavigation(
                 val match = arena.state.value.openMatches.find { it.matchId == id.substringAfter('/') && it.joinable } ?: return
                 startMatch { arena.join(match) }
             }
+            page == "SETTINGS" && id.startsWith("radio/") -> {
+                val available = service.status.value.transportsAvailable
+                val next = when (id) {
+                    "radio/wifi" -> if (available.wifi) radios.copy(wifi = !radios.wifi) else return
+                    "radio/p2p" -> if (available.p2pWifi) radios.copy(p2pWifi = !radios.p2pWifi) else return
+                    "radio/ble" -> if (available.bluetooth) radios.copy(bluetooth = !radios.bluetooth) else return
+                    else -> return
+                }
+                radioHint = if (next.count == 0) "Keep at least one on, or this device can't reach anyone." else ""
+                if (next.count > 0) radios = next
+            }
+            page == "SETTINGS" && id == "mesh" -> {
+                saveSettings()
+                presenceReturn = "SETTINGS"
+                page = "PRESENCE"
+            }
             page == "SETTINGS" && id == "human" -> {
                 botPanel = false
                 if (table.state.value.botActive) table.stopBot()
@@ -268,20 +366,20 @@ internal class PlayerNavigation(
             page == "SETTINGS" && id.startsWith("skill/") -> BotSkill.entries.find { it.name == id.substringAfter('/') }?.let { botSkill = it }
             page == "SETTINGS" && id.startsWith("botClass/") -> table.balance.classes.find { it.id == id.substringAfter('/') }?.let { botClass = it.id }
             page == "SETTINGS" && id == "nearest" -> nearest = true
+            page == "SETTINGS" && id == "chooseCode" -> nearest = false
             page == "SETTINGS" && id == "botCode" -> {
                 nearest = false
                 CocosReplayBridge.showTextInput("botCode", "Host code", botCode, "CODE", 4, true)
             }
             page == "SETTINGS" && id == "startBot" && botPanel && (nearest || botCode.length == 4) -> {
+                saveSettings()
                 startBot(botSkill, botClass, botCode.takeUnless { nearest })
                 page = "RAID"
             }
-            page == "SETTINGS" && id == "eventToggle" -> {
-                val event = table.settings.effective.value.event
-                table.setEvent(event.copy(enabled = !event.enabled))
-            }
+            page == "SETTINGS" && id == "eventOn" -> eventDraft = eventDraft.copy(enabled = true)
+            page == "SETTINGS" && id == "eventOff" -> eventDraft = eventDraft.copy(enabled = false)
             page == "SETTINGS" && id == "eventName" -> CocosReplayBridge.showTextInput("eventName", "Event name",
-                table.settings.effective.value.event.name, "Event name", EventSettings.MAX_LENGTH, false)
+                eventDraft.name, "Event name", EventSettings.MAX_LENGTH, false)
             id.startsWith("effects/") -> EffectsChoice.fromArg(id.substringAfter('/'))?.let {
                 table.setEffects(it)
                 CocosReplayBridge.setEffectsChoice(it.name)
@@ -293,7 +391,7 @@ internal class PlayerNavigation(
 
     fun input(field: String, value: String, submitted: Boolean) {
         if (!submitted) return
-        if (page == "SETTINGS" && field == "eventName") table.setEvent(table.settings.effective.value.event.copy(name = value.trim().take(EventSettings.MAX_LENGTH)))
+        if (page == "SETTINGS" && field == "eventName") eventDraft = eventDraft.copy(name = value.trim().take(EventSettings.MAX_LENGTH))
         if (page == "SETTINGS" && field == "botCode") botCode = value.uppercase().filter { it in 'A'..'Z' }.take(4)
         if (field == "name" && page == "HERO") draft = draft.copy(name = PlayerNames.clean(value))
         if (field == "code" && page == "RAID") {
@@ -331,6 +429,16 @@ internal class PlayerNavigation(
     }
 
     private fun publish() {
+        val hero = roster.state.value.selected?.id.takeIf { page == "CODES" }
+        if (codesHero.value != hero) {
+            history = null
+            expandedHash = null
+            codesHero.value = hero
+        }
+        if (page == "CODES") {
+            emit(myCodesPage(hero, history, service.stats?.data?.value ?: StatsRecords(), expandedHash))
+            return
+        }
         val tableState = table.state.value
         if (page == "RAID" && tableState.phase is TablePhase.Connected) {
             val host = table.hub?.state?.value?.peers?.find { it.peerKey == tableState.hostPeerKey }
@@ -386,26 +494,8 @@ internal class PlayerNavigation(
                 roster.state.value.characters.find { it.id == draft.id }?.let { "THE BOOK OF ${it.name.uppercase()}" } ?: "A NEW HERO"
             }
             "SETTINGS" -> {
-                row("EFFECTS")
-                EffectsChoice.entries.forEach { row(it.name, "effects/${it.name}", enabled = it != table.settings.effective.value.effects) }
-                row("PLAYER")
-                row("HUMAN", "human", enabled = botPanel)
-                row("BOT", "bot", enabled = !botPanel)
-                if (botPanel) {
-                    row("SKILL")
-                    listOf(BotSkill.CASUAL, BotSkill.GOOD, BotSkill.EXPERT).forEach { row(it.name, "skill/${it.name}", enabled = it != botSkill) }
-                    row("CLASS")
-                    table.balance.classes.forEach { row(it.name, "botClass/${it.id}", enabled = it.id != botClass) }
-                    row("NEAREST TABLE", "nearest", enabled = !nearest)
-                    row("HOST CODE · ${botCode.ifEmpty { "ENTER CODE" }}", "botCode")
-                    row(if (tableState.botActive) "RESTART BOT" else "START BOT", "startBot", enabled = nearest || botCode.length == 4)
-                }
-                val event = table.settings.effective.value.event
-                row(if (event.enabled) "EVENT MODE · ON" else "EVENT MODE · OFF", "eventToggle")
-                if (event.enabled) row(event.name.ifBlank { "EVENT NAME" }, "eventName")
-                row("LEADERBOARD", "leaderboard")
-                row("NETWORK PERMISSIONS", "permissions")
-                "SYSTEM CONFIGURATION"
+                emit(settingsPage())
+                return
             }
             "PRESENCE" -> {
                 row("#${service.deviceCode}")
@@ -430,6 +520,88 @@ internal class PlayerNavigation(
                 }
             }.toString()
         emit(snapshot)
+    }
+
+    private fun settingsPage(): String {
+        val status = service.status.value
+        val state = table.state.value
+        val sections = JSONArray()
+        var rows = JSONArray()
+        fun section(title: String) {
+            rows = JSONArray()
+            sections.put(JSONObject().put("title", title).put("rows", rows))
+        }
+        fun cell(text: String, action: String = "", hint: String = "", selected: Boolean = false,
+                 enabled: Boolean = true, icon: String = "") = JSONObject().put("text", text)
+            .put("action", action).put("hint", hint).put("selected", selected).put("enabled", enabled).put("icon", icon)
+        fun controls(style: String, vararg cells: JSONObject) {
+            rows.put(JSONObject().put("style", style).put("cells", JSONArray(cells.toList())))
+        }
+        fun note(text: String) = controls("note", cell(text))
+        fun radio(name: String, id: String, detail: String, on: Boolean, available: Boolean, icon: String) =
+            controls("radio", cell(name, "radio/$id", detail, on, available, "icons/$icon.png"))
+
+        section("NETWORK")
+        note("Choose which radios this device uses to find other players. Turn some off to see how each one performs.")
+        if (state.transportsSetByHost)
+            note("The host switched the whole table to ${status.transportSet.label}. Your choice applies when you close this.")
+        val available = status.transportsAvailable
+        radio("Wi-Fi", "wifi", "Shared Wi-Fi network. Fastest when everyone is on the same access point.",
+            radios.wifi, available.wifi, "net_wifi")
+        radio("P2P Wi-Fi", "p2p", "Only communicates with devices on the same platform (Apple or Android).",
+            radios.p2pWifi, available.p2pWifi, "net_p2p")
+        radio("Bluetooth", "ble", "Bluetooth LE. Slower, but works anywhere and between iPhone and Android.",
+            radios.bluetooth, available.bluetooth, "net_bluetooth")
+        if (radioHint.isNotEmpty()) note(radioHint)
+        val opponentKey = arena.state.value.opponent?.peerKey
+        val opponent = arena.hub?.state?.value?.peers?.find { it.peerKey == opponentKey }
+        val host = table.hub?.state?.value?.peers?.find { it.peerKey == state.hostPeerKey }
+        val peer = opponent ?: host
+        if (peer != null) {
+            val title = "${if (opponent != null) "OPPONENT" else "HOST"} · ${peer.deviceName}"
+            val rates = "median ${peer.rttMedianMs ?: "—"} ms · control ${peer.receivedPerSec[StreamTopic.CTRL] ?: 0}/s · live ${peer.receivedPerSec[StreamTopic.LIVE] ?: 0}/s"
+            controls("peer", cell(title, hint = describeLinks(peer.transports)).put("rtt", "${peer.rttMs ?: "—"} ms")
+                .put("rates", rates).put("history", JSONArray(peer.rttHistory)).put("connected", StreamTopic.CTRL in peer.openTopics))
+        }
+        section("PLAYER")
+        controls("picks", cell("HUMAN", "human", "a person plays", !botPanel), cell("BOT", "bot", "plays by itself", botPanel))
+        state.bot?.let { note("BOT ON · ${it.skill.name} ${table.balance.heroClass(it.classId).name.uppercase()}") }
+        if (botPanel) {
+            note("This phone joins a table and plays by itself, for demos with one person. It's a real Ditto peer.")
+            controls("label", cell("SKILL"))
+            controls("picks", cell("CASUAL", "skill/CASUAL", "slow, misses", botSkill == BotSkill.CASUAL),
+                cell("GOOD", "skill/GOOD", "combos, saves", botSkill == BotSkill.GOOD),
+                cell("EXPERT", "skill/EXPERT", "fast, sharp", botSkill == BotSkill.EXPERT))
+            controls("label", cell("CLASS"))
+            controls("picks", *table.balance.classes.map { cell(it.name.uppercase(), "botClass/${it.id}", it.role, it.id == botClass) }.toTypedArray())
+            controls("label", cell("JOIN"))
+            controls("picks", cell("NEAREST", "nearest", "table in its lobby", nearest), cell("CODE", "chooseCode", "type it below", !nearest))
+            if (!nearest) controls("buttons", cell(botCode.ifEmpty { "ENTER CODE" }, "botCode"))
+            controls("buttons", cell(if (state.botActive) "RESTART BOT" else "START BOT", "startBot", enabled = nearest || botCode.length == 4))
+        }
+        section("EVENT")
+        note("Optional. The event name goes on your Arena matches. At a table, the host's event is used.")
+        controls("picks", cell("OFF", "eventOff", "no event", !eventDraft.enabled), cell("ON", "eventOn", "name the event", eventDraft.enabled))
+        if (eventDraft.enabled) controls("buttons", cell(eventDraft.name.ifBlank { "EVENT NAME" }, "eventName"))
+        state.tableEventText?.let { note("At this table: $it") }
+
+        section("PRIZES")
+        note("Your prize codes from past runs and Arena matches, and the event leaderboard.")
+        controls("buttons", cell("MY CODES", "codes"), cell("LEADERBOARD", "leaderboard"))
+        section("CLEAR PLAYERS")
+        note("For shared booth devices: removes every hero on this phone, the selected hero and its saved prize codes, leaves the table or Arena match and turns bot mode off. Network and event settings stay.")
+        controls("buttons", cell("CLEAR PLAYERS FROM DEVICE", "clearPlayers"))
+        section("EFFECTS")
+        val effect = table.settings.effective.value.effects
+        note("GAME MODE · ${CocosReplayBridge.gameModeName()} · ${if (CocosReplayBridge.isReducedEffects()) "Reduced" else "Full"} effects")
+        controls("picks", *EffectsChoice.entries.map { cell(it.name, "effects/${it.name}", selected = it == effect) }.toTypedArray())
+        note("Auto follows Game Mode. Reduced effects keep every number and warning visible.")
+
+        section("EXTRAS")
+        note("THIS DEVICE · #${service.deviceCode} · ${status.mode.uppercase()}")
+        controls("buttons", cell("MESH GRAPH", "mesh"))
+        controls("buttons", cell("NETWORK PERMISSIONS", "permissions"))
+        return JSONObject().put("page", "SETTINGS").put("sdk", status.sdkVersion).put("sections", sections).toString()
     }
 
     private fun emit(snapshot: String) {

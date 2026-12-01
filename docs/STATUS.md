@@ -3,7 +3,7 @@
 Where the Rune Raid prototype stands, for the next agent session (Claude Code on the Mac).
 Read `AGENTS.md` first, then this file, then `docs/07-prototype-plan.md` (Phase 0 checklist).
 
-## Android Cocos player UI (2026-11-30, branch `android-cplusplus`)
+## Android Cocos player UI (2026-12-01, branch `android-cplusplus`)
 
 - Ordinary launches now show the timed, skippable branded splash and the Cocos Main screen. The
   menu uses the six entries defined by this revision of `MainMenu`. Short landscape windows split
@@ -62,10 +62,28 @@ Read `AGENTS.md` first, then this file, then `docs/07-prototype-plan.md` (Phase 
   returned to their originating screen. A deterministic ranked dataset checked the ten-row limit,
   event filtering and bot exclusion on the Pixel Fold emulator's cover and inner displays.
   Captures are in `build/parity/leaderboard/`.
+- My Codes opens from Settings or the `--es stats codes` launch switch. It follows the selected
+  hero's local history and the synced Raid/Arena records. Registered codes support QR expand/hide
+  and long-press copy. Pending codes stay hidden. On the physical Pixel Tablet, Rowan's completed
+  Raid against the iPad host produced a scannable saved code. Copy and the QR matched the saved
+  claim. Fern had empty history; returning to Rowan showed the earlier result. The S20+ passed
+  navigation and the synthetic Arena, pending and claimed-twice fixture. The same QR scanned
+  on the cover and inner displays of the Pixel Fold emulator. Local captures and the SwiftUI
+  empty-state references are in `build/parity/my-codes/`.
+- Settings now draws the Network, Player, Event, Prizes, Clear Players, Effects and Extras panels
+  in Cocos. Radio selections use the existing Kotlin transport controller on dismissal. On the S20+,
+  a Wi-Fi-only draft survived rotation; attempting to turn off the last radio left Wi-Fi enabled.
+  Closing applied the choice, and a cold launch restored it. On a physical Pixel Tablet joined to
+  LABX, the iPad host card showed live RTT, a changing graph and receive rates through rotation.
+  Closing Settings returned to the seated lobby. A confirmed Clear Players returned
+  the disposable Fold emulator to hero creation and removed both test heroes and their local
+  prize history while preserving event settings. Cancel preserved the data. Settings captures
+  are in `build/parity/settings/`.
 - Before retiring Compose, compare the remaining Raid/Arena screens and animation timings with
-  SwiftUI, finish settings and prize history, port the interactive mesh graph, and expose controls
-  to TalkBack. Verify a physical iPhone player, room transitions while folding, and sustained
-  release performance on older and newer devices.
+  SwiftUI, port the interactive mesh graph, and expose controls to TalkBack. Verify a physical
+  iPhone player, room transitions while folding, and sustained release performance on older and
+  newer devices. The Cocos flavor has a separate application ID. Test an upgrade from the
+  existing Compose install with saved heroes, history and synced records before switching users over.
 - Verified locally with the `kotlinDitto` flavor. Cocos debug and release builds, Cocos unit tests,
   Android core tests, shared rules tests and all 18 Raid balance gates passed. The release APK
   passed the 16 KB ZIP and ELF checks. The full build script passed 8 of 12 steps. Its signed iOS

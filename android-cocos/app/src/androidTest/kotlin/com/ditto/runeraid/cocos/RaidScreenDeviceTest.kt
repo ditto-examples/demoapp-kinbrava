@@ -11,6 +11,7 @@ import android.provider.Settings
 import android.view.PixelCopy
 import android.view.Surface
 import androidx.test.platform.app.InstrumentationRegistry
+import com.ditto.runeraid.net.ClaimHashes
 import com.ditto.runeraid.net.HeroView
 import com.ditto.runeraid.net.HubPeer
 import com.ditto.runeraid.net.LootView
@@ -27,6 +28,11 @@ import com.ditto.runeraid.net.TableUiState
 import com.ditto.runeraid.rules.Balance
 import com.ditto.runeraid.rules.Difficulty
 import com.ditto.runeraid.rules.Element
+import com.ditto.runeraid.stats.ArenaRecord
+import com.ditto.runeraid.stats.ArenaSide
+import com.ditto.runeraid.rules.ArenaResult
+import com.ditto.runeraid.stats.ClaimRecord
+import com.ditto.runeraid.stats.RecordKind
 import com.ditto.runeraid.stats.ClaimCode
 import com.ditto.runeraid.stats.LocalClaim
 import com.ditto.runeraid.stats.RunOutcome
@@ -149,6 +155,59 @@ class RaidScreenDeviceTest {
         } finally {
             instrumentation.runOnMainSync { activity.finish() }
             automation.setRotation(if (rotationWasAutomatic) UiAutomation.ROTATION_UNFREEZE else previousRotation)
+        }
+    }
+
+    @Test
+    fun prizeHistoryProtectsOtherHeroesAndRendersRegisteredQr() {
+        // Only in-memory records: these fixture codes never register on the mesh.
+        val mage = ArenaSide("hazel", "D-TEST", "Hazel", "mage", 1)
+        val foe = ArenaSide("mira", "D-FOE", "Mira", "cleric", 2)
+        val mine = LocalClaim(code = "RR-7KQ4-2M9X-PA7", kind = "arena", recordId = "fixture-match",
+            heroId = mage.heroId, characterName = mage.characterName, atMs = 120_000, damage = 70)
+        val other = mine.copy(code = ClaimCode.generate(), heroId = foe.heroId, characterName = foe.characterName)
+        val pending = mine.copy(code = ClaimCode.generate(), kind = "run", recordId = "pending-run")
+        val history = listOf(pending, other, mine)
+        val hash = requireNotNull(ClaimCode.digestOf(mine.code))
+        ClaimHashes.put(mine.code, hash)
+        ClaimHashes.put(pending.code, requireNotNull(ClaimCode.digestOf(pending.code)))
+        val match = ArenaRecord(mine.recordId, mine.atMs, null, mage, foe, ArenaResult.WIN, 10, 70, true, hash)
+        val mark = ClaimRecord(hash, RecordKind.ARENA, mine.recordId, "TEST", 123_000)
+        val records = StatsRecords(arena = listOf(match), claims = listOf(mark, mark.copy(hostCode = "TEST2")))
+        fun snapshot(hero: String?, data: StatsRecords, expanded: String? = null) =
+            JSONObject(myCodesPage(hero, history, data, expanded))
+
+        assertTrue(!snapshot(mage.heroId, StatsRecords(), hash).toString().contains(mine.code))
+        assertEquals(0, snapshot(null, records, hash).getJSONArray("cards").length())
+        assertTrue(!snapshot(foe.heroId, records, hash).toString().contains(mine.code))
+        assertTrue(!snapshot(mage.heroId, records).getJSONArray("cards").getJSONObject(0).has("qr"))
+        val opened = snapshot(mage.heroId, records, hash)
+        assertTrue(!opened.toString().contains(other.code) && !opened.toString().contains(pending.code))
+        val cards = opened.getJSONArray("cards")
+        assertEquals(2, cards.length())
+        assertEquals(mine.code, cards.getJSONObject(0).getString("code"))
+        assertEquals("WIN", cards.getJSONObject(0).getString("outcome"))
+        assertEquals("CLAIMED TWICE", cards.getJSONObject(0).getString("claimed"))
+        assertTrue(cards.getJSONObject(0).getString("note").contains("Bots played"))
+        assertTrue(cards.getJSONObject(0).getJSONArray("qr").length() >= 21)
+        assertTrue(!cards.getJSONObject(1).has("action"))
+        val context = instrumentation.targetContext
+        val activity = instrumentation.startActivitySync(Intent(context, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+            .putExtra("splash", false)) as MainActivity
+        try {
+            instrumentation.runOnMainSync { CocosReplayBridge.closeNavigation() }
+            val portrait = activity.resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT
+            val initial = frame(activity, portrait)
+            instrumentation.runOnMainSync { CocosReplayBridge.publishPage(opened.toString()) }
+            val rendered = frame(activity, portrait, initial)
+            initial.recycle()
+            File(context.getExternalFilesDir(null), "prize-history-fixture.png").outputStream().use {
+                assertTrue(rendered.compress(Bitmap.CompressFormat.PNG, 100, it))
+            }
+            rendered.recycle()
+        } finally {
+            instrumentation.runOnMainSync { activity.finish() }
         }
     }
 

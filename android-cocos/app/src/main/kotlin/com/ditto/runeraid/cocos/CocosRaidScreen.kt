@@ -3,7 +3,6 @@ package com.ditto.runeraid.cocos
 import com.ditto.runeraid.net.*
 import com.ditto.runeraid.rules.*
 import com.ditto.runeraid.stats.RunLabel
-import io.nayuki.qrcodegen.QrCode
 import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.math.abs
@@ -23,16 +22,6 @@ internal object CocosRaidScreen {
                      enabled: Boolean = true, picked: Boolean = false, meter: Float = -1f, frame: String = "") =
         JSONObject().put("text", text).put("detail", detail).put("action", action).put("image", image)
             .put("enabled", enabled).put("picked", picked).put("meter", meter.toDouble()).put("frame", frame)
-
-    private var lastQr: Pair<String, JSONArray>? = null
-
-    private fun qrRows(code: String): JSONArray {
-        lastQr?.takeIf { it.first == code }?.let { return it.second }
-        val qr = QrCode.encodeText(code, QrCode.Ecc.MEDIUM)
-        return JSONArray((0 until qr.size).map { y ->
-            buildString(qr.size) { for (x in 0 until qr.size) append(if (qr.getModule(x, y)) '1' else '0') }
-        }).also { lastQr = code to it }
-    }
 
     fun build(state: TableUiState, peer: HubPeer?, balance: Balance, selected: String?, now: Long,
               reduced: Boolean, claimRow: StatsModels.CodeRow? = null): String {
@@ -181,7 +170,7 @@ internal object CocosRaidScreen {
                 s.runClaim?.let { claim ->
                     if (claimRow?.claim == claim && claimRow.showCode) {
                         row("code", "prize", "", 1, listOf(cell("SAVE THIS CODE TO CLAIM A PRIZE", claim.code)
-                            .put("qr", qrRows(claim.code))))
+                            .put("qr", PrizeQr.rows(claim.code))))
                         line("saveHint", "Take a screenshot. Whoever shows this code at a host claims the prize.", side = 1)
                         if (!claimRow.status.ranked) line("unranked", "Bots played, so this one isn't on the leaderboard.", side = 1)
                         val marks = claimRow.status.claim.claims

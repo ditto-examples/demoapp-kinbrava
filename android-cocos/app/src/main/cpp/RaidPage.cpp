@@ -1,5 +1,7 @@
 #include "RaidPage.h"
 #include "RoundedPanel.h"
+#include "PrizeQr.h"
+#include "RttGraph.h"
 #include "RaidMonsterSprite.h"
 #include "AppDelegate.h"
 #include "platform/android/jni/JniHelper.h"
@@ -749,21 +751,10 @@ void RaidPage::apply(const rapidjson::Document& data) {
                 }
             }
             if (c.HasMember("qr")) {
-                const auto& qr = c["qr"];
-                const int count = qr.Size();
-                const float unit = std::max(1.f, std::floor(std::min({shortWindow ? 132.f : 176.f, width - 10,
-                                                                      row.height - 40 * font}) *
-                                                            density / (count + 8))) /
-                                   density;
-                const float size = (count + 8) * unit, x = (width - size) / 2, y = (row.height - size) / 2;
-                t.ink->drawSolidRect(Vec2(x, y), Vec2(x + size, y + size), Color4F::WHITE);
-                for (int qy = 0; qy < count; ++qy)
-                    for (int qx = 0; qx < count; ++qx) {
-                        if (qr[qy].GetString()[qx] != '1')
-                            continue;
-                        Vec2 at(x + (qx + 4) * unit, y + (count + 3 - qy) * unit);
-                        t.ink->drawSolidRect(at, at + Vec2(unit, unit), Color4F::BLACK);
-                    }
+                const float available = std::min({shortWindow ? 132.f : 176.f, width - 10,
+                                                  row.height - 40 * font});
+                const float size = drawPrizeQr(t.ink, c["qr"], Vec2(width / 2, row.height / 2), available, density);
+                const float y = (row.height - size) / 2;
                 textAt(t.name, cellText, 4, y + size, width - 8, y, gold);
                 textAt(t.detail, c["detail"].GetString(), 4, 0, width - 8, y, paper);
             }
@@ -777,20 +768,7 @@ void RaidPage::apply(const rapidjson::Document& data) {
                 history->setPosition(Vec2(x + 16, y + 10));
                 float gw = std::max(1.f, width - 32);
                 history->drawSolidRect(Vec2::ZERO, Vec2(gw, 104), Color4F(0, 0, 0, .6f));
-                const auto& samples = data["history"];
-                int peak = 100;
-                for (const auto& sample : samples.GetArray())
-                    peak = std::max(peak, sample.GetInt());
-                float guide = 10400.f / peak;
-                for (float p = 0; p < gw; p += 6)
-                    history->drawLine(Vec2(p, guide), Vec2(std::min(p + 3, gw), guide), Color4F(muted));
-                Vec2 prev;
-                for (unsigned j = 0; j < samples.Size(); ++j) {
-                    Vec2 v((60.f - samples.Size() + j) * gw / 59, 104.f * samples[j].GetInt() / peak);
-                    if (j)
-                        history->drawLine(prev, v, Color4F(gold));
-                    prev = v;
-                }
+                drawRttGraph(history, data["history"], gw, 104, Color4F(gold), Color4F(muted));
             }
             if (id == "catch") {
                 if (!catchBar) {

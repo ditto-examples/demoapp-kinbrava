@@ -1,5 +1,8 @@
 #include "PlayerPage.h"
 #include "RoundedPanel.h"
+#include "PrizeQr.h"
+#include "RttGraph.h"
+#include <chrono>
 #include "AppDelegate.h"
 #include "platform/android/jni/JniHelper.h"
 #include "ui/CocosGUI.h"
@@ -487,6 +490,247 @@ void spellbook(Node* page, const rapidjson::Document& data, float x, float y, fl
 }
 
 
+struct StatsText {
+    Node* content;
+    float font, density;
+
+    void operator()(const std::string& value, float left, float bottom, float span, float height,
+                    float sp, Color4B color, TextHAlignment align = TextHAlignment::LEFT) const {
+        auto t = label(content, value, sp * font, color);
+        t->setDimensions(std::max(1.f, span) * density, height * density);
+        t->setOverflow(Label::Overflow::SHRINK);
+        t->setAlignment(align, TextVAlignment::CENTER);
+        t->setPosition(Vec2(left + span / 2, bottom + height / 2));
+    }
+};
+
+float statsHeader(Node* content, const char* title, float width, float top, float header, float font, float density) {
+    const StatsText text{content, font, density};
+    const float closeWidth = std::min(width * .32f, 100.f * font);
+    text(title, 0, top - header, width - closeWidth - 8, header, 24, gold);
+    button(content, "×  CLOSE", "back", "", true, width - closeWidth / 2, top - header / 2,
+           closeWidth, 15 * font, header, ButtonContent::Center);
+    return top - header - 12;
+}
+
+void prizeHistory(Node* page, const rapidjson::Document& data, float x, float y, float w, float h,
+                  float font, float density, float offset) {
+    const auto& cards = data["cards"];
+    const float width = std::min(w, 688.f), pad = std::min(12.f, width * .04f);
+    const float header = std::max(46.f, 38 * font);
+    const float intro = 44 * font, meta = 22 * font, summary = 35 * font, codeRow = 40 * font, note = 32 * font;
+    const float qr = std::min(200.f, width - pad * 2);
+    auto cardHeight = [&](const rapidjson::Value& c) {
+        return 2 * pad + meta + summary + (c.HasMember("code") ? codeRow : 0)
+             + (c.HasMember("note") ? note : 0) + (c.HasMember("qr") ? qr + 10 : 0);
+    };
+    float need = header + 12 + intro + (cards.Empty() ? 56 * font : 0);
+    for (const auto& c : cards.GetArray()) need += cardHeight(c) + 12;
+    auto content = scroll(page, x + (w - width) / 2, y, Size(width, h), need, offset)->getInnerContainer();
+    const StatsText text{content, font, density};
+    float top = statsHeader(content, "MY CODES", width, content->getContentSize().height, header, font, density);
+    text("Your hero's prize codes from past runs and Arena matches on this device. Show one to a host to claim a prize.",
+         0, top - intro, width, intro, 11, muted);
+    top -= intro;
+    if (cards.Empty())
+        text(data["loading"].GetBool() ? "Checking…" : "No codes yet. Finish a run or an Arena match to get one.",
+             0, top - 56 * font, width, 56 * font, 15, muted);
+    for (const auto& c : cards.GetArray()) {
+        auto panel = DrawNode::create();
+        content->addChild(panel, -1);
+        const auto fill = Color4F(.13f, .10f, .18f, 1);
+        roundedPanel(panel, Rect(1, top - cardHeight(c), width - 2, cardHeight(c)), 10, fill, fill);
+        const float inner = width - 2 * pad, kind = std::min(56 * font, inner * .22f);
+        top -= pad;
+        text(c["kind"].GetString(), pad, top - meta, kind, meta, 12, gold);
+        text(c["when"].GetString(), pad + kind, top - meta, inner * .65f - kind, meta, 12, muted);
+        text(c["outcome"].GetString(), pad + inner * .65f, top - meta, inner * .35f, meta, 12,
+             Color4B::WHITE, TextHAlignment::RIGHT);
+        top -= meta;
+        text(c["summary"].GetString(), pad, top - summary, inner, summary, 15, Color4B::WHITE);
+        top -= summary;
+        if (c.HasMember("code")) {
+            const bool expanded = c.HasMember("qr");
+            const float qrButton = std::min(inner * .27f, 92.f * font);
+            const float claimed = c["claimed"].GetStringLength() ? std::min(inner * .25f, 105 * font) : 0;
+            const float codeWidth = inner - qrButton - claimed - 4;
+            const std::string action = c["action"].GetString();
+            auto code = Label::createWithSystemFont(c["code"].GetString(), "monospace", 18 * font * density);
+            code->setScale(1 / density);
+            code->setTextColor(gold);
+            code->setAnchorPoint(Vec2(0, .5f));
+            code->setPosition(Vec2(pad, top - codeRow / 2));
+            fit(code, codeWidth);
+            content->addChild(code);
+            auto hit = Button::create();
+            hit->ignoreContentAdaptWithSize(false);
+            hit->setContentSize(Size(codeWidth, codeRow));
+            hit->setPosition(Vec2(pad + codeWidth / 2, top - codeRow / 2));
+            hit->setPropagateTouchEvents(true);
+            content->addChild(hit);
+            std::chrono::steady_clock::time_point start;
+            hit->addTouchEventListener([action, start, density]
+                                       (Ref* sender, ui::Widget::TouchEventType type) mutable {
+                using namespace std::chrono;
+                auto widget = static_cast<Button*>(sender);
+                if (type == ui::Widget::TouchEventType::BEGAN) start = steady_clock::now();
+                if (type == ui::Widget::TouchEventType::ENDED && steady_clock::now() - start >= milliseconds(500)
+                    && widget->getTouchEndPosition().distance(widget->getTouchBeganPosition()) < 10 * density)
+                    JniHelper::callStaticVoidMethod(bridge, "pick", "copy/" + action);
+            });
+            if (claimed > 0)
+                text(c["claimed"].GetString(), pad + codeWidth, top - codeRow, claimed, codeRow,
+                     12, Color4B(115, 217, 140, 255), TextHAlignment::CENTER);
+            button(content, expanded ? "HIDE QR" : "QR", action, "", true, width - pad - qrButton / 2,
+                   top - codeRow / 2, qrButton, 13 * font, codeRow - 2, ButtonContent::Center);
+            top -= codeRow;
+            if (expanded) {
+                drawPrizeQr(panel, c["qr"], Vec2(width / 2, top - 5 - qr / 2), qr, density);
+                top -= qr + 10;
+            }
+        }
+        if (c.HasMember("note")) {
+            text(c["note"].GetString(), pad, top - note, inner, note, 11,
+                 c.HasMember("code") ? Color4B(255, 123, 69, 255) : muted);
+            top -= note;
+        }
+        top -= pad + 12;
+    }
+}
+
+void settingsPage(Node* page, const rapidjson::Document& data, float x, float y, float w, float h,
+                  float font, float density, float offset) {
+    const Color4B bright(255, 214, 94, 255), paper(242, 235, 217, 255), dark(20, 15, 28, 255);
+    const float width = std::min(688.f, w), pad = std::min(14.f, width * .05f);
+    const float inner = width - 2 * pad;
+    auto content = Node::create();
+    const StatsText text{content, font, density};
+    const float headerH = 35 * font;
+    const float versionW = std::min(width * .27f, 100 * font);
+    text("SYSTEM CONFIGURATION", 0, -headerH, width - versionW, headerH, 22, bright);
+    text(std::string("Ditto ") + data["sdk"].GetString(), width - versionW, -headerH, versionW,
+         headerH, 11, muted, TextHAlignment::RIGHT);
+    float top = -headerH - 14;
+    for (const auto& section : data["sections"].GetArray()) {
+        const float sectionTop = top;
+        top -= pad;
+        text(section["title"].GetString(), pad, top - 25 * font, inner, 25 * font, 20, bright);
+        top -= 25 * font + 10;
+        for (const auto& row : section["rows"].GetArray()) {
+            const std::string style = row["style"].GetString();
+            const auto& cells = row["cells"];
+            if (style == "peer") {
+                const auto& c = cells[0];
+                auto card = DrawNode::create();
+                content->addChild(card);
+                const float height = 52 + 75 * font;
+                const Color4F fill(.13f, .10f, .18f, 1);
+                roundedPanel(card, Rect(pad, top - height, inner, height), 8, fill, fill);
+                card->drawSolidCircle(Vec2(pad + 12, top - 16 * font), 4.5f, 0, 16,
+                    c["connected"].GetBool() ? Color4F(.45f,.85f,.55f,1) : Color4F(1,.48f,.27f,1));
+                text(c["text"].GetString(), pad + 23, top - 32 * font, inner * .72f - 23, 32 * font, 15, paper);
+                text(c["rtt"].GetString(), pad + inner * .72f, top - 32 * font, inner * .28f - 8, 32 * font,
+                     22, bright, TextHAlignment::RIGHT);
+                text(c["hint"].GetString(), pad + 8, top - 52 * font, inner - 16, 20 * font, 12, bright);
+                auto graph = DrawNode::create(2);
+                card->addChild(graph);
+                graph->setPosition(Vec2(pad + 8, top - 52 * font - 44));
+                drawRttGraph(graph, c["history"], inner - 16, 44, Color4F(bright), Color4F(.73f,.68f,.82f,.35f));
+                text(c["rates"].GetString(), pad + 8, top - height + 3, inner - 16, 23 * font, 11, muted);
+                top -= height + 10;
+                continue;
+            }
+            if (style == "note" || style == "label") {
+                const bool heading = style == "label";
+                auto t = label(content, cells[0]["text"].GetString(), (heading ? 13 : 12) * font, muted, heading);
+                t->setDimensions(inner * density, 0);
+                t->setAlignment(TextHAlignment::LEFT, TextVAlignment::TOP);
+                t->setAnchorPoint(Vec2(0, 1));
+                t->setPosition(Vec2(pad, top));
+                top -= std::max((heading ? 16 : 15) * font, t->getBoundingBox().size.height) + 10;
+                continue;
+            }
+            const bool radio = style == "radio", picks = style == "picks";
+            const int count = static_cast<int>(cells.Size());
+            const int columns = std::max(1, std::min(count, int((inner + 8) / (65 * font + 8))));
+            const float cellW = (inner + 8) / columns - 8;
+            const float height = radio ? 52 + std::max(48.f, 57 * font) : (picks ? std::max(52.f, 44 * font) : std::max(44.f, 37 * font));
+            for (int index = 0; index < count; ++index) {
+                const auto& cell = cells[index];
+                const bool selected = cell["selected"].GetBool(), enabled = cell["enabled"].GetBool();
+                const std::string title = cell["text"].GetString(), action = cell["action"].GetString();
+                const float left = pad + (index % columns) * (cellW + 8);
+                const float center = left + cellW / 2, middle = top - height / 2;
+                if (radio || picks) {
+                    auto ink = DrawNode::create();
+                    content->addChild(ink);
+                    const Rect rect(left + 1, top - height + 1, cellW - 2, height - 2);
+                    const Color4F outline(1,.84f,.37f,selected ? .9f : .4f);
+                    roundedPanel(ink, rect, 10, picks && selected ? Color4F(bright) : Color4F(.13f,.10f,.18f,1), outline);
+                    const auto color = !enabled ? muted : (picks && selected ? dark : paper);
+                    if (radio) {
+                        if (selected) {
+                            auto frame = ui::Scale9Sprite::create(Rect(42, 51, 108, 158), "ui/hero_card_frame.png");
+                            if (frame) {
+                                frame->setScale(.5f);
+                                frame->setContentSize(Size(cellW * 2, height * 2));
+                                frame->setPosition(Vec2(center, middle));
+                                frame->getSprite()->getTexture()->setAliasTexParameters();
+                                if (!enabled) frame->setOpacity(110);
+                                content->addChild(frame);
+                            }
+                        }
+                        const float inset = std::min(24.f, cellW * .07f);
+                        const float iconSize = std::min(48.f, cellW * .15f);
+                        if (auto icon = picture(content, cell["icon"].GetString(), iconSize, iconSize)) {
+                            icon->setPosition(Vec2(left + inset + iconSize / 2, middle));
+                            if (!selected || !enabled) icon->setOpacity(110);
+                        }
+                        const float badge = std::min(52.f, cellW * .17f);
+                        const float pillH = std::min(27 * font, height - 20);
+                        const float pillX = left + cellW - inset - badge;
+                        auto pill = DrawNode::create();
+                        content->addChild(pill);
+                        const Color4F pillColor = selected ? Color4F(.45f,.85f,.55f,1) : Color4F(0,0,0,.4f);
+                        roundedPanel(pill, Rect(pillX, middle - pillH / 2, badge, pillH), pillH / 2, pillColor, pillColor);
+                        text(selected ? "ON" : "OFF", pillX, middle - pillH / 2, badge, pillH,
+                             15, selected ? dark : muted, TextHAlignment::CENTER);
+                        const float tx = left + inset + iconSize + 10;
+                        const float available = pillX - tx - 5;
+                        text(title, tx, middle + 3 * font, available, 24 * font, 18, selected ? bright : paper);
+                        text(enabled ? cell["hint"].GetString() : "Not available on this device.", tx,
+                             middle - 32 * font, available, 36 * font, 11, muted);
+                    } else {
+                        const bool hint = cell["hint"].GetStringLength() > 0;
+                        text(title, left + 3, hint ? middle : top - height, cellW - 6, hint ? height * .46f : height,
+                             13, color, TextHAlignment::CENTER);
+                        if (hint) text(cell["hint"].GetString(), left + 3, top - height + 3, cellW - 6,
+                                       height * .45f, 9, color, TextHAlignment::CENTER);
+                    }
+                    if (enabled) textHit(content, action, center, middle, cellW, height);
+                } else {
+                    button(content, title, action, "", enabled, center, middle, cellW, 15 * font,
+                           height, ButtonContent::Center);
+                }
+                if (index % columns == columns - 1 || index + 1 == count) top -= height + 10;
+            }
+        }
+        top -= pad - 10;
+        auto panel = DrawNode::create();
+        content->addChild(panel, -1);
+        roundedPanel(panel, Rect(1, top, width - 2, sectionTop - top), 12,
+                     Color4F(.13f,.10f,.18f,.55f), Color4F(1,.84f,.37f,.25f));
+        top -= 14;
+    }
+    const float closeH = std::max(48.f, 42 * font);
+    button(content, "CLOSE", "back", "", true, width / 2, top - closeH / 2, width,
+           18 * font, closeH, ButtonContent::Center);
+    auto area = scroll(page, x + (w - width) / 2, y, Size(width, h), closeH - top, offset);
+    auto container = area->getInnerContainer();
+    container->addChild(content);
+    content->setPositionY(container->getContentSize().height);
+}
+
 void leaderboard(Node* page, const rapidjson::Document& data, float x, float y, float w, float h,
                  float font, float density, float offset) {
     const Color4B boardGold(255, 214, 94, 255), boardText(242, 235, 217, 255), boardBg(20, 15, 28, 255);
@@ -510,19 +754,8 @@ void leaderboard(Node* page, const rapidjson::Document& data, float x, float y, 
     auto area = scroll(page, x + (w - width) / 2, y, Size(width, h), need, offset);
     auto content = area->getInnerContainer();
     float top = content->getContentSize().height;
-    auto text = [&](const std::string& value, float left, float bottom, float span, float height,
-                    float sp, Color4B color, TextHAlignment align = TextHAlignment::LEFT) {
-        auto t = label(content, value, sp * font, color);
-        t->setDimensions(std::max(1.f, span) * density, height * density);
-        t->setOverflow(Label::Overflow::SHRINK);
-        t->setAlignment(align, TextVAlignment::CENTER);
-        t->setPosition(Vec2(left + span / 2, bottom + height / 2));
-    };
-    const float closeWidth = std::min(width * .32f, 100.f * font);
-    text("LEADERBOARD", 0, top - header, width - closeWidth - 8, header, 24, gold);
-    button(content, "×  CLOSE", "back", "", true, width - closeWidth / 2, top - header / 2,
-           closeWidth, 15 * font, header, ButtonContent::Center);
-    top -= header + 12;
+    const StatsText text{content, font, density};
+    top = statsHeader(content, "LEADERBOARD", width, top, header, font, density);
     if (hasEvent) {
         const float choice = (width - 8) / 2;
         for (int i = 0; i < 2; ++i) {
@@ -619,7 +852,7 @@ Node* makePage(const rapidjson::Document& data, float offset) {
     w = std::max(1.f, w - 32);
     h = std::max(1.f, h - (shortWindow ? 16 : 32));
     auto bg = LayerColor::create(
-        (data.HasMember("join") || route == "LEADERBOARDS") ? Color4B(20, 15, 28, 255) : menu ? Color4B::BLACK : (route == "ARENA" ? Color4B(22, 22, 26, 255) : Color4B(26, 21, 36, 255)),
+        (data.HasMember("join") || route == "LEADERBOARDS" || route == "CODES" || route == "SETTINGS") ? Color4B(20, 15, 28, 255) : menu ? Color4B::BLACK : (route == "ARENA" ? Color4B(22, 22, 26, 255) : Color4B(26, 21, 36, 255)),
         screenW, screenH);
     page->addChild(bg);
     if (menu) {
@@ -634,6 +867,14 @@ Node* makePage(const rapidjson::Document& data, float offset) {
     }
     if (data.HasMember("join")) {
         raidJoin(page, data["join"], x, y, w, h, font, shortWindow, offset);
+        return page;
+    }
+    if (route == "SETTINGS") {
+        settingsPage(page, data, x, y, w, h, font, d, offset);
+        return page;
+    }
+    if (route == "CODES") {
+        prizeHistory(page, data, x, y, w, h, font, d, offset);
         return page;
     }
     if (route == "LEADERBOARDS") {
