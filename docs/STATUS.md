@@ -129,12 +129,28 @@ Read `AGENTS.md` first, then this file, then `docs/07-prototype-plan.md` (Phase 
 - The opt-in Cocos update preserves the Compose package, launcher, backup settings and local store.
   An offline emulator upgraded a seeded Compose v1 install to Cocos v2 and reopened the original
   launcher with the same two heroes, selected hero, identity, claim history and registered prize.
-  The installed UID and all three synced collection counts were preserved. The candidate's ARM64,
-  ARMv7 and x86 libraries passed the 16 KB checks. A physical Pixel 6a ran the ARMv7 release
-  process and reached the expected Arena defeat at 28.5 s. The Compose APK also serves x86_64, for
-  which the pinned Cocos pack is missing 17 native archives. Keep Compose available until the
-  release supports the full installation base. The reproducible check is in
-  `android-cocos/tools/check_compose_upgrade.py`. Evidence is in `build/parity/upgrade/`.
+  The installed UID and all three synced collection counts were preserved. A physical Pixel 6a
+  ran the ARMv7 release process and reached the expected Arena defeat at 28.5 s. See
+  `android-cocos/tools/check_compose_upgrade.py` and `build/parity/upgrade/`.
+- The upgrade APK and app bundle now cover all four Compose ABIs. The Intel 64-bit build
+  uses the pinned Android NDK to compile the 17 archives missing from Cocos v4. All 16 ELF
+  libraries in the APK passed the 16 KB checks. Bundletool validated the production-ID bundle
+  and its generated ABI splits passed the same checks. The ARM64, ARMv7 and 32-bit Intel
+  libraries matched the previous release rehearsal byte for byte. Build and split evidence
+  is in `build/parity/four-abi/`. A clean download and build passed, as did offline verification.
+  A fresh arm64 emulator installed the four-ABI debug update over Compose with the host stopped
+  and networking disabled. Both heroes, the selected hero, device identity, package UID and the
+  registered prize survived. See `build/parity/four-abi/offline-upgrade/result.txt`.
+- An isolated Android 11 x86_64 guest ran the same signed release in both Intel modes. Android
+  selected a 64-bit process for x86_64 and a 32-bit process when forced to x86. Both rendered
+  the Arena battle and reached the expected defeat at 28.5 s. An ordinary x86_64 launch opened
+  Settings and returned to Main using Android Back. The 32-bit launch exceeded the shell's wait
+  timeout under software emulation before rendering normally. See `build/parity/x86-runtime/`.
+- The four-ABI release ran on a physical Pixel 6a. Settings survived rotation and Back, the Arena
+  replay finished at 28.5 s, and the phone cleared the Ditto Office boss with the physical iPad
+  host over Wi-Fi. The Pixel 10a opened Settings in portrait before another lab session took
+  the phone. The iPad returned to LABX with four open seats. Screenshots and logs are in
+  `build/parity/four-abi-lab/`.
 - The Pixel 6a and Pixel 10a each completed two 180-second live Arena matches on the release
   build, one per Game Mode, using Auto effects. At 60 Hz, the Pixel 6a sustained 59.94 fps in
   Standard and 59.92 in Performance. The Pixel 10a sustained 60.02 fps in both. Across all four
