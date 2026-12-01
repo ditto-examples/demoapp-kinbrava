@@ -115,11 +115,36 @@ Read `AGENTS.md` first, then this file, then `docs/07-prototype-plan.md` (Phase 
   The Pixel 3a XL passed Raid’s frame regression. Its Arena accessibility test timed out
   finding the menu, and wireless ADB disconnected during diagnosis. The Pixel 6 stayed at
   the lock screen during its Raid test.
-- Before retiring Compose, verify an end-to-end run with the physical iPhone player, compare
-  remaining screens and Arena-specific effects with SwiftUI, and measure sustained release
-  performance on older and newer devices. The Cocos flavor has a separate application ID.
-  Test an upgrade from the existing Compose install with saved heroes, history and synced
-  records before switching users over.
+- Arena card taps select attacks and support cards. Target taps and upward flicks submit the cast
+  to the shared rules, including when power is low. Rotating during a drag ends the aim. The
+  existing 2v2 preview now draws both opponents and the visible party through rotation. A physical
+  Pixel Tablet matched the layout of the SwiftUI iPad preview in portrait and landscape. The
+  corrected Arena backdrop fills the whole window after rotating. Screenshots and comparisons
+  are in `build/parity/arena-claims/`. The SwiftUI 2v2 preview also uses local fixtures.
+  All seven instrumentation tests passed on the final Pixel 10 build.
+- Arena results show a pending prize until the matching synced record arrives. A live Fold5
+  versus Pixel 10 match wrote both results, and the prize on the Pixel 10 scanned. Fixture captures
+  on both phones yielded a QR only after confirmation. The same panel handles already-claimed
+  and unranked results through the existing My Codes model.
+- The opt-in Cocos update preserves the Compose package, launcher, backup settings and local store.
+  An offline emulator upgraded a seeded Compose v1 install to Cocos v2 and reopened the original
+  launcher with the same two heroes, selected hero, identity, claim history and registered prize.
+  The installed UID and all three synced collection counts were preserved. The candidate's ARM64,
+  ARMv7 and x86 libraries passed the 16 KB checks. A physical Pixel 6a ran the ARMv7 release
+  process and reached the expected Arena defeat at 28.5 s. The Compose APK also serves x86_64, for
+  which the pinned Cocos pack is missing 17 native archives. Keep Compose available until the
+  release supports the full installation base. The reproducible check is in
+  `android-cocos/tools/check_compose_upgrade.py`. Evidence is in `build/parity/upgrade/`.
+- The Pixel 6a and Pixel 10a each completed two 180-second live Arena matches on the release
+  build, one per Game Mode, using Auto effects. At 60 Hz, the Pixel 6a sustained 59.94 fps in
+  Standard and 59.92 in Performance. The Pixel 10a sustained 60.02 fps in both. Across all four
+  runs the 95th-percentile frame interval was 16.71–16.85 ms. Thermal status was normal at the
+  beginning and end of each run. The deterministic offline replay also finished at 28.5 s on both.
+  Per-device data and measurement details are in `build/parity/sustained-arena/candidate/`.
+- The physical iPad accepted connections from the installed iPhone 14 player but rejected its
+  protocol 11 handshake. This PR uses protocol 8. The iPhone 13 Pro had no installed player, and
+  Xcode had no valid profile for this team's player bundle. A physical iPhone Raid remains open
+  pending a signed build of this revision. Logs are in `build/parity/physical-iphone-handshake/`.
 - Verified locally with the `kotlinDitto` flavor. Cocos debug and release builds, Cocos unit tests,
   Android core tests, shared rules tests and all 18 Raid balance gates passed. The release APK
   passed the 16 KB ZIP and ELF checks. The full build script passed 8 of 12 steps. Its signed iOS
@@ -133,8 +158,8 @@ Read `AGENTS.md` first, then this file, then `docs/07-prototype-plan.md` (Phase 
 - Three short portrait runs of the signed `kotlinDitto` release with the deterministic Arena replay
   and full effects sampled SurfaceFlinger presentation times for about four seconds of live replay
   per run. FPS ranges: Pixel 3a XL 56.7–58.5, SM-A515U 59.1–59.6, Pixel 6a 59.7, Pixel 10a 60.0.
-  One Pixel 3a XL run reached 33.27 ms at p95. These are offline replay samples; live and sustained
-  performance are still open. Per-run values are in `build/parity/offline-arena-release.csv`.
+  One Pixel 3a XL run reached 33.27 ms at p95. These short samples cover the offline replay.
+  Per-run values are in `build/parity/offline-arena-release.csv`.
 - The installed physical iPhone 14 has an additional Tournament menu entry absent from the checked-out
   SwiftUI and shared sources. Tournament is separate work. PR #6 is the agreed parity reference. The `cppDitto` build requires its pinned SDK artifacts.
 
