@@ -101,7 +101,8 @@ object CocosReplayBridge {
 
     @JvmStatic
     fun pick(action: String) {
-        mainHandler.post { navigation?.action(action) }
+        if (action == "arena-result/leave") leave()
+        else mainHandler.post { navigation?.action(action) }
     }
 
     @Synchronized

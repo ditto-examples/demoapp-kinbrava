@@ -119,6 +119,23 @@ class SceneAccessibilityTest {
             waitFor("card returned to its original position after the cast") {
                 backstab(it) && !it.isSelected && bounds(it) == resting
             }
+
+            val support = Balance.default.card("shadowstep")
+            instrumentation.runOnMainSync {
+                CocosReplayBridge.publishLiveState(fight.copy(local = frame.local.copy(
+                    hand = listOf(support.wireId), powerMilli = 0)))
+            }
+            val card = waitFor("support card without power") {
+                it.contentDescription?.startsWith("Shadowstep,") == true &&
+                    it.contentDescription?.contains("not enough power") == true
+            }
+            assertTrue(card.performAction(AccessibilityNodeInfo.ACTION_CLICK))
+            waitFor("selected support card") { it.isSelected && it.contentDescription?.startsWith("Shadowstep,") == true }
+            assertTrue("Tapping a card cast it before choosing a target", casts.isEmpty())
+            assertTrue(waitFor("target for selected support card") {
+                it.contentDescription?.startsWith("Cast on ") == true
+            }.performAction(AccessibilityNodeInfo.ACTION_CLICK))
+            assertEquals("shadowstep", casts.poll(5, TimeUnit.SECONDS))
         } finally {
             instrumentation.runOnMainSync {
                 CocosReplayBridge.stopLive(driver)

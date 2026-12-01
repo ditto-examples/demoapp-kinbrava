@@ -5,4 +5,6 @@
 namespace player {
 cocos2d::Node* makePage(const rapidjson::Document& snapshot, float scrollOffset = 0);
 float scrollOffset(cocos2d::Node* page);
+cocos2d::Node* arenaPrize(const rapidjson::Value& prize, cocos2d::Size viewport, float density, float font,
+                         bool compact, float offset);
 } // namespace player

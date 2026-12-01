@@ -39,6 +39,7 @@ import com.ditto.runeraid.stats.RunOutcome
 import com.ditto.runeraid.stats.RunPlayerRow
 import com.ditto.runeraid.stats.RunRecord
 import org.json.JSONObject
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -239,6 +240,12 @@ class RaidScreenDeviceTest {
         val match = ArenaRecord(mine.recordId, mine.atMs, null, mage, foe, ArenaResult.WIN, 10, 70, true, hash)
         val mark = ClaimRecord(hash, RecordKind.ARENA, mine.recordId, "TEST", 123_000)
         val records = StatsRecords(arena = listOf(match), claims = listOf(mark, mark.copy(hostCode = "TEST2")))
+        val savingPrize = CocosArenaPrize.from(StatsModels.codeRow(mine, hash, StatsRecords()))
+        assertNull(savingPrize.code)
+        assertTrue(savingPrize.qr.isEmpty())
+        val savedPrize = CocosArenaPrize.from(StatsModels.codeRow(mine, hash, records))
+        assertEquals(mine.code, savedPrize.code)
+        assertTrue(savedPrize.qr.size >= 21 && savedPrize.claimed.contains("CLAIMED TWICE"))
         fun snapshot(hero: String?, data: StatsRecords, expanded: String? = null) =
             JSONObject(myCodesPage(hero, history, data, expanded))
 
@@ -271,6 +278,31 @@ class RaidScreenDeviceTest {
                 assertTrue(rendered.compress(Bitmap.CompressFormat.PNG, 100, it))
             }
             rendered.recycle()
+
+            val duel = com.ditto.runeraid.replay.ArenaReplayEngine(Balance.default, 10_000).advanceTo(0)
+            val viewport = CocosReplayViewport.fromPixels(activity.glSurfaceView.width, activity.glSurfaceView.height,
+                activity.resources.displayMetrics.density, activity.resources.configuration.fontScale)
+            var revision = 0L
+            fun publishResult(prize: CocosArenaPrize) {
+                val finished = CocosReplayState(CocosReplayPhase.FINISHED, 30_000L, 0, duel.local, duel.opponent,
+                    result = ArenaResult.WIN, prize = prize)
+                val json = CocosReplayJson.encode(CocosReplaySnapshotFactory.create(finished, viewport, false,
+                    ++revision, Balance.default))
+                if (prize.code == null) assertTrue("Pending Arena code leaked", !json.contains(mine.code))
+                instrumentation.runOnMainSync { CocosReplayBridge.publishPage(json) }
+            }
+            publishResult(savingPrize)
+            val saving = frame(activity, portrait)
+            File(context.getExternalFilesDir(null), "arena-saving.png").outputStream().use {
+                assertTrue(saving.compress(Bitmap.CompressFormat.PNG, 100, it))
+            }
+            publishResult(savedPrize)
+            val registered = frame(activity, portrait, saving)
+            File(context.getExternalFilesDir(null), "arena-prize.png").outputStream().use {
+                assertTrue(registered.compress(Bitmap.CompressFormat.PNG, 100, it))
+            }
+            saving.recycle()
+            registered.recycle()
         } finally {
             instrumentation.runOnMainSync { activity.finish() }
         }

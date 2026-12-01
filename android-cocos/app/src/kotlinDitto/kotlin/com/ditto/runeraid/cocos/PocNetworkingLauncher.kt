@@ -7,6 +7,9 @@ import android.os.SystemClock
 import android.util.Log
 import com.ditto.runeraid.net.ArenaClient
 import com.ditto.runeraid.net.ArenaPhase
+import com.ditto.runeraid.net.ClaimHashes
+import com.ditto.runeraid.net.StatsModels
+import com.ditto.runeraid.net.StatsRecords
 import com.ditto.runeraid.net.CharacterRoster
 import com.ditto.runeraid.net.DittoService
 import com.ditto.runeraid.net.DittoSettings
@@ -28,6 +31,9 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
@@ -139,11 +145,11 @@ object PocNetworkingLauncher {
             intent.getStringExtra(DITTO_DOCUMENT_EXTRA) != null ||
             intent.getStringExtra(DITTO_ARENA_EXTRA) != null
         require(!hasCppExtra) { "C++ Ditto modes require the cppDitto flavor" }
-        return intent.getStringExtra(ARENA_EXTRA) != null
+        return isLiveArenaMode(intent)
     }
 
     @JvmStatic
-    fun isLiveArenaMode(intent: Intent): Boolean = intent.getStringExtra(ARENA_EXTRA) != null
+    fun isLiveArenaMode(intent: Intent): Boolean = intent.getStringExtra(ARENA_EXTRA) != null || intent.getStringExtra("arenaMock") == "2v2"
 
     @JvmStatic
     fun onBeforeSuperCreate(intent: Intent) {
@@ -185,7 +191,10 @@ object PocNetworkingLauncher {
         CocosReplayBridge.openNavigation(rt.appScope, launch, rt.tableClient, rt.arenaClient, rt.dittoService, rt.roster) { start ->
             bindArena(context, rt, start)
         }
-        launch.arena?.let { mode -> bindArena(context, rt) { rt.arenaClient.autoStart(mode) } }
+        if (launch.arenaMock == "2v2") {
+            if (rt.arenaClient.state.value.phase == ArenaPhase.Lobby)
+                bindArena(context, rt) { rt.arenaClient.startMock("2v2") }
+        } else launch.arena?.let { mode -> bindArena(context, rt) { rt.arenaClient.autoStart(mode) } }
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -227,15 +236,26 @@ object PocNetworkingLauncher {
             val hubStateFlow = rt.arenaClient.hubState.flatMapLatest { hub ->
                 hub?.state ?: flowOf(null)
             }
+            val prizeRows = rt.arenaClient.state.map { state -> state.claim.takeIf { state.phase is ArenaPhase.Finished } }
+                .distinctUntilChanged().flatMapLatest { claim ->
+                    if (claim == null) flowOf(null) else {
+                        val hash = ClaimHashes.hash(claim.code)
+                        val records = rt.dittoService.stats?.data ?: flowOf(StatsRecords())
+                        records.map { StatsModels.codeRow(claim, hash, it) }
+                    }
+                }.onStart { emit(null) }
             combine(
                 rt.arenaClient.state,
                 rt.tableClient.state,
                 rt.arenaClient.playerNameState,
                 hubStateFlow,
-            ) { ui, table, playerName, hubState ->
-                Triple(ui, table, playerName to hubState)
-            }.collectLatest { (ui, table, extras) ->
-                val (playerName, hubState) = extras
+                prizeRows,
+            ) { ui, table, playerName, hubState, row ->
+                val prize = ui.claim?.takeIf { ui.phase is ArenaPhase.Finished }?.let { claim ->
+                    if (row?.claim == claim) CocosArenaPrize.from(row) else CocosArenaPrize()
+                }
+                ArenaInputs(ui, table, playerName, hubState, prize)
+            }.collectLatest { (ui, table, playerName, hubState, prize) ->
                 when (val p = ui.phase) {
                     is ArenaPhase.Waiting -> currentMatchId = p.matchId
                     is ArenaPhase.Connecting -> currentMatchId = p.matchId
@@ -276,7 +296,7 @@ object PocNetworkingLauncher {
                     } else if (state.phase == CocosReplayPhase.WAITING) {
                         lastLiveElapsedMs = 0L
                     }
-                    CocosReplayBridge.publishLiveState(state)
+                    CocosReplayBridge.publishLiveState(state.copy(prize = prize))
                 }
                 publishOnce()
                 if (ui.phase is ArenaPhase.Countdown) {
@@ -284,11 +304,23 @@ object PocNetworkingLauncher {
                         delay(100)
                         publishOnce()
                     }
+                } else if (ui.phase == ArenaPhase.Live) {
+                    val warning = ui.opponent?.takeIf { it.incomingCard != 0 }
+                    if (warning != null) {
+                        val remaining = warning.incomingAtMs + 501 - SystemClock.elapsedRealtime()
+                        if (remaining > 0) {
+                            delay(remaining)
+                            publishOnce()
+                        }
+                    }
                 }
             }
         }
         start()
     }
+
+    private data class ArenaInputs(val ui: ArenaClient.UiState, val table: TableClient.UiState,
+                                  val playerName: String?, val hubState: HubState?, val prize: CocosArenaPrize?)
 
     private fun logKotlinRttSummary(
         matchId: String,
@@ -371,29 +403,7 @@ object PocNetworkingLauncher {
             knockedOut = false,
         )
         val opp = ui.opponent
-        val oppView = if (opp != null) {
-            val oppMax = maxOf(1, opp.maxHp)
-            ArenaHeroView(
-                hp = opp.hp,
-                maxHp = oppMax,
-                powerMilli = 0,
-                hand = emptyList(),
-                weakness = opp.glow ?: Element.PHYSICAL,
-                glowing = opp.glow != null,
-                shielded = opp.shielded,
-                knockedOut = opp.knockedOut,
-            )
-        } else {
-            ArenaHeroView(
-                hp = 1,
-                maxHp = 1,
-                powerMilli = 0,
-                hand = emptyList(),
-                weakness = Element.PHYSICAL,
-                glowing = false,
-                knockedOut = false,
-            )
-        }
+        val oppView = opp?.asHeroView() ?: ArenaHeroView(1, 1, 0, emptyList(), Element.PHYSICAL, false, false)
         val phase: CocosReplayPhase
         val countdownSeconds: Int
         val elapsedMs: Long
@@ -437,6 +447,8 @@ object PocNetworkingLauncher {
             countdownSeconds = countdownSeconds,
             local = localView,
             opponent = oppView,
+            otherOpponents = ui.otherOpponents,
+            teammates = ui.teammates,
             incomingCard = incomingCard,
             incomingAtMs = opp?.incomingAtMs ?: 0L,
             incomingVisible = incomingVisible,

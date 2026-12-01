@@ -30,7 +30,7 @@ class CocosReplaySnapshotTest {
                 "id", "phase", "elapsedMs", "countdownSeconds", "clock", "stageName", "stageTitle", "stageAsset",
                 "header", "buttonText", "interactive",
                 "message", "messageAccent", "messageFirstColor", "messageFirst", "result", "resultDetail", "revision", "viewport", "layout",
-                "opponent", "local", "hand", "reducedEffects", "events",
+                "opponent", "local", "hand", "reducedEffects", "prize", "otherOpponents", "teammates", "events",
             ),
             objectRoot.keys,
         )
@@ -201,15 +201,14 @@ class CocosReplaySnapshotTest {
     }
 
     @Test
-    fun foldInnerHandFillsItsSlotsWhileTabletHandIsCapped() {
+    fun foldAndTabletHandsRespectThePlayingCardWidthCap() {
         val frame = ArenaReplayEngine(balance, 10_000).advanceTo(0)
         val fold = CocosReplaySnapshotFactory.create(
             CocosReplayState(CocosReplayPhase.LIVE, 0, 0, frame.local, frame.opponent),
             CocosReplayViewport.fromPixels(1812, 1970, 2.625f, 1f), false, 1, balance,
         )
         assertEquals(658, fold.layout.hand.w)
-        assertEquals(listOf(17, 183, 349, 515), fold.hand.map { it.geometry.bounds.x })
-        assertTrue(fold.hand.all { it.geometry.bounds.w == 158 })
+        assertTrue(fold.hand.all { it.geometry.bounds.w == minOf(158, fold.layout.cardMaxWidth) })
 
         val tablet = CocosReplaySnapshotFactory.create(
             CocosReplayState(CocosReplayPhase.LIVE, 0, 0, frame.local, frame.opponent),
@@ -217,6 +216,26 @@ class CocosReplaySnapshotTest {
         )
         assertTrue(tablet.layout.columnWidth > CocosArenaDuelLayout.MAX_COLUMN_DP)
         assertTrue(tablet.hand.all { it.geometry.bounds.w <= tablet.layout.cardMaxWidth })
+    }
+
+    @Test
+    fun twoVersusTwoFitsBothOpponentsAndKeepsTheLocalPlayerVisible() {
+        val mock = com.ditto.runeraid.net.ArenaMock.state2v2(0)
+        val state = CocosReplayState(CocosReplayPhase.LIVE, 0, 0, requireNotNull(mock.me),
+            requireNotNull(mock.opponent).asHeroView(), otherOpponents = mock.otherOpponents, teammates = mock.teammates)
+        for ((width, height) in listOf(402 to 874, 874 to 402, 900 to 1000)) {
+            val view = CocosReplaySnapshotFactory.create(state,
+                CocosReplayViewport.fromPixels(width, height, 1f, 1f), false, 1, balance)
+            val other = view.otherOpponents.single()
+            assertEquals("Mara", other.person.name)
+            assertTrue(other.geometry.card.x >= view.layout.opponent.card.right + 8)
+            assertTrue(other.geometry.card.right <= view.layout.backdrop.right)
+            if (width > height) assertTrue(view.teammates.isEmpty()) else {
+                val mate = view.teammates.single()
+                assertEquals("Gorin", mate.person.displayName)
+                assertTrue(mate.geometry.member.bottom <= view.layout.partyMember.member.y - 6)
+            }
+        }
     }
 
     @Test

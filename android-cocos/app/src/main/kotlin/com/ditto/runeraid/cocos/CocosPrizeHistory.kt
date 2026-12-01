@@ -16,18 +16,43 @@ import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.serialization.Serializable
 import org.json.JSONArray
 import org.json.JSONObject
 
 internal object PrizeQr {
-    private var lastQr: Pair<String, JSONArray>? = null
+    private var lastQr: Pair<String, List<String>>? = null
 
-    fun rows(code: String): JSONArray {
+    fun rows(code: String) = JSONArray(matrix(code))
+
+    @Synchronized
+    fun matrix(code: String): List<String> {
         lastQr?.takeIf { it.first == code }?.let { return it.second }
         val qr = QrCode.encodeText(code, QrCode.Ecc.MEDIUM)
-        return JSONArray((0 until qr.size).map { y ->
+        return (0 until qr.size).map { y ->
             buildString(qr.size) { for (x in 0 until qr.size) append(if (qr.getModule(x, y)) '1' else '0') }
-        }).also { lastQr = code to it }
+        }.also { lastQr = code to it }
+    }
+}
+
+@Serializable
+data class CocosArenaPrize(
+    val code: String? = null,
+    val qr: List<String> = emptyList(),
+    val ranked: Boolean = true,
+    val claimed: String = "",
+) {
+    companion object {
+        fun from(row: StatsModels.CodeRow): CocosArenaPrize {
+            if (!row.showCode) return CocosArenaPrize()
+            val marks = row.status.claim.claims
+            val claimed = if (marks.isEmpty()) "" else {
+                val title = if (marks.size > 1) "CLAIMED TWICE" else "CLAIMED"
+                val hosts = marks.joinToString(", ") { "host #${it.hostCode} at ${StatsModels.whenText(it.claimedAtMs)}" }
+                "$title · $hosts"
+            }
+            return CocosArenaPrize(row.claim.code, PrizeQr.matrix(row.claim.code), row.status.ranked, claimed)
+        }
     }
 }
 

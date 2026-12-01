@@ -462,7 +462,9 @@ void ArenaShellScene::clearReplayJson() {
 bool ArenaShellScene::init() {
     if (!Scene::init()) return false;
     preloadCoreTextures();
-    addChild(LayerColor::create(Color4B(22, 22, 26, 255)), -10);
+    auto background = LayerColor::create(Color4B(22, 22, 26, 255));
+    background->setName("arena-background");
+    addChild(background, -10);
     ensureFxLayer();
     scheduleUpdate();
     auto listener = EventListenerTouchOneByOne::create();
@@ -538,6 +540,14 @@ void ArenaShellScene::refreshRunningScene() {
     if (director == nullptr) return;
     auto scene = dynamic_cast<ArenaShellScene*>(director->getRunningScene());
     if (scene == nullptr) return;
+    scene->getChildByName("arena-background")->setContentSize(director->getVisibleSize());
+    if (!scene->draggingCard.empty()) {
+        if (scene->aimActive) endAimReplay();
+        scene->draggingCard.clear();
+        scene->aimActive = false;
+        scene->dragMoved = false;
+        scene->cardSnapAnims.clear();
+    }
     if (auto splash = scene->getChildByName<LaunchSplash*>("launch-splash")) splash->layout();
     scene->appliedRevision.clear();
     const auto json = currentReplayJson();
@@ -1126,6 +1136,8 @@ void ArenaShellScene::applyReplayJson(const std::string& json,
     if (!revision.empty() && revision == appliedRevision) return;
     appliedRevision = revision;
     sampleGuard.record = true;
+    const float prizeOffset = replayRoot && activeMatchId == text(document, "id")
+        ? player::scrollOffset(replayRoot->getChildByName("arena-prize")) : 0.f;
     resetPools();
     if (replayRoot == nullptr) {
         replayRoot = Node::create();
@@ -1264,19 +1276,30 @@ void ArenaShellScene::applyReplayJson(const std::string& json,
     const auto buttonText = text(document, "buttonText");
     if (!buttonText.empty()) {
         const auto available = context.rect(rectDp(member(*layout, "resultButton")));
-        const float fontSize = context.shellSp(14);
-        const Size textSize = measureText(buttonText, kMediumFont, fontSize);
-        // Material3 Button: 24 dp horizontal/8 dp vertical content padding, 58 × 40 dp minimum, full-corner shape.
-        const float btnWidth = std::min(available.size.width,
-            std::max(context.dp(58), textSize.width + context.dp(48)));
-        const float btnHeight = std::max(context.dp(40), textSize.height + context.dp(16));
-        const Rect button(available.getMidX() - btnWidth * 0.5f, available.getMaxY() - btnHeight, btnWidth, btnHeight);
-        backRect = button;
-        backLabel = buttonText;
-        auto buttonBatch = acquireDrawNode(replayRoot, 3);
-        drawRoundedRectangle(buttonBatch, button, color("D0BCFF"), button.size.height * 0.5f);
-        ArenaSceneOps::labelInRect(*this, replayRoot, buttonText, button, fontSize, color("381E72"), false,
-                                   TextHAlignment::CENTER, TextVAlignment::CENTER, false, kMediumFont);
+        const auto prize = member(document, "prize");
+        if (phase == "FINISHED" && prize && prize->IsObject()) {
+            const float bottom = context.origin.y + context.dp(8);
+            const Size panelSize(available.size.width / density,
+                                std::max(1.f, (available.getMaxY() - bottom) / density));
+            auto panel = player::arenaPrize(*prize, panelSize, density, context.rawFontScale,
+                                            viewport && boolean(*viewport, "tight"), prizeOffset);
+            panel->setPosition(Vec2(available.getMinX(), bottom));
+            replayRoot->addChild(panel, 5);
+        } else {
+            const float fontSize = context.shellSp(14);
+            const Size textSize = measureText(buttonText, kMediumFont, fontSize);
+            // Material3 Button: 24 dp horizontal/8 dp vertical content padding, 58 × 40 dp minimum, full-corner shape.
+            const float btnWidth = std::min(available.size.width,
+                std::max(context.dp(58), textSize.width + context.dp(48)));
+            const float btnHeight = std::max(context.dp(40), textSize.height + context.dp(16));
+            const Rect button(available.getMidX() - btnWidth * 0.5f, available.getMaxY() - btnHeight, btnWidth, btnHeight);
+            backRect = button;
+            backLabel = buttonText;
+            auto buttonBatch = acquireDrawNode(replayRoot, 3);
+            drawRoundedRectangle(buttonBatch, button, color("D0BCFF"), button.size.height * 0.5f);
+            ArenaSceneOps::labelInRect(*this, replayRoot, buttonText, button, fontSize, color("381E72"), false,
+                                       TextHAlignment::CENTER, TextVAlignment::CENTER, false, kMediumFont);
+        }
         stageRect = Rect::ZERO;
         this->partyRect = Rect::ZERO;
         oppHpBarRect = Rect::ZERO;
@@ -1316,8 +1339,8 @@ void ArenaShellScene::applyReplayJson(const std::string& json,
         if (clockLabel != nullptr) clockLabel->enableShadow(Color4B::BLACK, Size(0, -3));
     }
 
-    const auto opponent = member(document, "opponent");
-    if (opponent != nullptr && opponentLayout != nullptr) {
+    auto drawOpponent = [&](const rapidjson::Value* opponent, const rapidjson::Value* opponentLayout, bool primary) {
+        const bool large = boolean(*opponentLayout, "large");
         const auto hit = context.rect(rectDp(member(*opponentLayout, "hit")));
         const auto panel = context.rect(rectDp(member(*opponentLayout, "card")));
         const bool compact = boolean(*opponentLayout, "compact");
@@ -1326,8 +1349,10 @@ void ArenaShellScene::applyReplayJson(const std::string& json,
         const float bottom = std::max(hit.getMinY(), br.getMinY());
         const float right = std::min(hit.getMaxX(), br.getMaxX());
         const float top = std::min(hit.getMaxY(), br.getMaxY());
-        opponentRect = right > left && top > bottom ? Rect(left, bottom, right - left, top - bottom) : Rect::ZERO;
-        opponentLabel = text(*opponent, "name") + ", " + text(*opponent, "hpText");
+        if (primary) {
+            opponentRect = right > left && top > bottom ? Rect(left, bottom, right - left, top - bottom) : Rect::ZERO;
+            opponentLabel = text(*opponent, "name") + ", " + text(*opponent, "hpText");
+        }
         const bool armed = !selectedCard.empty();
         const bool incoming = boolean(*opponent, "incomingVisible");
         const float radius = context.dp(12);
@@ -1374,34 +1399,36 @@ void ArenaShellScene::applyReplayJson(const std::string& json,
         const auto hp = context.rect(rectDp(member(*opponentLayout, "hpBar")));
         const float oppTargetVal = static_cast<float>(number(*opponent, "hp"));
         const float oppMaxVal = std::max(1.0f, static_cast<float>(number(*opponent, "maxHp", 1)));
-        oppCardRect = panel;
-        oppPortraitCenter = Vec2(portraitRect.getMidX(), portraitRect.getMidY());
-        oppPortraitRadius = std::min(portraitRect.size.width, portraitRect.size.height) * 0.5f;
-        oppHpBarRect = hp;
-        oppHpBarRadius = context.dp(3);
-        oppMaxHp = oppMaxVal;
-        if (!fxHasState || reducedEffects) {
-            oppHpDisplay = oppTargetVal;
-            oppHpTrail = oppTargetVal;
-            oppTrailHold = 0.0f;
-        } else if (oppTargetVal < oppHpTarget) {
-            oppTrailHold = 0.14f;
-            if (oppHpTrail < oppHpDisplay) oppHpTrail = oppHpDisplay;
-        } else if (oppTargetVal > oppHpTarget) {
-            oppHpTrail = std::max(oppHpTrail, oppHpDisplay);
+        if (primary) {
+            oppCardRect = panel;
+            oppPortraitCenter = Vec2(portraitRect.getMidX(), portraitRect.getMidY());
+            oppPortraitRadius = std::min(portraitRect.size.width, portraitRect.size.height) * 0.5f;
+            oppHpBarRect = hp;
+            oppHpBarRadius = context.dp(3);
+            oppMaxHp = oppMaxVal;
+            if (!fxHasState || reducedEffects) {
+                oppHpDisplay = oppTargetVal;
+                oppHpTrail = oppTargetVal;
+                oppTrailHold = 0.0f;
+            } else if (oppTargetVal < oppHpTarget) {
+                oppTrailHold = 0.14f;
+                if (oppHpTrail < oppHpDisplay) oppHpTrail = oppHpDisplay;
+            } else if (oppTargetVal > oppHpTarget) {
+                oppHpTrail = std::max(oppHpTrail, oppHpDisplay);
+            }
+            opponentHpMotion.target(oppTargetVal,
+                                    !fxHasState || reducedEffects ? 0.f : combatmotion::healthSeconds);
+            oppHpTarget = oppTargetVal;
+            oppGlowing = boolean(*opponent, "glowing");
+            oppWeaknessColor = elementColor(text(*opponent, "weakness"));
+            oppShielded = boolean(*opponent, "shielded");
+            oppKnockedOut = boolean(*opponent, "knockedOut");
+            oppIncomingVisible = incoming;
+            oppIncomingColor = elementColor(text(*opponent, "incomingElement"));
+            oppIncomingBadgeRect = Rect::ZERO;
         }
-        opponentHpMotion.target(oppTargetVal,
-                                !fxHasState || reducedEffects ? 0.f : combatmotion::healthSeconds);
-        oppHpTarget = oppTargetVal;
-        oppGlowing = boolean(*opponent, "glowing");
-        oppWeaknessColor = elementColor(text(*opponent, "weakness"));
-        oppShielded = boolean(*opponent, "shielded");
-        oppKnockedOut = boolean(*opponent, "knockedOut");
-        oppIncomingVisible = incoming;
-        oppIncomingColor = elementColor(text(*opponent, "incomingElement"));
-        oppIncomingBadgeRect = Rect::ZERO;
         drawRoundedBar(opponentBarBatch, hp,
-                       oppTargetVal / std::max(1.0f, oppMaxHp),
+                       oppTargetVal / oppMaxVal,
                        color("D94040"), context.dp(3));
         ArenaSceneOps::labelInRect(*this, backdropGroup, text(*opponent, "hpText"),
                                    context.rect(rectDp(member(*opponentLayout, "hpText"))),
@@ -1414,7 +1441,7 @@ void ArenaShellScene::applyReplayJson(const std::string& json,
             const Size incomingSize = measureText(incomingText, kBoldFont, fontSize);
             const float badgeWidth = std::min(available.size.width, incomingSize.width + context.dp(20));
             const Rect badge(available.getMidX() - badgeWidth * 0.5f, available.getMinY(), badgeWidth, available.size.height);
-            oppIncomingBadgeRect = badge;
+            if (primary) oppIncomingBadgeRect = badge;
             auto incomingBatch = acquireDrawNode(backdropGroup, 18);
             drawRoundedRectangle(incomingBatch, badge, elementColor(text(*opponent, "incomingElement")),
                                  badge.size.height * 0.5f);
@@ -1423,6 +1450,14 @@ void ArenaShellScene::applyReplayJson(const std::string& json,
                                       std::max(0.0f, badge.size.height - context.dp(2))));
             ArenaSceneOps::labelInRect(*this, backdropGroup, incomingText, badgeText, fontSize, color("14101C"), true,
                                        TextHAlignment::CENTER, TextVAlignment::CENTER, false);
+        }
+    };
+    const auto opponent = member(document, "opponent");
+    if (opponent && opponentLayout) {
+        drawOpponent(opponent, opponentLayout, true);
+        if (const auto others = member(document, "otherOpponents")) {
+            for (const auto& entry : others->GetArray())
+                drawOpponent(&entry["person"], &entry["geometry"], false);
         }
     } else {
         oppCardRect = Rect::ZERO;
@@ -1533,8 +1568,7 @@ void ArenaShellScene::applyReplayJson(const std::string& json,
             hit.home = home;
             hit.accessibilityLabel = cardName + ", cost " +
                                      std::to_string(static_cast<int>(number(value, "cost"))) + ", " +
-                                     cardSummary;
-            hit.affordable = affordable;
+                                     cardSummary + (affordable ? "" : ", not enough power");
             hit.attack = boolean(value, "attack", true);
             cards.push_back(hit);
             placeCard(hit);
@@ -1548,17 +1582,18 @@ void ArenaShellScene::applyReplayJson(const std::string& json,
     ArenaSceneOps::croppedBackdrop(*this, partyGroup, partyBgBatch, stageAsset, party, 1.6f, true, 0.45f, 0);
     auto partyOutlineBatch = acquireDrawNode(partyGroup, 5);
     drawOutline(partyOutlineBatch, party, color("6B4A29"), context.dp(2));
-    const auto local = member(document, "local");
-    if (local != nullptr && partyLayout != nullptr && partyRect.h > 0) {
+    auto drawMember = [&](const rapidjson::Value* local, const rapidjson::Value* partyLayout, bool mine) {
         const auto memberRect = context.rect(rectDp(member(*partyLayout, "member")));
         auto partyFrame = ArenaSceneOps::frame(*this, "ui/you_card_frame.png", memberRect,
                                                Rect(26, 23, 323, 122), context.dp(0.28f));
         if (partyFrame != nullptr) partyGroup->addChild(partyFrame, 8);
         const auto portraitRect = context.rect(rectDp(member(*partyLayout, "portrait")));
-        localPortraitCenter = Vec2(portraitRect.getMidX(), portraitRect.getMidY());
-        localPortraitRadius = std::min(portraitRect.size.width, portraitRect.size.height) * 0.5f;
-        localShielded = boolean(*local, "shielded");
-        localKnockedOut = boolean(*local, "knockedOut");
+        if (mine) {
+            localPortraitCenter = Vec2(portraitRect.getMidX(), portraitRect.getMidY());
+            localPortraitRadius = std::min(portraitRect.size.width, portraitRect.size.height) * 0.5f;
+            localShielded = boolean(*local, "shielded");
+            localKnockedOut = boolean(*local, "knockedOut");
+        }
         auto partyPortraitRingBatch = acquireDrawNode(partyGroup, 10);
         ArenaSceneOps::circularPortrait(*this, partyGroup, partyPortraitRingBatch,
                                         text(*local, "portrait", "portraits/portrait_02.png"), portraitRect,
@@ -1568,12 +1603,12 @@ void ArenaShellScene::applyReplayJson(const std::string& json,
         const auto content = context.rect(rectDp(member(*partyLayout, "content")));
         const auto nameRect = context.rect(rectDp(member(*partyLayout, "name")));
         const auto displayName = text(*local, "displayName", "Rook (you)");
-        const float nameSize = context.sp(large ? 18 : 14);
+        const float nameSize = context.sp(!mine ? 12 : large ? 18 : 14);
         const float nameWidth = std::min(nameRect.size.width,
             measureText(displayName, kBoldFont, nameSize).width);
         ArenaSceneOps::labelInRect(*this, partyGroup, displayName,
                                    Rect(nameRect.origin, Size(nameWidth, nameRect.size.height)),
-                                   nameSize, color("FFD75E"), true, TextHAlignment::LEFT, TextVAlignment::CENTER, false);
+                                   nameSize, mine ? color("FFD75E") : color("F2EAD8"), true, TextHAlignment::LEFT, TextVAlignment::CENTER, false);
         const Rect afterName(nameRect.getMinX() + nameWidth + context.dp(6), nameRect.getMinY(),
                              std::max(0.0f, nameRect.getMaxX() - nameRect.getMinX() - nameWidth - context.dp(6)),
                              nameRect.size.height);
@@ -1625,22 +1660,24 @@ void ArenaShellScene::applyReplayJson(const std::string& json,
                          std::max(0.0f, hpTextRect.getMinX() - content.getMinX() - context.dp(8)), oldHpBar.size.height);
         const float localTargetVal = static_cast<float>(number(*local, "hp"));
         const float localMaxVal = std::max(1.0f, static_cast<float>(number(*local, "maxHp", 1)));
-        localHpBarRect = hpBar;
-        localHpBarRadius = context.dp(3);
-        localMaxHp = localMaxVal;
-        if (!fxHasState || reducedEffects) {
-            localHpDisplay = localTargetVal;
-            localHpTrail = localTargetVal;
-            localTrailHold = 0.0f;
-        } else if (localTargetVal < localHpTarget) {
-            localTrailHold = 0.14f;
-            if (localHpTrail < localHpDisplay) localHpTrail = localHpDisplay;
-        } else if (localTargetVal > localHpTarget) {
-            localHpTrail = std::max(localHpTrail, localHpDisplay);
+        if (mine) {
+            localHpBarRect = hpBar;
+            localHpBarRadius = context.dp(3);
+            localMaxHp = localMaxVal;
+            if (!fxHasState || reducedEffects) {
+                localHpDisplay = localTargetVal;
+                localHpTrail = localTargetVal;
+                localTrailHold = 0.0f;
+            } else if (localTargetVal < localHpTarget) {
+                localTrailHold = 0.14f;
+                if (localHpTrail < localHpDisplay) localHpTrail = localHpDisplay;
+            } else if (localTargetVal > localHpTarget) {
+                localHpTrail = std::max(localHpTrail, localHpDisplay);
+            }
+            localHpTarget = localTargetVal;
         }
-        localHpTarget = localTargetVal;
         drawRoundedBar(partyBarsBatch, hpBar,
-                       localTargetVal / std::max(1.0f, localMaxHp),
+                       localTargetVal / localMaxVal,
                        color("73D98C"), context.dp(3));
         ArenaSceneOps::labelInRect(*this, partyGroup, hpText, hpTextRect, hpSize, color("F2EAD8"), true,
                                    TextHAlignment::RIGHT, TextVAlignment::CENTER, false);
@@ -1673,23 +1710,33 @@ void ArenaShellScene::applyReplayJson(const std::string& json,
             ArenaSceneOps::labelInRect(*this, partyGroup, powerName, label, powerSize, color("B9AED0"), false,
                                        TextHAlignment::LEFT, TextVAlignment::CENTER, false);
         }
-        localPowerActive = true;
-        localPowerRect = resolvedPipsRect;
-        localPowerGap = context.dp(3);
-        localPowerColor = powerInk;
-        localMaxPower = maxPowerVal;
-        if (!fxHasState || reducedEffects) {
-            localPowerDisplay = targetPowerVal;
-            prevWholePower = static_cast<int>(std::floor(targetPowerVal));
-        } else {
-            const int whole = static_cast<int>(std::floor(targetPowerVal));
-            if (whole > prevWholePower) powerPipFlash = 0.28f;
-            prevWholePower = whole;
+        if (mine) {
+            localPowerActive = true;
+            localPowerRect = resolvedPipsRect;
+            localPowerGap = context.dp(3);
+            localPowerColor = powerInk;
+            localMaxPower = maxPowerVal;
+            if (!fxHasState || reducedEffects) {
+                localPowerDisplay = targetPowerVal;
+                prevWholePower = static_cast<int>(std::floor(targetPowerVal));
+            } else {
+                const int whole = static_cast<int>(std::floor(targetPowerVal));
+                if (whole > prevWholePower) powerPipFlash = 0.28f;
+                prevWholePower = whole;
+            }
+            localPowerTarget = targetPowerVal;
         }
-        localPowerTarget = targetPowerVal;
-        drawPowerPips(partyBarsBatch, resolvedPipsRect, targetPowerVal, maxPowerVal, powerInk, localPowerGap);
+        drawPowerPips(partyBarsBatch, resolvedPipsRect, targetPowerVal, maxPowerVal, powerInk, context.dp(3));
         ArenaSceneOps::labelInRect(*this, partyGroup, powerText, numbers, powerSize, powerInk, true,
                                    TextHAlignment::RIGHT, TextVAlignment::CENTER, false);
+    };
+    const auto local = member(document, "local");
+    if (phase == "LIVE" && local && partyLayout && partyRect.h > 0) {
+        if (const auto team = member(document, "teammates")) {
+            for (const auto& entry : team->GetArray())
+                drawMember(&entry["person"], &entry["geometry"], false);
+        }
+        drawMember(local, partyLayout, true);
     } else {
         localHpBarRect = Rect::ZERO;
         localPowerActive = false;
@@ -1724,7 +1771,7 @@ bool ArenaShellScene::onTouchBegan(Touch* touch, Event*) {
     }
     if (!interactive) return false;
     for (const auto& hit : cards) {
-        if (hit.node == nullptr || !hit.affordable) continue;
+        if (hit.node == nullptr) continue;
         const auto local = Rect(-hit.rect.size.width * 0.5f, -hit.rect.size.height * 0.5f,
                                 hit.rect.size.width, hit.rect.size.height);
         if (local.containsPoint(hit.node->convertToNodeSpace(point))) {
@@ -1777,7 +1824,7 @@ void ArenaShellScene::updateDragVisual() {
     bool found = false;
     for (auto& hit : cards) {
         if (hit.node == nullptr) continue;
-        if (hit.id == draggingCard && hit.affordable) {
+        if (hit.id == draggingCard) {
             found = true;
             placeCard(hit);
         }
@@ -1816,17 +1863,15 @@ void ArenaShellScene::onTouchMoved(Touch* touch, Event*) {
         dragMoved = true;
         dragVelocityY = 0.0f;
         dragLastTime = now;
-        if (draggingAttack) {
-            aimActive = true;
-            sendAim = true;
-        }
+        aimActive = true;
+        sendAim = true;
     } else if (dragMoved) {
         const float seconds = std::chrono::duration<float>(now - dragLastTime).count();
         if (seconds > 0) {
             dragVelocityY = (point.y - dragCurrent.y) / seconds;
         }
         dragLastTime = now;
-        if (draggingAttack && std::chrono::duration_cast<std::chrono::milliseconds>(now - aimLastSentTime).count() >= 66) {
+        if (std::chrono::duration_cast<std::chrono::milliseconds>(now - aimLastSentTime).count() >= 66) {
             aimActive = true;
             sendAim = true;
         }
@@ -1834,11 +1879,8 @@ void ArenaShellScene::onTouchMoved(Touch* touch, Event*) {
     dragCurrent = point;
     if (sendAim) {
         aimLastSentTime = now;
-        const float threshold = std::max(1.0f, density * 90.0f);
-        const float progress = opponentRect.containsPoint(point)
-            ? 1.0f
-            : std::max(0.1f, std::min(1.0f, (point.y - dragOrigin.y) / threshold));
-        aimReplay(draggingCard, progress);
+        const float progress = (point.y - dragOrigin.y) / (density * 150.f);
+        aimReplay(draggingCard, clamp01(progress));
     }
     updateDragVisual();
 }
@@ -1860,13 +1902,13 @@ void ArenaShellScene::onTouchEnded(Touch* touch, Event*) {
     }
     if (draggingCard.empty()) return;
     const std::string id = draggingCard;
-    const bool attack = draggingAttack;
     const bool wasAiming = aimActive;
-    // Cocos Y points up, opposite to Compose's pointer coordinates. Compose's flick threshold is 1500 px/s
-    // (not dp/s); only the 90 dp distance threshold is density-scaled.
+    // Project the upward release in points with the normal UIScrollView deceleration rate (0.998/ms).
+    const float translation = (point.y - dragOrigin.y) / density;
+    const float projected = translation + (std::chrono::steady_clock::now() - dragLastTime < std::chrono::milliseconds(100)
+        ? dragVelocityY / density * .499f : 0.f);
     const bool draggedToCast = dragMoved &&
-        (opponentRect.containsPoint(dragCurrent) || (dragCurrent.y - dragOrigin.y) > density * 90 ||
-         dragVelocityY > 1500);
+        (opponentRect.containsPoint(point) || translation > 90 || projected > 260);
     Vec2 cardHome = dragCurrent;
     for (const auto& hit : cards) {
         if (hit.id == id) {
@@ -1886,12 +1928,7 @@ void ArenaShellScene::onTouchEnded(Touch* touch, Event*) {
         return;
     }
     if (!dragMoved) {
-        if (!attack) {
-            castTappedCard(id, cardHome);
-        } else {
-            // Compose's clickable and drag gestures are exclusive: only a completed tap toggles selection.
-            setSelected(id);
-        }
+        setSelected(id);
     } else {
         if (draggedToCast) {
             lastCastCardId = id;
@@ -2461,7 +2498,7 @@ void ArenaShellScene::renderFxFrame() {
         // 3. Dragged card aura & aim tether (unclipped overlay).
         if (!reducedEffects && !draggingCard.empty() && dragMoved) {
             for (const auto& hit : cards) {
-                if (hit.id == draggingCard && hit.affordable) {
+                if (hit.id == draggingCard) {
                     const Vec2 pos = hit.node->getPosition();
                     const bool hovered = draggingAttack && opponentRect.containsPoint(dragCurrent);
                     Color4B aura = hovered ? color("FFFFFF") : color("FFD75E");
@@ -2659,22 +2696,16 @@ void ArenaShellScene::accessibilityItems(std::vector<sceneaccess::Item>& items) 
         for (const auto& hit : cards) {
             sceneaccess::Item item;
             const std::string id = hit.id;
-            const Vec2 origin = hit.home;
-            const bool attack = hit.attack;
+
             item.key = prefix + "card/" + id;
             item.label = hit.accessibilityLabel;
             item.bounds = RectApplyAffineTransform(Rect(-hit.rect.size.width / 2, -hit.rect.size.height / 2,
                                                         hit.rect.size.width, hit.rect.size.height),
                                                    hit.node->getNodeToWorldAffineTransform());
             item.button = true;
-            item.enabled = interactive && hit.affordable;
+            item.enabled = interactive;
             item.selected = selectedCard == id;
-            item.click = [this, id, origin, attack] {
-                if (attack)
-                    setSelected(id);
-                else
-                    castTappedCard(id, origin);
-            };
+            item.click = [this, id] { setSelected(id); };
             items.push_back(std::move(item));
         }
         if (interactive && !selectedCard.empty() && opponentRect.size.width > 0) {

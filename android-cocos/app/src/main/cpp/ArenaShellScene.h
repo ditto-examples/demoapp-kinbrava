@@ -33,7 +33,6 @@ private:
         std::string accessibilityLabel;
         cocos2d::Node* node = nullptr;
         cocos2d::Vec2 home;
-        bool affordable = true;
         bool attack = true;
     };
 

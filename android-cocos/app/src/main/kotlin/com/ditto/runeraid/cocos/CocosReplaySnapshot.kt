@@ -1,6 +1,10 @@
 package com.ditto.runeraid.cocos
 
 import com.ditto.runeraid.replay.ArenaReplay
+import com.ditto.runeraid.net.ArenaOpponent
+import com.ditto.runeraid.net.ArenaTeammate
+import com.ditto.runeraid.rules.CardDef
+import com.ditto.runeraid.rules.Element
 import com.ditto.runeraid.rules.ArenaHeroView
 import com.ditto.runeraid.rules.ArenaResult
 import com.ditto.runeraid.rules.Balance
@@ -144,6 +148,7 @@ data class CocosReplayLayout(
     val hand: CocosReplayRect,
     val party: CocosReplayRect,
     val partyMember: CocosReplayPartyGeometry,
+    val visiblePartySize: Int = 1,
     val cardMaxWidth: Int,
     val cardMaxHeight: Int,
     val large: Boolean,
@@ -246,6 +251,12 @@ data class CocosReplayCard(
 
 /** One immutable, complete Cocos render input. No mutable controller or rule object crosses into C++. */
 @Serializable
+data class CocosExtraOpponent(val person: CocosReplayOpponent, val geometry: CocosReplayOpponentGeometry)
+
+@Serializable
+data class CocosTeammate(val person: CocosReplayLocal, val geometry: CocosReplayPartyGeometry)
+
+@Serializable
 data class CocosReplaySnapshot(
     val id: String,
     val phase: CocosReplayPhase,
@@ -272,6 +283,9 @@ data class CocosReplaySnapshot(
     val local: CocosReplayLocal,
     val hand: List<CocosReplayCard>,
     val reducedEffects: Boolean = false,
+    val otherOpponents: List<CocosExtraOpponent> = emptyList(),
+    val teammates: List<CocosTeammate> = emptyList(),
+    val prize: CocosArenaPrize? = null,
     val events: List<CocosPresentationEvent> = emptyList(),
 )
 
@@ -332,7 +346,15 @@ internal data class CocosReplayState(
     ),
     val header: String = "ARENA PVP · NO HOST",
     val interactive: Boolean = false,
+    val otherOpponents: List<ArenaOpponent> = emptyList(),
+    val teammates: List<ArenaTeammate> = emptyList(),
+    val prize: CocosArenaPrize? = null,
     val events: List<CocosPresentationEvent> = emptyList(),
+)
+
+internal fun ArenaOpponent.asHeroView() = ArenaHeroView(
+    hp = hp, maxHp = maxOf(1, maxHp), powerMilli = 0, hand = emptyList(),
+    weakness = glow ?: Element.PHYSICAL, glowing = glow != null, shielded = shielded, knockedOut = knockedOut,
 )
 
 internal object CocosReplaySnapshotFactory {
@@ -377,10 +399,72 @@ internal object CocosReplaySnapshotFactory {
             selected = selected,
         )
         val incoming = state.incomingCard?.let(balance::card)
-        val localClass = balance.heroClass(state.localSide.classId)
-        val opponentClass = balance.heroClass(state.opponentSide.classId)
         val power = state.local.powerMilli / 1000.0
-        val shell = layout(viewport, state.phase)
+        val opponentCount = state.otherOpponents.size + 1
+        val partySize = state.teammates.size + 1
+        val shell = layout(viewport, state.phase, partySize, opponentCount)
+
+        fun opponent(side: CocosArenaSideConfig, hero: ArenaHeroView, incoming: CardDef?, warning: Boolean = false): CocosReplayOpponent {
+            val className = balance.heroClass(side.classId).name
+            return CocosReplayOpponent(
+                name = side.name,
+                classTitle = className,
+                classStatus = className + if (hero.shielded) " · SHIELDED" else "",
+                weaknessStatus = when {
+                    hero.glowing -> "WEAK: ${hero.weakness.name} ×3"
+                    hero.knockedOut -> "KNOCKED OUT"
+                    else -> "no weakness showing"
+                },
+                portrait = CocosArenaAssets.portrait(side.portraitId),
+                portraitColor = CocosArenaAssets.portraitColor(side.portraitId),
+                hp = hero.hp,
+                maxHp = hero.maxHp,
+                hpText = "${NumberText.grouped(hero.hp)} / ${NumberText.grouped(hero.maxHp)} HP",
+                weakness = hero.weakness.name.lowercase(),
+                glowing = hero.glowing,
+                knockedOut = hero.knockedOut,
+                shielded = hero.shielded,
+                incomingCard = incoming?.id,
+                incomingElement = incoming?.element?.name?.lowercase(),
+                incomingText = incoming?.let { card ->
+                    "INCOMING! ${card.name}" + card.element?.let {
+                        " (${it.name.lowercase().replaceFirstChar(Char::uppercase)})"
+                    }.orEmpty()
+                },
+                incomingVisible = warning,
+            )
+        }
+        fun partyMember(side: CocosArenaSideConfig, hero: ArenaHeroView, mine: Boolean): CocosReplayLocal {
+            val localClass = balance.heroClass(side.classId)
+            val power = hero.powerMilli / 1000.0
+            return CocosReplayLocal(
+                name = side.name,
+                displayName = if (mine) "${side.name} (you)" else side.name,
+                classTitle = localClass.name,
+                portrait = CocosArenaAssets.portrait(side.portraitId),
+                portraitColor = CocosArenaAssets.portraitColor(side.portraitId),
+                hp = hero.hp,
+                maxHp = hero.maxHp,
+                hpText = "${NumberText.grouped(hero.hp)} / ${NumberText.grouped(hero.maxHp)} HP",
+                power = power,
+                maxPower = balance.power.max,
+                powerName = localClass.powerName,
+                powerLabel = localClass.powerName.uppercase(),
+                powerText = "${power.toInt()} / ${balance.power.max}",
+                powerColor = CocosArenaAssets.powerColor(side.classId),
+                chips = chips(hero),
+                shielded = hero.shielded,
+                knockedOut = hero.knockedOut,
+            )
+        }
+        var memberBottom = shell.partyMember.member.y - 6
+        val teammates = state.teammates.takeLast(shell.visiblePartySize - 1).asReversed().map { mate ->
+            val geometry = partyGeometry(shell.party, shell.large, viewport.fontScale, shell.visiblePartySize, false, memberBottom)
+            memberBottom = geometry.member.y - 6
+            val side = CocosArenaSideConfig(mate.name, mate.classId, mate.portraitId)
+            val hero = ArenaHeroView(mate.hp, mate.maxHp, mate.powerMilli, emptyList(), Element.PHYSICAL, false, false)
+            CocosTeammate(partyMember(side, hero, false), geometry)
+        }.asReversed()
         val hand = if (state.phase != CocosReplayPhase.LIVE) emptyList() else {
             state.local.hand.mapIndexedNotNull { index, wireId ->
                 balance.cardByWireId(wireId)?.let { card ->
@@ -454,55 +538,19 @@ internal object CocosReplaySnapshotFactory {
             messageFirst = message.firstOrNull().orEmpty(),
             result = state.result?.name,
             resultDetail = detail,
+            prize = state.prize.takeIf { state.phase == CocosReplayPhase.FINISHED },
             revision = revision,
             viewport = viewport,
             layout = shell,
-            opponent = CocosReplayOpponent(
-                name = state.opponentSide.name,
-                classTitle = opponentClass.name,
-                classStatus = opponentClass.name + if (state.opponent.shielded) " · SHIELDED" else "",
-                weaknessStatus = when {
-                    state.opponent.glowing -> "WEAK: ${state.opponent.weakness.name} ×3"
-                    state.opponent.knockedOut -> "KNOCKED OUT"
-                    else -> "no weakness showing"
-                },
-                portrait = CocosArenaAssets.portrait(state.opponentSide.portraitId),
-                portraitColor = CocosArenaAssets.portraitColor(state.opponentSide.portraitId),
-                hp = state.opponent.hp,
-                maxHp = state.opponent.maxHp,
-                hpText = "${NumberText.grouped(state.opponent.hp)} / ${NumberText.grouped(state.opponent.maxHp)} HP",
-                weakness = state.opponent.weakness.name.lowercase(),
-                glowing = state.opponent.glowing,
-                knockedOut = state.opponent.knockedOut,
-                shielded = state.opponent.shielded,
-                incomingCard = incoming?.id,
-                incomingElement = incoming?.element?.name?.lowercase(),
-                incomingText = incoming?.let { card ->
-                    "INCOMING! ${card.name}" + card.element?.let {
-                        " (${it.name.lowercase().replaceFirstChar(Char::uppercase)})"
-                    }.orEmpty()
-                },
-                incomingVisible = state.incomingVisible,
-            ),
-            local = CocosReplayLocal(
-                name = state.localSide.name,
-                displayName = "${state.localSide.name} (you)",
-                classTitle = localClass.name,
-                portrait = CocosArenaAssets.portrait(state.localSide.portraitId),
-                portraitColor = CocosArenaAssets.portraitColor(state.localSide.portraitId),
-                hp = state.local.hp,
-                maxHp = state.local.maxHp,
-                hpText = "${NumberText.grouped(state.local.hp)} / ${NumberText.grouped(state.local.maxHp)} HP",
-                power = power,
-                maxPower = balance.power.max,
-                powerName = localClass.powerName,
-                powerLabel = localClass.powerName.uppercase(),
-                powerText = "${power.toInt()} / ${balance.power.max}",
-                powerColor = CocosArenaAssets.powerColor(state.localSide.classId),
-                chips = chips(state.local),
-                shielded = state.local.shielded,
-                knockedOut = state.local.knockedOut,
-            ),
+            opponent = opponent(state.opponentSide, state.opponent, incoming, state.incomingVisible),
+            local = partyMember(state.localSide, state.local, true),
+            otherOpponents = state.otherOpponents.mapIndexed { index, extra ->
+                val side = CocosArenaSideConfig(extra.name, extra.classId, extra.portraitId)
+                CocosExtraOpponent(opponent(side, extra.asHeroView(), null),
+                    opponentGeometry(shell.backdrop, shell.large && shell.backdrop.h >= 240, viewport.fontScale,
+                        opponentCount, index + 1))
+            },
+            teammates = teammates,
             hand = hand,
             reducedEffects = reducedEffects,
             events = state.events,
@@ -541,7 +589,7 @@ internal object CocosReplaySnapshotFactory {
         return "%d:%02d".format(left / 60, left % 60)
     }
 
-    private fun layout(viewport: CocosReplayViewport, phase: CocosReplayPhase): CocosReplayLayout {
+    private fun layout(viewport: CocosReplayViewport, phase: CocosReplayPhase, partySize: Int, opponentCount: Int): CocosReplayLayout {
         val vertical = if (viewport.short) 8 else 16
         // The production shell's title row is the GameBrand: 36 dp tall, then a 10 dp gap before the duel column.
         val titleHeight = 36
@@ -556,7 +604,7 @@ internal object CocosReplaySnapshotFactory {
             messageScale = viewport.messageScale,
             fontScale = viewport.fontScale,
             tight = viewport.tight,
-            partySize = 1,
+            partySize = partySize,
             fillWidth = viewport.fillWidth,
         )
         val duelColumnX = duelX + (duelWidth - duel.columnWidth) / 2
@@ -589,6 +637,12 @@ internal object CocosReplaySnapshotFactory {
             duel.columnWidth,
             duel.split.party,
         )
+        // ViewThatFits tries the whole party, then drops teammates from the top until the stack fits.
+        val visiblePartySize = (partySize downTo 2).firstOrNull { count ->
+            val mine = partyGeometry(party, duel.large, viewport.fontScale, count)
+            val mate = partyGeometry(party, duel.large, viewport.fontScale, count, mine = false)
+            12 + mine.member.h + (count - 1) * (mate.member.h + 6) <= party.h
+        } ?: 1
         val firstHeight = (24 * messageRowScale).roundToInt()
         val secondHeight = (20 * messageRowScale).roundToInt()
         return CocosReplayLayout(
@@ -615,10 +669,11 @@ internal object CocosReplaySnapshotFactory {
             backdrop = backdrop,
             stageTitle = CocosReplayRect(backdrop.x + 10, backdrop.y + 6, (backdrop.w - 100).coerceAtLeast(0), 26),
             stageClock = CocosReplayRect(backdrop.right - 74, backdrop.y + 6, 64, 28),
-            opponent = opponentGeometry(backdrop, duel.large && backdrop.h >= 240, viewport.fontScale),
+            opponent = opponentGeometry(backdrop, duel.large && backdrop.h >= 240, viewport.fontScale, opponentCount, 0),
             hand = hand,
             party = party,
-            partyMember = partyGeometry(party, duel.large, viewport.fontScale),
+            partyMember = partyGeometry(party, duel.large, viewport.fontScale, visiblePartySize),
+            visiblePartySize = visiblePartySize,
             cardMaxWidth = duel.cardMaxWidth,
             cardMaxHeight = duel.cardMaxHeight,
             large = duel.large,
@@ -627,11 +682,17 @@ internal object CocosReplaySnapshotFactory {
 
     private fun opponentGeometry(
         backdrop: CocosReplayRect,
-        large: Boolean,
+        largeLayout: Boolean,
         fontScale: Float,
+        count: Int,
+        index: Int,
     ): CocosReplayOpponentGeometry {
-        val compact = backdrop.h < 210
-        val panelW = min(backdrop.w - 24, if (large) 520 else 360).coerceAtLeast(0)
+        val narrowPair = count > 1 && backdrop.w < 560
+        val compact = backdrop.h < 210 || narrowPair
+        val large = largeLayout && !narrowPair
+        val panelW = if (count == 1) min(backdrop.w - 24, if (large) 520 else 360).coerceAtLeast(0)
+            else min((backdrop.w - 16 - 8 * (count - 1)) / count, if (large) 420 else 360).coerceAtLeast(0)
+        val rowWidth = count * panelW + 8 * (count - 1)
         val padding = if (compact) 8 else if (large) 16 else 12
         val portraitSize = if (compact) 40 else if (large) 96 else 64
         val portraitBox = portraitSize + 12
@@ -642,7 +703,7 @@ internal object CocosReplaySnapshotFactory {
         val gap = if (compact) 3 else 5
         val hpHeight = 30 // 4 dp vertical padding, a 10 dp bar and the 10 sp HP line.
         val card = CocosReplayRect(
-            backdrop.x + (backdrop.w - panelW) / 2,
+            backdrop.x + (backdrop.w - rowWidth) / 2 + index * (panelW + 8),
             backdrop.bottom - (if (compact) 6 else 12) - cardH - gap - hpHeight,
             panelW,
             cardH,
@@ -679,20 +740,21 @@ internal object CocosReplaySnapshotFactory {
         )
     }
 
-    private fun partyGeometry(party: CocosReplayRect, large: Boolean, fontScale: Float): CocosReplayPartyGeometry {
+    private fun partyGeometry(party: CocosReplayRect, large: Boolean, fontScale: Float, count: Int,
+                              mine: Boolean = true, bottom: Int = party.bottom - 6): CocosReplayPartyGeometry {
         // ArenaPartyArea uses each member's share only to choose the layout. The one member then wraps its content and
         // is bottom-aligned inside the 6 dp content padding; it does not fill the whole party area.
-        val share = (party.h - 12).coerceAtLeast(0)
+        val share = ((party.h - 12 - 6 * (count - 1)) / count).coerceAtLeast(0)
         val roomy = share >= (if (large) 71f + 54f * fontScale else 57f + 50f * fontScale)
         val chipsLine = share >= (if (large) 74f + 72f * fontScale else 60f + 66f * fontScale)
         val horizontal = if (large) 18 else 14
-        val vertical = if (large) 10 else 8
-        val portraitSize = if (large) 72 else if (roomy) 52 else 40
+        val vertical = if (large) 10 else if (roomy) 8 else 6
+        val portraitSize = if (!mine) 34 else if (large) 72 else if (roomy) 52 else 40
         val gap = if (large) 14 else 10
-        val nameHeight = ((if (large) 18 else 14) * fontScale * 1.2f).roundToInt()
+        val nameHeight = ((if (!mine) 12 else if (large) 18 else 14) * fontScale * 1.2f).roundToInt()
         val chipsHeight = if (chipsLine) (10 * fontScale * 1.2f).roundToInt() else 0
         val hpHeight = max(if (large) 10 else 8, ((if (large) 13 else 11) * fontScale * 1.2f).roundToInt())
-        val pipHeight = if (large) CocosArenaDuelLayout.GAUGE_LARGE_DP else CocosArenaLayout.GAUGE_DP
+        val pipHeight = if (!mine) CocosArenaLayout.GAUGE_DP / 2 else if (large) CocosArenaDuelLayout.GAUGE_LARGE_DP else CocosArenaLayout.GAUGE_DP
         val powerHeaderHeight = (12 * fontScale * 1.2f).roundToInt()
         val powerHeight = if (roomy) powerHeaderHeight + 3 + pipHeight else max(pipHeight, powerHeaderHeight)
         val rows = 3 + if (chipsHeight > 0) 1 else 0
@@ -700,7 +762,7 @@ internal object CocosReplaySnapshotFactory {
         val rowContentHeight = max(portraitSize, contentHeight)
         val member = CocosReplayRect(
             party.x + 6,
-            party.bottom - 6 - rowContentHeight - 2 * vertical,
+            bottom - rowContentHeight - 2 * vertical,
             (party.w - 12).coerceAtLeast(0),
             rowContentHeight + 2 * vertical,
         )
@@ -756,10 +818,7 @@ internal object CocosReplaySnapshotFactory {
     ): CocosReplayCardGeometry {
         val gap = CocosArenaDuelLayout.CARD_GAP_DP
         val slotW = if (count == 0) 0 else (layout.hand.w - gap * (count - 1)) / count
-        // CastableCard's fillMaxWidth wins over PlayingCardFace's widthIn on ordinary columns. Only the tablet branch
-        // adds widthIn to the outer slot (ArenaDuel.Hand's capWidth), so only there is the face actually capped.
-        val w = (if (layout.columnWidth > CocosArenaDuelLayout.MAX_COLUMN_DP) min(slotW, layout.cardMaxWidth) else slotW)
-            .coerceAtLeast(0)
+        val w = min(slotW, layout.cardMaxWidth).coerceAtLeast(0)
         val h = min(max(0, layout.hand.h - 12), layout.cardMaxHeight).coerceAtLeast(0)
         // Row(weight(fill = false), spacedBy(8), CenterHorizontally) centres the whole capped hand, not each card in a slot.
         val groupWidth = count * w + (count - 1).coerceAtLeast(0) * gap

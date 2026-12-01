@@ -855,6 +855,58 @@ float scrollOffset(Node* page) {
            area->getContentSize().height;
 }
 
+Node* arenaPrize(const rapidjson::Value& prize, Size viewport, float density, float font, bool compact,
+                float offset) {
+    auto page = Node::create();
+    page->setName("arena-prize");
+    page->setScale(density);
+    const bool recorded = prize["code"].IsString();
+    const float width = std::min(420.f, viewport.width);
+    const float qr = std::min(compact ? 132.f : 176.f, width - 24);
+    const float titleH = 30 * font, codeH = 34 * font, noteH = 34 * font;
+    const bool unranked = recorded && !prize["ranked"].GetBool();
+    const std::string claimed = prize["claimed"].GetString();
+    const float panelH = 24 + titleH + 8 + noteH + (recorded ? qr + codeH + 16 : 0)
+                         + (unranked ? noteH + 8 : 0) + (claimed.empty() ? 0 : noteH + 8);
+    const float buttonH = std::max(44.f, 34 * font);
+    auto content = scroll(page, (viewport.width-width)/2, 0, Size(width, viewport.height),
+                          panelH + 20 + buttonH, offset)->getInnerContainer();
+    float top = content->getContentSize().height;
+    auto panel = DrawNode::create();
+    content->addChild(panel, -1);
+    roundedPanel(panel, Rect(1, top-panelH+1, width-2, panelH-2), 12, Color4F(.13f,.1f,.18f,1),
+                 Color4F(1,.84f,.37f,recorded ? .8f : .3f), 2);
+    const StatsText text{content, font, density};
+    top -= 12;
+    auto line = [&](const std::string& value, float height, float sp, Color4B ink) {
+        text(value, 12, top-height, width-24, height, sp, ink, TextHAlignment::CENTER);
+        top -= height + 8;
+    };
+    line(recorded ? "SAVE THIS CODE TO CLAIM A PRIZE" : "SAVING YOUR PRIZE CODE…", titleH,
+         compact ? 14 : 17, recorded ? gold : muted);
+    if (recorded) {
+        drawPrizeQr(panel, prize["qr"], Vec2(width/2, top-qr/2), qr, density);
+        top -= qr + 8;
+        const std::string value = prize["code"].GetString();
+        auto code = Label::createWithSystemFont(value, "monospace", (compact ? 20 : 26)*font*density);
+        code->setScale(1/density);
+        fit(code, width-24);
+        code->setPosition(Vec2(width/2, top-codeH/2));
+        content->addChild(code);
+        std::string spoken = "Prize code";
+        for (char digit : value) spoken += std::string(" ") + digit;
+        sceneaccess::control(code, "result-code", spoken, {});
+        top -= codeH + 8;
+    }
+    line(recorded ? "Take a screenshot. Whoever shows this code at a host claims the prize."
+                  : "It shows here once this match's record is saved.", noteH, 11, muted);
+    if (unranked) line("Bots played, so this one isn't on the leaderboard.", noteH, 11, Color4B(255,122,69,255));
+    if (!claimed.empty()) line(claimed, noteH, 12, Color4B(115,217,140,255));
+    button(content, "Back to the lobby", "arena-result/leave", "", true, width/2, top-16-buttonH/2,
+           std::min(width, 220.f), 15*font, buttonH, ButtonContent::Center);
+    return page;
+}
+
 Node* makePage(const rapidjson::Document& data, float offset) {
     auto page = Node::create();
     const std::string route = data["page"].GetString();
