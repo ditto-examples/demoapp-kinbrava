@@ -61,6 +61,7 @@ and mobile data on that emulator so the candidate must reopen the previously syn
 From the repository root, run the following commands with `ANDROID_HOME` set.
 
 ```sh
+python3 android-cocos/tools/bootstrap.py --kotlin-only --android-x86-64
 ./gradlew -PcocosPlayerUpgrade=true :android-cocos:app:assembleKotlinDittoDebug
 python3 android-cocos/tools/check_compose_upgrade.py emulator-5554 \
     android-cocos/app/build/outputs/apk/kotlinDitto/debug/app-kotlinDitto-debug.apk
@@ -71,11 +72,12 @@ roster, selection and history, and verifies that the same registered prize appea
 both UIs. Both APKs must use the same application ID and a compatible signing identity. A store
 release also needs a version code higher than the highest published version.
 
-The upgrade flavor includes ARM64, 32-bit ARM and 32-bit x86. The Compose release also ships
-x86_64. The pinned Cocos v4 Android dependencies lack x86_64 archives, including Box2D, FreeType,
-PNG and OpenSSL. Devices requiring x86_64 still need the Compose build until those dependencies
-are built and validated. A Play release that includes 32-bit x86 also requires x86_64.
-[Android 64-bit support](https://developer.android.com/google/play/requirements/64-bit) · [Cocos third-party Android build targets](https://github.com/cocos2d/cocos2d-x-3rd-party-libs-src#how-to-use)
+The upgrade flavor targets the four Compose ABIs: `arm64-v8a`, `armeabi-v7a`, `x86` and
+`x86_64`. For x86_64, the bootstrap command builds the missing Cocos v4 libraries from
+SHA-256-pinned sources with the project's NDK. It also generates the matching OpenSSL, curl and
+libwebsockets headers. Set `ANDROID_HOME` to the SDK with the versions below. The build uses
+Git, tar, Perl, and make. Run `bootstrap.py --kotlin-only --android-x86-64 --check` to verify
+the cached files offline. The other three ABIs use the original Cocos archives.
 
 ## Bootstrap
 

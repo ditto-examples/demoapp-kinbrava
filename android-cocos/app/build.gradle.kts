@@ -75,7 +75,7 @@ android {
             dimension = "networking"
             if (useComposeIdentity.get()) {
                 applicationId = "com.ditto.runeraid"
-                ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86") }
+                ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86", "x86_64") }
                 versionCode = 2
                 versionName = "0.1.0"
             } else {

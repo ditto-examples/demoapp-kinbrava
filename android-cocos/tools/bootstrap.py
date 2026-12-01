@@ -150,12 +150,16 @@ def main() -> int:
         default=[],
         help="install a pinned draft transports/rustls/util/cinterop AAR; repeat for each",
     )
+    parser.add_argument("--android-x86-64", action="store_true",
+                        help="build or verify the additional Intel libraries for the Compose package upgrade")
     arguments = parser.parse_args()
     config = settings()
     source = DEPS_ROOT / "cocos2d-x"
     archive = DEPS_ROOT / f"cocos-deps-{config['cocos2dx.dependencies.version']}.zip"
 
     if arguments.check:
+        if not source.is_dir():
+            raise RuntimeError("Cocos2d-x checkout is missing. Run bootstrap.py before --check")
         checkout_source(config, source)
         version_file = source / "external" / "version.json"
         if not version_file.exists():
@@ -168,6 +172,10 @@ def main() -> int:
     else:
         checkout_source(config, source)
         install_prebuilts(config, source, archive)
+
+    if arguments.android_x86_64:
+        from x86_64_deps import prepare
+        prepare(source, config, arguments.check)
 
     if arguments.kotlin_only:
         print(f"Cocos2d-x renderer ready: {source}")

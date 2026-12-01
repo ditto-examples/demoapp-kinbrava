@@ -1,0 +1,14 @@
+# Cocos Android source archives: name SHA-256 URL
+box2d f72c23ba8710e2f4fde54c6be22d65b23520a6f298a96cda1209ee528e1b69b5 https://codeload.github.com/erincatto/box2d/tar.gz/f655c603ba9d83f07fc566d38d2654ba35739102
+bullet a49d6532d878dbeb471a33ee1fe63d34e939e68c3e50f9c40b8da52a196d59d6 https://codeload.github.com/bulletphysics/bullet3/tar.gz/19f999a
+chipmunk 36a8fe1f179ff54d1930adc4ad9b0fc5835283b8df3de81a22c826eae1e83606 https://codeload.github.com/slembcke/Chipmunk2D/tar.gz/refs/tags/Chipmunk-7.0.1
+curl a8984e8b20880b621f61a62d95ff3c0763a3152093a9f9ce4287cfd614add6ae https://curl.se/download/curl-7.52.1.tar.gz
+freetype 806450b9dbd83b1f7555df5ee72b13375ff45e031e1dc14b4218ef9c334652c5 https://codeload.github.com/freetype/freetype/tar.gz/refs/tags/VER-2-5-5
+jpeg 566241ad815df935390b341a5d3d15a73a4000e5aab40c58505324c2855cbbb8 https://www.ijg.org/files/jpegsrc.v9b.tar.gz
+openssl 356e501d9734db874ba0ecc8c372985091691d88031890fe8361483ec63f3dad https://codeload.github.com/openssl/openssl/tar.gz/refs/tags/OpenSSL_1_1_0c
+patches d708c208dc691a934516c99a7c4ceff94c24844eb81203d7d37f7d59992fabbc https://codeload.github.com/cocos2d/cocos2d-x-3rd-party-libs-src/tar.gz/e438682443cf4d1a3fe63f1f1c238813d19b7316
+png 6b4aeacdda7ba0047e15848d0ec6af0425961e07ebb1b913ed55005bf463945c https://codeload.github.com/pnggroup/libpng/tar.gz/refs/tags/v1.6.16
+uv e58c82abbaa58e248f9b2fcbc950fda6b1a444909aa2baf52dc4656b2e73c7c4 https://codeload.github.com/libuv/libuv/tar.gz/69c43d987b6aca
+webp 5cd3bb7b623aff1f4e70bd611dc8dbabbf7688fd5eb225b32e02e09e37dfb274 https://storage.googleapis.com/downloads.webmproject.org/releases/webp/libwebp-0.5.0.tar.gz
+websockets 1ad9b49a4172b18a22a33423964889a25fed9a6c7ea30657389fb0297ac78e6a https://codeload.github.com/warmcat/libwebsockets/tar.gz/fe3c115f438cfa4cdf0c6a03d9e61c7f8684135a
+zlib 36658cb768a54c1d4dec43c3116c27ed893e88b02ecfcb44f2166f9c0b7f2a0d https://zlib.net/fossils/zlib-1.2.8.tar.gz

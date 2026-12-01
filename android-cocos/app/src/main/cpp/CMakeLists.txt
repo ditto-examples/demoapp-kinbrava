@@ -9,6 +9,15 @@ set(CMAKE_MODULE_PATH ${COCOS2DX_ROOT_PATH}/cmake/Modules/)
 include(CocosBuildSet)
 add_subdirectory(${COCOS2DX_ROOT_PATH}/cocos ${ENGINE_BINARY_PATH}/cocos/core)
 
+if(ANDROID_ABI STREQUAL "x86_64")
+    # OpenSSL and curl ship ABI-specific configuration headers. The original pack covers three ABIs.
+    set(x86_headers "${COCOS2DX_ROOT_PATH}/../x86_64/include")
+    if(NOT EXISTS "${COCOS2DX_ROOT_PATH}/../x86_64/installed.json")
+        message(FATAL_ERROR "Prepare the Intel dependencies with android-cocos/tools/bootstrap.py --kotlin-only --android-x86-64")
+    endif()
+    target_include_directories(cocos2d BEFORE PRIVATE "${x86_headers}")
+endif()
+
 option(ENABLE_DITTO_CPP "Build and link the C++ Ditto SDK bridge" ON)
 set(RUNERAID_COCOS_SOURCES
     SceneAccessibility.cpp
