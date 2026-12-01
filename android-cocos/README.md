@@ -77,7 +77,9 @@ The upgrade flavor targets the four Compose ABIs: `arm64-v8a`, `armeabi-v7a`, `x
 SHA-256-pinned sources with the project's NDK. It also generates the matching OpenSSL, curl and
 libwebsockets headers. Set `ANDROID_HOME` to the SDK with the versions below. The build uses
 Git, tar, Perl, and make. Run `bootstrap.py --kotlin-only --android-x86-64 --check` to verify
-the cached files offline. The other three ABIs use the original Cocos archives.
+the cached files offline. The other three ABIs use the original Cocos archives. To check an upgrade APK against a
+universal Compose APK, run `python3 android-cocos/tools/check_16kb.py candidate.apk --upgrade-from compose.apk`.
+This checks for the Cocos renderer in every original ABI as well as ZIP and ELF alignment.
 
 ## Bootstrap
 

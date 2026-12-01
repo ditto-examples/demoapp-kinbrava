@@ -62,9 +62,25 @@ def load_alignments(tool: Path, library: Path) -> list[int]:
     return alignments
 
 
+def check_upgrade_abis(candidate: zipfile.ZipFile, compose_path: Path) -> None:
+    """Ditto itself ships Intel libraries, so check the renderer in each Compose ABI."""
+    with zipfile.ZipFile(compose_path) as original:
+        required = {match[1] for path in original.namelist()
+                    if (match := re.fullmatch(r"lib/([^/]+)/[^/]+\.so", path))}
+    if not required:
+        raise RuntimeError(f"No native ABIs found in {compose_path}. Use the universal Compose APK.")
+    entries = set(candidate.namelist())
+    missing = sorted(abi for abi in required if f"lib/{abi}/libruneraid_cocos.so" not in entries)
+    if missing:
+        raise RuntimeError("Missing Cocos renderer for Compose ABIs: " + ", ".join(missing))
+    print("PASS: Cocos renderer covers Compose ABIs " + ", ".join(sorted(required)))
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("apk", type=Path)
+    parser.add_argument("--upgrade-from", type=Path, metavar="COMPOSE_APK",
+                        help="also verify renderer coverage for every ABI in the universal Compose APK")
     arguments = parser.parse_args()
     tool = readelf()
     subprocess.run(
@@ -77,6 +93,8 @@ def main() -> int:
     failures = []
     checked = 0
     with zipfile.ZipFile(arguments.apk) as apk, tempfile.TemporaryDirectory() as temporary:
+        if arguments.upgrade_from:
+            check_upgrade_abis(apk, arguments.upgrade_from)
         for entry in apk.infolist():
             if not entry.filename.startswith("lib/") or not entry.filename.endswith(".so"):
                 continue
