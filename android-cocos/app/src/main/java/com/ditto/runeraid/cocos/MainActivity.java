@@ -145,6 +145,7 @@ public final class MainActivity extends Cocos2dxActivity {
     @Override
     protected void onResume() {
         super.onResume();
+        CocosReplayBridge.setPlayerVisible(true);
         refreshGameMode();
         CocosReplayBridge.attach(this);
         updateReplayViewport();
@@ -160,6 +161,7 @@ public final class MainActivity extends Cocos2dxActivity {
 
     @Override
     protected void onPause() {
+        CocosReplayBridge.setPlayerVisible(false);
         CocosReplayBridge.endAim();
         super.onPause();
     }

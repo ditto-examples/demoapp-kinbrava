@@ -57,6 +57,14 @@ internal class PlayerNavigation(
     private var expandedHash: String? = null
     private var boardReturn = "MENU"
     private var allTime = false
+    private val observeMesh = MutableStateFlow(false)
+    private var mesh: CocosMeshScreen? = null
+    private var visible = true
+    fun setVisible(value: Boolean) {
+        visible = value
+        observeMesh.value = visible && page == "PRESENCE"
+    }
+
     private var presenceReturn = "MENU"
     private var openedRadios = TransportSet.ALL
     private var radios = TransportSet.ALL
@@ -113,6 +121,16 @@ internal class PlayerNavigation(
                 combine(table.state, arena.state) { raid, match ->
                     raid.botActive || raid.phase is TablePhase.Connected || match.phase != ArenaPhase.Lobby
                 }.distinctUntilChanged().collect { CocosReplayBridge.setKeepScreenOn(it) }
+            }
+            launch {
+                observeMesh.collectLatest { active ->
+                    if (active) service.meshSnapshots().collect { snapshot ->
+                        if (page == "PRESENCE") {
+                            mesh?.receive(snapshot)
+                            publish()
+                        }
+                    }
+                }
             }
             launch { roster.state.collect { publish() } }
             launch {
@@ -199,6 +217,7 @@ internal class PlayerNavigation(
 
     fun back(): Boolean {
         if (page == "MENU") return false
+        if (page == "PRESENCE" && mesh?.back() == true) { publish(); return true }
         if (page == "RAID") {
             if (table.state.value.phase is TablePhase.Connected) return true
             if (table.state.value.phase != TablePhase.Idle) table.leave()
@@ -260,6 +279,8 @@ internal class PlayerNavigation(
                 } else raidActions.handle(id)
                 if (id.contains("/aim/") || id.endsWith("/endAim")) return
             }
+            page == "PRESENCE" && id == "mesh/close" -> page = presenceReturn
+            page == "PRESENCE" && id.startsWith("mesh/") -> mesh?.act(id.removePrefix("mesh/"))
             id == "back" -> back()
             page == "CODES" && (id.startsWith("prize/") || id.startsWith("copy/prize/")) -> {
                 val hash = id.substringAfterLast('/')
@@ -429,6 +450,8 @@ internal class PlayerNavigation(
     }
 
     private fun publish() {
+        mesh = if (page == "PRESENCE") mesh ?: CocosMeshScreen() else null
+        observeMesh.value = visible && page == "PRESENCE"
         val hero = roster.state.value.selected?.id.takeIf { page == "CODES" }
         if (codesHero.value != hero) {
             history = null
@@ -498,9 +521,8 @@ internal class PlayerNavigation(
                 return
             }
             "PRESENCE" -> {
-                row("#${service.deviceCode}")
-                status.remotePeers.forEach { row(it) }
-                "PRESENCE VIEWER"
+                emit(requireNotNull(mesh).page(service.deviceCode, CocosReplayBridge.isReducedEffects()))
+                return
             }
             "LEADERBOARDS" -> {
                 val event = table.settings.effective.value.event.eventName

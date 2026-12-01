@@ -9,8 +9,14 @@ The mesh graph shows every Ditto peer in range, who is connected to whom, and ov
 | Player (iPhone, Mac) | PRESENCE VIEWER on the Main screen (`MainMenuView`, art `presence`); `RR_MESH=1` opens it at launch | `meshGraphCover`: `fullScreenCover` on iOS; on macOS an overlay filling the window below the title bar and toolbar (`MeshGraphOverlay` takes keyboard focus so Escape works) |
 | Host (iPad, Mac) | Graph icon top right of the main view (`HostMainView` in `HostLobbyView.swift`) | same |
 | Player (Android) | PRESENCE VIEWER on the Main screen (`MainMenuScreen.kt`), screen `PresenceScreen` | full screen, back button or CLOSE |
+| Player (Android Cocos) | PRESENCE VIEWER on Main, mesh shortcut in a seated Raid, Settings or the `--ez mesh true` launch extra | Full-screen Cocos graph with an Android search keyboard. Back dismisses peer details, clears search, exits focus and then returns to the originating screen. |
 
 Every version closes with a CLOSE pixel button. Test switch: `RR_MESH=1` (Apple) opens it at launch.
+
+The Cocos player subscribes to `DittoService.meshSnapshots()` while the viewer is foregrounded.
+`CocosMeshScreen.kt` uses the Android core graph model, focus planner, search and radial layout.
+`MeshPage.cpp` renders the nodes and links, animates peer arrival and departure, and handles
+drag, pan, pinch, zoom, search and the scrollable detail card.
 
 ## How peers are drawn
 

@@ -84,6 +84,9 @@ object CocosReplayBridge {
     fun hasPlayerNavigation() = navigation != null
 
     @JvmStatic
+    fun setPlayerVisible(visible: Boolean) { navigation?.setVisible(visible) }
+
+    @JvmStatic
     @Synchronized
     fun closeNavigation() {
         navigation?.close()

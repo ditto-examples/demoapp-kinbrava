@@ -79,8 +79,16 @@ Read `AGENTS.md` first, then this file, then `docs/07-prototype-plan.md` (Phase 
   the disposable Fold emulator to hero creation and removed both test heroes and their local
   prize history while preserving event settings. Cancel preserved the data. Settings captures
   are in `build/parity/settings/`.
+- The Cocos Presence Viewer draws the live mesh with transport-specific edges, hero portraits,
+  host and device pills, search, peer and sync details, and animated focus. It supports peer drag,
+  camera pan and pinch zoom. On the physical S20+ the keyboard searched live hosts and pinch
+  reached 200%. On the Pixel Tablet a seated hero changed to a device pill after leaving LABX.
+  Both orientations were checked against the SwiftUI simulator. The Pixel Fold emulator retained
+  the selected peer and query across a cover/inner display change. IME text matched the rendered
+  text on both devices. As in the compact iPhone reference, open search results can cover the
+  focus banner. Clear the query to reveal it. Captures are in `build/parity/mesh/`.
 - Before retiring Compose, compare the remaining Raid/Arena screens and animation timings with
-  SwiftUI, port the interactive mesh graph, and expose controls to TalkBack. Verify a physical
+  SwiftUI and expose controls to TalkBack. Verify a physical
   iPhone player, room transitions while folding, and sustained release performance on older and
   newer devices. The Cocos flavor has a separate application ID. Test an upgrade from the
   existing Compose install with saved heroes, history and synced records before switching users over.
