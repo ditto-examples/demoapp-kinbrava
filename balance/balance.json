@@ -1,5 +1,5 @@
 {
-  "version": 6,
+  "version": 7,
   "power": {
     "max": 10,
     "start": 5,
@@ -55,6 +55,7 @@
     "glowMs": 2000,
     "darkMs": 2000
   },
+  "tournament": {},
   "scaling": {
     "hpBase": 0.1,
     "hpPerPlayer": 0.65,

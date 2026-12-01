@@ -1,0 +1,1053 @@
+import Foundation
+import Observation
+import RRProto
+
+/// Where a phone's tournament match stands, as its screen shows it (phase 4). Kotlin twin: android/net
+/// `TourneyMatchClient.Step` (Task 7).
+public enum TourneyMatchStep: Equatable, Sendable {
+    /// Saying hello to the host, or told this phone has no seat yet (`TourneyWelcome { role: NONE }`).
+    case connecting
+    /// Seated and ready (sent automatically, Decision 3); the host starts the match.
+    case ready
+    case countdown(secondsLeft: Int)
+    case live
+    /// Phase 6: `forfeit` when a staff FORFEIT decided it (FINISHED `end: FORFEIT`, or the document's `how: "forfeit"`):
+    /// the screen says "You win: {name} forfeited." / "This match went to {name} by forfeit." (Decision 7).
+    case finished(won: Bool, forfeit: Bool = false)
+    /// A tie: the match is called again and this phone stays ready (Decision 5; the host never re-sends CALLED).
+    case replay
+    /// Phase 5: welcomed as a spectator; `feed` is the match on screen (or the waiting line between matches).
+    case watching
+    /// Phase 5: the host's spectator places are taken (`TourneyWelcome { role: NONE, full: true }`); hello again every
+    /// `watchRetryMs`.
+    case watchFull
+}
+
+/// Phase 6: a match result as the phone shows it: the winning slot and whether a staff FORFEIT decided it. Kotlin twin:
+/// android/net `TourneyResult`.
+public struct TourneyResult: Hashable, Sendable {
+    public var winnerSlot: Int
+    public var forfeit: Bool
+    public init(winnerSlot: Int, forfeit: Bool = false) { self.winnerSlot = winnerSlot; self.forfeit = forfeit }
+}
+
+/// Phase 6 (Task 2 handoff, Decision 7): what the phone has shown of one match's result. `shown`: the result on screen
+/// last; `superseded`: results the stream's FINISHED showed and a later FINISHED replaced (a natural end, then the staff
+/// forfeit's FINISHED after its write landed). The document's result corrects the screen when it is neither: a booth
+/// correction, or a forfeit whose FINISHED never came. A superseded result read from a document that lags is stale and
+/// changes nothing. Kotlin twin: android/net `TourneyResultMemory`, the same rule.
+public struct TourneyResultMemory: Equatable, Sendable {
+    public var shown: TourneyResult?
+    public var superseded: [TourneyResult]
+    public init(shown: TourneyResult? = nil, superseded: [TourneyResult] = []) { self.shown = shown; self.superseded = superseded }
+
+    /// The document's result `doc` is news: not what is shown, nor a result the stream has since replaced.
+    public func corrects(_ doc: TourneyResult) -> Bool { doc != shown && !superseded.contains(doc) }
+
+    /// Fix round 1: the document read `doc`. When it agrees with what is shown, the replica has caught up (a Ditto
+    /// register doesn't go back), so no earlier result is stale any more: a later document naming one (the booth undoing
+    /// a forfeit, CHANGE RESULT back to the first winner) is a real change and shows.
+    public func afterDocument(_ doc: TourneyResult?) -> TourneyResultMemory {
+        guard let doc, doc == shown, !superseded.isEmpty else { return self }
+        return TourneyResultMemory(shown: shown)
+    }
+
+    /// A FINISHED showed `r`: the result shown before it, if another, is superseded.
+    mutating func streamed(_ r: TourneyResult) {
+        if let s = shown, s != r, !superseded.contains(s) { superseded.append(s) }
+        shown = r
+    }
+}
+
+/// Phase 6, Decision 7: the ladder's line about my last match changed by the booth (`PhoneLadder.correctionLine`, through
+/// `TourneyPhoneRules.correctionLine`). The rule only sees a change in the look where it happens, so the line is kept
+/// (`next`) through later looks that see none, until my next match is up or another tournament is shown: said once,
+/// not again on every document change. Kotlin twin: android/net `TourneyCorrectionNotice`.
+public struct TourneyCorrectionNotice: Equatable, Sendable {
+    public var tournamentID: String
+    public var line: String
+    public init(tournamentID: String, line: String) { self.tournamentID = tournamentID; self.line = line }
+
+    /// After one look: `line` the rule's line in this look (nil: no change seen), `tournamentID` the tournament shown,
+    /// `up` my match in it is called or live.
+    public static func next(_ current: TourneyCorrectionNotice?, line: String?, tournamentID: String?, up: Bool) -> TourneyCorrectionNotice? {
+        guard let tournamentID else { return nil }
+        if let line { return TourneyCorrectionNotice(tournamentID: tournamentID, line: line) }
+        guard let current, current.tournamentID == tournamentID, !up else { return nil }
+        return current
+    }
+}
+
+/// One line of feedback in the duel's Message card, as data (the shell names the card and the opponent). `seq` orders
+/// it against the other feedback (`ArenaFeedback.newest`).
+public struct TourneyClientFeedback: Equatable, Sendable {
+    public enum Kind: Equatable, Sendable {
+        /// The opponent's card hit me (or a poison tick, `poison`).
+        case hitTaken
+        /// My card hit the opponent.
+        case myHit
+        /// A card I cast on myself (shield, heal, …).
+        case selfCast
+        /// The host refused my cast: the room's answer, nil when the match was not live.
+        case refused(TourneyCastStatus?)
+    }
+    public var seq: Int
+    public var kind: Kind
+    public var card: Int
+    public var damage: Int
+    public var weakness: Bool
+    public var blocked: Bool
+    public var reflected: Bool
+    public var knockedOut: Bool
+    public var poison: Bool
+
+    public init(seq: Int, kind: Kind, card: Int, damage: Int = 0, weakness: Bool = false, blocked: Bool = false,
+                reflected: Bool = false, knockedOut: Bool = false, poison: Bool = false) {
+        self.seq = seq; self.kind = kind; self.card = card; self.damage = damage; self.weakness = weakness
+        self.blocked = blocked; self.reflected = reflected; self.knockedOut = knockedOut; self.poison = poison
+    }
+}
+
+/// The phone's side of a host-run PvP Tournament match (phase 4, 1v1), with no Ditto: RRNet's `TourneyMatchClient`
+/// wires it to a `.player` StreamHub, the clock and AppLog. The host's side is `TourneyMatchCore`; the contract:
+///
+/// - `start` says `TourneyHello` on both topics (and `helloEnvelope` is the hub's hello for every new stream); a new
+///   match id says it again (Review Focus 2). A `TourneyWelcome { role: FIGHTER }` for this match → `TourneyReady` at once
+///   (no tap, Decision 3); every re-welcome (a new `rr_ctrl` session) says Ready again (the host ignores a repeat).
+///   `role: NONE` (hello before the host's document says called) → no Ready, hello again every 2 s.
+/// - `TourneyMatch` drives the step (CALLED ready, COUNTDOWN, LIVE, FINISHED won/lost by my slot, REPLAY). Time on the
+///   wire is relative (`ms_left`, Decision 7): it is counted down on this phone's clock from when it arrived. CALLED
+///   during a countdown or duel (a relaunched host) puts the phone back to ready; a NONE welcome then, to connecting.
+/// - Only tournament messages for my match restart the 10 s host-silence clock (`isForMyMatch`).
+/// - A cast is sent only while the last `TourneyMatch` phase is LIVE; its target is the other slot.
+/// - "Me" is the seat whose `player_id` is my own player id bytes (bots carry UTF-8 `bot-…`), or the welcome's slot.
+/// - A REPLAY outcome may carry no hp lists; nothing here reads them.
+///
+/// Phase 5, watching (plan Decisions 2, 5, 6, 7; the host's side is `TourneyMatchCore`'s spectator contract). One hub,
+/// two modes: `watch` puts the client in watch mode (a `TourneyHello { watch: true }` on both topics, and as every new
+/// stream's hello), `start` back in fighter mode (hello with `watch: false`; the host moves the peer to its seat).
+/// - SPECTATOR welcome → `.watching` (its match id, or "" between matches: the feed waits). NONE + `full` → `.watchFull`,
+///   hello again every `watchRetryMs`; NONE → `.connecting`, hello again every `helloRetryMs` (the feed goes, and a State
+///   still in flight doesn't bring it back). A FIGHTER welcome is logged and ignored.
+/// - `feed` follows every `TourneyMatch` (any match id: the host sends the next match's CALLED to its spectators),
+///   `TourneyState` of the watched match (heroes, no hand or power) and `TourneyHit` (numbered, newest first), the shape
+///   of the host's booth feed. FINISHED shows `finished(winnerSlot)` for `resultMs`, then `waiting`; REPLAY then `called`.
+/// - A countdown or live match with no message from the host for `hostSilenceMs` → `.connecting`, hello at once and every
+///   `helloRetryMs`; the welcome (or the host's next State or Match, the stream having stayed open) brings it back. While
+///   no match is on, the host sends nothing, and nothing is dropped.
+/// - Watching with no duel on and nothing from the host for `watchIdleHelloMs`: hello again, the screen kept (Task 8
+///   fix round 1: a spectator the host dropped while the match was only called sat on an empty watch screen).
+/// - Nothing is sent but hellos: `cast` and `aim` do nothing (`mySlot` stays nil).
+///
+/// Task 8 fix round 1, Bug 3: the `played` document can reach a fighter before the stream's FINISHED (or FINISHED never
+/// comes, its streams down); `documentResult` then shows the document's result, so the winner sees "You won!" too.
+@Observable
+public final class TourneyMatchClientCore {
+    @ObservationIgnored private let send: (RREnvelope, _ live: Bool) -> Void
+    @ObservationIgnored private let now: () -> Int64
+    @ObservationIgnored private let log: (String) -> Void
+    @ObservationIgnored private let protocolVersion: UInt32
+
+    /// How long FINISHED / REPLAY stays on screen before the ladder (or, after a REPLAY, the ready line).
+    public static let resultMs: Int64 = 4_000
+    /// After a NONE welcome, hello again this often.
+    public static let helloRetryMs: Int64 = 2_000
+    /// `RR_AUTOPLAY=1`: one bot cast at most this often (the phones' Arena cadence, `MatchRun.BOT_CAST_MS`).
+    public static let autoCastMs: Int64 = 1_500
+    /// Aim updates go out at most this often while a card is dragged.
+    public static let aimEveryMs: Int64 = 100
+    /// Countdown or live with no message from the host this long: back to connecting (Task 7 fix round 2).
+    public static let hostSilenceMs: Int64 = 10_000
+    /// Phase 5: told watching is full, hello again this often (Decision 5).
+    public static let watchRetryMs: Int64 = 15_000
+    /// Task 8 fix round 1: watching with no duel on (a called match, between matches) and nothing from the host this
+    /// long: say hello again (watch: true), keeping the screen. The host is quiet then, so the silence rule can't tell a
+    /// spectator the host has dropped; the host answers a hello with its welcome and the match's phase.
+    public static let watchIdleHelloMs: Int64 = 15_000
+
+    public private(set) var step: TourneyMatchStep = .connecting
+    public private(set) var tournamentID: String?
+    public private(set) var matchID: String?
+    /// My seat, from the welcome or the match's seats.
+    public private(set) var mySlot: Int?
+    public private(set) var seats: [RRTourneySeat] = []
+    /// `TourneyMatch.stage_id` ("" until the first one).
+    public private(set) var stageID = ""
+    /// Every hero by slot, from the last `TourneyState`; my own carries my hand and power.
+    public private(set) var heroes: [Int: TourneyHeroSnapshot] = [:]
+    public private(set) var lastHitTaken: TourneyClientFeedback?
+    public private(set) var lastResult: TourneyClientFeedback?
+    /// The card the opponent is dragging at me now (0: none) and when the host last said so.
+    public private(set) var incomingCard = 0
+    public private(set) var incomingAtMs: Int64 = 0
+    /// The countdown's end / the match's end on this phone's clock (`now`), from the last `ms_left`.
+    public private(set) var countdownEndsAtMs: Int64?
+    public private(set) var liveEndsAtMs: Int64?
+    public private(set) var outcome: RRTourneyOutcome?
+    /// Phase 6: the results shown for this match (the last FINISHED, or the document's).
+    public private(set) var results = TourneyResultMemory()
+    /// When FINISHED or REPLAY arrived.
+    @ObservationIgnored private var resultAtMs: Int64?
+    /// FINISHED has been on screen `resultMs`: the shell stops and the ladder shows.
+    public private(set) var resultDone = false
+    /// Phase 5: in watch mode (`watch`), until `start` or `stop`.
+    public private(set) var isWatching = false
+    /// Phase 5: the watched match as the watch screen shows it (the host's booth feed's shape); nil until the host says
+    /// which match (or while connecting / full).
+    public private(set) var feed: TourneyWatchFeed?
+
+    /// `RR_AUTOPLAY=1`: the card to cast now (my hero, the opponent's glowing weakness or nil), or nil to wait.
+    @ObservationIgnored public var autoPick: ((TourneyHeroSnapshot, _ opponentGlow: String?) -> Int?)?
+
+    @ObservationIgnored private var playerID = Data()
+    @ObservationIgnored private var heroID = ""
+    @ObservationIgnored private var codeHash = Data()
+    @ObservationIgnored private var botMode = false
+    @ObservationIgnored private var lastPhase: RRTourneyPhase = .unspecified
+    @ObservationIgnored private var fighter = false
+    @ObservationIgnored private var noneAtMs: Int64?
+    /// `link(ctrlOpen:)` has seen the host's `rr_ctrl` open since the last welcome or drop.
+    @ObservationIgnored private var ctrlSeenOpen = false
+    @ObservationIgnored private var lastHelloMs: Int64 = 0
+    /// When the host's last message arrived (`hostSilenceMs`).
+    @ObservationIgnored private var lastHostMs: Int64 = 0
+    @ObservationIgnored private var nextCastID: UInt64 = 1
+    @ObservationIgnored private var pending: [UInt64: Int] = [:]
+    @ObservationIgnored private var nextSeq = 1
+    @ObservationIgnored private var lastAutoMs: Int64?
+    @ObservationIgnored private var lastAimMs: Int64?
+    /// Watch mode: the last welcome was SPECTATOR (a NONE since: the host's messages in flight are not shown).
+    @ObservationIgnored private var spectatorWelcomed = false
+    /// Watch mode: hello again this often while not watching (`helloRetryMs` after NONE or silence, `watchRetryMs` when full).
+    @ObservationIgnored private var watchRetryEveryMs: Int64?
+    @ObservationIgnored private var watchHitSeq = 0
+    /// Watch mode: the match whose FINISHED / REPLAY was shown for `resultMs`; the same result again (a re-welcome before
+    /// NEXT MATCH) is not shown twice, until that match is called, counts down or is live again (fix round 1; CALLED and
+    /// LIVE since Task 6, so a restarted match shows its result again).
+    @ObservationIgnored private var resultShownFor: String?
+    /// Watch mode (phase 6): the FINISHED result shown for `resultShownFor`; another one (the staff forfeit's FINISHED after
+    /// a natural end's) is shown again.
+    @ObservationIgnored private var watchShownResult: TourneyResult?
+    /// Watch mode (final fix wave, I2): another match's CALLED that came while a result was on screen; it applies when
+    /// the result's `resultMs` ends (a COUNTDOWN or LIVE of a match drops it: play has started).
+    @ObservationIgnored private var heldCall: RRTourneyMatch?
+
+    public init(send: @escaping (RREnvelope, _ live: Bool) -> Void, now: @escaping () -> Int64, log: @escaping (String) -> Void,
+                protocolVersion: UInt32) {
+        self.send = send; self.now = now; self.log = log; self.protocolVersion = protocolVersion
+        // Casts from a relaunched phone must not repeat ids the host still remembers for this player.
+        nextCastID = UInt64(max(1, now())) << 8
+    }
+
+    // MARK: - Start and stop
+
+    /// This phone's match is called or live (`ladder.up`). The same match again changes nothing; another match id (or
+    /// tournament) starts over and says hello on both topics.
+    /// From watch mode (my match was called while watching: Review Focus 1) it always starts over, keeping the hub,
+    /// and says hello with `watch: false`.
+    public func start(tournamentID: String, matchID: String, playerID: Data, heroID: String, codeHash: Data, botMode: Bool) {
+        self.playerID = playerID; self.heroID = heroID; self.codeHash = codeHash; self.botMode = botMode
+        guard isWatching || tournamentID != self.tournamentID || matchID != self.matchID else { return }
+        if isWatching { say("my match \(matchID) is called while watching: fighter") }
+        isWatching = false
+        self.tournamentID = tournamentID
+        self.matchID = matchID
+        resetMatch()
+        say("start \(matchID) in \(tournamentID)")
+        sayHello()
+    }
+
+    /// Phase 5, WATCH: watch `tournamentID`'s matches through its host (watch mode). Already watching that tournament:
+    /// nothing is said again.
+    public func watch(tournamentID: String, playerID: Data, heroID: String, codeHash: Data) {
+        guard !(isWatching && tournamentID == self.tournamentID) else { return }
+        self.playerID = playerID; self.heroID = heroID; self.codeHash = codeHash; self.botMode = false
+        self.tournamentID = tournamentID
+        matchID = nil
+        resetMatch()
+        isWatching = true
+        say("watch \(tournamentID)")
+        sayHello()
+    }
+
+    /// Everything goes (the shell closes its hub).
+    public func stop() {
+        tournamentID = nil
+        matchID = nil
+        isWatching = false
+        resetMatch()
+    }
+
+    private func resetMatch() {
+        step = .connecting
+        mySlot = nil
+        seats = []
+        stageID = ""
+        heroes = [:]
+        lastHitTaken = nil
+        lastResult = nil
+        incomingCard = 0
+        countdownEndsAtMs = nil
+        liveEndsAtMs = nil
+        outcome = nil
+        results = TourneyResultMemory()
+        resultAtMs = nil
+        resultDone = false
+        lastHostMs = now()
+        lastPhase = .unspecified
+        fighter = false
+        noneAtMs = nil
+        pending = [:]
+        feed = nil
+        spectatorWelcomed = false
+        watchRetryEveryMs = nil
+        watchHitSeq = 0
+        resultShownFor = nil
+        watchShownResult = nil
+        heldCall = nil
+        ctrlSeenOpen = false
+    }
+
+    /// The hello for a new stream on either topic (the hub's `helloProvider`).
+    public var helloEnvelope: RREnvelope {
+        var e = RREnvelope()
+        e.tourneyHello.playerID = playerID
+        e.tourneyHello.tournamentID = tournamentID ?? ""
+        e.tourneyHello.protocolVersion = protocolVersion
+        e.tourneyHello.codeHash = codeHash
+        e.tourneyHello.heroID = heroID
+        e.tourneyHello.botMode = botMode
+        e.tourneyHello.watch = isWatching
+        return e
+    }
+
+    private func sayHello() {
+        lastHelloMs = now()
+        let e = helloEnvelope
+        send(e, false)
+        send(e, true)
+    }
+
+    /// The host's `rr_ctrl` stream as the hub's peer list shows it (a snapshot refreshed every 250 ms, so it can lag
+    /// the welcome). Only a link seen open that then closes counts: until a new welcome the screen says connecting (a
+    /// live duel keeps its screen: the hero stands idle and the same slot comes back on reconnect, Review Focus 5). A
+    /// "not open" read before the link was ever seen open (right after the welcome) changes nothing.
+    public func link(ctrlOpen: Bool) {
+        if ctrlOpen {
+            ctrlSeenOpen = true
+        } else if ctrlSeenOpen {
+            ctrlSeenOpen = false
+            if step == .ready || step == .watching { step = .connecting }
+        }
+    }
+
+    // MARK: - Messages
+
+    public func receive(_ envelope: RREnvelope, live: Bool) {
+        if isWatching {
+            if Self.isForWatch(envelope, matchID: matchID) { lastHostMs = now() }
+            switch envelope.body {
+            case .tourneyWelcome(let w): watchWelcomed(w)
+            case .tourneyMatch(let m): watchMatched(m)
+            case .tourneyState(let s): watchStated(s)
+            case .tourneyHit(let h): watchHit(h)
+            default: break
+            }
+            return
+        }
+        if Self.isForMyMatch(envelope, matchID: matchID) { lastHostMs = now() }
+        switch envelope.body {
+        case .tourneyWelcome(let w): welcomed(w)
+        case .tourneyMatch(let m): matched(m)
+        case .tourneyState(let s): stated(s)
+        case .tourneyHit(let h): hit(h)
+        case .tourneyCastResult(let r): castResult(r)
+        default: break
+        }
+    }
+
+    /// Only the host's tournament messages for my match restart the silence clock (`hostSilenceMs`), never the Raid's
+    /// `rr_ctrl` broadcasts (PhaseChange, RoomResults, SetTransports) that reach every peer of the table's hub (final fix
+    /// wave, review #4). A welcome, hit or cast result carries no match id but goes only to this phone.
+    static func isForMyMatch(_ envelope: RREnvelope, matchID: String?) -> Bool {
+        switch envelope.body {
+        case .tourneyWelcome, .tourneyHit, .tourneyCastResult: true
+        case .tourneyMatch(let m): m.matchID == matchID
+        case .tourneyState(let s): s.matchID == matchID
+        default: false
+        }
+    }
+
+    private func welcomed(_ w: RRTourneyWelcome) {
+        guard matchID != nil else { return }
+        guard w.role == .fighter, w.matchID == matchID else {
+            if noneAtMs == nil { say("welcome: no seat yet in \(matchID ?? "?"); hello again in 2 s") }
+            noneAtMs = now()
+            fighter = false
+            // Final fix wave (review #1): the host doesn't know this match now (it relaunched and hasn't adopted the
+            // tournament yet): a duel on screen goes to connecting at once, so the 2 s hello retry starts now.
+            if inDuel {
+                say("welcome: no seat during the duel in \(matchID ?? "?"): connecting")
+                leaveDuel()
+                step = .connecting
+            }
+            return
+        }
+        noneAtMs = nil
+        fighter = true
+        ctrlSeenOpen = false // a new session: its link is judged afresh
+        mySlot = Int(w.slot)
+        sendReady()
+        if step == .connecting { step = .ready }
+        say("welcome: fighter in slot \(w.slot)")
+    }
+
+    /// A countdown or live duel is on screen.
+    private var inDuel: Bool { if case .countdown = step { return true }; return step == .live }
+
+    /// The duel's screen state goes (its clock, heroes, aim and unanswered casts).
+    private func leaveDuel() {
+        countdownEndsAtMs = nil
+        liveEndsAtMs = nil
+        heroes = [:]
+        incomingCard = 0
+        pending = [:]
+    }
+
+    private func sendReady() {
+        var e = RREnvelope()
+        e.tourneyReady.matchID = matchID ?? ""
+        send(e, false)
+    }
+
+    private func matched(_ m: RRTourneyMatch) {
+        guard let id = matchID, m.matchID == id else { return }
+        seats = m.seats
+        if let mine = m.seats.first(where: { $0.playerID == playerID }) { mySlot = Int(mine.slot) }
+        if !m.stageID.isEmpty { stageID = m.stageID }
+        let at = now()
+        lastPhase = m.phase
+        switch m.phase {
+        case .called:
+            // The host sends CALLED only while no match is on (`TourneyMatchCore`: a hello or a Ready while idle), so
+            // CALLED during a countdown or duel means the host relaunched and reset the match to `called` (final fix
+            // wave, review #1), or staff pressed RESTART MATCH (phase 6, Decision 5: the seats stay ready on the host):
+            // back to ready (YOU'RE UP) with no tap. FINISHED is left to the gate (`shownAfter`).
+            if fighter, inDuel {
+                say("called again during the duel in \(id) (RESTART MATCH, or the host relaunched): ready")
+                leaveDuel()
+                step = .ready
+            } else if fighter, step == .connecting || step == .replay {
+                step = .ready
+            }
+        case .countdown:
+            if case .countdown = step {} else {
+                // A fresh duel (also after a REPLAY): the last one's screen state goes.
+                heroes = [:]; lastHitTaken = nil; lastResult = nil; incomingCard = 0; outcome = nil
+                resultAtMs = nil; liveEndsAtMs = nil; pending = [:]
+            }
+            countdownEndsAtMs = at + Int64(m.msLeft)
+            step = .countdown(secondsLeft: Self.secondsUp(Int64(m.msLeft)))
+        case .live:
+            liveEndsAtMs = at + Int64(m.msLeft)
+            countdownEndsAtMs = nil
+            if step != .live { say("live \(id)") }
+            step = .live
+        case .finished:
+            // No outcome (never sent by the host today): "no result" — neither won nor lost is claimed, nothing is shown,
+            // and the ladder comes back (the shell stops on `resultDone`). Kotlin twin: the same.
+            guard m.hasOutcome else {
+                if !resultDone { say("finished \(id): no result (no outcome)") }
+                outcome = nil
+                resultAtMs = nil
+                resultDone = true
+                return
+            }
+            outcome = m.outcome
+            // Phase 6 (Task 2 handoff): a second FINISHED (the staff forfeit's, after its write landed) replaces the first
+            // even once that one has left the screen; the same result again keeps what is on screen.
+            let r = TourneyResult(winnerSlot: Int(m.outcome.winnerSlot), forfeit: m.outcome.end == .forfeit)
+            let before = results.shown
+            if before == r, resultDone { return }
+            results.streamed(r)
+            resultAtMs = at
+            resultDone = false
+            let won = mySlot.map { $0 == r.winnerSlot } ?? false
+            if before == nil {
+                say("finished \(id): \(Self.words(won: won, forfeit: r.forfeit))")
+            } else if before != r {
+                say("finished \(id) corrected by a later FINISHED: \(Self.words(won: won, forfeit: r.forfeit))")
+            }
+            step = .finished(won: won, forfeit: r.forfeit)
+        case .replay:
+            outcome = m.outcome
+            resultAtMs = at
+            if step != .replay { say("replay \(id)") }
+            step = .replay
+            // Still ready: the host keeps it; saying so again is harmless.
+            if fighter { sendReady() }
+        default:
+            break
+        }
+    }
+
+    private func stated(_ s: RRTourneyState) {
+        guard let id = matchID, s.matchID == id else { return }
+        let at = now()
+        // After a host-silence fallback on a stream that stayed open, the host's states resume but it sends TourneyMatch
+        // LIVE only at the start or on a re-hello: my match's state brings the duel back (the silence clock restarted in
+        // `receive`).
+        if step == .connecting, fighter, lastPhase == .live {
+            say("the host is back in \(id): live")
+            step = .live
+        }
+        if lastPhase == .live { liveEndsAtMs = at + Int64(s.msLeft) }
+        var next: [Int: TourneyHeroSnapshot] = [:]
+        for h in s.heroes {
+            let slot = Int(h.slot)
+            let mine = slot == mySlot
+            next[slot] = TourneyHeroSnapshot(hp: Int(h.hp), maxHp: Int(h.maxHp), powerMilli: mine ? Int(s.powerMilli) : 0,
+                                             hand: mine ? s.hand.map { Int($0) } : [], weakness: h.weakness, glowing: h.glowing,
+                                             knockedOut: h.knockedOut, shielded: h.shielded, reflecting: h.reflecting,
+                                             poisoned: h.poisoned, marked: h.marked)
+        }
+        heroes = next
+        if let theirs = s.aims.first(where: { Int($0.slot) != mySlot }) {
+            incomingCard = Int(theirs.cardID)
+            incomingAtMs = at
+        } else if incomingCard != 0 {
+            incomingCard = 0
+        }
+    }
+
+    private func hit(_ h: RRTourneyHit) {
+        guard let me = mySlot else { return }
+        let caster = Int(h.casterSlot), target = Int(h.targetSlot)
+        let kind: TourneyClientFeedback.Kind
+        if h.poison {
+            guard target == me else { return }
+            kind = .hitTaken
+        } else if caster == me && target == me {
+            kind = .selfCast
+        } else if target == me {
+            kind = .hitTaken
+        } else if caster == me {
+            kind = .myHit
+        } else {
+            return
+        }
+        let f = TourneyClientFeedback(seq: takeSeq(), kind: kind, card: Int(h.cardID), damage: Int(h.damage), weakness: h.weakness,
+                                      blocked: h.blocked, reflected: h.reflected, knockedOut: h.knockedOut, poison: h.poison)
+        if kind == .hitTaken { lastHitTaken = f } else { lastResult = f }
+    }
+
+    private func castResult(_ r: RRTourneyCastResult) {
+        let card = pending.removeValue(forKey: r.castID) ?? 0
+        let status: TourneyCastStatus?
+        switch r.status {
+        case .tourneyCastOk, .tourneyCastUnspecified: return
+        case .tourneyCastNoPower: status = .noPower
+        case .tourneyCastInvalid: status = .invalid
+        case .tourneyCastNoTarget: status = .noTarget
+        case .tourneyCastKnockedDown: status = .knockedDown
+        case .tourneyCastNotLive: status = nil
+        default: return
+        }
+        lastResult = TourneyClientFeedback(seq: takeSeq(), kind: .refused(status), card: card)
+    }
+
+    private func takeSeq() -> Int { defer { nextSeq += 1 }; return nextSeq }
+
+    /// Task 8 Bug 3: the tournament document says my running match `matchID` was played and `winnerSlot` won (`forfeit`:
+    /// `how: "forfeit"`, phase 6), and no result is on screen yet (FINISHED is still in flight, or never comes): the result
+    /// shows from the document, for `resultMs` like FINISHED's, then the ladder. A late FINISHED then keeps the same
+    /// result on screen.
+    /// Phase 6 (Decision 7): it is called on every document change, so a document whose result differs from the one
+    /// shown (a booth correction, or a forfeit whose FINISHED never came) shows again and is logged, even once the first
+    /// result has left the screen (`resultDone`), unless a later FINISHED already replaced that result (a lagging
+    /// document, `TourneyResultMemory.corrects`). Nothing changes for another match, with no seat (never welcomed), or
+    /// while watching.
+    public func documentResult(matchID: String, winnerSlot: Int, forfeit: Bool = false) {
+        guard !isWatching, matchID == self.matchID, let me = mySlot else { return }
+        let r = TourneyResult(winnerSlot: winnerSlot, forfeit: forfeit)
+        results = results.afterDocument(r)
+        guard results.corrects(r) else { return }
+        let won = me == winnerSlot
+        say(results.shown == nil
+            ? "finished \(matchID) from the document (no FINISHED from the host): \(Self.words(won: won, forfeit: forfeit))"
+            : "finished \(matchID) corrected from the document: \(Self.words(won: won, forfeit: forfeit))")
+        show(r, won: won)
+    }
+
+    /// Phase 6: the result of my last match changed in the document after this client had stopped (`TourneyMatchGate
+    /// .correction`): the shell shows it again for `resultMs`, with no hub (nothing is sent), then the ladder.
+    /// It never says hello or sends anything: the match is over, and the shell opens no hub for it.
+    public func showCorrected(tournamentID: String, matchID: String, mySlot: Int, results memory: TourneyResultMemory,
+                              result r: TourneyResult) {
+        isWatching = false
+        self.tournamentID = tournamentID
+        self.matchID = matchID
+        resetMatch()
+        self.mySlot = mySlot
+        results = memory
+        let won = mySlot == r.winnerSlot
+        say("finished \(matchID) corrected from the document after its result was shown: \(Self.words(won: won, forfeit: r.forfeit))")
+        show(r, won: won)
+    }
+
+    private func show(_ r: TourneyResult, won: Bool) {
+        results.shown = r
+        leaveDuel()
+        lastPhase = .finished
+        resultAtMs = now()
+        resultDone = false
+        step = .finished(won: won, forfeit: r.forfeit)
+    }
+
+    private static func words(won: Bool, forfeit: Bool) -> String { (won ? "won" : "lost") + (forfeit ? " (forfeit)" : "") }
+
+    // MARK: - Casting and aiming
+
+    /// The other seat (1v1).
+    public var opponentSlot: Int? {
+        guard let me = mySlot else { return nil }
+        return seats.map { Int($0.slot) }.first { $0 != me } ?? (me == 0 ? 1 : 0)
+    }
+
+    public var me: TourneyHeroSnapshot? { mySlot.flatMap { heroes[$0] } }
+    public var opponent: TourneyHeroSnapshot? { opponentSlot.flatMap { heroes[$0] } }
+
+    /// Sends the cast; false (nothing sent) unless the last `TourneyMatch` said LIVE.
+    @discardableResult
+    public func cast(card: Int) -> Bool {
+        guard !isWatching, lastPhase == .live, step == .live, let target = opponentSlot, card > 0 else { return false }
+        let id = nextCastID
+        nextCastID &+= 1
+        var e = RREnvelope()
+        e.tourneyCast.castID = id
+        e.tourneyCast.cardID = UInt32(card)
+        e.tourneyCast.targetSlot = UInt32(target)
+        pending[id] = card
+        if pending.count > 64, let oldest = pending.keys.min() { pending[oldest] = nil }
+        send(e, false)
+        return true
+    }
+
+    /// A card dragged at the opponent; `progress` 0…1. At most every `aimEveryMs`, live only.
+    public func aim(card: Int, progress: Double) {
+        guard !isWatching, step == .live, let target = opponentSlot else { return }
+        let at = now()
+        if let last = lastAimMs, at - last < Self.aimEveryMs { return }
+        lastAimMs = at
+        sendAim(card: card, target: target, progress: progress)
+    }
+
+    public func endAim() {
+        guard !isWatching, step == .live, let target = opponentSlot else { return }
+        lastAimMs = nil
+        sendAim(card: 0, target: target, progress: 0)
+    }
+
+    private func sendAim(card: Int, target: Int, progress: Double) {
+        var e = RREnvelope()
+        e.tourneyAim.cardID = UInt32(max(0, card))
+        e.tourneyAim.targetSlot = UInt32(target)
+        e.tourneyAim.progress = UInt32(min(max(progress, 0), 1) * 1000)
+        send(e, true)
+    }
+
+    // MARK: - The clock
+
+    /// The match clock on screen: whole seconds left, from the last `ms_left`.
+    public var secondsLeft: Int {
+        guard let end = liveEndsAtMs else { return 0 }
+        return Int(max(0, end - now()) / 1000)
+    }
+
+    /// About 10 times a second: the countdown's seconds, the result's time on screen, hello again after NONE, auto-play.
+    public func tick() {
+        let at = now()
+        if isWatching { watchTick(at); return }
+        if case .countdown(let s) = step, let end = countdownEndsAtMs {
+            let left = Self.secondsUp(max(0, end - at))
+            if left != s, left > 0 { step = .countdown(secondsLeft: left) }
+        }
+        // The host vanished mid-duel (nothing for `hostSilenceMs`: a live duel gets TourneyState at 10 Hz, a countdown a
+        // TourneyMatch every second): back to connecting, so the screen isn't held on a dead duel (back works again)
+        // while the hub keeps retrying; the host's next Welcome or Match restores the step as usual.
+        if inDuel, at - lastHostMs >= Self.hostSilenceMs {
+            say("no message from the host for \(Self.hostSilenceMs / 1000) s in \(matchID ?? "?"): connecting")
+            step = .connecting
+            countdownEndsAtMs = nil
+        }
+        if let since = resultAtMs, at - since >= Self.resultMs {
+            switch step {
+            case .finished: if !resultDone { resultDone = true }
+            case .replay: step = fighter ? .ready : .connecting; resultAtMs = nil
+            default: break
+            }
+        }
+        if step == .connecting, noneAtMs != nil, at - lastHelloMs >= Self.helloRetryMs { sayHello() }
+        if step == .live, let pick = autoPick, lastAutoMs.map { at - $0 >= Self.autoCastMs } ?? true, let mine = me, !mine.knockedOut {
+            let glow = opponent.flatMap { $0.glowing ? $0.weakness : nil }
+            if let card = pick(mine, glow) {
+                lastAutoMs = at
+                aim(card: card, progress: 1)
+                cast(card: card)
+                endAim()
+            }
+        }
+    }
+
+    /// FINISHED or REPLAY is on screen.
+    public var showingResult: Bool {
+        switch step {
+        case .finished: !resultDone
+        case .replay: true
+        default: false
+        }
+    }
+
+    private static func secondsUp(_ ms: Int64) -> Int { Int((ms + 999) / 1000) }
+
+    /// The claim-code hash a hello carries (fighting or watching): none under auto-play (bots get no code), else the
+    /// phone's hash from hex (none while it is still being worked out). Kotlin twin: the same.
+    public static func helloCodeHash(autoPlay: Bool, hex: String) -> Data {
+        autoPlay ? Data() : (TourneyMatchCore.bytes(hex: hex) ?? Data())
+    }
+
+    // MARK: - Watching (phase 5)
+
+    /// The host's tournament messages restart the silence clock in watch mode: any match's `TourneyMatch` (the next
+    /// match's CALLED comes to spectators), the watched match's State, and the welcome and hits (sent to this phone only).
+    static func isForWatch(_ envelope: RREnvelope, matchID: String?) -> Bool {
+        switch envelope.body {
+        case .tourneyWelcome, .tourneyHit, .tourneyMatch: true
+        case .tourneyState(let s): s.matchID == matchID
+        default: false
+        }
+    }
+
+    private func watchWelcomed(_ w: RRTourneyWelcome) {
+        switch w.role {
+        case .spectator:
+            if step != .watching { say("welcome: watching \(w.matchID.isEmpty ? "(no match on)" : w.matchID)") }
+            spectatorWelcomed = true
+            watchRetryEveryMs = nil
+            ctrlSeenOpen = false // a new session: its link is judged afresh
+            step = .watching
+            if w.matchID.isEmpty {
+                // No match is on: the waiting line (a result on screen keeps its time).
+                if !watchShowsResult { waitFeed("") }
+            } else if w.matchID != feed?.matchID, !resultTimeLeft {
+                // Its TourneyMatch follows and builds the feed (held while a result is on screen: `heldCall`).
+                feed = nil
+                matchID = w.matchID
+            }
+        case .none:
+            if w.full {
+                if step != .watchFull { say("welcome: watching is full; hello again in \(Self.watchRetryMs / 1000) s") }
+                step = .watchFull
+                watchRetryEveryMs = Self.watchRetryMs
+            } else {
+                if step != .connecting { say("welcome: may not watch now; hello again in \(Self.helloRetryMs / 1000) s") }
+                step = .connecting
+                watchRetryEveryMs = Self.helloRetryMs
+            }
+            spectatorWelcomed = false
+            feed = nil
+            countdownEndsAtMs = nil
+            liveEndsAtMs = nil
+            resultAtMs = nil
+            heldCall = nil
+        case .fighter:
+            say("welcome: FIGHTER in \(w.matchID) while watching: ignored")
+        default:
+            break
+        }
+    }
+
+    /// The host is back after a silence (its stream stayed open): watching again.
+    private func watchResumed() {
+        guard step == .connecting else { return }
+        say("the host is back: watching")
+        step = .watching
+        watchRetryEveryMs = nil
+    }
+
+    private func watchMatched(_ m: RRTourneyMatch) {
+        guard spectatorWelcomed else { return }
+        watchResumed()
+        let at = now()
+        if m.matchID != feed?.matchID {
+            // I2: NEXT MATCH while another match's result is on screen: the CALLED waits for the result's time; a
+            // COUNTDOWN or LIVE doesn't (play has started).
+            if m.phase == .called, resultTimeLeft {
+                if heldCall?.matchID != m.matchID { say("\(m.matchID) is called: shown after the result") }
+                heldCall = m
+                return
+            }
+            // Another match's message is applied (a COUNTDOWN or LIVE, or a CALLED once the result's time is over,
+            // even before the tick releases the hold): it replaces any held call, which would come back stale later.
+            heldCall = nil
+        }
+        var f: TourneyWatchFeed
+        if let current = feed, current.matchID == m.matchID {
+            f = current
+        } else {
+            // Another match: the last one's heroes, hits and clocks go.
+            if feed != nil { say("watching \(m.matchID)") }
+            f = TourneyWatchFeed(matchID: m.matchID, phase: .called, msLeft: 0, heroes: [:], hits: [])
+            countdownEndsAtMs = nil
+            liveEndsAtMs = nil
+            resultAtMs = nil
+        }
+        matchID = m.matchID
+        seats = m.seats
+        if !m.stageID.isEmpty { stageID = m.stageID }
+        switch m.phase {
+        case .called:
+            if resultShownFor == m.matchID { resultShownFor = nil } // called again (a relaunched host): its next result shows
+            f.phase = .called
+            f.forfeit = false
+            f.msLeft = 0
+            countdownEndsAtMs = nil
+            liveEndsAtMs = nil
+            resultAtMs = nil
+        case .countdown:
+            if resultShownFor == m.matchID { resultShownFor = nil } // played again: its next result shows
+            if f.phase != .countdown { f.heroes = [:]; f.hits = [] } // a fresh duel (also after a REPLAY)
+            f.phase = .countdown
+            f.forfeit = false
+            f.msLeft = Int64(m.msLeft)
+            countdownEndsAtMs = at + Int64(m.msLeft)
+            liveEndsAtMs = nil
+            resultAtMs = nil
+        case .live:
+            if resultShownFor == m.matchID { resultShownFor = nil } // played again (a resumed match): its next result shows
+            f.phase = .live
+            f.forfeit = false
+            f.msLeft = Int64(m.msLeft)
+            liveEndsAtMs = at + Int64(m.msLeft)
+            countdownEndsAtMs = nil
+        case .finished:
+            let r = m.hasOutcome ? TourneyResult(winnerSlot: Int(m.outcome.winnerSlot), forfeit: m.outcome.end == .forfeit) : nil
+            // Already shown, unless it is another result (phase 6: the staff forfeit's FINISHED after a natural end's).
+            if resultShownFor == m.matchID {
+                guard let r, r != watchShownResult else { return }
+                say("\(m.matchID): the result changed: shown again")
+                resultShownFor = nil
+            }
+            countdownEndsAtMs = nil
+            liveEndsAtMs = nil
+            guard let r else {
+                // No result to show (never sent by the host today): the waiting line at once.
+                resultAtMs = nil
+                feed = Self.waiting(m.matchID)
+                return
+            }
+            let phase = TourneyWatchPhase.finished(winnerSlot: r.winnerSlot)
+            if f.phase != phase || f.forfeit != r.forfeit { resultAtMs = at }
+            f.phase = phase
+            f.forfeit = r.forfeit
+            watchShownResult = r
+            f.msLeft = 0
+        case .replay:
+            guard resultShownFor != m.matchID else { return } // already shown
+            countdownEndsAtMs = nil
+            liveEndsAtMs = nil
+            if f.phase != .replay { resultAtMs = at }
+            f.phase = .replay
+            f.forfeit = false
+            f.msLeft = 0
+        default:
+            return
+        }
+        feed = f
+    }
+
+    private func watchStated(_ s: RRTourneyState) {
+        guard spectatorWelcomed, var f = feed, s.matchID == f.matchID else { return }
+        watchResumed()
+        var next: [Int: TourneyHeroSnapshot] = [:]
+        for h in s.heroes {
+            next[Int(h.slot)] = TourneyHeroSnapshot(hp: Int(h.hp), maxHp: Int(h.maxHp), powerMilli: 0, hand: [], weakness: h.weakness,
+                                                    glowing: h.glowing, knockedOut: h.knockedOut, shielded: h.shielded,
+                                                    reflecting: h.reflecting, poisoned: h.poisoned, marked: h.marked)
+        }
+        f.heroes = next
+        if f.phase == .live {
+            f.msLeft = Int64(s.msLeft)
+            liveEndsAtMs = now() + Int64(s.msLeft)
+        }
+        feed = f
+    }
+
+    private func watchHit(_ h: RRTourneyHit) {
+        guard spectatorWelcomed, var f = feed else { return }
+        watchHitSeq += 1
+        f.hits.insert(TourneyWatchHit(seq: watchHitSeq, caster: Int(h.casterSlot), target: Int(h.targetSlot), card: Int(h.cardID),
+                                      damage: Int(h.damage), weakness: h.weakness, blocked: h.blocked, reflected: h.reflected,
+                                      knockedOut: h.knockedOut, poison: h.poison,
+                                      selfCast: !h.poison && h.casterSlot == h.targetSlot), at: 0)
+        if f.hits.count > TourneyWatchFeed.maxHits { f.hits.removeLast(f.hits.count - TourneyWatchFeed.maxHits) }
+        feed = f
+    }
+
+    /// How long since the host's last message for the watched (or my) match (`TourneyWatchGate`).
+    public var hostQuietMs: Int64 { now() - lastHostMs }
+
+    /// A FINISHED or REPLAY of the watched match is on screen.
+    private var watchShowsResult: Bool {
+        switch feed?.phase {
+        case .finished, .replay: true
+        default: false
+        }
+    }
+
+    /// A FINISHED or REPLAY is on screen and its `resultMs` hasn't ended.
+    private var resultTimeLeft: Bool {
+        guard watchShowsResult, let since = resultAtMs else { return false }
+        return now() - since < Self.resultMs
+    }
+
+    private static func waiting(_ matchID: String) -> TourneyWatchFeed {
+        TourneyWatchFeed(matchID: matchID, phase: .waiting, msLeft: 0, heroes: [:], hits: [])
+    }
+
+    private func waitFeed(_ matchID: String) {
+        countdownEndsAtMs = nil
+        liveEndsAtMs = nil
+        resultAtMs = nil
+        feed = Self.waiting(matchID)
+    }
+
+    /// Watch mode's clock: the result's time on screen, the host's silence, and hello again while not watching.
+    private func watchTick(_ at: Int64) {
+        if let since = resultAtMs, at - since >= Self.resultMs, var f = feed {
+            resultAtMs = nil
+            switch f.phase {
+            case .finished: resultShownFor = f.matchID; waitFeed(f.matchID)
+            case .replay: resultShownFor = f.matchID; f.phase = .called; feed = f // the host keeps it called; START MATCH plays it again
+            default: break
+            }
+            if let held = heldCall {
+                heldCall = nil
+                watchMatched(held)
+            }
+        }
+        let duelOn = feed?.phase == .countdown || feed?.phase == .live
+        if step == .watching, let f = feed, duelOn, at - lastHostMs >= Self.hostSilenceMs {
+            say("no message from the host for \(Self.hostSilenceMs / 1000) s while watching \(f.matchID): connecting")
+            step = .connecting
+            watchRetryEveryMs = Self.helloRetryMs
+            sayHello()
+        } else if step == .watching, !duelOn, at - lastHostMs >= Self.watchIdleHelloMs, at - lastHelloMs >= Self.watchIdleHelloMs {
+            // No duel on, so the host is quiet: a hello checks that it still lists this phone (it answers with the welcome).
+            say("no message from the host for \(Self.watchIdleHelloMs / 1000) s while watching \(feed?.matchID ?? "") (no duel on): hello again")
+            sayHello()
+        }
+        if step != .watching, let every = watchRetryEveryMs, at - lastHelloMs >= every { sayHello() }
+    }
+
+    private func say(_ text: String) { log("tourney match (phone): \(text)") }
+}
+
+/// Whether the phone's match client starts, keeps or stops for this phone's called or live match (`TournamentClient`).
+/// Pure, so the rules are tested: a result on screen keeps its ~4 s even when the document has moved on or my next match
+/// is called (then the next one starts); a result already shown is not shown again while the document still names that
+/// match (a slow or failing `played` write) — until the document calls it again after it was live (`shownAfter`);
+/// leaving the tournament screen always stops.
+public enum TourneyMatchGate {
+    public struct Match: Equatable, Sendable {
+        public var tournamentID: String
+        public var matchID: String
+        public init(tournamentID: String, matchID: String) { self.tournamentID = tournamentID; self.matchID = matchID }
+    }
+
+    public enum Action: Equatable, Sendable {
+        /// Nothing to do.
+        case none
+        /// Start it (or tell the running client about it: the same match changes nothing).
+        case start
+        /// Leave the running client as it is (its result is on screen).
+        case keep
+        case stop
+    }
+
+    /// `target`: my running tournament's called or live match (nil: none, or the screen doesn't show); `running`: the
+    /// match the client runs now; `shown`: the last match whose FINISHED result was shown to its end.
+    public static func decide(screenActive: Bool, target: Match?, running: Match?, showingResult: Bool, shown: Match?) -> Action {
+        guard screenActive else { return running == nil ? .none : .stop }
+        guard let target else {
+            guard running != nil else { return .none }
+            return showingResult ? .keep : .stop
+        }
+        if let running, running != target, showingResult { return .keep }
+        if running == nil, target == shown { return .none }
+        return .start
+    }
+
+    /// The last match whose result was shown to its end; `sawLive`: the document has named it `live` since. Phase 6:
+    /// `sawDone`: the document has named it `done` (since it ran here); `mySlot` and `results`: what was shown, so a later
+    /// change in the document is seen (`correction`).
+    public struct Shown: Equatable, Sendable {
+        public var match: Match
+        public var sawLive: Bool
+        public var sawDone: Bool
+        public var mySlot: Int?
+        public var results: TourneyResultMemory
+        public init(match: Match, sawLive: Bool = false, sawDone: Bool = false, mySlot: Int? = nil,
+                    results: TourneyResultMemory = TourneyResultMemory()) {
+            self.match = match; self.sawLive = sawLive; self.sawDone = sawDone; self.mySlot = mySlot; self.results = results
+        }
+    }
+
+    /// `shown` after a look at the document (`target` my called or live match, `targetLive` whether it says `live`). The
+    /// same match read `live` is remembered as seen live; read `called` after that, it was called again (a host relaunched
+    /// after a failed `played` write sends a live match back to called), so the memory goes and the match starts again.
+    /// Another match, none, or `called` without a `live` since (its live write was slow when the result showed) keeps it.
+    /// Phase 6: `shownDone`, the document names the shown match `done` now. Once it has, the match named called or live
+    /// again is being played again (PLAY AGAIN, or RESTART after it ended, then NEXT MATCH), so the memory goes.
+    /// Kotlin twin: `TourneyMatchGate.shownAfter` (Task 7).
+    public static func shownAfter(_ shown: Shown?, target: Match?, targetLive: Bool, shownDone: Bool = false) -> Shown? {
+        guard var shown else { return nil }
+        if shownDone {
+            shown.sawDone = true
+            return shown
+        }
+        guard target == shown.match else { return shown }
+        if shown.sawDone { return nil }
+        if targetLive {
+            shown.sawLive = true
+            return shown
+        }
+        return shown.sawLive ? nil : shown
+    }
+
+    /// Phase 6 (Decision 7, Task 2 handoff): the document's result `document` of the shown match (nil: not done) as the
+    /// shown result's correction, or nil: no result was shown, the document agrees, or it is a result a later FINISHED
+    /// already replaced (the document lags). The tournament client then shows it again (`showCorrected`).
+    public static func correction(_ shown: Shown?, document: TourneyResult?) -> TourneyResult? {
+        guard let shown, shown.mySlot != nil, shown.results.shown != nil, let document, shown.results.corrects(document) else { return nil }
+        return document
+    }
+}
+
+/// Whether watching goes on (phase 5, fix round 1). The tournament document can say `done` before the final's FINISHED
+/// arrives on the stream, so watching is kept while the tournament runs, while a result shows, and while the feed counts
+/// down or is live until the host has been quiet for `hostSilenceMs`; otherwise it ends. A `cancelled` tournament ends
+/// it at once (final fix wave, M2). Kotlin twin: the same rule.
+public enum TourneyWatchGate {
+    /// `running`: the document says the tournament runs; `cancelled`: it says cancelled; `phase`: the feed's (nil: none); `hostQuietMs`: since the host's
+    /// last message (`TourneyMatchClientCore.hostQuietMs`).
+    public static func keep(running: Bool, cancelled: Bool, phase: TourneyWatchPhase?, hostQuietMs: Int64) -> Bool {
+        if running { return true }
+        if cancelled { return false } // CANCEL: the host drops its spectators without a word, so nothing more will come
+        switch phase {
+        case .finished, .replay: return true
+        case .countdown, .live: return hostQuietMs < TourneyMatchClientCore.hostSilenceMs
+        case .waiting, .called, nil: return false
+        }
+    }
+}

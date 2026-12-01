@@ -96,4 +96,27 @@ class TableChoiceTest {
         assertNull(TableChoice.pick(listOf(TableChoice.Candidate("", "2026-11-20T21:00:00Z")), reachable = emptySet(), current = null))
         assertNull(TableChoice.pick(emptyList(), reachable = emptySet(), current = null))
     }
+
+    /** fix5 M5: bot mode retries every 6 s, but backs off for a minute after a PvP tournament refusal (Swift twin's vectors). */
+    /** fix5 M5, per host since fix6 (same vectors as the Swift twin). */
+    @Test fun botModeBacksOffPerHostAfterATournamentRefusal() {
+        val t = 1_000_000L
+        assertEquals(true, TableChoice.botJoinDue(t, t - 6_000, emptySet(), emptyMap()))
+        assertEquals(false, TableChoice.botJoinDue(t, t - 5_999, setOf("T"), emptyMap()))
+        assertEquals(false, TableChoice.botJoinDue(t, t - 6_000, setOf("T"), mapOf("T" to t - 6_000)))
+        assertEquals(false, TableChoice.botJoinDue(t, t - 59_999, setOf("T"), mapOf("T" to t - 59_999)))
+        assertEquals(true, TableChoice.botJoinDue(t, t - 60_000, setOf("T"), mapOf("T" to t - 60_000)))
+        assertEquals(true, TableChoice.botJoinDue(t, t - 6_000, setOf("T", "R"), mapOf("T" to t - 6_000)))
+        assertEquals(false, TableChoice.botJoinDue(t, t - 6_000, setOf("T", "R"), mapOf("T" to t - 6_000, "R" to t - 1_000)))
+        assertEquals(true, TableChoice.botJoinDue(t, t - 6_000, emptySet(), mapOf("T" to t - 6_000)))
+        assertEquals(setOf("T"), TableChoice.tournamentHeld(mapOf("T" to t - 59_999, "R" to t - 60_000), t))
+        // fix6b: a join code's stale document (its host gone from presence) doesn't keep the phone trying every 6 s
+        val code = listOf(TableChoice.Candidate("T", "2"), TableChoice.Candidate("OLD", "1"))
+        val hosts = TableChoice.codeBotHosts(code, setOf("T"), "T")
+        assertEquals(setOf("T"), hosts)
+        assertEquals(false, TableChoice.botJoinDue(t, t - 6_000, hosts, mapOf("T" to t - 6_000)))
+        assertEquals(setOf("T", "OLD"), TableChoice.codeBotHosts(code, setOf("T", "OLD"), "T"))
+        assertEquals(setOf("T"), TableChoice.codeBotHosts(emptyList(), emptySet(), "T"))
+        assertEquals(60_000L, TableChoice.BOT_TOURNAMENT_RETRY_MS); assertEquals(6_000L, TableChoice.BOT_RETRY_MS)
+    }
 }

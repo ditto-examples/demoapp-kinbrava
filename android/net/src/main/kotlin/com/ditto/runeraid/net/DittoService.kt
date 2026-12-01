@@ -72,23 +72,31 @@ class DittoService(
         private set
 
     /**
-     * Test runs: connect straight to a host at [address] ("10.0.2.2:4040" = the Mac from an emulator,
-     * which can't discover peers over mDNS). Kotlin skill transports.md: explicit peers go in the
-     * TRANSPORTS_DISCOVERED_PEERS system setting (type 'force' = always connect). Local to this device.
+     * Test runs: connect straight to a host at [address] ("10.0.2.2:4040" = the Mac from an emulator, which can't
+     * discover peers over mDNS), with any transports set (also `--es transports ble`, LAN off). Uses the transport
+     * config's `connect.tcpServers` (read-modify-write, like [setTransports]), the twin of Swift's `RR_TCP_CONNECT`.
+     * Local to this device, this launch.
      */
+    // SKILL-FINDING SF-025: the kotlin-sdk skill sends explicit peers only through TRANSPORTS_DISCOVERED_PEERS, which (without a discovery_hint) did not connect with LAN off on 5.2.0 in our run; connect.tcpServers did.
     fun connectTcp(address: String) {
         val ditto = ditto ?: return
-        // Only IPv4:port or host:port with safe characters (the value is placed in a DQL literal).
+        // Only IPv4:port or host:port with safe characters.
         if (!Regex("^[A-Za-z0-9.-]{1,253}:[0-9]{1,5}$").matches(address)) { Log.w(TAG, "ignoring tcpConnect '$address'"); return }
-        scope.launch {
-            try {
-                ditto.store.execute("ALTER SYSTEM SET TRANSPORTS_DISCOVERED_PEERS = [{'address': 'tcp://$address', 'type': 'force'}]")
-                Log.i(TAG, "direct TCP peer: $address (test switch)")
-            } catch (t: Throwable) {
-                Log.w(TAG, "TCP peer setting failed", t)
-            }
+        try {
+            synchronized(transportLock) { ditto.updateTransportConfig { config -> config.connect { tcpServers.add(address) } } }
+            Log.i(TAG, "direct TCP peer: $address (test switch, connect.tcpServers)")
+        } catch (t: Throwable) {
+            Log.w(TAG, "TCP peer setting failed", t)
         }
     }
+
+    /**
+     * One transport-config change at a time. Two `updateTransportConfig` calls from two threads (`--es transports ble`
+     * and `--es tcpConnect` at launch) were seen on 5.2.0 to lose one change: the TCP-server write put LAN back on
+     * 8 ms after `setTransports` had turned it off ("Stopping mDNS discovery", then "Starting mDNS discovery" from the
+     * other thread), and the emulator then found peers over mDNS. Read-modify-write is only safe serialized.
+     */
+    private val transportLock = Any()
 
     @Volatile private var player: PlayerMetadata? = null
     @Volatile private var place: String = PlayerMetadata.Place.MENU
@@ -142,10 +150,36 @@ class DittoService(
         }
     }
 
+    /**
+     * The launch intent's network test switches (`--es transports`, `--es tcpConnect`; null = not given), applied in
+     * [open] BEFORE `sync.start()`, as Swift applies `RR_TRANSPORTS` / `RR_TCP_CONNECT` inside `open`: a fresh install
+     * told Bluetooth-only never runs LAN (mDNS) for a moment. A switch given later (a new intent) goes through
+     * [setTransports] / [connectTcp] once Ditto has started.
+     */
+    data class LaunchNetwork(val transports: TransportSet? = null, val tcpAddress: String? = null)
+
+    private val launchNetwork = kotlinx.coroutines.CompletableDeferred<LaunchNetwork>()
+
+    /**
+     * The activity's first `onCreate` hands over its launch switches (always, also with none). Returns true when they
+     * arrived before Ditto opened and will be applied before sync starts; false when Ditto has already opened (or
+     * another call came first), so the caller applies them itself once Ditto has started.
+     */
+    fun setLaunchNetwork(n: LaunchNetwork): Boolean = launchNetwork.complete(n)
+
     fun start() {
         scope.launch(Dispatchers.IO) {
             try {
-                open()
+                // Wait for the launch activity's switches; a process started without it opens with the saved choice.
+                val launch = kotlinx.coroutines.withTimeoutOrNull(LAUNCH_WAIT_MS) { launchNetwork.await() }
+                    ?: if (launchNetwork.complete(LaunchNetwork())) { // closed the gate: from now on the activity applies its own
+                        Log.w(TAG, "no launch switches within $LAUNCH_WAIT_MS ms; opening with the saved network choice")
+                        LaunchNetwork()
+                    } else {
+                        @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+                        launchNetwork.getCompleted() // the activity's switches landed just as the wait timed out: use them
+                    }
+                open(launch)
             } catch (t: Throwable) {
                 Log.e(TAG, "Ditto failed to start", t)
                 _status.update { it.copy(error = "${t.javaClass.simpleName}: ${t.message}") }
@@ -153,7 +187,7 @@ class DittoService(
         }
     }
 
-    private fun open() {
+    private fun open(launch: LaunchNetwork) {
         val databaseId = settings.databaseId
         require(databaseId.isNotBlank()) {
             "Missing Ditto database ID. Copy ditto.properties.example to ditto.properties at the repo root."
@@ -195,8 +229,10 @@ class DittoService(
             defaultWifiAware = it.wifiAware.enabled
         }
         _status.update { it.copy(transportsAvailable = TransportSet(defaultLan, defaultWifiAware, defaultBluetooth)) }
-        // The player's saved network choice (the cog sheet).
-        savedTransports().takeIf { it != TransportSet.ALL }?.let { setTransports(it) }
+        // The launch switch (`--es transports`, this launch only), else the player's saved network choice (the cog
+        // sheet); then a test TCP peer (`--es tcpConnect`). Both before sync starts (twin of DittoBootstrap.open).
+        (launch.transports ?: savedTransports().takeIf { it != TransportSet.ALL })?.let { setTransports(it) }
+        launch.tcpAddress?.let { connectTcp(it) }
 
         // Start sync so presence can discover peers. No TCP listener is needed for Data Streams.
         // Hero name etc. in presence metadata before sync starts, so the first handshake carries it.
@@ -204,6 +240,8 @@ class DittoService(
         ditto.sync.start()
         // Event stats records sync to every device (StatsSync).
         stats = StatsSync(ditto)
+        // PvP Tournament documents too, so any device relays them (TournamentSync).
+        tournaments = TournamentSync(ditto, scope)
 
         // Touch the preview API so a missing opt-in or symbol fails the build, not Phase 3.
         val streamsEndpoint = ditto.dataStreams
@@ -234,6 +272,10 @@ class DittoService(
     @Volatile var stats: StatsSync? = null
         private set
 
+    /** The PvP Tournament subscriptions (`tournaments`, `tournamentEntries`), from start. */
+    @Volatile var tournaments: TournamentSync? = null
+        private set
+
     // The transports Ditto started with, so ALL restores the platform defaults.
     private var defaultBluetooth = true
     private var defaultLan = true
@@ -251,15 +293,17 @@ class DittoService(
      */
     fun setTransports(set: TransportSet) {
         val ditto = ditto ?: return
-        ditto.updateTransportConfig { config ->
-            config.peerToPeer {
-                bluetoothLe { enabled = defaultBluetooth && set.bluetooth }
-                lan { enabled = defaultLan && set.wifi }
-                wifiAware { enabled = defaultWifiAware && set.p2pWifi }
+        synchronized(transportLock) {
+            ditto.updateTransportConfig { config ->
+                config.peerToPeer {
+                    bluetoothLe { enabled = defaultBluetooth && set.bluetooth }
+                    lan { enabled = defaultLan && set.wifi }
+                    wifiAware { enabled = defaultWifiAware && set.p2pWifi }
+                }
             }
+            _status.update { it.copy(transportSet = set, transportMode = set.mode ?: TransportMode.ALL) }
         }
         Log.i(TAG, "transports: ${set.label}")
-        _status.update { it.copy(transportSet = set, transportMode = set.mode ?: TransportMode.ALL) }
     }
 
     /** The player's saved choice, applied at every launch. */
@@ -274,6 +318,8 @@ class DittoService(
 
     companion object {
         const val TAG = "RuneRaid"
+        /** How long Ditto's start waits for the launch activity's network switches ([setLaunchNetwork]). */
+        const val LAUNCH_WAIT_MS = 2_000L
         const val DEVICE_CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
     }
 }

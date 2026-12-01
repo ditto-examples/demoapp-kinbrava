@@ -9,6 +9,8 @@ import RRFormat
 //   `results` are maps keyed by playerId, and each phone writes only its own key, so concurrent
 //   joins merge without conflict (Ditto data-modeling skill: lenient MAP, per-key merge).
 // - Streams: both phones bind; the smaller peer key connects and sends ArenaHello first.
+// - One start for both heroes (`ArenaStartFlow`, RRFormat): on the Hello exchange both count down; the smaller peer key
+//   (the clock owner) names the start in ArenaStart and the other phone moves its countdown to that moment.
 // - ArenaState 10 Hz both ways (rr_live); ArenaCast → target applies → ArenaHit back (rr_ctrl).
 // - The result: each phone fixes how the match ended for its own hero once (`ArenaEnd`: knocked out at a hybrid
 //   logical clock stamp, or standing with an HP share) and sends it (ArenaKo, repeated; and `ends.<playerId>` in the
@@ -190,6 +192,8 @@ public final class ArenaClient {
     /// `ArenaStage.forSeed` gives them the same arena. 0 until the document is read, when it has no seed (an older
     /// client), and after `leave()`. Kotlin twin: `ArenaClient.UiState.seed`.
     public private(set) var seed: Int = 0
+    /// When the duel (or the mock) went live, as a `Date`: a marker that it has, for the screens and tests. The match
+    /// clock and the time limit both count on the hero clock (`nowMs - heroStartMs`), never from this.
     public private(set) var liveSince: Date?
     /// More opponents after `opponent`, and your teammates (you are `me`, always last in the party). Real matches are
     /// 1v1 and leave both empty; only the `RR_ARENA_MOCK=2v2` look-only mock fills them (`startMock`).
@@ -202,8 +206,9 @@ public final class ArenaClient {
     public let stageOverride: String? = ProcessInfo.processInfo.environment["RR_ARENA_STAGE"]
     /// Test switches for this launch, never saved (Android `--es arenaSudden` / `--es arenaDelay`), to see a knockout and
     /// a double knockout on real devices. `RR_ARENA_SUDDEN=<s>`: my hero is knocked out that many seconds into the
-    /// match. `RR_ARENA_DELAY=<ms>`: every Arena message on rr_ctrl reaches this phone that much later (a slow link),
-    /// so two knockouts a moment apart cross in flight.
+    /// match. `RR_ARENA_DELAY=<ms>`: every Arena message on rr_ctrl except ArenaHello and ArenaStart
+    /// (`ArenaStartFlow.testDelayHoldsBack`) reaches this phone that much later (a slow link), so two knockouts a
+    /// moment apart cross in flight while the start stays in step.
     private let testSuddenS = Int(ProcessInfo.processInfo.environment["RR_ARENA_SUDDEN"] ?? "") ?? 0
     private let testDelayMs = UInt64(ProcessInfo.processInfo.environment["RR_ARENA_DELAY"] ?? "") ?? 0
     private var suddenDone = false
@@ -267,7 +272,13 @@ public final class ArenaClient {
     static let docEndAfterMs: Int64 = 1_500
     /// My peer key is the smaller one: my monotonic clock is the match clock, and an exact tie of stamps is mine.
     private var smallerKey = true
-    private let startUptime = DispatchTime.now().uptimeNanoseconds
+    /// `StreamHub.nowMs()` when this client was made: `nowMs` counts from it, so the agreed start (decided on
+    /// `StreamHub.nowMs()`) converts to the hero's clock exactly (`ArenaStartClock.clientMs`).
+    private let startUptimeMs = StreamHub.nowMs()
+    /// This match's start (the countdown, ArenaStart, the hero's start); made by the first `beginCountdown` or ArenaStart.
+    private var startFlow: ArenaStartFlow?
+    /// The opponent's build speaks another protocol: the match stops in connecting with `ArenaLobbyRules.updateBothPhones`.
+    private var protocolRefused = false
     private let autoPlay = ProcessInfo.processInfo.environment["RR_AUTOPLAY"] == "1"
     private var lastAutoCast = Date.distantPast
     /// The auto-play bot's choice for this match (`ArenaRulesProvider.makeBot`); `leave` drops it.
@@ -282,8 +293,8 @@ public final class ArenaClient {
     private var mockTicker: Task<Void, Never>?
     /// Stops the match's streams `finishLingerMs` after the result (`finish`); `leave` cancels it.
     private var lingerTask: Task<Void, Never>?
-    /// How long the streams stay up after this phone's result: each phone ends the match on its own clock (a time-out
-    /// can come a few hundred ms apart) and learns of a knockout from the other's messages, so for a moment the other
+    /// How long the streams stay up after this phone's result: each phone ends the match on its own clock (since
+    /// protocol 9 both time out at the agreed moment, to within the clock-offset error) and learns of a knockout from the other's messages, so for a moment the other
     /// phone may still be live and need my last ArenaState, an ArenaHit for a card already in flight, or my ArenaKo.
     /// Nothing after that needs the connection: the result screen, the record and the prize code are local, and there's
     /// no rematch. Kotlin twin: `ArenaClient.FINISH_LINGER_MS`.
@@ -296,7 +307,7 @@ public final class ArenaClient {
 
     public init() {}
 
-    var nowMs: Int64 { Int64((DispatchTime.now().uptimeNanoseconds - startUptime) / 1_000_000) }
+    var nowMs: Int64 { ArenaStartClock.clientMs(uptimeMs: StreamHub.nowMs(), clientStartUptimeMs: startUptimeMs) }
 
     /// The match clock both phones stamp with: the monotonic clock of the phone with the smaller peer key. The other
     /// phone adds its measured offset (`StreamHub.clockOffsetMs`). Until its first Pong it has no offset and follows
@@ -332,6 +343,7 @@ public final class ArenaClient {
             )
             let myID = self.playerID
             let myRules = provider.rulesVersion
+            let myProtocol = Int(StreamHub.protocolVersion)
             lobbyObserver = try ditto.store.registerObserver(
                 query: "SELECT * FROM arenaMatches WHERE _id.eventId = :eventId AND status = 'lobby'",
                 arguments: ["eventId": Self.eventID]
@@ -345,11 +357,14 @@ public final class ArenaClient {
                           ((v["createdAt"] ?? nil) as? NSNumber)?.intValue ?? 0 > cutoff,
                           let creator = players.values.first as? [String: Any?] else { return nil }
                     let rules = ((v["rules"] ?? nil) as? NSNumber)?.intValue
+                    // A creator on another stream protocol (or before the `protocol` key: before 9) is "needs update" too.
+                    let protocolVersion = ((creator["protocol"] ?? nil) as? NSNumber)?.intValue
                     return ArenaLobbyMatch(matchID: id,
                                            creatorName: (creator["name"] ?? nil) as? String ?? "?",
                                            creatorClass: (creator["heroClass"] ?? nil) as? String ?? "?",
                                            creatorPortrait: ((creator["portraitId"] ?? nil) as? NSNumber)?.intValue ?? 1,
-                                           rules: rules, joinable: ArenaLobbyRules.joinable(matchRules: rules, myRules: myRules))
+                                           rules: rules, joinable: ArenaLobbyRules.joinable(matchRules: rules, myRules: myRules)
+                                               && ArenaLobbyRules.sameProtocol(theirs: protocolVersion, mine: myProtocol))
                 }.sorted { $0.matchID < $1.matchID }
                 Task { @MainActor [weak self] in self?.openMatches = matches }
             }
@@ -362,7 +377,9 @@ public final class ArenaClient {
 
     private func entry(peerKey: String) -> [String: Any?] {
         ["name": playerName ?? ditto?.presence.graph.localPeer.deviceName ?? "?", "portraitId": portraitID,
-         "peerKey": peerKey, "heroClass": classID, "team": 0]
+         "peerKey": peerKey, "heroClass": classID, "team": 0,
+         // The stream protocol (from 9): the other phone refuses a duel on another one (ArenaLobbyRules.sameProtocol).
+         "protocol": Int(StreamHub.protocolVersion)]
     }
 
     public func create(classID: String, portraitID: Int) {
@@ -385,7 +402,7 @@ public final class ArenaClient {
     }
 
     public func join(_ match: ArenaLobbyMatch, classID: String, portraitID: Int) {
-        guard let ditto, phase == .lobby, match.joinable else { return } // "needs update": a different rules version
+        guard let ditto, phase == .lobby, match.joinable else { return } // "needs update": a different rules version or stream protocol
         self.classID = classID; self.portraitID = portraitID
         // Upsert only my own key: `players` is a MAP, so the creator's key survives the merge.
         write(["_id": ["eventId": Self.eventID, "matchId": match.matchID],
@@ -426,9 +443,12 @@ public final class ArenaClient {
         if case .waiting(let id) = phase { write(["_id": ["eventId": Self.eventID, "matchId": id], "status": "cancelled"]) }
         opponent = nil; me = nil; hero = nil; bot = nil; matchID = nil; liveSince = nil
         lastResult = nil; lastHitTaken = nil; resultsWritten = false; pending = [:]; seenCasts = []
-        opponentHeroID = ""; opponentBot = false; lastClaim = nil; seed = 0
+        opponentHeroID = ""; opponentBot = false; lastClaim = nil; seed = 0; startFlow = nil; protocolRefused = false
         clock = HlcClock(); ends = EndTracker(mySmallerKey: true); endSentMs = 0; unconfirmed = false; koBlow = nil
         witness = nil; heroStartMs = 0; logSeq = 0; endAtMs = 0; endLogSeq = 0; docEnd = nil; suddenDone = false
+        // The error line too ("Update Rune Raid on both phones to play" must not follow into the lobby or the next duel).
+        // Kotlin twin: `leave()` replaces its UiState, which clears `error`.
+        error = nil
         phase = .lobby
     }
 
@@ -468,10 +488,10 @@ public final class ArenaClient {
                 self.seed = seed
             }
             guard let players = (v["players"] ?? nil) as? [String: Any?] else { return }
-            let others: [(String, String, String, String, Int)] = players.compactMap { key, value in
+            let others: [(String, String, String, String, Int, Int?)] = players.compactMap { key, value in
                 guard key != myID, let p = value as? [String: Any?], let peer = (p["peerKey"] ?? nil) as? String else { return nil }
                 return (key, peer, (p["name"] ?? nil) as? String ?? "?", (p["heroClass"] ?? nil) as? String ?? "warrior",
-                        ((p["portraitId"] ?? nil) as? NSNumber)?.intValue ?? 1)
+                        ((p["portraitId"] ?? nil) as? NSNumber)?.intValue ?? 1, ((p["protocol"] ?? nil) as? NSNumber)?.intValue)
             }
             let status = (v["status"] ?? nil) as? String ?? ""
             // Their end, when the stream didn't bring it (dropped, or closed after the linger): `ends.<playerId>`.
@@ -490,13 +510,15 @@ public final class ArenaClient {
             }
             Task { @MainActor [weak self] in
                 guard let self, self.matchID == id, let o = others.sorted(by: { $0.0 < $1.0 }).first else { return }
-                self.found(opponent: ArenaOpponent(playerID: o.0, peerKey: o.1, name: o.2, classID: o.3, portraitID: o.4), status: status)
+                self.found(opponent: ArenaOpponent(playerID: o.0, peerKey: o.1, name: o.2, classID: o.3, portraitID: o.4), status: status,
+                           protocolVersion: o.5)
                 if var end = theirEnds[o.0], self.docEnd == nil { end.seenMs = self.nowMs; self.docEnd = end; self.resolve() }
             }
         }
     }
 
-    private func found(opponent: ArenaOpponent, status: String) {
+    /// `protocolVersion`: the `protocol` in their players entry (nil: a build from before protocol 9).
+    private func found(opponent: ArenaOpponent, status: String, protocolVersion: Int?) {
         guard self.opponent == nil, let ditto, let provider, let matchID else { return }
         // Until their first ArenaState: full HP of their class's PvP HP (balance `arenaHp`), so the card never shows a
         // placeholder like "0 / 1 HP" during the countdown. Kotlin twin: `ArenaClient.found`.
@@ -509,6 +531,11 @@ public final class ArenaClient {
             write(["_id": ["eventId": Self.eventID, "matchId": matchID], "status": "live"])
         }
         phase = .connecting(matchID: matchID)
+        guard ArenaLobbyRules.sameProtocol(theirs: protocolVersion, mine: Int(StreamHub.protocolVersion)) else {
+            // Another build: no streams, no duel (an old phone would never send or understand ArenaStart).
+            refuseProtocol(protocolVersion.map(String.init) ?? "none (before 9)")
+            return
+        }
 
         let hub = StreamHub(ditto: ditto, role: .arena)
         let hello = arenaHello()
@@ -531,9 +558,12 @@ public final class ArenaClient {
             }
             consumer = Task { [weak self] in
                 for await message in hub.messages {
-                    var hello = false
+                    var hello = false, start = false
                     if case .arenaHello = message.envelope.body { hello = true }
-                    if message.topic == .ctrl, !hello { feed.yield((DispatchTime.now().uptimeNanoseconds + lateNs, message)) }
+                    if case .arenaStart = message.envelope.body { start = true }
+                    if ArenaStartFlow.testDelayHoldsBack(onCtrl: message.topic == .ctrl, isHello: hello, isStart: start) {
+                        feed.yield((DispatchTime.now().uptimeNanoseconds + lateNs, message))
+                    }
                     else { self?.handle(message) }
                 }
                 feed.finish()
@@ -574,19 +604,51 @@ public final class ArenaClient {
 
     // MARK: Match
 
+    /// The opponent's clock offset from the hub (match = mine + offset), or nil before the first Pong.
+    private var offsetMs: Int64? { opponent.flatMap { hub?.clockOffsetMs($0.peerKey) } }
+
+    /// `StreamHub.nowMs()` (the flow's clock) as a `Date`, for the countdown on screen and `liveSince` (`ArenaStartClock.date`).
+    private func date(uptimeMs: Int64) -> Date { ArenaStartClock.date(uptimeMs: uptimeMs, nowUptimeMs: StreamHub.nowMs(), now: Date()) }
+
+    /// The Hello exchange: both phones count down (`ArenaStartFlow`). The clock owner (smaller peer key) sends
+    /// ArenaStart once, its match clock now + `countdownMs`, and starts there; the other phone shows its own countdown
+    /// until ArenaStart moves it (`onArenaStart`). The loop asks the flow every 50 ms at most (each new offset sample is
+    /// seen within that), then makes the hero at the agreed moment. The flow runs on `StreamHub.nowMs()`; its start is
+    /// converted once: to `nowMs` for the hero (`heroStartMs`, so `at_ms`, power and the weakness cycle, and the time
+    /// limit and the match clock on screen, `secondsLeft`) and to a `Date` for `liveSince`. A repeated Hello (a reconnect) does nothing: the
+    /// phase is no longer connecting.
     private func beginCountdown() {
-        guard case .connecting = phase, let provider else { return }
-        let until = Date().addingTimeInterval(Double(provider.countdownMs) / 1000)
-        phase = .countdown(until: until)
+        guard case .connecting = phase, !protocolRefused, let provider, let hub, let opponent else { return }
+        var flow = startFlow ?? ArenaStartFlow(isClockOwner: smallerKey, countdownMs: provider.countdownMs)
+        if let agreed = flow.beginCountdown(localNowMs: StreamHub.nowMs()) {
+            var e = RREnvelope()
+            e.arenaStart.startMatchMs = UInt64(clamping: agreed)
+            hub.send(e, to: opponent.peerKey, on: .ctrl)
+            AppLog.log("arena \(matchID ?? ""): sent ArenaStart, agreed \(agreed)")
+        }
+        startFlow = flow
+        phase = .countdown(until: date(uptimeMs: flow.targetLocalMs ?? StreamHub.nowMs() &+ provider.countdownMs))
         loop = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: UInt64(provider.countdownMs) * 1_000_000)
-            guard let self else { return }
-            self.heroStartMs = self.nowMs
+            var heroStart: Int64?
+            while heroStart == nil {
+                guard !Task.isCancelled, let self, var flow = self.startFlow else { return }
+                let now = StreamHub.nowMs()
+                heroStart = flow.tick(localNowMs: now, offsetMs: self.offsetMs)
+                self.startFlow = flow
+                if heroStart == nil {
+                    self.retargetCountdown()
+                    let wait = min(max((flow.targetLocalMs ?? now) &- now, 1), Self.startPollMs)
+                    try? await Task.sleep(nanoseconds: UInt64(wait) * 1_000_000)
+                }
+            }
+            guard let self, let start = heroStart, let flow = self.startFlow else { return }
+            self.heroStartMs = ArenaStartClock.clientMs(uptimeMs: start, clientStartUptimeMs: self.startUptimeMs)
             self.hero = provider.makeHero(classID: self.classID, startMs: self.heroStartMs)
             self.logSeq = 0
             // An opponent class this build doesn't know can't be replayed: its claims are taken as they come.
             self.witness = self.opponent.flatMap { o in self.catalog?.heroClass(o.classID).flatMap { provider.makeWitness(theirClassID: $0.id) } }
-            self.liveSince = Date()
+            self.liveSince = self.date(uptimeMs: start)
+            AppLog.log("arena \(self.matchID ?? ""): \(flow.logLine(heroStartLocalMs: start, offsetMs: self.offsetMs))")
             self.phase = .live
             var n = 0
             while !Task.isCancelled {
@@ -595,6 +657,46 @@ public final class ArenaClient {
                 self.tickLive(sendState: n % 3 != 0)
             }
         }
+    }
+
+    /// The countdown loop asks `ArenaStartFlow.tick` at least this often (a new clock offset is seen within it).
+    static let startPollMs: Int64 = 50
+
+    /// The countdown on screen ends at the flow's start (it may jump by the small difference when ArenaStart lands).
+    private func retargetCountdown() {
+        guard case .countdown(let until) = phase, let target = startFlow?.targetLocalMs else { return }
+        let want = date(uptimeMs: target)
+        // A Date from uptime moves by a few µs per call: only a real change (≥ 1 ms) retargets.
+        if abs(want.timeIntervalSince(until)) >= 0.001 { phase = .countdown(until: want) }
+    }
+
+    /// ArenaStart from the clock owner: the agreed start, turned into this phone's clock by `ArenaStartFlow.onStart`.
+    private func onArenaStart(_ msg: RRArenaStart) {
+        switch phase {
+        case .connecting, .countdown: break
+        default:
+            AppLog.log("arena \(matchID ?? ""): ArenaStart ignored: the hero has started")
+            return
+        }
+        guard let provider else { return }
+        var flow = startFlow ?? ArenaStartFlow(isClockOwner: smallerKey, countdownMs: provider.countdownMs)
+        let agreed = ArenaStartFlow.fromWire(msg.startMatchMs)
+        let ignored = flow.onStart(startMatchMs: agreed, offsetMs: offsetMs, localNowMs: StreamHub.nowMs())
+        startFlow = flow
+        if let ignored { AppLog.log("arena \(matchID ?? ""): ArenaStart \(agreed) ignored: \(ignored)") }
+        else { AppLog.log("arena \(matchID ?? ""): got ArenaStart, agreed \(agreed)\(flow.waitingForOffset ? ", waiting for a clock offset" : "")") }
+        retargetCountdown()
+    }
+
+    /// The opponent's build speaks another protocol (`theirs`): say so once, and stay out of the duel. From `found`
+    /// there are no streams yet; from their `ArenaHello` the streams and Pings stop here (Kotlin twin: the same). The
+    /// phase stays connecting, so the error line stays under the Message card and Cancel (`leave`) still works.
+    private func refuseProtocol(_ theirs: String) {
+        guard !protocolRefused else { return }
+        protocolRefused = true
+        AppLog.log("arena \(matchID ?? ""): opponent on protocol \(theirs), mine \(StreamHub.protocolVersion): no duel")
+        error = ArenaLobbyRules.updateBothPhones
+        stopStreams()
     }
 
     private func tickLive(sendState: Bool) {
@@ -621,10 +723,10 @@ public final class ArenaClient {
             hub.send(e, to: opponent.peerKey, on: .live)
         }
         if phase == .live {
-            let timeUp = (liveSince.map { Date().timeIntervalSince($0) * 1000 } ?? 0) >= Double(provider.matchMs)
+            // The time limit on the hero's clock, from the agreed start (`heroStartMs`), like Kotlin's.
+            let timeUp = nowMs - heroStartMs >= provider.matchMs
             // My hero's match ends when it is knocked out or the clock runs out; the result needs their end too.
-            if testSuddenS > 0, !suddenDone, ends.mine == nil, let since = liveSince,
-               Date().timeIntervalSince(since) >= Double(testSuddenS) {
+            if testSuddenS > 0, !suddenDone, ends.mine == nil, nowMs - heroStartMs >= Int64(testSuddenS) * 1000 {
                 suddenDone = true
                 hero.testKnockOut(nowMs: nowMs)
                 AppLog.log("arena \(matchID ?? ""): test knockout after \(testSuddenS) s (RR_ARENA_SUDDEN)")
@@ -794,6 +896,7 @@ public final class ArenaClient {
                                         deviceCode: hub?.deviceCode(opponent.peerKey) ?? "", characterName: opponent.name,
                                         classId: opponent.classID, portraitId: opponent.portraitID)
         let bots = autoPlay || opponentBot
+        let selfBot = autoPlay // read here, off the detached task
         var claim: LocalClaim?
         if !autoPlay, withClaim {
             claim = ClaimBook().addArena(matchId: matchID, heroId: mySide.heroId, characterName: mySide.characterName,
@@ -810,7 +913,7 @@ public final class ArenaClient {
                 AppLog.log("stats: claim code hashed in \(String(format: "%.1f", Double(DispatchTime.now().uptimeNanoseconds - start) / 1_000_000)) ms")
             }
             let record = Stats.ArenaRecord(matchId: matchID, playedAtMs: now, eventName: event, me: mySide, opponent: theirSide,
-                                           outcome: outcome, hpLeft: hpLeft, damageDealt: damage, hasBots: bots, codeHash: hash)
+                                           outcome: outcome, hpLeft: hpLeft, damageDealt: damage, hasBots: bots, codeHash: hash, selfBot: selfBot)
             StatsSync.write(record.writeDocument, into: Stats.Collections.arenaResults, ditto: ditto,
                             label: "\(matchID)/\(mySide.heroId) (\(outcome.rawValue)\(bots ? ", bots" : "")\(hash == nil ? ", no code" : ""))")
         }
@@ -820,7 +923,10 @@ public final class ArenaClient {
         guard let hub, var opponent, message.peerKey == opponent.peerKey else { return }
         switch message.envelope.body {
         case .arenaHello(let hello):
-            guard hello.matchID == matchID, hello.protocolVersion == StreamHub.protocolVersion else { return }
+            guard hello.matchID == matchID else { return }
+            guard ArenaLobbyRules.sameProtocol(theirs: Int(hello.protocolVersion), mine: Int(StreamHub.protocolVersion)) else {
+                refuseProtocol(String(hello.protocolVersion)); return
+            }
             if !hello.heroID.isEmpty { opponentHeroID = hello.heroID }
             opponentBot = hello.botMode
             // Accepting side answers on the same topic so both know the pair is up.
@@ -829,6 +935,8 @@ public final class ArenaClient {
                 hub.send(arenaHello(), to: opponent.peerKey, on: .ctrl)
             }
             if message.topic == .ctrl { beginCountdown() }
+        case .arenaStart(let msg):
+            onArenaStart(msg)
         case .arenaState(let s):
             opponent.hp = Int(s.hp)
             opponent.maxHp = max(1, Int(s.maxHp))
@@ -979,9 +1087,11 @@ public final class ArenaClient {
         return catalog?.card(o.incomingCard)
     }
 
+    /// The match clock on screen, on the hero clock like the time limit (`nowMs - heroStartMs`, `tickLive`), so the two
+    /// always agree. `liveSince` only says the duel (or the mock) has started.
     public var secondsLeft: Int {
-        guard let liveSince, let provider else { return 0 }
-        return max(0, Int((Double(provider.matchMs) / 1000 - Date().timeIntervalSince(liveSince)).rounded(.up)))
+        guard liveSince != nil, let provider else { return 0 }
+        return ArenaStartClock.secondsLeft(matchMs: provider.matchMs, elapsedMs: nowMs - heroStartMs)
     }
 
     private func autoPlayTick(_ mine: ArenaHeroSnapshot) {
@@ -1016,6 +1126,7 @@ public final class ArenaClient {
         mock = true
         seed = ArenaStage.all.firstIndex { $0.id == "lava_bridge" } ?? 0
         liveSince = Date()
+        heroStartMs = nowMs // the match clock (`secondsLeft`) counts on the hero clock, as in a real duel
         opponent = ArenaOpponent(playerID: "mock-vex", peerKey: "", name: "Vex", classID: "mage", portraitID: 3,
                                  hp: vex * 196 / 300, maxHp: vex, glow: .poison)
         otherOpponents = [ArenaOpponent(playerID: "mock-mara", peerKey: "", name: "Mara", classID: "warrior", portraitID: 6,
@@ -1041,7 +1152,7 @@ public final class ArenaClient {
     /// the match clock starts over before it runs out (the mock never ends). Kotlin twin: `ArenaMock.tick`.
     private func mockTick(step: Int, matchSeconds: Double) {
         let max = (catalog?.powerMax ?? 10) * 1000
-        if let since = liveSince, Date().timeIntervalSince(since) > matchSeconds - 5 { liveSince = Date() }
+        if liveSince != nil, Double(nowMs - heroStartMs) / 1000 > matchSeconds - 5 { liveSince = Date(); heroStartMs = nowMs }
         if let m = me {
             me = ArenaHeroSnapshot(hp: m.hp, maxHp: m.maxHp, powerMilli: (m.powerMilli + 60) % (max + 1), hand: m.hand, weakness: m.weakness,
                                    glowing: m.glowing, knockedOut: m.knockedOut, hpPerMille: m.hpPerMille, shielded: m.shielded,

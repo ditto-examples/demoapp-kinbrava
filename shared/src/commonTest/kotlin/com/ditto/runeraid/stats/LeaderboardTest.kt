@@ -266,4 +266,35 @@ class LeaderboardTest {
         assertEquals(1, view.healing.size)
         assertEquals(1, view.arena.size)
     }
+
+    @Test
+    fun aNameSeenOnlyOnBotRowsIsNotADisplayName() {
+        val botRun = F.run("rb", listOf(F.row("a", name = "Real"), F.row("bot1", name = "Botty", bot = true)), endedAt = 50)
+        assertEquals(mapOf("a" to "Real"), Leaderboard.latestNames(listOf(botRun), emptyList()).filterKeys { it == "a" || it == "bot1" })
+        // A bot-mode Arena record names nobody.
+        val botArena = F.arena("mb", F.side("z", name = "Zed"), F.side("y", name = "Why"), ArenaResult.WIN, bots = true).copy(codeHash = null)
+        assertEquals(emptyMap(), Leaderboard.latestNames(emptyList(), listOf(botArena)))
+        // A human's record against a bot names the human only.
+        val humanVsBot = F.arena("mh", F.side("h", name = "Human"), F.side("z", name = "Zed"), ArenaResult.WIN, bots = true)
+        assertEquals(mapOf("h" to "Human"), Leaderboard.latestNames(emptyList(), listOf(humanVsBot)))
+        // The same id later on a human row: that name is used.
+        val early = F.run("r1", listOf(F.row("bot1", name = "Botty", bot = true)), endedAt = 10)
+        val later = F.run("r2", listOf(F.row("bot1", name = "Human Now")), endedAt = 20)
+        assertEquals("Human Now", Leaderboard.latestNames(listOf(early, later), emptyList())["bot1"])
+        // A bot row newer than the human row does not take the name.
+        val newerBot = F.run("r3", listOf(F.row("bot1", name = "Botty", bot = true)), endedAt = 30)
+        assertEquals("Human Now", Leaderboard.latestNames(listOf(early, later, newerBot), emptyList())["bot1"])
+    }
+
+    @Test
+    fun arenaMatchHasBotsLooksAtEveryRecordOfTheMatch() {
+        val recs = listOf(
+            F.arena("m1", F.side("a"), F.side("b"), ArenaResult.WIN),
+            F.arena("m1", F.side("b"), F.side("a"), ArenaResult.LOSE, bots = true),
+            F.arena("m2", F.side("a"), F.side("c"), ArenaResult.WIN),
+        )
+        assertTrue(arenaMatchHasBots(recs, "m1"))
+        assertEquals(false, arenaMatchHasBots(recs, "m2"))
+        assertEquals(false, arenaMatchHasBots(recs, "nope"))
+    }
 }

@@ -72,6 +72,82 @@
       "id": "menu_leaderboards",
       "name": "Leaderboards",
       "subject": "a golden trophy cup with two handles and a red gem, a small laurel wreath around its base, bright gold with warm highlights"
+    },
+    {
+      "id": "menu_tournament",
+      "name": "Tournament",
+      "subject": "a shining golden trophy cup with two handles and a red gem, standing in front of two crossed steel swords with gold hilts, bright gold with warm highlights"
+    },
+    {
+      "id": "mode_tournament",
+      "name": "PvP Tournament",
+      "subject": "a tall red and gold tournament banner hanging from a wooden pole with a gold spear tip, a green laurel wreath tied around the pole, no text, no letters"
+    },
+    {
+      "id": "mode_multicast",
+      "name": "Multicast",
+      "subject": "a glowing blue magic crystal on a small dark purple stone pedestal with gold trim, bright golden rings of light rippling outward from it toward four small glowing violet rune stones placed around it, no text, no letters"
+    },
+    {
+      "id": "tourney_1v1",
+      "name": "1v1",
+      "subject": "two steel knight helmets in side view facing each other, the left one with a blue plume and the right one with a red plume, a small gold spark between them, no text, no letters"
+    },
+    {
+      "id": "tourney_2v2",
+      "name": "2v2",
+      "subject": "four small steel knight helmets in two teams facing each other, two blue-plumed helmets side by side on the left and two red-plumed helmets side by side on the right, four helmets in total, a small gold spark in the middle, no text, no letters",
+      "seed": 11
+    },
+    {
+      "id": "tourney_register",
+      "name": "Register",
+      "subject": "a white feather quill pen signing an unrolled parchment scroll with a red wax seal at the bottom, dark ink lines on the parchment, no readable text"
+    },
+    {
+      "id": "tourney_team_create",
+      "name": "Create a team",
+      "subject": "two small pennant banners on short wooden poles, one blue and one red, crossed and tied together with a bright gold cord in a bow, no text, no letters"
+    },
+    {
+      "id": "tourney_team_join",
+      "name": "Join a team",
+      "subject": "two steel plate armor gauntlets clasping in a firm handshake, gold trim on the cuffs, a faint warm golden glow behind them"
+    },
+    {
+      "id": "tourney_solo",
+      "name": "Play solo",
+      "subject": "a single steel knight helmet with a purple plume, a glowing violet question mark rune floating beside it"
+    },
+    {
+      "id": "tourney_start",
+      "name": "Start",
+      "subject": "a curved brass war horn with gold bands and a brown leather strap, short bright sound wave lines coming from its bell"
+    },
+    {
+      "id": "tourney_watch",
+      "name": "Watch",
+      "subject": "a single brass extended spyglass telescope with gold bands and a glinting blue glass lens, shown diagonally, floating alone, nothing behind it"
+    },
+    {
+      "id": "tourney_ladder",
+      "name": "Ladder",
+      "subject": "a tournament bracket tree carved into a grey stone tablet, glowing gold lines joining eight slots at the bottom into one at the top with a small gold star, no text, no letters"
+    },
+    {
+      "id": "tourney_champion",
+      "name": "Champion",
+      "subject": "a green laurel crown with gold-edged leaves and a large red gem at the front, warm gold highlights"
+    },
+    {
+      "id": "tourney_withdraw",
+      "name": "Withdraw",
+      "subject": "a parchment scroll torn in half with a cracked red wax seal, small paper scraps falling, no text, no letters"
+    },
+    {
+      "id": "tourney_leave_team",
+      "name": "Leave team",
+      "subject": "two small pennant banners on short wooden poles standing upright and far apart, a blue one on the left and a red one on the right, a snapped gold cord hanging loose between them with frayed ends, no text, no letters"
     }
   ]
 }

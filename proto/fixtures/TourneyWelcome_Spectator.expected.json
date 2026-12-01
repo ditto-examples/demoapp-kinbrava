@@ -1,0 +1,9 @@
+{
+  "seq" : 213,
+  "slot" : 4,
+  "tourneyWelcome" : {
+    "matchId" : "r2m1",
+    "role" : "TOURNEY_ROLE_SPECTATOR",
+    "slot" : 4
+  }
+}

@@ -33,8 +33,11 @@ enum CatchKind { CATCH_KIND_UNSPECIFIED = 0; CATCH_KIND_HEAL = 1; CATCH_KIND_DIV
 enum HeroLife { HERO_LIFE_UNSPECIFIED = 0; HERO_LIFE_UP = 1; HERO_LIFE_UNCONSCIOUS = 2; HERO_LIFE_DEAD = 3; }
 // The players' majority vote in the lobby (ties: the easier); sets the revive window.
 enum Difficulty { DIFFICULTY_UNSPECIFIED = 0; DIFFICULTY_EASY = 1; DIFFICULTY_NORMAL = 2; DIFFICULTY_HARD = 3; }
-// Why the host turned a Hello away.
-enum JoinRefusal { JOIN_REFUSAL_UNSPECIFIED = 0; JOIN_REFUSAL_RAID_IN_PROGRESS = 1; JOIN_REFUSAL_TABLE_FULL = 2; }
+// Why the host turned a Hello away. TOURNAMENT: the host is in PVP TOURNAMENT mode, so its Raid table takes no new
+// seats (a phone from before this value reads it as RAID_IN_PROGRESS's line: "wait for the next one"). STARTING: the
+// host has just launched and is still closing or resuming the last registration, so its seats open in a moment (no
+// tournament back-off; an older phone reads it as RAID_IN_PROGRESS's line too).
+enum JoinRefusal { JOIN_REFUSAL_UNSPECIFIED = 0; JOIN_REFUSAL_RAID_IN_PROGRESS = 1; JOIN_REFUSAL_TABLE_FULL = 2; JOIN_REFUSAL_TOURNAMENT = 3; JOIN_REFUSAL_STARTING = 4; }
 // How a raid ended (PhaseChange with PHASE_RESULTS).
 enum RaidOutcome { RAID_OUTCOME_UNSPECIFIED = 0; RAID_OUTCOME_DEFEAT = 1; RAID_OUTCOME_ENDED = 2; RAID_OUTCOME_VICTORY = 3; }
 enum ArenaFormat { ARENA_FORMAT_UNSPECIFIED = 0; ARENA_FORMAT_1V1 = 1; ARENA_FORMAT_2V2 = 2; }
@@ -96,6 +99,18 @@ message Envelope {
 
     // Arena, phone <-> phone (30-39 are taken)
     ArenaNote arena_note = 42;                 // rr_ctrl, Arena, phone <-> phone: a log entry with no message of its own
+    ArenaStart arena_start = 43;               // rr_ctrl, Arena, the phone with the smaller peer key (the clock owner, who connects and says hello first) -> the other phone: the agreed start
+
+    // PvP Tournament match (phase 4, 1v1): the host runs the match, both fighters are phones (50-58)
+    TourneyHello tourney_hello = 50;           // both topics, phone -> host, sent first
+    TourneyWelcome tourney_welcome = 51;       // rr_ctrl, host -> phone: the seat in the match (or none)
+    TourneyMatch tourney_match = 52;           // rr_ctrl, host -> both fighters: the match's phase, seats, stage and outcome
+    TourneyReady tourney_ready = 53;           // rr_ctrl, phone -> host: this fighter is ready
+    TourneyCast tourney_cast = 54;             // rr_ctrl, phone -> host
+    TourneyAim tourney_aim = 55;               // rr_live, phone -> host, while aiming
+    TourneyCastResult tourney_cast_result = 56; // rr_ctrl, host -> the casting phone
+    TourneyHit tourney_hit = 57;               // rr_ctrl, host -> both fighters
+    TourneyState tourney_state = 58;           // rr_live, host -> both fighters, tailored per phone
   }
 }
 
@@ -137,7 +152,7 @@ message PhaseChange {
   string run_id = 12;  // the run's id (its `runs` record), from the first room to the results; empty in the lobby
   string special_run = 13;  // a hidden run's id (balance `specialRuns`: "ditto_office"), in the lobby once chosen and through the run; empty = a normal run
 }
-message JoinRefused { JoinRefusal reason = 1; }
+message JoinRefused { JoinRefusal reason = 1; } // raid in progress, table full, the host's PvP tournament mode, or its launch pause (STARTING)
 // A player's difficulty pick in the lobby; the table's difficulty (PhaseChange.difficulty) is the majority.
 message DifficultyVote { Difficulty difficulty = 1; }
 // responder_time_ms: the responder's own monotonic clock (ms) as it answered. With the round trip it gives the clock
@@ -250,6 +265,10 @@ message ArenaCast { uint32 cast_id = 1; uint32 card_id = 2; float multiplier = 3
 // A log entry with no message of its own. card_id != 0: I cast that card on myself. cast_id != 0: I counted your
 // ArenaHit for my cast cast_id (Siphon heals me, a reflected share hurts me).
 message ArenaNote { uint32 log_seq = 1; uint32 at_ms = 2; uint32 card_id = 3; uint32 cast_id = 4; }
+// The moment both heroes start, on the match clock (`ArenaClient.matchNowMs`: the smaller peer key's monotonic clock, ms).
+// Sent by the phone with the smaller peer key (the clock owner), whoever created the match. Each phone turns it into
+// its own clock (`arenaStartDecision`).
+message ArenaStart { uint64 start_match_ms = 1; }
 message ArenaHit { uint32 cast_id = 1; sint32 hp_change = 2; bool weakness = 3; bool blocked = 4; bool knocked_out = 5; uint32 reflected = 6; uint32 at_ms = 7; uint32 log_seq = 8; }  // reflected: Taunt damage back to the attacker
 // How the match ended for my hero, fixed once (rules: ArenaEnd, ArenaEndRules). Knocked out: hlc = the stamp of
 // the moment it happened, on my clock as the blow landed. Standing (the time-out, or your end reached me first):
@@ -261,6 +280,35 @@ message ArenaKo { bytes knocked_out_by = 1; HlcStamp hlc = 2; uint32 cast_id = 3
 
 message ArenaStun { uint32 stun_id = 1; HeroClass from_class = 2; uint32 duration_ms = 3; }
 message ArenaStunResult { uint32 stun_id = 1; bool landed = 2; bool blocked = 3; bool immune = 4; }
+
+// ---------- PvP Tournament match (host-run 1v1) ----------
+
+// SPECTATOR: a phone watching the match (TourneyHello.watch). It gets the fighters' rr_live State at 5 Hz (every other one), without hand / power_milli.
+enum TourneyRole { TOURNEY_ROLE_NONE = 0; TOURNEY_ROLE_FIGHTER = 1; TOURNEY_ROLE_SPECTATOR = 2; }
+enum TourneyPhase { TOURNEY_PHASE_UNSPECIFIED = 0; TOURNEY_PHASE_CALLED = 1; TOURNEY_PHASE_COUNTDOWN = 2; TOURNEY_PHASE_LIVE = 3; TOURNEY_PHASE_FINISHED = 4; TOURNEY_PHASE_REPLAY = 5; }
+enum TourneyEnd { TOURNEY_END_UNSPECIFIED = 0; TOURNEY_END_KNOCKOUT = 1; TOURNEY_END_TIME_HP = 2; TOURNEY_END_TIME_DAMAGE = 3; TOURNEY_END_REPLAY = 4; TOURNEY_END_FORFEIT = 5; }
+// Values 1-5 are the shared CastStatus one to one; NOT_LIVE is the host's answer outside a live match.
+enum TourneyCastStatus { TOURNEY_CAST_UNSPECIFIED = 0; TOURNEY_CAST_OK = 1; TOURNEY_CAST_NO_POWER = 2; TOURNEY_CAST_INVALID = 3; TOURNEY_CAST_NO_TARGET = 4; TOURNEY_CAST_KNOCKED_DOWN = 5; TOURNEY_CAST_NOT_LIVE = 6; }
+
+// Sent first on both topics. tournament_id: the registration the phone is playing in. code_hash / hero_id / bot_mode: as in Hello.
+// watch: true when this phone asks to watch (not fight) the called or live match.
+message TourneyHello { bytes player_id = 1; string tournament_id = 2; uint32 protocol_version = 3; bytes code_hash = 4; string hero_id = 5; bool bot_mode = 6; bool watch = 7; }
+// Spectator: role SPECTATOR, match_id = the called / live match ("" when none). full: with role NONE, the spectator cap is full.
+message TourneyWelcome { TourneyRole role = 1; uint32 slot = 2; string match_id = 3; bool full = 4; }
+message TourneySeat { uint32 slot = 1; bytes player_id = 2; string hero_class = 3; bool ready = 4; bool bot = 5; }
+// winner_slot -1 on a replay. hp_per_mille / damage_dealt: one entry per seat, in seat order.
+message TourneyOutcome { int32 winner_slot = 1; TourneyEnd end = 2; repeated uint32 hp_per_mille = 3; repeated uint32 damage_dealt = 4; }
+message TourneyMatch { string match_id = 1; TourneyPhase phase = 2; string stage_id = 3; repeated TourneySeat seats = 4; uint32 ms_left = 5; TourneyOutcome outcome = 6; }
+message TourneyReady { string match_id = 1; }
+message TourneyCast { uint64 cast_id = 1; uint32 card_id = 2; uint32 target_slot = 3; }
+message TourneyAim { uint32 card_id = 1; uint32 target_slot = 2; uint32 progress = 3; }
+message TourneyCastResult { uint64 cast_id = 1; TourneyCastStatus status = 2; }
+// A poison tick: poison = true, caster_slot = the hero who applied it, card_id = 0.
+message TourneyHit { uint32 caster_slot = 1; uint32 target_slot = 2; uint32 card_id = 3; uint32 damage = 4; bool weakness = 5; bool blocked = 6; bool reflected = 7; bool knocked_out = 8; bool poison = 9; }
+message TourneyHeroState { uint32 slot = 1; uint32 hp = 2; uint32 max_hp = 3; string weakness = 4; bool glowing = 5; bool knocked_out = 6; bool shielded = 7; bool reflecting = 8; bool poisoned = 9; bool marked = 10; }
+message TourneyAimLine { uint32 slot = 1; uint32 card_id = 2; uint32 target_slot = 3; uint32 progress = 4; }
+// hand / power_milli: only in a fighter's own copy (empty for a spectator).
+message TourneyState { string match_id = 1; uint32 ms_left = 2; repeated TourneyHeroState heroes = 3; repeated uint32 hand = 4 [packed = true]; uint32 power_milli = 5; repeated TourneyAimLine aims = 6; }
 
 // ---------- Items ----------
 

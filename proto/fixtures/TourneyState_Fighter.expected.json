@@ -1,0 +1,45 @@
+{
+  "seq" : 211,
+  "tourneyState" : {
+    "aims" : [
+      {
+        "cardId" : 104,
+        "progress" : 320,
+        "slot" : 1
+      }
+    ],
+    "hand" : [
+      101,
+      104,
+      208
+    ],
+    "heroes" : [
+      {
+        "glowing" : true,
+        "hp" : 140,
+        "knockedOut" : true,
+        "marked" : true,
+        "maxHp" : 180,
+        "poisoned" : true,
+        "reflecting" : true,
+        "shielded" : true,
+        "weakness" : "fire"
+      },
+      {
+        "glowing" : true,
+        "hp" : 90,
+        "knockedOut" : true,
+        "marked" : true,
+        "maxHp" : 160,
+        "poisoned" : true,
+        "reflecting" : true,
+        "shielded" : true,
+        "slot" : 1,
+        "weakness" : "ice"
+      }
+    ],
+    "matchId" : "r1m0",
+    "msLeft" : 88250,
+    "powerMilli" : 6500
+  }
+}

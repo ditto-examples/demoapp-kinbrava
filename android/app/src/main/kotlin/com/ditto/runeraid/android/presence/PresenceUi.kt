@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.sp
 import com.ditto.runeraid.android.BackgroundPublic
 import com.ditto.runeraid.android.GoldPublic
 import com.ditto.runeraid.android.MutedPublic
+import com.ditto.runeraid.android.NO_LIGATURES
 import com.ditto.runeraid.android.PixelifyPublic
 import com.ditto.runeraid.android.TextColorPublic
 
@@ -59,7 +60,8 @@ internal val RemoteGreen = Color(0xFF1FA858)
 
 /** Pixelify Sans text style (the game's only typeface). */
 internal fun pixel(size: TextUnit, weight: FontWeight = FontWeight.Normal, color: Color = Ink) =
-    TextStyle(fontFamily = PixelifyPublic, fontSize = size, fontWeight = weight, color = color, letterSpacing = 0.sp)
+    TextStyle(fontFamily = PixelifyPublic, fontSize = size, fontWeight = weight, color = color, letterSpacing = 0.sp,
+        fontFeatureSettings = NO_LIGATURES)
 
 /** Square-cornered pixel panel: dark stone fill, 2 dp border. */
 internal fun Modifier.pixelPanel(border: Color = Muted.copy(alpha = 0.45f), fill: Color = Panel): Modifier =

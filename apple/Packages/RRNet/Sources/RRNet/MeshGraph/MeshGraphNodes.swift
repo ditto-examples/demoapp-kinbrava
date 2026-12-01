@@ -98,7 +98,7 @@ final class MeshNode: SKNode {
     }
 
     private func label(_ text: String, size: CGFloat, color: SKColor) -> SKLabelNode {
-        let l = SKLabelNode(text: text)
+        let l = PixelLabel(text: text)
         l.fontName = PixelFont.name(.bold)
         l.fontSize = size
         l.fontColor = color

@@ -296,7 +296,7 @@ fun PlayingCardFace(
             Text(card.name, color = Color(0xFF1A0F21), fontFamily = PixelifyPublic, fontWeight = FontWeight.Bold, maxLines = 1,
                 textAlign = TextAlign.Center,
                 autoSize = CardNameAutoSize,
-                style = TextStyle(lineHeight = 11.sp),
+                style = TextStyle(lineHeight = 11.sp, fontFeatureSettings = NO_LIGATURES),
                 modifier = Modifier.fillMaxWidth().background(if (affordable) kind.banner else kind.banner.desaturated())
                     .border(1.5.dp, Color.Black).padding(horizontal = 2.dp, vertical = 1.5.dp))
             val rulesLines = if (maxHeight < 110.dp) 2 else 3
@@ -305,12 +305,12 @@ fun PlayingCardFace(
                 Text(summary, color = Color(0xFF2B1A0F), fontFamily = PixelifyPublic, fontWeight = FontWeight.Medium,
                     textAlign = TextAlign.Center, maxLines = rulesLines,
                     autoSize = if (rulesLines == 2) CardRules2AutoSize else CardRules3AutoSize,
-                    style = TextStyle(lineHeight = 10.sp), modifier = Modifier.fillMaxWidth())
+                    style = TextStyle(lineHeight = 10.sp, fontFeatureSettings = NO_LIGATURES), modifier = Modifier.fillMaxWidth())
             }
         }
         CostGem(card.cost, Modifier.align(Alignment.TopStart).offset(x = (-5).dp, y = (-6).dp))
         Text(tagText, color = GoldPublic, fontFamily = PixelifyPublic, fontWeight = FontWeight.Bold, fontSize = 7.sp, maxLines = 1,
-            softWrap = false, style = TextStyle(lineHeight = 8.sp),
+            softWrap = false, style = TextStyle(lineHeight = 8.sp, fontFeatureSettings = NO_LIGATURES),
             modifier = Modifier.align(Alignment.BottomCenter).offset(y = 5.dp).background(Color.Black).border(1.dp, GoldPublic)
                 .padding(horizontal = 4.dp, vertical = 1.dp).clearAndSetSemantics { })
     }
@@ -414,7 +414,7 @@ private fun CostGem(cost: Int, modifier: Modifier) {
     }, contentAlignment = Alignment.Center) {
         Text("$cost", color = Color.White, fontFamily = PixelifyPublic, fontWeight = FontWeight.Black, maxLines = 1, softWrap = false,
             autoSize = TextAutoSize.StepBased(minFontSize = 7.sp, maxFontSize = 13.sp, stepSize = 0.5.sp),
-            style = TextStyle(lineHeight = 13.sp, shadow = androidx.compose.ui.graphics.Shadow(Color.Black, Offset(2f, 2f), 0f)),
+            style = TextStyle(lineHeight = 13.sp, fontFeatureSettings = NO_LIGATURES, shadow = androidx.compose.ui.graphics.Shadow(Color.Black, Offset(2f, 2f), 0f)),
             textAlign = TextAlign.Center, modifier = Modifier.size(17.dp).clearAndSetSemantics { })
     }
 }

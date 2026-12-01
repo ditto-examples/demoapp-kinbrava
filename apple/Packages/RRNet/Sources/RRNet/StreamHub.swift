@@ -14,7 +14,8 @@ import RRProto
 // - The connecting side sends Hello first on each stream.
 // - Receive callbacks only copy bytes into a queue; decoding happens on a separate task.
 // - Drop stale/duplicate seq per (peer, topic), wraparound-aware.
-// - Ping every 1 s on every open stream (both directions, Pong on the same topic; RTT from rr_ctrl).
+// - Ping every 1 s on every open stream (both directions, Pong on the same topic; RTT from rr_ctrl); an Arena hub's
+//   rr_ctrl is pinged every 250 ms for its first 5 s (PingCadence), for the clock-offset samples of the countdown.
 //   A peer silent on every topic for 3 s has all its streams closed. One stream is closed alone after
 //   5 s if the peer pings on that topic and it went quiet, or if we accepted it and never heard its
 //   Hello (StreamLiveness). Ditto refuses a second stream on a (peer, topic) that still has one open
@@ -101,11 +102,16 @@ public final class StreamHub: @unchecked Sendable {
     private var lastSeen: [String: Date] = [:]
     private var liveness = StreamLiveness<StreamTopic>(peerLimitMs: Int64(StreamHub.silenceLimit * 1000),
                                                        streamLimitMs: Int64(StreamHub.streamSilenceLimit * 1000))
+    /// When each open stream was registered and when it was last Pinged (`Self.nowMs()`), for `pingDue`.
+    private var pingClock: [Key: (openedAtMs: Int64, lastPingMs: Int64)] = [:]
     private var maxGapMs: [Key: Int64] = [:] // longest gap between messages per stream since the last stats line
     private var rtts: [String: [Int]] = [:]
     /// Each peer's monotonic clock minus mine, from rr_ctrl Pongs (`clockOffsetMs`).
     private var clockOffsets: [String: ClockOffset] = [:]
     private var names: [String: String] = [:]
+    /// Every name a peer has had in presence this session: a peer that just left presence keeps its hero name on the
+    /// host's PLAYERS cards until its streams close (never a peer-key prefix while it was ever named).
+    private var knownNames: [String: String] = [:]
     /// Each peer's device code (presence metadata `code`), for the stats records.
     private var codes: [String: String] = [:]
     private var transports: [String: [String]] = [:]
@@ -127,7 +133,11 @@ public final class StreamHub: @unchecked Sendable {
     /// older phone can't name, warn about or draw; PhaseChange.special_run.
     /// 8: the Arena's kill order: ArenaCast.hlc and ArenaKo.hlc (a phone without them can't settle a double knockout the
     /// same way as its opponent) and Pong.responder_time_ms (the clock offset behind the stamps).
-    public static let protocolVersion: UInt32 = 8
+    /// 9: the Arena's agreed start: ArenaStart (one start and one time-out for both heroes); an older phone would never
+    /// send or understand it. Arena phones also write `protocol` in their `arenaMatches` players entry.
+    /// 10: PvP Tournament matches (Tourney* messages 50–58).
+    /// 11: PvP Tournament watching (TOURNEY_ROLE_SPECTATOR, TourneyHello.watch, TourneyWelcome.full).
+    public static let protocolVersion: UInt32 = 11
     static let silenceLimit: TimeInterval = 3
     /// One stream quiet while its peer still talks on the other topic (StreamLiveness). 5 s = 4 lost Pings in a
     /// row; the longest gap measured on any stream in a Bluetooth-only Normal raid was 1.1 s (2026-11-20).
@@ -160,6 +170,7 @@ public final class StreamHub: @unchecked Sendable {
                 guard let self else { return }
                 tick += 1
                 if tick % 4 == 0 { self.everySecond() }
+                self.sendPings()
                 await self.publish()
             }
         })
@@ -307,7 +318,7 @@ public final class StreamHub: @unchecked Sendable {
     public func close() {
         let (tasks, accs, open): ([Task<Void, Never>], [DittoAcceptor], [DittoStream]) = lock.withLock {
             closed = true
-            defer { connectTasks = [:]; acceptors = []; streams = [:]; testAbandoned = [] }
+            defer { connectTasks = [:]; acceptors = []; streams = [:]; pingClock = [:]; testAbandoned = [] }
             return (Array(connectTasks.values), acceptors, Array(streams.values) + testAbandoned)
         }
         // Order (swift-sdk data-streams.md, "Closing"): cancel tasks → streams → acceptors.
@@ -332,7 +343,9 @@ public final class StreamHub: @unchecked Sendable {
         let previous: DittoStream? = lock.withLock {
             if closed { return stream }
             let old = streams.updateValue(stream, forKey: key)
-            liveness.opened(peer: peer, topic: topic, accepted: accepted, atMs: Self.nowMs())
+            let now = Self.nowMs()
+            liveness.opened(peer: peer, topic: topic, accepted: accepted, atMs: now)
+            pingClock[key] = (now, now) // the first Ping is one interval after the stream opens
             maxSize[key] = limit
             lastSeq[key] = nil // a new stream may come from a restarted app with seq starting at 1
             lastSeen[peer] = Date()
@@ -345,7 +358,7 @@ public final class StreamHub: @unchecked Sendable {
     private func unregister(_ stream: DittoStream, peer: String, topic: StreamTopic) {
         let key = Key(peer: peer, topic: topic)
         lock.withLock {
-            if streams[key] === stream { streams[key] = nil; liveness.closed(peer: peer, topic: topic) }
+            if streams[key] === stream { streams[key] = nil; pingClock[key] = nil; liveness.closed(peer: peer, topic: topic) }
         }
     }
 
@@ -366,7 +379,7 @@ public final class StreamHub: @unchecked Sendable {
     private func closeStreams(why: String, where match: (Key) -> Bool) {
         let doomed: [(Key, DittoStream)] = lock.withLock {
             let keys = streams.keys.filter(match)
-            defer { keys.forEach { streams[$0] = nil; liveness.closed(peer: $0.peer, topic: $0.topic) } }
+            defer { keys.forEach { streams[$0] = nil; pingClock[$0] = nil; liveness.closed(peer: $0.peer, topic: $0.topic) } }
             return keys.compactMap { key in streams[key].map { (key, $0) } }
         }
         for (key, stream) in doomed {
@@ -515,11 +528,10 @@ public final class StreamHub: @unchecked Sendable {
     // MARK: Liveness, pings, metrics
 
     private func everySecond() {
-        let (open, verdict): ([Key], StreamLiveness<StreamTopic>.Verdict) = lock.withLock {
+        let verdict: StreamLiveness<StreamTopic>.Verdict = lock.withLock {
             receivedPerSec = received
             received = [:]
-            let open = Array(streams.keys)
-            return (open, liveness.check(open: open.map { .init(peer: $0.peer, topic: $0.topic) }, atMs: Self.nowMs()))
+            return liveness.check(open: streams.keys.map { .init(peer: $0.peer, topic: $0.topic) }, atMs: Self.nowMs())
         }
         for peer in verdict.peers {
             note("\(shortName(peer)) silent for 3 s, closing its streams")
@@ -532,13 +544,36 @@ public final class StreamHub: @unchecked Sendable {
             note("\(quiet.topic.rawValue) from \(shortName(quiet.peer)) silent for \(Int(Self.streamSilenceLimit)) s while the peer is still up, closing it")
             closeStreams(why: "stream silent for \(Int(Self.streamSilenceLimit)) s") { $0.peer == quiet.peer && $0.topic == quiet.topic }
         }
-        var ping = RREnvelope()
-        ping.ping.clientTimeMs = Self.nowMs32()
-        let closed = Set(verdict.streams.map { Key(peer: $0.peer, topic: $0.topic) })
-        for key in open where !verdict.peers.contains(key.peer) && !closed.contains(key) { send(ping, to: key.peer, on: key.topic) }
-
         secondsRunning += 1
         if secondsRunning % 5 == 0 { printSummary() }
+    }
+
+    /// Every 250 ms tick: Ping each open stream that is due (`pingDue`). 1 s per stream, except an Arena hub's `rr_ctrl`,
+    /// which gets 250 ms for its first 5 s so the 3 s countdown has about 12 clock-offset samples, not 3. Streams
+    /// that everySecond just closed are already out of `streams`, so they get no Ping. Liveness is unchanged: it
+    /// still runs once a second, and a Ping only ever makes a peer more recently heard.
+    private func sendPings() {
+        let now = Self.nowMs()
+        let role = pingRole
+        let due: [Key] = lock.withLock {
+            var keys: [Key] = []
+            for key in streams.keys {
+                guard let clock = pingClock[key] else { continue }
+                if pingDue(role: role, topic: key.topic == .ctrl ? .ctrl : .live, nowMs: now, streamOpenedAtMs: clock.openedAtMs, lastPingMs: clock.lastPingMs) {
+                    pingClock[key] = (clock.openedAtMs, now)
+                    keys.append(key)
+                }
+            }
+            return keys
+        }
+        guard !due.isEmpty else { return }
+        var ping = RREnvelope()
+        ping.ping.clientTimeMs = Self.nowMs32()
+        for key in due { send(ping, to: key.peer, on: key.topic) }
+    }
+
+    private var pingRole: PingRole {
+        switch role { case .host: .host; case .player: .player; case .arena: .arena }
     }
 
     private var secondsRunning = 0
@@ -589,6 +624,7 @@ public final class StreamHub: @unchecked Sendable {
         links.sort { ($0.a, $0.b, $0.type) < ($1.a, $1.b, $1.type) }
         lock.withLock {
             self.names = names
+            self.knownNames.merge(names) { _, new in new }
             self.codes = codes
             self.transports = direct.mapValues { Array(Set($0)).sorted() }
             self.mesh = links
@@ -604,7 +640,7 @@ public final class StreamHub: @unchecked Sendable {
                 let samples = Array(history.suffix(20))
                 return HubPeer(
                     peerKey: key,
-                    deviceName: names[key] ?? String(key.prefix(8)),
+                    deviceName: names[key] ?? knownNames[key] ?? String(key.prefix(8)),
                     openTopics: Set(StreamTopic.allCases.filter { streams[Key(peer: key, topic: $0)] != nil }),
                     rttMs: samples.last,
                     rttMedianMs: samples.isEmpty ? nil : samples.sorted()[samples.count / 2],
@@ -631,7 +667,13 @@ public final class StreamHub: @unchecked Sendable {
     }
 
     func shortName(_ peer: String) -> String {
-        lock.withLock { names[peer] } ?? Self.shortKey(peer)
+        knownName(peer) ?? Self.shortKey(peer)
+    }
+
+    /// The peer's name from presence (hero name, else device name), nil while it is not in presence (not seen yet, or
+    /// gone). A seat's name uses this through `SeatName`, so a dropped phone keeps its hero name.
+    func knownName(_ peer: String) -> String? {
+        lock.withLock { names[peer] ?? knownNames[peer] } // a peer that just left presence keeps its name
     }
 
     /// A peer key for the log: its first 17 characters, as Ditto logs it (`ditto.peer.key.prefix`). The first 8

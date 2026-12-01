@@ -126,7 +126,7 @@ Bundle ids: host `com.ditto.runeraid.host`, player `com.ditto.runeraid.player` (
 | Xcode | `open apple/RuneRaid.xcodeproj`. Run `RuneRaidHost` on an iPad or My Mac, `RuneRaidPlayer` on an iPhone, iPad or My Mac. The GUI asks once to trust the swift-protobuf plugin. |
 | iOS simulator (CLI) | Build with a simulator destination (and `-derivedDataPath build/DerivedData`), then `xcrun simctl install booted build/DerivedData/Build/Products/Debug-iphonesimulator/RuneRaidPlayer.app` and `xcrun simctl launch booted com.ditto.runeraid.player`. |
 | iOS device (CLI) | Build with `-destination id=<UDID>` (as in `build/logs/p5-iphone.log`), then `xcrun devicectl device install app --device <UDID> <app>`; pass env with `devicectl … -e` (per `docs/STATUS.md`). |
-| Mac | Run `build/DerivedData/Build/Products/Debug/RuneRaidHost.app` (or `RuneRaidPlayer.app`). To pass `RR_*` switches, run the binary inside `Contents/MacOS/` with the variables set. |
+| Mac | Run `build/DerivedData/Build/Products/Debug/RuneRaidHost.app` (or `RuneRaidPlayer.app`). To pass `RR_*` switches, run the binary inside `Contents/MacOS/` with the variables set. Each Mac app has **one window** (a SwiftUI `Window`, not a `WindowGroup`): there is no File menu and so no New Window, a restored session brings back only that window, and a launch always shows it (`.defaultLaunchBehavior(.presented)`). One Ditto per process: the launch work (Ditto, the table or the clients, `RR_HOST_BOTS` and the other launch switches) runs once per process (`LaunchOnce`, RRFormat), and `DittoBootstrap.start` ignores a second call. |
 | Android device or emulator | `./gradlew :android:app:installDebug`, then `adb shell am start -n com.ditto.runeraid/com.ditto.runeraid.android.MainActivity [extras]` |
 | Android Studio | Open the **repo root**, not `android/`. Run configuration `android.app`. |
 
@@ -137,7 +137,7 @@ Simulators and emulators have no Bluetooth. Grant Bluetooth and Local Network on
 The emulator can't discover peers over mDNS, but it reaches the Mac at `10.0.2.2`.
 
 1. Start the Mac host with `RR_TCP_LISTEN=4040`. `DittoBootstrap.swift` then enables the TCP listener on `0.0.0.0:4040` and logs `[RuneRaid] TCP listener on port 4040 (test switch)`.
-2. Start the app: `adb shell am start -n com.ditto.runeraid/com.ditto.runeraid.android.MainActivity --es tcpConnect 10.0.2.2:4040`. `DittoService.connectTcp` runs `ALTER SYSTEM SET TRANSPORTS_DISCOVERED_PEERS = [{'address': 'tcp://10.0.2.2:4040', 'type': 'force'}]` once Ditto has started.
+2. Start the app: `adb shell am start -n com.ditto.runeraid/com.ditto.runeraid.android.MainActivity --es tcpConnect 10.0.2.2:4040`. `MainActivity` hands the launch intent's `--es tcpConnect` (and `--es transports`) to `DittoService.setLaunchNetwork`, which Ditto's start waits for (up to 2 s; normally a few tens to hundreds of milliseconds, so Ditto opens a moment after `MainActivity.onCreate` on a cold start). `DittoService.connectTcp` then adds `10.0.2.2:4040` to the transport config's `connect.tcpServers` before `sync.start()`. It works with any transports, also `--es transports ble` (SF-025). A later intent to an app that is already running applies after start instead.
 
 ## Xcode project rules
 

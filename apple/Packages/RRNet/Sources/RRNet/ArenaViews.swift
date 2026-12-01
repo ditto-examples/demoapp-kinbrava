@@ -229,6 +229,17 @@ private struct OpponentHPBar: View {
 struct ArenaChip: Hashable {
     let text: String
     let color: Color
+
+    /// A hero's status words in the Arena's order (your party card; the host's booth view adds KNOCKED OUT first).
+    static func statuses(weakness: RaidElement, glowing: Bool, shielded: Bool, reflecting: Bool, poisoned: Bool, marked: Bool,
+                         knockedOut: Bool = false) -> [ArenaChip] {
+        [knockedOut ? ArenaChip(text: "KNOCKED OUT", color: Palette.warn) : nil,
+         glowing ? ArenaChip(text: "WEAK: \(weakness.label.uppercased())", color: weakness.color) : nil,
+         shielded ? ArenaChip(text: "SHIELD UP", color: Palette.gold) : nil,
+         reflecting ? ArenaChip(text: "TAUNT: reflecting", color: Palette.gold) : nil,
+         poisoned ? ArenaChip(text: "POISONED", color: Palette.warn) : nil,
+         marked ? ArenaChip(text: "MARKED", color: Palette.warn) : nil].compactMap { $0 }
+    }
 }
 
 /// A party member's card in `ArenaPartyArea`. Me is last in the list. Android twin: `ArenaPartyMember`.
@@ -242,6 +253,8 @@ struct ArenaPartyMember: Identifiable {
     let maxPower: Int
     let isMe: Bool
     var chips: [ArenaChip] = []
+    /// Phase 5: the big card shows a watched hero (side A), not this phone's: no "(you)".
+    var watched = false
 
     var id: String { isMe ? "me" : "\(name)·\(classID)·\(portraitID)" }
 }
@@ -336,7 +349,7 @@ struct ArenaMemberCard: View {
             VStack(alignment: .leading, spacing: 3) {
                 // Name and class. Status words get their own line when there's room, else they take the class's place.
                 HStack(spacing: 6) {
-                    Text(m.isMe ? "\(name) (you)" : name).font(.px(size: big && large ? 18 : (big ? 14 : 12), .bold))
+                    Text(m.isMe && !m.watched ? "\(name) (you)" : name).font(.px(size: big && large ? 18 : (big ? 14 : 12), .bold))
                         .foregroundStyle(m.isMe ? Palette.gold : Palette.text).lineLimit(1).layoutPriority(1)
                     if m.chips.isEmpty || chipsLine {
                         Text(classTitle).font(.px(size: large ? 13 : 11)).foregroundStyle(Palette.muted).lineLimit(1)
@@ -352,9 +365,12 @@ struct ArenaMemberCard: View {
                 }
                 // The smooth fill (iOS has no effects levels): roomy puts the power's name and numbers over a full-width
                 // gauge; else one row.
-                PowerBarView(value: Double(m.powerMilli) / 1000, max: m.maxPower, name: heroClass?.powerName ?? "Power",
-                             color: heroClass?.powerColor ?? .orange, compact: !roomy,
-                             pipHeight: Self.gaugeHeight(isMe: big, large: large))
+                // A watched hero (phase 5): spectators get no power (Decision 4), so no gauge and no numbers.
+                if !m.watched {
+                    PowerBarView(value: Double(m.powerMilli) / 1000, max: m.maxPower, name: heroClass?.powerName ?? "Power",
+                                 color: heroClass?.powerColor ?? .orange, compact: !roomy,
+                                 pipHeight: Self.gaugeHeight(isMe: big, large: large))
+                }
             }
         }
         // One-row power (a short party, e.g. a phone on its side) takes 2 pt less above and below, so the card fits the
@@ -365,7 +381,7 @@ struct ArenaMemberCard: View {
             ArtFrame(id: "you_card_frame", pixelScale: 0.28) { FramePanel("hero_card_frame", pixelScale: 0.28) }
         }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel((m.isMe ? "You, " : "") + "\(name), \(classTitle), \(hpText)")
+        .accessibilityLabel((m.isMe && !m.watched ? "You, " : "") + "\(name), \(classTitle), \(hpText)")
     }
 
     /// The status words in one line, in their colours (cut at the end when the line is short).

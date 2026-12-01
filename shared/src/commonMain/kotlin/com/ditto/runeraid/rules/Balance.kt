@@ -433,6 +433,56 @@ data class MonsterDef(
     val phaseTwoWindupPct: Int = 100,
 )
 
+/** Tournament overrides of [ArenaBalance]: a null keeps today's Arena number. */
+@Serializable
+data class ArenaOverride(val matchMs: Long? = null, val countdownMs: Long? = null, val glowMs: Long? = null, val darkMs: Long? = null) {
+    fun applyTo(a: ArenaBalance) = ArenaBalance(matchMs ?: a.matchMs, countdownMs ?: a.countdownMs, glowMs ?: a.glowMs, darkMs ?: a.darkMs)
+}
+
+/** Tournament overrides of one class's PvP numbers: a null keeps today's Arena number. */
+@Serializable
+data class ClassOverride(val arenaHp: Int? = null) {
+    fun applyTo(c: HeroClassDef) = c.copy(arenaHp = arenaHp ?: c.arenaHp)
+}
+
+/** Tournament overrides of one card's numbers (same meaning as on [CardDef]): a null keeps today's number. */
+@Serializable
+data class CardOverride(
+    val cost: Int? = null,
+    val damage: Int? = null,
+    val blockMs: Long? = null,
+    val dodgeMs: Long? = null,
+    val tauntMs: Long? = null,
+    val poisonPerTick: Int? = null,
+    val poisonMs: Long? = null,
+    val markPct: Int? = null,
+    val partyHealPct: Int? = null,
+    val soloHealPct: Int? = null,
+    val selfHealPct: Int? = null,
+) {
+    fun applyTo(c: CardDef) = c.copy(
+        cost = cost ?: c.cost, damage = damage ?: c.damage, blockMs = blockMs ?: c.blockMs, dodgeMs = dodgeMs ?: c.dodgeMs,
+        tauntMs = tauntMs ?: c.tauntMs, poisonPerTick = poisonPerTick ?: c.poisonPerTick, poisonMs = poisonMs ?: c.poisonMs,
+        markPct = markPct ?: c.markPct, partyHealPct = partyHealPct ?: c.partyHealPct, soloHealPct = soloHealPct ?: c.soloHealPct,
+        selfHealPct = selfHealPct ?: c.selfHealPct,
+    )
+}
+
+/**
+ * balance.json `tournament` (user decision 2026-11-26): the PvP numbers host-run tournament matches ([ArenaRoom]) play
+ * with, as overrides of today's Arena numbers, by class id and card id. An empty section (or none) = today's Arena.
+ * Only [Balance.forTournament] reads it; the phones' Arena ([ArenaHero] with the plain Balance) and the Raid never do.
+ */
+@Serializable
+data class TournamentBalance(
+    val arena: ArenaOverride = ArenaOverride(),
+    val classes: Map<String, ClassOverride> = emptyMap(),
+    val cards: Map<String, CardOverride> = emptyMap(),
+) {
+    /** Nothing written: no arena field, no class, no card entry (an entry with no numbers still counts, and is id-checked). */
+    val isEmpty: Boolean get() = this == TournamentBalance()
+}
+
 /**
  * Every game number. The only source is `balance/balance.json`; the build embeds it, so
  * [Balance.default] needs no file access on any platform.
@@ -465,6 +515,8 @@ data class Balance(
     val specialRuns: Map<String, DifficultyProfile> = emptyMap(),
     val wings: List<WingDef>,
     val monsters: List<MonsterDef>,
+    /** Host-run tournament overrides of the PvP numbers ([forTournament]); empty = today's Arena. */
+    val tournament: TournamentBalance = TournamentBalance(),
 ) {
     fun card(id: String): CardDef = cards.firstOrNull { it.id == id } ?: throw IllegalArgumentException("Unknown card: $id")
     fun monster(id: String): MonsterDef = monsters.firstOrNull { it.id == id } ?: throw IllegalArgumentException("Unknown monster: $id")
@@ -487,6 +539,22 @@ data class Balance(
 
     /** The art a monster is drawn with: the placeholder's ([MonsterDef.art]) or its own. */
     fun artOf(def: MonsterDef): String = def.art ?: def.id
+
+    /**
+     * The numbers a host-run tournament match plays with: this Balance with the [tournament] overrides applied, and the
+     * section cleared (so applying it again changes nothing). [ArenaRoom] calls it itself. Everything not named keeps
+     * today's value; the Raid numbers are untouched.
+     */
+    fun forTournament(): Balance {
+        if (tournament.isEmpty) return this
+        val t = tournament
+        return copy(
+            arena = t.arena.applyTo(arena),
+            classes = classes.map { c -> t.classes[c.id]?.applyTo(c) ?: c },
+            cards = cards.map { c -> t.cards[c.id]?.applyTo(c) ?: c },
+            tournament = TournamentBalance(),
+        )
+    }
 
     /** Throws if ids are duplicated, a reference is missing, or a number is out of range. */
     fun validate(): Balance {
@@ -600,7 +668,33 @@ data class Balance(
             // Hidden: nothing of its group can turn up in a normal run.
             require(p.group !in normalGroups) { "Special run $id: group ${p.group} is also a difficulty's" }
         }
+        validateTournament()      // last: a broken base file is reported as itself, not blamed on the tournament section
         return this
+    }
+
+    /** The `tournament` section: known ids only, and the overridden Balance passes every check above (decks, costs, ranges). */
+    private fun validateTournament() {
+        val t = tournament
+        if (t.isEmpty) return
+        val classIds = classes.map { it.id }.toSet()
+        val cardIds = cards.map { it.id }.toSet()
+        val arenaCards = classes.flatMap { it.arenaDeck }.toSet()
+        t.classes.keys.forEach { require(it in classIds) { "tournament.classes names unknown class $it" } }
+        t.cards.keys.forEach {
+            require(it in cardIds) { "tournament.cards names unknown card $it" }
+            require(it in arenaCards) { "tournament.cards card $it is in no class's arenaDeck" }
+        }
+        t.classes.forEach { (id, o) -> require(o.arenaHp == null || o.arenaHp > 0) { "tournament.classes $id: arenaHp must be positive" } }
+        t.cards.forEach { (id, o) ->
+            val longs = listOfNotNull(o.blockMs, o.dodgeMs, o.tauntMs, o.poisonMs)
+            val ints = listOfNotNull(o.damage, o.poisonPerTick, o.markPct, o.partyHealPct, o.soloHealPct, o.selfHealPct)
+            require(longs.all { it >= 0 } && ints.all { it >= 0 }) { "tournament.cards $id: numbers must not be negative: $o" }
+        }
+        try {
+            forTournament().validate()
+        } catch (e: IllegalArgumentException) {
+            throw IllegalArgumentException("tournament overrides break a balance rule: ${e.message}", e)
+        }
     }
 
     companion object {

@@ -4,14 +4,25 @@ import SwiftUI
 /// The host screen, a NavigationSplitView (docs/guide/06-game-flow-and-screens.md, "Host"):
 /// - **main view** (left column): join code, Start room, network summary + the cog (System Configuration),
 ///   players, and the mesh graph icon (top right of the main view). It can be hidden and
-///   shown with the sidebar button; it starts open.
+///   shown with the sidebar button. On the Mac it starts open; on the iPad it starts hidden, so an
+///   untouched booth iPad shows the raid scene (with its JOIN WITH CODE line) or the booth display
+///   uncovered (UIKit sometimes put the open sidebar over the dimmed detail, even in landscape).
 /// - **detail view** (right): the raid scene, filling 98% of the space it has.
 /// - **inspector** (drawer on the right, off by default): Application Information,
 ///   Ditto Logs and Application Logs, plus the Ditto log level and the support bundle.
 public struct HostLobbyView: View {
     private let table: TableHost
     private let bootstrap: DittoBootstrap
+    /// The host app's "remove bot-only records" (System Configuration → PRIZES); nil hides the row.
+    private let botRecords: BotRecordsRemoval?
+    /// The PvP Tournament registration (RAID | PVP TOURNAMENT); nil: no tournament controls.
+    private let tournament: TournamentHost?
+    #if os(iOS)
+    /// iPad: the detail only at launch, never the sidebar over it; the sidebar button opens the main view.
+    @State private var columns: NavigationSplitViewVisibility = .detailOnly
+    #else
     @State private var columns: NavigationSplitViewVisibility = .all
+    #endif
     @State private var showInspector = false
     @State private var showMesh = ProcessInfo.processInfo.environment["RR_MESH"] == "1" // test runs: open the mesh graph at launch
     /// System Configuration (the cog). `RR_CONFIG=1` (test runs) opens it at launch.
@@ -21,17 +32,26 @@ public struct HostLobbyView: View {
     @State private var showBoard = ProcessInfo.processInfo.environment["RR_STATS"] == "leaderboard"
     @State private var showClaim = ProcessInfo.processInfo.environment["RR_STATS"] == "claim"
 
-    public init(table: TableHost, bootstrap: DittoBootstrap) {
+    public init(table: TableHost, bootstrap: DittoBootstrap, tournament: TournamentHost? = nil, botRecords: BotRecordsRemoval? = nil) {
         self.table = table
         self.bootstrap = bootstrap
+        self.tournament = tournament
+        self.botRecords = botRecords
     }
 
     public var body: some View {
         NavigationSplitView(columnVisibility: $columns) {
-            HostMainView(table: table, bootstrap: bootstrap, showMesh: $showMesh, showNetwork: $showNetwork, showBoard: $showBoard, showClaim: $showClaim)
+            HostMainView(table: table, bootstrap: bootstrap, tournament: tournament, showMesh: $showMesh, showNetwork: $showNetwork, showBoard: $showBoard, showClaim: $showClaim)
                 .navigationSplitViewColumnWidth(min: 300, ideal: 360, max: 480)
         } detail: {
-            HostDetailView(scene: scene, table: table)
+            Group {
+                // PVP TOURNAMENT: the booth display; the raid scene (kept in `scene`) comes back with RAID.
+                if let tournament, tournament.mode == .tournament {
+                    HostTournamentBoardView(tournament: tournament)
+                } else {
+                    HostDetailView(scene: scene, table: table)
+                }
+            }
                 .toolbar {
                     ToolbarItem(placement: .primaryAction) {
                         Button { showInspector.toggle() } label: {
@@ -55,10 +75,12 @@ public struct HostLobbyView: View {
         .font(.px(.body)) // default for text without its own font
         .sheet(isPresented: $showNetwork) {
             HostConfigSheet(table: table, bootstrap: bootstrap,
+                            raidPaused: table.pauseLine,
                             onOpenMesh: { showNetwork = false; later { showMesh = true } },
                             onOpenInspector: { showNetwork = false; later { showInspector = true } },
                             onOpenLeaderboard: { showNetwork = false; later { showBoard = true } },
                             onOpenClaim: { showNetwork = false; later { showClaim = true } },
+                            botRecords: botRecords,
                             onClose: { showNetwork = false })
                 #if os(macOS)
                 .frame(minWidth: 520, idealWidth: 640, minHeight: 600, idealHeight: 820)
@@ -141,10 +163,14 @@ struct HostResultsOverlay: View {
     }
 }
 
-/// The main view (left column).
+/// The main view (left column). In PVP TOURNAMENT mode the Raid's START ROOM / NEW CODE row, its difficulty and
+/// results, and the host bots give way to `HostTournamentControls`, and the JOIN CODE gives way to the shared
+/// `raidPaused` line (the Raid table takes no new seats then, `TableHost.seatsPaused`); LEADERBOARD / CLAIM, NETWORK
+/// and the event log stay.
 struct HostMainView: View {
     let table: TableHost
     let bootstrap: DittoBootstrap
+    let tournament: TournamentHost?
     @Binding var showMesh: Bool
     @Binding var showNetwork: Bool
     @Binding var showBoard: Bool
@@ -152,6 +178,7 @@ struct HostMainView: View {
     @State private var confirmNewCode = false
     @State var confirmEnd = false
     private var status: DittoStatus { bootstrap.status }
+    private var inTournament: Bool { tournament?.mode == .tournament }
 
     var body: some View {
         ScrollView {
@@ -162,13 +189,22 @@ struct HostMainView: View {
                     MeshGraphButton { showMesh = true }
                     CogButton { showNetwork = true }
                 }
+                if let tournament { HostModeSwitch(tournament: tournament) }
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("JOIN CODE").font(.px(.caption)).foregroundStyle(Palette.muted)
-                    Text(table.joinCode)
-                        .font(.px(size: 56, .heavy))
-                        .foregroundStyle(Palette.gold)
-                        .kerning(8)
-                        .textSelection(.enabled)
+                    if let tournament, let line = inTournament ? tournament.text.raidPaused : table.pauseLine {
+                        // No joinable code on show: a phone that typed it would wait for a room nobody can start. Also
+                        // while a saved registration is resolved at launch (seats paused, fix5 N6), with the launch's
+                        // line, the one the phone's refusal agrees with (fix6).
+                        Text(line).font(.px(.callout, .bold)).foregroundStyle(Palette.muted)
+                            .fixedSize(horizontal: false, vertical: true)
+                    } else {
+                        Text("JOIN CODE").font(.px(.caption)).foregroundStyle(Palette.muted)
+                        Text(table.joinCode)
+                            .font(.px(size: 56, .heavy))
+                            .foregroundStyle(Palette.gold)
+                            .tracking(8) // tracking, not kerning: the root `pixelText()` tracking would win over a kerning
+                            .textSelection(.enabled)
+                    }
                     Text("table \(TableHost.eventID):\(table.tableNo) · \(table.tablePublished ? "published" : "not published yet")")
                         .font(.px(.caption)).foregroundStyle(Palette.muted)
                     if let label = TableEventLabel.text(table: table.sharedEvent.tableLabel, event: table.sharedEvent.eventName) {
@@ -176,12 +212,12 @@ struct HostMainView: View {
                             .accessibilityLabel("Event: \(label)")
                     }
                 }
-                // Start room and New code: pixel-art buttons on one row.
-                HStack(spacing: 12) {
+                // Start room and New code: pixel-art buttons on one row (Raid only).
+                if !inTournament { HStack(spacing: 12) {
                     if table.hub != nil {
                         // On the results screen (VICTORY, DEFEAT, RAID OVER) the button names the result until Back to lobby.
-                        PixelButton(table.results.map { $0.title } ?? (table.rules.started ? "\(table.snapshot?.kind == .boss ? "BOSS" : "ROOM \((table.snapshot?.roomIndex ?? 0) + 1)") IN PROGRESS" : "START ROOM"),
-                                    icon: table.results != nil ? "flag.checkered" : (table.rules.started ? "hourglass" : "play.fill"), compact: true) { table.startRoom() }
+                        PixelButton(table.results.map { $0.title } ?? (table.roomStarted ? "\(table.snapshot?.kind == .boss ? "BOSS" : "ROOM \((table.snapshot?.roomIndex ?? 0) + 1)") IN PROGRESS" : "START ROOM"),
+                                    icon: table.results != nil ? "flag.checkered" : (table.roomStarted ? "hourglass" : "play.fill"), compact: true) { table.startRoom() }
                             .disabled(!table.canStart)
                     }
                     PixelButton("NEW CODE", icon: "arrow.triangle.2.circlepath", compact: true) { confirmNewCode = true }
@@ -193,9 +229,13 @@ struct HostMainView: View {
                         } message: {
                             Text("Players already at the table stay connected. Anyone joining from now on needs the new code; the old one stops working.")
                         }
-                }
+                } }
                 DittoCredit()
-                raidControls
+                if let tournament, inTournament {
+                    HostTournamentControls(tournament: tournament)
+                } else {
+                    raidControls
+                }
                 HStack(spacing: 12) {
                     PixelButton("LEADERBOARD", icon: "trophy", compact: true) { showBoard = true }
                     PixelButton("CLAIM", icon: "qrcode.viewfinder", compact: true) { showClaim = true }
@@ -206,7 +246,7 @@ struct HostMainView: View {
                 }
                 NetworkSummary(table: table, status: status) { showNetwork = true }
                 Text("PLAYERS").font(.px(.caption)).foregroundStyle(Palette.muted)
-                if table.hub != nil, table.botFactory != nil { HostBotsSection(table: table) }
+                if table.hub != nil, table.botFactory != nil, !inTournament { HostBotsSection(table: table) }
                 if let hub = table.hub {
                     if hub.state.peers.isEmpty {
                         Text("no streams yet").foregroundStyle(Palette.muted).font(.px(.caption))
@@ -243,7 +283,7 @@ extension HostMainView {
             }
             .padding(12)
             .background(Palette.panel, in: RoundedRectangle(cornerRadius: 10))
-        } else if table.rules.started {
+        } else if table.roomStarted {
             PixelButton("END RAID", icon: "flag.checkered", compact: true) { confirmEnd = true }
                 .confirmationDialog("End this raid?", isPresented: $confirmEnd, titleVisibility: .visible) {
                     Button("End raid", role: .destructive) { table.endRaid() }
@@ -364,7 +404,8 @@ struct NetworkSummary: View {
 }
 
 /// Host bots: "+ ADD BOT" (class and skill) before the start, up to the 4 seats; × removes one. Bots
-/// play their seat in memory with the shared bot, so a call with one phone still has a party.
+/// play their seat in memory with the shared bot, so a call with one phone still has a party. In PVP TOURNAMENT mode
+/// the control is greyed with `HostBots.tournamentLine` (a bot takes a Raid seat; `TableHost.seatsPaused`).
 struct HostBotsSection: View {
     let table: TableHost
     @State private var classID = "warrior"
@@ -386,7 +427,7 @@ struct HostBotsSection: View {
                             .font(.px(.caption2)).foregroundStyle(Palette.muted)
                     }
                     Spacer()
-                    if !table.rules.started {
+                    if !table.roomStarted {
                         Button { table.removeBot(slot: bot.slot) } label: {
                             Image(systemName: "xmark").font(.px(.callout, .bold)).foregroundStyle(Palette.warn)
                                 .frame(width: 32, height: 32)
@@ -398,7 +439,15 @@ struct HostBotsSection: View {
                 .padding(8)
                 .background(Palette.panel, in: RoundedRectangle(cornerRadius: 10))
             }
-            if table.canAddBot {
+            // PVP TOURNAMENT mode: the control stays in view, greyed, with the reason (System Configuration shows this
+            // section in either mode; the main view hides it in tournament mode).
+            let paused = table.botAdd == .tournament || table.botAdd == .starting
+            if paused {
+                Text(table.botAdd == .starting ? HostBots.startingLine : HostBots.tournamentLine)
+                    .font(.px(.caption, .bold)).foregroundStyle(Palette.warn)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if table.canAddBot || paused {
                 HStack(spacing: 8) {
                     Picker("Class", selection: $classID) {
                         ForEach(table.catalog.classes, id: \.id) { Text($0.name).tag($0.id) }
@@ -412,6 +461,7 @@ struct HostBotsSection: View {
                         .accessibilityLabel("Add a bot to the table")
                 }
                 .font(.px(.caption))
+                .disabled(paused)
             }
         }
     }

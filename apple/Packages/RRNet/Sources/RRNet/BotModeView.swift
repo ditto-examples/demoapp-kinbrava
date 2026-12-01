@@ -69,8 +69,11 @@ struct BotFingerDot: View {
 
 /// The small "BOT" tag on a host bot's party and lobby cards.
 struct BotTag: View {
+    /// The tag's word (the tournament board passes the shared rule's).
+    var title = "BOT"
+
     var body: some View {
-        Text("BOT").font(.px(size: 8, .heavy)).foregroundStyle(Palette.background)
+        Text(title).font(.px(size: 8, .heavy)).foregroundStyle(Palette.background)
             .padding(.horizontal, 4).padding(.vertical, 1)
             .background(Palette.gold.opacity(0.85), in: RoundedRectangle(cornerRadius: 3))
             .accessibilityLabel("bot")

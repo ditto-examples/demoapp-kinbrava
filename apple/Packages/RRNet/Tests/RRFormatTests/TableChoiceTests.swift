@@ -83,4 +83,32 @@ struct TableChoiceTests {
         #expect(TableChoice.pick([TableChoice.Candidate(host: "", updatedAt: "2026-11-20T21:00:00Z")], reachable: [], current: nil) == nil)
         #expect(TableChoice.pick([], reachable: [], current: nil) == nil)
     }
+
+    /// fix5 M5: bot mode retries every 6 s, but backs off for a minute after a PvP tournament refusal.
+    /// fix5 M5, per host since fix6 (same vectors as the Kotlin twin): a tournament refusal holds that host for 60 s; bot
+    /// mode waits only when every table it could join is held.
+    @Test func botModeBacksOffPerHostAfterATournamentRefusal() {
+        let t: Int64 = 1_000_000
+        #expect(TableChoice.botJoinDue(nowMs: t, lastTryMs: t - 6_000, hosts: [], tournamentRefusedAtMs: [:]))
+        #expect(!TableChoice.botJoinDue(nowMs: t, lastTryMs: t - 5_999, hosts: ["T"], tournamentRefusedAtMs: [:]))
+        // the only table refused for the tournament 6 s ago: not yet, though the 6 s are up
+        #expect(!TableChoice.botJoinDue(nowMs: t, lastTryMs: t - 6_000, hosts: ["T"], tournamentRefusedAtMs: ["T": t - 6_000]))
+        #expect(!TableChoice.botJoinDue(nowMs: t, lastTryMs: t - 59_999, hosts: ["T"], tournamentRefusedAtMs: ["T": t - 59_999]))
+        #expect(TableChoice.botJoinDue(nowMs: t, lastTryMs: t - 60_000, hosts: ["T"], tournamentRefusedAtMs: ["T": t - 60_000]))
+        // another table it can join: every 6 s as usual ("nearest" skips T)
+        #expect(TableChoice.botJoinDue(nowMs: t, lastTryMs: t - 6_000, hosts: ["T", "R"], tournamentRefusedAtMs: ["T": t - 6_000]))
+        #expect(!TableChoice.botJoinDue(nowMs: t, lastTryMs: t - 6_000, hosts: ["T", "R"],
+                                        tournamentRefusedAtMs: ["T": t - 6_000, "R": t - 1_000]))
+        // no table seen yet: it tries
+        #expect(TableChoice.botJoinDue(nowMs: t, lastTryMs: t - 6_000, hosts: [], tournamentRefusedAtMs: ["T": t - 6_000]))
+        #expect(TableChoice.tournamentHeld(["T": t - 59_999, "R": t - 60_000], nowMs: t) == ["T"])
+        // fix6b: a join code's stale document (its host gone from presence) doesn't keep the phone trying every 6 s
+        let code = [TableChoice.Candidate(host: "T", updatedAt: "2"), TableChoice.Candidate(host: "OLD", updatedAt: "1")]
+        let hosts = TableChoice.codeBotHosts(code, reachable: ["T"], refusedBy: "T")
+        #expect(hosts == ["T"])
+        #expect(!TableChoice.botJoinDue(nowMs: t, lastTryMs: t - 6_000, hosts: hosts, tournamentRefusedAtMs: ["T": t - 6_000]))
+        #expect(TableChoice.codeBotHosts(code, reachable: ["T", "OLD"], refusedBy: "T") == ["T", "OLD"])
+        #expect(TableChoice.codeBotHosts([], reachable: [], refusedBy: "T") == ["T"])
+        #expect(TableChoice.botTournamentRetryMs == 60_000 && TableChoice.botRetryMs == 6_000)
+    }
 }

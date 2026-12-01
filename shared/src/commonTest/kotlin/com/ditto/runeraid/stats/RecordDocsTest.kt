@@ -68,6 +68,19 @@ class RecordDocsTest {
     }
 
     @Test
+    fun selfBotRoundTripsAndAMissingFieldReadsAsNull() {
+        assertEquals(null, arena.selfBot)
+        assertFalse("selfBot" in RecordDocs.arenaDocument(arena))
+        assertEquals(null, RecordDocs.arenaFromJson(ARENA_JSON)!!.selfBot)
+        for (v in listOf(true, false)) {
+            val r = arena.copy(selfBot = v)
+            assertEquals(v, RecordDocs.arenaDocument(r)["selfBot"])
+            assertEquals(r, RecordDocs.arenaFromJson(RecordDocs.arenaToJson(r)))
+        }
+        assertEquals(null, RecordDocs.arenaFromJson(ARENA_JSON.replace("{", "{\"selfBot\":null,"))!!.selfBot)
+    }
+
+    @Test
     fun documentsReadBack() {
         assertEquals(run, RecordDocs.runFromJson(RUN_JSON))
         assertEquals(arena, RecordDocs.arenaFromJson(ARENA_JSON))

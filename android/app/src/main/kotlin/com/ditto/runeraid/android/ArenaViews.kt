@@ -62,6 +62,11 @@ data class ArenaPartyMember(
     val maxPower: Int,
     val isMe: Boolean,
     val chips: List<Pair<String, Color>> = emptyList(),
+    /**
+     * Phase 5: a watched tournament match's side A in the party card (big, as me), but not this phone's hero: no "(you)",
+     * and no power gauge (no power is on the spectator's wire).
+     */
+    val watched: Boolean = false,
 )
 
 /**
@@ -123,7 +128,8 @@ private fun ArenaMemberCard(m: ArenaPartyMember, roomy: Boolean, chipsLine: Bool
     val name = PlayerLabel.name(m.name, classTitle)
     val hpText = "${NumberText.grouped(m.hp)} / ${NumberText.grouped(m.maxHp)} HP"
     val big = m.isMe
-    Box(Modifier.fillMaxWidth().semantics { contentDescription = (if (m.isMe) "You, " else "") + "$name, $classTitle, $hpText" }) {
+    val you = m.isMe && !m.watched
+    Box(Modifier.fillMaxWidth().semantics { contentDescription = (if (you) "You, " else "") + "$name, $classTitle, $hpText" }) {
         // The frame in its own cached layer: one image a frame instead of nine (the gauge beside it changes every State).
         FramePanelPublic("you_card_frame", Modifier.matchParentSize().then(OffscreenLayer), 0.28f)
         Row(Modifier.fillMaxWidth().padding(horizontal = if (large) 18.dp else 14.dp, vertical = if (large) 10.dp else 8.dp),
@@ -133,7 +139,7 @@ private fun ArenaMemberCard(m: ArenaPartyMember, roomy: Boolean, chipsLine: Bool
                 // Name and class. Status words (SHIELD UP, WEAK: FIRE …) get their own line when there's room, else they take the
                 // class's place and give way to the name.
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(if (m.isMe) "$name (you)" else name, color = if (m.isMe) GoldPublic else TextColorPublic, fontFamily = PixelifyPublic,
+                    Text(if (you) "$name (you)" else name, color = if (m.isMe) GoldPublic else TextColorPublic, fontFamily = PixelifyPublic,
                         fontWeight = FontWeight.Bold, fontSize = if (big && large) 18.sp else if (big) 14.sp else 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (m.chips.isEmpty() || chipsLine) Text(classTitle, color = MutedPublic, fontFamily = PixelifyPublic, fontSize = if (large) 13.sp else 11.sp, maxLines = 1,
                         overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
@@ -150,7 +156,7 @@ private fun ArenaMemberCard(m: ArenaPartyMember, roomy: Boolean, chipsLine: Bool
                 // frames 4x but each lone frame then ran at the floor clocks: janky frames per minute went up, 92-110 smooth
                 // against 190-194 stepped (fix round 5, Fold5 inner, Game Mode standard), so the ruling keeps it smooth.
                 // `stepped = true` is the one-line way back.
-                PowerBarPublic(m.power, m.maxPower, heroClass?.powerName ?: "Power", powerColorPublic(m.classId), compact = !roomy,
+                if (!m.watched) PowerBarPublic(m.power, m.maxPower, heroClass?.powerName ?: "Power", powerColorPublic(m.classId), compact = !roomy,
                     pipHeight = if (big && large) com.ditto.runeraid.net.ArenaDuelLayout.GAUGE_LARGE_DP.dp
                         else if (big) ArenaLayout.GAUGE_DP.dp else (ArenaLayout.GAUGE_DP / 2).dp,
                     stepped = false)

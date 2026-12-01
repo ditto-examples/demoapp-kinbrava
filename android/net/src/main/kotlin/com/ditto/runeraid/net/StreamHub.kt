@@ -13,6 +13,9 @@ import com.ditto.kotlin.open
 import com.ditto.runeraid.proto.Envelope
 import com.ditto.runeraid.proto.Ping
 import com.ditto.runeraid.proto.Pong
+import com.ditto.runeraid.rules.PingRole
+import com.ditto.runeraid.rules.PingTopic
+import com.ditto.runeraid.rules.pingDue
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -47,7 +50,8 @@ import kotlin.random.Random
 // - The connecting side sends Hello first on each stream.
 // - Receive callbacks only copy bytes into a channel; decoding happens on a coroutine.
 // - Drop stale/duplicate seq per (peer, topic), wraparound-aware.
-// - Ping every 1 s on every open stream (Pong on the same topic; RTT from rr_ctrl). A peer silent on every
+// - Ping every 1 s on every open stream (Pong on the same topic; RTT from rr_ctrl); an Arena hub's rr_ctrl every
+//   250 ms for its first 5 s (PingCadence, for the countdown's clock-offset samples). A peer silent on every
 //   topic for 3 s has all its streams closed. One stream is closed alone after 5 s if the peer pings on that
 //   topic and it went quiet, or if we accepted it and never heard its Hello ([StreamLiveness]). Ditto refuses a
 //   second stream on a (peer, topic) that still has one open (SF-016), and a connect that timed out can leave our
@@ -104,6 +108,9 @@ class StreamHub(
     // Guarded by `lock`.
     private val acceptors = mutableListOf<DittoAcceptor>()
     private val streams = HashMap<Key, DittoStream>()
+    /** When each open stream was registered and when it was last Pinged (`SystemClock.elapsedRealtime()`), for [pingDue]. */
+    private class PingClock(val openedAtMs: Long, var lastPingMs: Long)
+    private val pingClock = HashMap<Key, PingClock>()
     private val maxSize = HashMap<Key, Long>()
     private val sendSeq = HashMap<Key, Int>()
     private val lastSeq = HashMap<Key, Int>()
@@ -116,6 +123,8 @@ class StreamHub(
     /** Each peer's monotonic clock minus mine, from rr_ctrl Pongs ([clockOffsetMs]). */
     private val clockOffsets = HashMap<String, com.ditto.runeraid.rules.ClockOffset>()
     private var names = mapOf<String, String>()
+    /** Every name a peer has had in presence this session: a peer that just left presence keeps its hero name (twin of Swift). */
+    private val knownNames = HashMap<String, String>()
     /** Each peer's device code (presence metadata `code`), for the stats records. */
     private var codes = mapOf<String, String>()
     private var transports = mapOf<String, List<String>>()
@@ -144,6 +153,7 @@ class StreamHub(
                 delay(250)
                 tick++
                 if (tick % 4 == 0) everySecond()
+                sendPings()
                 publish()
             }
         }
@@ -284,7 +294,7 @@ class StreamHub(
         val (jobs, accs, open) = synchronized(lock) {
             closed = true
             Triple(connectJobs.values.toList(), acceptors.toList(), streams.values.toList() + testAbandoned).also {
-                connectJobs.clear(); acceptors.clear(); streams.clear(); testAbandoned.clear()
+                connectJobs.clear(); acceptors.clear(); streams.clear(); pingClock.clear(); testAbandoned.clear()
             }
         }
         // Order (kotlin-sdk data-streams.md, "Closing"): cancel jobs → streams → acceptors.
@@ -321,7 +331,9 @@ class StreamHub(
         val previous = synchronized(lock) {
             if (closed) { stream.close(); return false }
             val old = streams.put(key, stream)
-            liveness.opened(peer, topic, accepted, SystemClock.elapsedRealtime())
+            val now = SystemClock.elapsedRealtime()
+            liveness.opened(peer, topic, accepted, now)
+            pingClock[key] = PingClock(now, now) // the first Ping is one interval after the stream opens
             maxSize[key] = limit
             lastSeq.remove(key) // a new stream may come from a restarted app with seq starting at 1
             lastSeen[peer] = SystemClock.elapsedRealtime()
@@ -334,7 +346,7 @@ class StreamHub(
     private fun unregister(stream: DittoStream, peer: String, topic: StreamTopic) {
         val key = Key(peer, topic)
         synchronized(lock) {
-            if (streams[key] === stream) { streams.remove(key); liveness.closed(peer, topic) }
+            if (streams[key] === stream) { streams.remove(key); pingClock.remove(key); liveness.closed(peer, topic) }
         }
     }
 
@@ -345,7 +357,7 @@ class StreamHub(
     private fun closeStreams(why: String, match: (Key) -> Boolean) {
         val doomed = synchronized(lock) {
             val keys = streams.keys.filter(match)
-            keys.mapNotNull { k -> streams.remove(k)?.let { liveness.closed(k.peer, k.topic); k to it } }
+            keys.mapNotNull { k -> streams.remove(k)?.let { pingClock.remove(k); liveness.closed(k.peer, k.topic); k to it } }
         }
         for ((key, stream) in doomed) {
             note("closing ${key.topic.wire} with ${shortName(key.peer)}: $why")
@@ -467,11 +479,10 @@ class StreamHub(
     // ---- Liveness, pings, metrics ----
 
     private fun everySecond() {
-        val (open, verdict) = synchronized(lock) {
+        val verdict = synchronized(lock) {
             receivedPerSec = HashMap(received)
             received.clear()
-            val open = streams.keys.toList()
-            open to liveness.check(open.map { StreamLiveness.Stream(it.peer, it.topic) }, SystemClock.elapsedRealtime())
+            liveness.check(streams.keys.map { StreamLiveness.Stream(it.peer, it.topic) }, SystemClock.elapsedRealtime())
         }
         for (peer in verdict.peers) {
             note("${shortName(peer)} silent for 3 s, closing its streams")
@@ -484,12 +495,29 @@ class StreamHub(
             note("${quiet.topic.wire} from ${shortName(quiet.peer)} silent for ${STREAM_SILENCE_LIMIT_MS / 1000} s while the peer is still up, closing it")
             closeStreams("stream silent for ${STREAM_SILENCE_LIMIT_MS / 1000} s") { it.peer == quiet.peer && it.topic == quiet.topic }
         }
-        val ping = Envelope(ping = Ping(client_time_ms = nowMs32()))
-        val closed = verdict.streams.map { Key(it.peer, it.topic) }.toSet()
-        open.filter { it.peer !in verdict.peers && it !in closed }.forEach { send(ping, it.peer, it.topic) }
-
         secondsRunning++
         if (secondsRunning % 5 == 0) printSummary()
+    }
+
+    /**
+     * Every 250 ms tick: Ping each open stream that is due ([pingDue]). 1 s per stream, except an Arena hub's `rr_ctrl`,
+     * which gets 250 ms for its first 5 s so the 3 s countdown has about 12 clock-offset samples, not 3. Streams that
+     * everySecond just closed are already out of `streams`, so they get no Ping. Liveness is unchanged: it still runs
+     * once a second, and a Ping only ever makes a peer more recently heard. Twin: `StreamHub.sendPings` (Swift).
+     */
+    private fun sendPings() {
+        val now = SystemClock.elapsedRealtime()
+        val pingRole = when (role) { HubRole.HOST -> PingRole.HOST; HubRole.PLAYER -> PingRole.PLAYER; HubRole.ARENA -> PingRole.ARENA }
+        val due = synchronized(lock) {
+            streams.keys.filter { key ->
+                val clock = pingClock[key] ?: return@filter false
+                val topic = if (key.topic == StreamTopic.CTRL) PingTopic.CTRL else PingTopic.LIVE
+                pingDue(pingRole, topic, now, clock.openedAtMs, clock.lastPingMs).also { if (it) clock.lastPingMs = now }
+            }
+        }
+        if (due.isEmpty()) return
+        val ping = Envelope(ping = Ping(client_time_ms = nowMs32()))
+        due.forEach { send(ping, it.peer, it.topic) }
     }
 
     /** One line per peer every 5 s, for logcat. */
@@ -535,6 +563,7 @@ class StreamHub(
             .sortedWith(compareBy({ it.a }, { it.b }, { it.type }))
         synchronized(lock) {
             this.names = names
+            this.knownNames.putAll(names)
             this.codes = codes
             this.transports = direct.mapValues { it.value.toList() }
             this.mesh = links
@@ -550,7 +579,7 @@ class StreamHub(
                 val samples = history.takeLast(20)
                 HubPeer(
                     peerKey = key,
-                    deviceName = names[key] ?: key.take(8),
+                    deviceName = names[key] ?: knownNames[key] ?: key.take(8),
                     openTopics = StreamTopic.entries.filter { streams.containsKey(Key(key, it)) }.toSet(),
                     rttMs = samples.lastOrNull(),
                     rttMedianMs = samples.sorted().getOrNull(samples.size / 2),
@@ -569,7 +598,7 @@ class StreamHub(
     /** The peer's device code from its presence metadata (`code`), if it sent one. */
     fun deviceCode(peer: String): String? = synchronized(lock) { codes[peer] }
 
-    fun shortName(peer: String): String = synchronized(lock) { names[peer] } ?: shortKey(peer)
+    fun shortName(peer: String): String = synchronized(lock) { names[peer] ?: knownNames[peer] } ?: shortKey(peer)
 
     /**
      * A peer key for the log: its first 17 characters, as Ditto logs it (`ditto.peer.key.prefix`). The first 8
@@ -596,8 +625,12 @@ class StreamHub(
          *    older phone can't name, warn about or draw; PhaseChange.special_run.
          * 8: the Arena's kill order: ArenaCast.hlc and ArenaKo.hlc (a phone without them can't settle a double knockout the
          *    same way as its opponent) and Pong.responder_time_ms (the clock offset behind the stamps).
+         * 9: the Arena's agreed start: ArenaStart (one start and one time-out for both heroes); an older phone would
+         *    never send or understand it. Arena phones also write `protocol` in their `arenaMatches` players entry.
+         * 10: PvP Tournament matches (Tourney* messages 50–58).
+         * 11: PvP Tournament watching (TOURNEY_ROLE_SPECTATOR, TourneyHello.watch, TourneyWelcome.full).
          */
-        const val PROTOCOL_VERSION = 8
+        const val PROTOCOL_VERSION = 11
         private const val SILENCE_LIMIT_MS = 3_000L
         /**
          * One stream quiet while its peer still talks on the other topic ([StreamLiveness]). 5 s = 4 lost Pings in a

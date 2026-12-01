@@ -335,6 +335,11 @@ struct HostConfigSheet: View {
     let onOpenInspector: () -> Void
     let onOpenLeaderboard: () -> Void
     let onOpenClaim: () -> Void
+    /// Host-only clean-up of records played only by bots (the host app wires it in; nil hides the row).
+    let botRecords: BotRecordsRemoval?
+    /// The shared `raidPaused` line while the Raid table takes no new seats (PVP TOURNAMENT): shown in place of the
+    /// JOIN CODE, as on the main view, so staff never hand out a code that is refused (fix5 M7). nil shows the code.
+    let raidPaused: String?
     let onClose: () -> Void
 
     @State private var choice: TransportSet
@@ -342,11 +347,12 @@ struct HostConfigSheet: View {
     @State private var event: EventSettings
     @State private var applied = false
 
-    init(table: TableHost, bootstrap: DittoBootstrap, onOpenMesh: @escaping () -> Void, onOpenInspector: @escaping () -> Void,
-         onOpenLeaderboard: @escaping () -> Void, onOpenClaim: @escaping () -> Void, onClose: @escaping () -> Void) {
-        self.table = table; self.bootstrap = bootstrap
+    init(table: TableHost, bootstrap: DittoBootstrap, raidPaused: String? = nil, onOpenMesh: @escaping () -> Void,
+         onOpenInspector: @escaping () -> Void, onOpenLeaderboard: @escaping () -> Void, onOpenClaim: @escaping () -> Void,
+         botRecords: BotRecordsRemoval? = nil, onClose: @escaping () -> Void) {
+        self.table = table; self.bootstrap = bootstrap; self.raidPaused = raidPaused
         self.onOpenMesh = onOpenMesh; self.onOpenInspector = onOpenInspector
-        self.onOpenLeaderboard = onOpenLeaderboard; self.onOpenClaim = onOpenClaim; self.onClose = onClose
+        self.onOpenLeaderboard = onOpenLeaderboard; self.onOpenClaim = onOpenClaim; self.botRecords = botRecords; self.onClose = onClose
         opened = bootstrap.status.transportSet
         _choice = State(initialValue: bootstrap.status.transportSet)
         _event = State(initialValue: table.settings.effective.event)
@@ -388,7 +394,7 @@ struct HostConfigSheet: View {
                 Text("Optional labels: phones show \"Table 4 · DevCon\" in the lobby, and later run records carry them. Tables find each other the same way either way.")
                     .font(.px(.caption2)).foregroundStyle(Palette.muted)
                 EventFields(event: $event, host: true)
-                if table.rules.started && (TableEvent(event) != table.sharedEvent || table.eventPending) {
+                if table.roomStarted && (TableEvent(event) != table.sharedEvent || table.eventPending) {
                     Text("A raid is on: phones see the change when the table is back in the lobby.")
                         .font(.px(.caption, .bold)).foregroundStyle(Palette.warn)
                 }
@@ -400,9 +406,10 @@ struct HostConfigSheet: View {
                     PixelButton("LEADERBOARD", icon: "trophy", compact: true, action: onOpenLeaderboard)
                     PixelButton("CLAIM", icon: "qrcode.viewfinder", compact: true, action: onOpenClaim)
                 }
+                if let botRecords { BotRecordsRow(removal: botRecords) }
             }
             ConfigSection(title: "EXTRAS") {
-                Text("JOIN CODE \(table.joinCode) · table \(TableHost.eventID):\(table.tableNo) · #\(DeviceCode.current)")
+                Text("\(raidPaused ?? "JOIN CODE \(table.joinCode)") · table \(TableHost.eventID):\(table.tableNo) · #\(DeviceCode.current)")
                     .font(.px(.caption, .bold)).foregroundStyle(Palette.muted)
                 HStack(spacing: 10) {
                     PixelButton("MESH GRAPH", icon: "point.3.connected.trianglepath.dotted", compact: true, action: onOpenMesh)

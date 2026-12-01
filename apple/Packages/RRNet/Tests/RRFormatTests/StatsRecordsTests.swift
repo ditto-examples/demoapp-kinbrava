@@ -89,6 +89,20 @@ struct StatsRecordsTests {
         let a = arena.writeDocument
         #expect(a.keys.contains("codeHash") && a.keys.contains("eventName"))
         #expect(Stats.ArenaRecord(document: a) == arena)
+        #expect(a.keys.contains("selfBot"), "a record without the field writes an explicit null")
+    }
+
+    @Test func selfBotRoundTripsAndAMissingFieldReadsAsNil() {
+        #expect(Self.arena.selfBot == nil)
+        #expect(Self.arena.document["selfBot"] == nil, "the compact form leaves it out")
+        #expect(Stats.ArenaRecord(json: Self.arenaJSON)?.selfBot == nil)
+        for v in [true, false] {
+            var r = Self.arena
+            r.selfBot = v
+            #expect(Stats.ArenaRecord(document: r.document) == r)
+            #expect(Stats.ArenaRecord(document: r.writeDocument) == r)
+            #expect(r.document["selfBot"] as? Bool == v)
+        }
     }
 
     @Test func readingToleratesFloatsExtraFieldsAndKeyOrder() {

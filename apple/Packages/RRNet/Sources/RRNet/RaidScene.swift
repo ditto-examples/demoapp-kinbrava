@@ -47,7 +47,7 @@ final class RaidScene: SKScene {
     required init?(coder: NSCoder) { fatalError("not used") }
 
     static func label(size: CGFloat) -> SKLabelNode {
-        let l = SKLabelNode(fontNamed: PixelFont.name(.bold))
+        let l = PixelLabel(fontNamed: PixelFont.name(.bold))
         l.fontSize = size
         l.fontColor = .white
         l.verticalAlignmentMode = .center
@@ -215,7 +215,9 @@ final class RaidScene: SKScene {
             statusLabel.text = results.title
             statusLabel.fontColor = SKColor(results.defeat ? Palette.warn : Palette.gold)
         } else if snapshot == nil || monsters.isEmpty {
-            statusLabel.text = table.players.isEmpty ? "JOIN WITH CODE \(table.joinCode)" : "READY · PRESS START"
+            // Seats paused (tournament mode, or the launch resolving the last registration): the host's line, not a code
+            // that would be refused (fix6 R2).
+            statusLabel.text = table.players.isEmpty ? (table.pauseLine ?? "JOIN WITH CODE \(table.joinCode)") : "READY · PRESS START"
             statusLabel.fontColor = SKColor(Palette.gold)
         } else if snapshot!.cleared {
             statusLabel.text = "ROOM CLEARED!"
@@ -226,6 +228,11 @@ final class RaidScene: SKScene {
         } else {
             statusLabel.text = ""
         }
+        // The centre line (y 140: DEFEAT, ROOM CLEARED!, PARTY DOWN…) is where a boss's weakness and status lines fall
+        // (a boss stands lower and bigger), so the monsters' lines step aside while it shows (hardware run 2: DEFEAT
+        // was drawn over the boss's "…poison next").
+        let centreLineShown = !(statusLabel.text ?? "").isEmpty
+        for node in monsterNodes { node.setCaptionsHidden(centreLineShown) }
 
         // Party lineup. The hero a charge is winding up on is marked TARGET.
         let seats = snapshot?.players ?? []
@@ -621,6 +628,11 @@ private final class MonsterNode: SKNode {
         statusLabel.fontColor = m.marked ? SKColor(RaidElement.holy.color) : SKColor(RaidElement.poison.color)
     }
 
+    /// Hides the weakness and status lines under the monster (the scene's centre line is showing).
+    func setCaptionsHidden(_ hidden: Bool) {
+        for l in [weakLabel, statusLabel] where l.isHidden != hidden { l.isHidden = hidden }
+    }
+
     func shake() {
         let target: SKNode = sprite.isHidden ? body : sprite
         let rest = sprite.isHidden ? CGPoint.zero : spriteRest
@@ -834,15 +846,15 @@ private final class SlotNode: SKNode {
     private let plateHolder = SKNode()
     private let portrait = SKSpriteNode(color: .gray, size: CGSize(width: 32, height: 32))
     private var portraitID = 0
-    private let initial = SKLabelNode(fontNamed: PixelFont.name(.bold))
-    private let nameLabel = SKLabelNode(fontNamed: PixelFont.name(.bold))
-    private let cls = SKLabelNode(fontNamed: PixelFont.name(.regular))
+    private let initial = PixelLabel(fontNamed: PixelFont.name(.bold))
+    private let nameLabel = PixelLabel(fontNamed: PixelFont.name(.bold))
+    private let cls = PixelLabel(fontNamed: PixelFont.name(.regular))
     private let hpBack = SKSpriteNode(color: SKColor(white: 0.08, alpha: 1), size: CGSize(width: 96, height: 8))
     private let hpFill = SKSpriteNode(color: SKColor(red: 0.3, green: 0.8, blue: 0.35, alpha: 1), size: CGSize(width: 96, height: 8))
-    private let hpLabel = SKLabelNode(fontNamed: PixelFont.name(.bold))
+    private let hpLabel = PixelLabel(fontNamed: PixelFont.name(.bold))
     private let powerBack = SKSpriteNode(color: SKColor(white: 0.08, alpha: 1), size: CGSize(width: 96, height: 5))
     private let powerFill = SKSpriteNode(color: .orange, size: CGSize(width: 96, height: 5))
-    private let status = SKLabelNode(fontNamed: PixelFont.name(.bold))
+    private let status = PixelLabel(fontNamed: PixelFont.name(.bold))
     private let index: Int
 
     init(index: Int) {
