@@ -129,6 +129,11 @@ data class ArenaRecord(
     val hasBots: Boolean,
     /** [me]'s claim-code hash (null for a bot). */
     val codeHash: String?,
+    /**
+     * This record's own player ([me]) played by itself (autoplay): true for a bot's record, false for a human's, null when
+     * the writing build did not know the field (older builds). Readers use [isBotSide].
+     */
+    val selfBot: Boolean? = null,
 )
 
 /**

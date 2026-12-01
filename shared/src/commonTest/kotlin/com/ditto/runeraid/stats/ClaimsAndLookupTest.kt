@@ -106,4 +106,44 @@ class RecordLookupTest {
     fun aBlankNameListsEveryHumanInTheWindow() {
         assertEquals(listOf("r2", "r2", "m1", "m1", "r1"), RecordLookup.byName("  ", 0, 1_000, runs, arena).map { it.recordId })
     }
+
+    @Test
+    fun lookupNeverReturnsABotArenaRecord() {
+        // A bot-mode phone's record says hasBots; the human opponent's record of the same match does not.
+        val botSide = F.arena("mb", F.side("zed", name = "Zedbot"), F.side("hum", name = "Human"), ArenaResult.WIN, bots = true).copy(selfBot = true)
+        val humanSide = F.arena("mb", F.side("hum", name = "Human"), F.side("zed", name = "Zedbot"), ArenaResult.LOSE, bots = true).copy(selfBot = false)
+        val records = listOf(botSide, humanSide)
+        assertEquals(listOf("hash-hum-mb"), RecordLookup.byCodeHash("hash-hum-mb", emptyList(), records).map { it.codeHash })
+        // The bot's record carries a hash here (hash-zed-mb): still never found.
+        assertEquals(emptyList(), RecordLookup.byCodeHash("hash-zed-mb", emptyList(), records))
+        assertEquals(emptyList(), RecordLookup.byName("Zedbot", 0, 1_000, emptyList(), records))
+        assertEquals(listOf("hash-hum-mb"), RecordLookup.byName("Human", 0, 1_000, emptyList(), records).map { it.codeHash })
+    }
+
+    @Test
+    fun aHumansUnconfirmedRecordAgainstABotIsFoundByNameAndNamesThem() {
+        // Unconfirmed result: no claim code, but this phone's player was a human (selfBot = false).
+        val human = F.arena("mu", F.side("hum", name = "Human"), F.side("zed", name = "Zedbot"), ArenaResult.WIN, bots = true)
+            .copy(codeHash = null, selfBot = false)
+        assertEquals(listOf("mu"), RecordLookup.byName("Human", 0, 1_000, emptyList(), listOf(human)).map { it.recordId })
+        assertEquals(mapOf("hum" to "Human"), Leaderboard.latestNames(emptyList(), listOf(human)))
+    }
+
+    @Test
+    fun aRecordWithSelfBotTrueIsABotEvenWithACode() {
+        val bot = F.arena("mc", F.side("zed", name = "Zedbot"), F.side("hum"), ArenaResult.WIN, bots = true).copy(selfBot = true)
+        assertTrue(bot.codeHash != null)
+        assertEquals(emptyList(), RecordLookup.byName("Zedbot", 0, 1_000, emptyList(), listOf(bot)))
+        assertEquals(emptyMap(), Leaderboard.latestNames(emptyList(), listOf(bot)))
+    }
+
+    @Test
+    fun aLegacyRecordWithoutTheFieldFollowsTheFallback() {
+        val legacyBot = F.arena("ml", F.side("zed", name = "Zedbot"), F.side("hum"), ArenaResult.WIN, bots = true).copy(codeHash = null)
+        assertEquals(null, legacyBot.selfBot)
+        assertEquals(emptyList(), RecordLookup.byName("Zedbot", 0, 1_000, emptyList(), listOf(legacyBot)))
+        // Legacy human with a code against a bot: found.
+        val legacyHuman = F.arena("mh", F.side("hum", name = "Human"), F.side("zed"), ArenaResult.WIN, bots = true)
+        assertEquals(listOf("mh"), RecordLookup.byName("Human", 0, 1_000, emptyList(), listOf(legacyHuman)).map { it.recordId })
+    }
 }

@@ -4,8 +4,14 @@ import SwiftUI
 
 @main
 struct RuneRaidHostApp: App {
-    @State private var dittoBootstrap = DittoBootstrap()
-    @State private var table = TableHost(rules: SharedRaidRules())
+    @State private var dittoBootstrap: DittoBootstrap
+    @State private var table: TableHost
+    /// The PvP Tournament registration (mode, OPEN / REMOVE / CANCEL, relaunch, `RR_TOURNEY` / `RR_TOURNEY_BOTS`).
+    @State private var tournament: TournamentHost
+    /// Removes records played only by bots: System Configuration's row and the `RR_REMOVE_BOT_RECORDS` switch.
+    @State private var botCleanup: BotRecordsCleanup
+    /// The launch work (Ditto, the table, RR_HOST_BOTS, the launch switches) runs once per process.
+    @State private var launch = LaunchOnce()
     @Environment(\.scenePhase) private var scenePhase
 
     #if os(macOS)
@@ -14,43 +20,86 @@ struct RuneRaidHostApp: App {
     private static let willTerminate = UIApplication.willTerminateNotification
     #endif
 
+    init() {
+        let bootstrap = DittoBootstrap()
+        let table = TableHost(rules: SharedRaidRules())
+        _dittoBootstrap = State(initialValue: bootstrap)
+        _table = State(initialValue: table)
+        // Phase 4: the host plays each match through the shared MatchRun (one per match), with the tournament's countdown.
+        _tournament = State(initialValue: TournamentHost(
+            bootstrap: bootstrap, table: table, rules: SharedTourneyHostRules(), makeRoom: { SharedTourneyMatchRules() },
+            countdownMs: Balance.companion.default_.forTournament().arena.countdownMs))
+        _botCleanup = State(initialValue: BotRecordsCleanup(bootstrap: bootstrap))
+    }
+
     var body: some Scene {
-        WindowGroup {
-            HostLobbyView(table: table, bootstrap: dittoBootstrap)
-                .launchSplash() // Kinbrava Mesh / Powered by Ditto, each cold launch (RR_SPLASH=0 skips)
-                // Leaving during a run: save the run's record so far, so the players' codes find it (event stats).
-                .onChange(of: scenePhase) { _, phase in
-                    guard phase == .background else { return }
-                    #if os(iOS)
-                    // iOS seldom sends willTerminate (a swipe-kill sends none): ask for background time so the write ends.
-                    let task = BackgroundTask.begin()
-                    table.saveRunInProgress(wait: false) { BackgroundTask.end(task) }
-                    #else
-                    table.saveRunInProgress(wait: false)
-                    #endif
+        #if os(macOS)
+        // One window on the Mac: a second one (File → New Window, or a restored session) opened a second Ditto on the
+        // locked store and seated RR_HOST_BOTS again. With a single `Window` there is no New Window, a restore brings
+        // back only it, and a launch always shows it (hardware run 2). `launch` below also keeps the launch work to once.
+        Window("Kinbrava Mesh Host", id: "main") { content }
+            .defaultLaunchBehavior(.presented)
+        #else
+        WindowGroup { content }
+        #endif
+    }
+
+    /// The host's one view, with its launch work (run once per process: `launch`).
+    private var content: some View {
+        HostLobbyView(table: table, bootstrap: dittoBootstrap, tournament: tournament, botRecords: BotRecordsRemoval(
+            status: botCleanup.status,
+            count: { [botCleanup] in
+                await botCleanup.botOnlyRecordCounts().map { BotRecordsFound(raids: $0.raids, arenaMatches: $0.arenaMatches, token: $0) }
+            },
+            remove: { [botCleanup] found in
+                guard let token = found.token as? BotRecordsCleanup.BotOnlyFound else {
+                    botCleanup.status.result = "The list to remove could not be read. Open the row again."
+                    return
                 }
-                .onReceive(NotificationCenter.default.publisher(for: Self.willTerminate)) { _ in
-                    table.saveRunInProgress(wait: true)
-                }
-                .task {
-                    AppLog.log("\(RuneRaidRules.shared.banner())")
-                    DebugSnapshots.startIfRequested()
-                    dittoBootstrap.setHost(table: table.joinCode) // presence metadata: the mesh graph's HOST node
-                    dittoBootstrap.status.installStatsRules(SharedStatsRules()) // leaderboard and claims (shared Kotlin rules)
-                    await dittoBootstrap.start()
-                    // Host bots: the shared Kotlin bot plays empty seats (names from balance.json bots.names).
-                    table.botFactory = { level, classID in SharedBotEngine(level: level, classID: classID) }
-                    table.botNames = (Balance.companion.default_.bots?.names ?? []).map { $0 }
-                    await table.start(ditto: dittoBootstrap.ditto)
-                    // RR_HOST_BOTS=warrior:good,cleric:expert (test runs): seat host bots at launch.
-                    for spec in (ProcessInfo.processInfo.environment["RR_HOST_BOTS"] ?? "").split(separator: ",") {
-                        let parts = spec.split(separator: ":").map(String.init)
-                        table.addBot(classID: parts[0], level: parts.count > 1 ? BotLevel(rawValue: parts[1]) ?? .good : .good)
+                _ = await botCleanup.performRemoval(token)
+            }))
+            .launchSplash() // Kinbrava Mesh / Powered by Ditto, each cold launch (RR_SPLASH=0 skips)
+            .pixelText() // Pixelify Sans without its "fi"/"fl" ligatures, which read as an "A" (PixelFont)
+            // Leaving during a run: save the run's record so far, so the players' codes find it (event stats).
+            .onChange(of: scenePhase) { _, phase in
+                guard phase == .background else { return }
+                #if os(iOS)
+                // iOS seldom sends willTerminate (a swipe-kill sends none): ask for background time so the write ends.
+                let task = BackgroundTask.begin()
+                table.saveRunInProgress(wait: false) { BackgroundTask.end(task) }
+                #else
+                table.saveRunInProgress(wait: false)
+                #endif
+            }
+            .onReceive(NotificationCenter.default.publisher(for: Self.willTerminate)) { _ in
+                table.saveRunInProgress(wait: true)
+            }
+            .task {
+                // Once per process, however many windows appear (LaunchOnce).
+                guard launch.claim() else { return }
+                AppLog.log("\(RuneRaidRules.shared.banner())")
+                DebugSnapshots.startIfRequested()
+                dittoBootstrap.setHost(table: table.joinCode) // presence metadata: the mesh graph's HOST node
+                dittoBootstrap.status.installStatsRules(SharedStatsRules()) // leaderboard and claims (shared Kotlin rules)
+                await dittoBootstrap.start()
+                // Host bots: the shared Kotlin bot plays empty seats (names from balance.json bots.names).
+                table.botFactory = { level, classID in SharedBotEngine(level: level, classID: classID) }
+                table.botNames = (Balance.companion.default_.bots?.names ?? []).map { $0 }
+                await table.start(ditto: dittoBootstrap.ditto)
+                // PvP Tournament: re-adopt an open registration, then RR_TOURNEY=1v1|2v2 and RR_TOURNEY_BOTS (test runs).
+                // RR_HOST_BOTS=warrior:good,cleric:expert (test runs): host bots, seated once a registration saved by the
+                // last launch is resolved without re-adopting it (at once when nothing is saved), before RR_TOURNEY (fix6 P3).
+                let hostBots = HostBotSpec.parse(ProcessInfo.processInfo.environment["RR_HOST_BOTS"])
+                tournament.applyLaunchSwitches(seatHostBots: hostBots.isEmpty ? nil : {
+                    for spec in hostBots {
+                        table.addBot(classID: spec.classID, level: spec.level.flatMap(BotLevel.init(rawValue:)) ?? .good)
                     }
-                    // RR_TOUR=1: start the transport tour at launch (unattended demos, test runs).
-                    if ProcessInfo.processInfo.environment["RR_TOUR"] == "1" { table.setTour(true, bootstrap: dittoBootstrap) }
-                }
-        }
+                })
+                // RR_TOUR=1: start the transport tour at launch (unattended demos, test runs).
+                if ProcessInfo.processInfo.environment["RR_TOUR"] == "1" { table.setTour(true, bootstrap: dittoBootstrap) }
+                // RR_REMOVE_BOT_RECORDS=list|1 (lab clean-up, this launch only): list or remove the bot-only records once per process.
+                if let mode = ProcessInfo.processInfo.environment["RR_REMOVE_BOT_RECORDS"] { await botCleanup.runLaunchSwitch(mode) }
+            }
     }
 }
 
@@ -420,6 +469,113 @@ enum BackgroundTask {
 }
 #endif
 
+/// The host's "remove bot-only records" (docs/superpowers/specs/2026-11-26-bot-records-cleanup-design.md): the shared
+/// Kotlin rule `BotOnlyRules` picks the records from the stats this host holds (the leaderboard's parse), and
+/// `StatsSync.removeRecords` deletes exactly those ids mesh-wide. Two steps, so the set the user confirms is the set
+/// deleted: `botOnlyRecordCounts()` runs the rule once and returns a `BotOnlyFound` (counts to show, ids inside);
+/// `removeBotOnlyRecords(_:)` deletes exactly that value's ids and never runs the rule again, so a record that syncs in
+/// while the dialog is open is never removed unseen. Host only; System Configuration and the lab switch call it.
+@MainActor
+final class BotRecordsCleanup {
+    private let bootstrap: DittoBootstrap
+
+    init(bootstrap: DittoBootstrap) { self.bootstrap = bootstrap }
+
+    /// The last result and whether a removal runs. Owned here (not by the sheet) so it survives the sheet closing.
+    let status = BotRecordsStatus()
+
+    /// `RR_REMOVE_BOT_RECORDS`: the records from the mesh get this long to arrive before the switch counts.
+    static let settleSeconds: UInt64 = 20
+    /// Give up waiting for Ditto and the stats rules after this long.
+    static let readySeconds = 60
+    /// The switch acts once per process: a second Mac window (Cmd-N) runs the same `.task` and must not run it again.
+    private static var launchSwitchStarted = false
+
+    /// What the rule found at one moment. Only `botOnlyRecordCounts()` makes one (the ids are private to this file), so
+    /// a removal can only ever delete ids that came from the rule and were shown as these counts.
+    struct BotOnlyFound: Sendable {
+        /// Raids (`runs` documents) to remove.
+        var raids: Int { ids.raids }
+        /// Arena matches (two `arenaResults` each) to remove.
+        var arenaMatches: Int { ids.arenaMatches }
+        var isEmpty: Bool { ids.isEmpty }
+        fileprivate let ids: Stats.RemovalSet
+        /// One recognisable line per record (dry run, developer log).
+        fileprivate let lines: [String]
+    }
+
+    /// Runs the rule now. nil until Ditto and the stats rules are running.
+    func botOnlyRecordCounts() async -> BotOnlyFound? {
+        guard bootstrap.stats != nil, let rules = bootstrap.status.statsRules as? SharedStatsRules else { return nil }
+        let data = bootstrap.status.statsData // one snapshot: the lines describe exactly the picked records
+        let found = rules.botOnly(data)
+        let ids = Stats.RemovalSet(runs: found.runIds.map { Stats.RunID(hostCode: $0.hostCode, runId: $0.runId) },
+                                   arenaResults: found.arenaIds.map { Stats.ArenaResultID(matchId: $0.matchId, heroId: $0.heroId) })
+        AppLog.log("stats: bot-only records found: \(ids.raids) raids, \(ids.arenaMatches) Arena matches "
+            + "(\(ids.runs.count) runs, \(ids.arenaResults.count) arenaResults documents)")
+        return BotOnlyFound(ids: ids, lines: rules.botOnlyLines(found, data))
+    }
+
+    /// Removes `found` and keeps the outcome in `status` (the row reads it, also after the sheet was closed and reopened).
+    func performRemoval(_ found: BotOnlyFound) async -> Stats.RemovalReport {
+        guard !status.running else { return Stats.RemovalReport(failure: "A removal is already running") }
+        status.running = true
+        status.result = nil
+        let report = await removeBotOnlyRecords(found)
+        status.result = BotRecordsText.result(report)
+        status.running = false
+        return report
+    }
+
+    /// `RR_REMOVE_BOT_RECORDS=list|1` (host, this launch, once per process, never saved): waits for Ditto and the stats
+    /// rules, gives the mesh `settleSeconds` to deliver records, counts, then `list` logs what would be removed and removes
+    /// nothing, `1` removes. Every outcome writes a `stats: RR_REMOVE_BOT_RECORDS` line.
+    func runLaunchSwitch(_ mode: String) async {
+        guard mode == "1" || mode == "list" else {
+            AppLog.log("stats: \(BotRecordsText.unknownSwitch(mode))", level: .error)
+            return
+        }
+        guard !Self.launchSwitchStarted else { return }
+        Self.launchSwitchStarted = true
+        let tag = "stats: RR_REMOVE_BOT_RECORDS=\(mode)"
+        func cancelled() { AppLog.log("\(tag): cancelled, nothing removed", level: .error) }
+        var ready = false
+        for _ in 0..<Self.readySeconds {
+            if await botOnlyRecordCounts() != nil { ready = true; break }
+            do { try await Task.sleep(nanoseconds: 1_000_000_000) } catch { return cancelled() }
+        }
+        guard ready else { AppLog.log("\(tag): not ready (Ditto or the stats rules never started in \(Self.readySeconds) s); nothing removed", level: .error); return }
+        do { try await Task.sleep(nanoseconds: Self.settleSeconds * 1_000_000_000) } catch { return cancelled() }
+        if Task.isCancelled { return cancelled() }
+        guard let found = await botOnlyRecordCounts() else {
+            AppLog.log("\(tag): not ready (the count was unavailable after the \(Self.settleSeconds) s wait); nothing removed", level: .error)
+            return
+        }
+        if Task.isCancelled { return cancelled() }
+        if mode == "list" {
+            AppLog.log("\(tag): \(BotRecordsText.dryRunCounts(raids: found.raids, arenaMatches: found.arenaMatches))")
+            for line in found.lines { AppLog.log("\(tag): \(line)") }
+            return
+        }
+        guard !found.isEmpty else { AppLog.log("\(tag): found 0 raids, 0 Arena matches; removed nothing"); return }
+        let report = await performRemoval(found)
+        AppLog.log("\(tag): found \(found.raids) raids, \(found.arenaMatches) Arena matches; "
+            + "removed \(report.raids) raids, \(report.arenaMatches)\(BotRecordsText.arenaCountIsApproximate(report) ? " (approximate)" : "") Arena matches"
+            + (report.failure.map { "; failure: \($0)" } ?? ""),
+            level: report.failure == nil ? .info : .error)
+    }
+
+    /// Deletes exactly `found`'s ids (the confirmed set) and reports what Ditto removed: `raids`, `arenaMatches`, and
+    /// `failure` when a delete failed (the raids may still be removed then: "removed N raids; the Arena records failed,
+    /// run it again"). Empty: no statement, (0, 0). Pressed twice with the same value: the second removes nothing.
+    func removeBotOnlyRecords(_ found: BotOnlyFound) async -> Stats.RemovalReport {
+        guard let stats = bootstrap.stats else {
+            return Stats.RemovalReport(failure: "Ditto isn't running yet")
+        }
+        return await stats.removeRecords(found.ids)
+    }
+}
+
 /// RRNet's `StatsRules` over the shared Kotlin stats rules (shared/…/stats: `Leaderboard`, `RecordLookup`, `Claims`,
 /// `PhoneCodes`). Only translation lives here; the synced JSON is parsed once per change (`StatsData.version`).
 /// Twin of the player app's (RuneRaidPlayerApp.swift).
@@ -452,6 +608,32 @@ final class SharedStatsRules: StatsRules {
     }
 
     func prepare(_ data: StatsData) { _ = parse(data) }
+
+    /// The records played only by bots in `data` (shared rule `BotOnlyRules`), from the same parse the leaderboard reads.
+    func botOnly(_ data: StatsData) -> BotOnlyRecords {
+        let p = parse(data)
+        return BotOnlyRules.shared.find(runs: p.runs, arena: p.arena)
+    }
+
+    /// One recognisable line per record `found` names (dry run), from the same parse as `botOnly` for the same data.
+    func botOnlyLines(_ found: BotOnlyRecords, _ data: StatsData) -> [String] {
+        let p = parse(data)
+        var lines: [String] = []
+        for id in found.runIds {
+            guard let r = p.runs.first(where: { $0.hostCode == id.hostCode && $0.runId == id.runId }) else { continue }
+            lines.append(BotRecordsText.raidLine(hostCode: r.hostCode, runId: r.runId, startedAtMs: r.startedAtMs, eventName: r.eventName,
+                                                 tableLabel: r.tableLabel, difficulty: r.difficulty,
+                                                 players: r.players.map { (name: $0.characterName, isBot: $0.isBot) }))
+        }
+        var seen = Set<String>()
+        for id in found.arenaIds where seen.insert(id.matchId).inserted {
+            let recs = p.arena.filter { $0.matchId == id.matchId }
+            guard let first = recs.first else { continue }
+            lines.append(BotRecordsText.arenaLine(matchId: id.matchId, heroNames: recs.map { $0.me.characterName },
+                                                  playedAtMs: first.playedAtMs, eventName: first.eventName))
+        }
+        return lines
+    }
 
     func boards(_ data: StatsData, event: String?) -> StatsBoards {
         let p = parse(data)
@@ -519,5 +701,429 @@ final class SharedStatsRules: StatsRules {
                         outcome: outcome, characterName: p.names[a.me.heroId] ?? a.me.characterName, classID: a.me.classId,
                         portraitID: Int(a.me.portraitId), score: 0, damage: Int(a.damageDealt), healing: 0, saves: 0, hpLeft: Int(a.hpLeft),
                         opponentName: p.names[a.opponent.heroId] ?? a.opponent.characterName, hasBots: a.hasBots, claim: state, claims: marks)
+    }
+}
+
+/// RRNet's `TourneyHostRules` over the shared Kotlin registration rule (shared/…/tournament: `TourneyDocs`,
+/// `Registration`). Only translation lives here: the synced JSON is parsed once per change (`TourneyData.version`), and
+/// a document the shared reader rejects is skipped and logged once (`tourney: skipped <collection> <_id>`, as the
+/// Kotlin `TournamentSync` does on Android).
+final class SharedTourneyHostRules: TourneyHostRules {
+    /// One parse of a `TourneyData`, immutable once built.
+    private final class Parsed: @unchecked Sendable {
+        let version: Int
+        let tournaments: [TourneyDoc]
+        let entries: [TourneyEntryDoc]
+        init(version: Int, tournaments: [TourneyDoc], entries: [TourneyEntryDoc]) {
+            self.version = version; self.tournaments = tournaments; self.entries = entries
+        }
+    }
+    private let balance = Balance.companion.default_
+    private let lock = NSLock()
+    private var cache: Parsed?
+    /// "<collection> <_id>" of every document already logged as skipped.
+    private var skipped = Set<String>()
+
+    var rulesVersion: Int { Int(balance.version) }
+
+    func board(_ data: TourneyData, tournamentID: String) -> TourneyHostBoard? {
+        let p = parse(data)
+        guard let t = p.tournaments.first(where: { $0.tournamentId == tournamentID }) else { return nil }
+        let b = Registration.shared.board(v: Registration.shared.view(t: t, entries: p.entries), balance: balance)
+        return TourneyHostBoard(
+            title: b.title, countLine: b.countLine, teamsLine: b.teamsLine, solosLine: b.solosLine, steps: b.steps,
+            rows: b.rows.map { r in
+                TourneyHostRow(id: r.playerId, name: r.name, classID: r.classId, portraitID: Int(r.portraitId), bot: r.bot,
+                               teamLine: r.teamLine, overLimit: r.overLimit, className: r.className)
+            },
+            canStart: b.canStart, startLine: b.startLine)
+    }
+
+    // MARK: Phase 3 (shared `Ladder`)
+
+    func ladder(_ data: TourneyData, tournamentID: String) -> TourneyHostLadder? {
+        guard let t = parse(data).tournaments.first(where: { $0.tournamentId == tournamentID }),
+              let l = Ladder.shared.host(t: t, text: Registration.shared.phoneText) else { return nil }
+        return TourneyHostLadder(
+            title: l.title, nextLine: l.nextLine, championName: l.championName,
+            rounds: l.rounds.map { r in
+                TourneyLadderRound(title: r.title, matches: r.matches.map { m in
+                    TourneyLadderMatch(id: m.id, a: m.a, b: m.b, winner: m.winner.map { $0 == .a ? .a : .b }, next: m.next, mine: m.mine, live: m.live, tag: m.tag,
+                                       line: m.line)
+                })
+            })
+    }
+
+    func hostRows(_ data: TourneyData, tournamentID: String) -> [TourneyHostRow] {
+        guard let t = parse(data).tournaments.first(where: { $0.tournamentId == tournamentID }) else { return [] }
+        return Ladder.shared.hostRows(t: t, balance: balance).map { r in
+            TourneyHostRow(id: r.playerId, name: r.name, classID: r.classId, portraitID: Int(r.portraitId), bot: r.bot,
+                           teamLine: r.teamLine, overLimit: r.overLimit, className: r.className)
+        }
+    }
+
+    func stage(_ data: TourneyData, tournamentID: String) -> Tourney.Status? {
+        parse(data).tournaments.first(where: { $0.tournamentId == tournamentID }).flatMap { Tourney.Status(rawValue: $0.status.wire) }
+    }
+
+    func freeze(_ data: TourneyData, tournamentID: String) -> Tourney.Start? {
+        let p = parse(data)
+        guard let t = p.tournaments.first(where: { $0.tournamentId == tournamentID }),
+              let b = Ladder.shared.freeze(v: Registration.shared.view(t: t, entries: p.entries), balance: balance) else { return nil }
+        let entrants = b.entrants.values.sorted { $0.playerId < $1.playerId }.map { e in
+            Tourney.Entrant(playerId: e.playerId, heroId: e.heroId, name: e.name, heroClass: e.heroClass, portraitId: Int(e.portraitId),
+                            deviceCode: e.deviceCode, bot: e.bot)
+        }
+        // 1v1 writes no `teams` map: a team is its player (globals ruling).
+        let teams = t.format == .oneVOne ? [] : b.teams.values.sorted { $0.id < $1.id }.map { team in
+            Tourney.Team(id: team.id, members: team.members, name: team.name)
+        }
+        let matches = b.matches.compactMap(Self.match)
+        guard matches.count == b.matches.count else { return nil }
+        return Tourney.Start(entrants: entrants, teams: teams, matches: matches)
+    }
+
+    func testAdvance(_ data: TourneyData, tournamentID: String, count: Int, botsWin: Bool) -> Tourney.Result? {
+        guard let t = parse(data).tournaments.first(where: { $0.tournamentId == tournamentID }),
+              let change = Ladder.shared.testAdvance(t: t, count: Int32(clamping: count), botsWin: botsWin) else { return nil }
+        return Self.result(change)
+    }
+
+    // MARK: Phase 4 (shared `Match`)
+
+    /// The bracket of `tournamentID` as the shared rule reads it back (`Ladder.bracketOf`); nil before START or when it
+    /// can't be read whole.
+    private func bracket(_ data: TourneyData, _ tournamentID: String) -> TourneyBracket? {
+        parse(data).tournaments.first(where: { $0.tournamentId == tournamentID }).flatMap { Ladder.shared.bracketOf(t: $0) }
+    }
+
+    /// A `LadderChange` as the Swift write twin, as `testAdvance`; nil when any match carries a word this build doesn't know.
+    /// Phase 6: `reopen` (PLAY AGAIN on the final) is carried over, so `Tourney.resultDocument` writes `champion: null` and
+    /// `status: "running"`.
+    private static func result(_ change: LadderChange?) -> Tourney.Result? {
+        guard let change else { return nil }
+        let matches = change.matches.compactMap(Self.match)
+        guard matches.count == change.matches.count else { return nil }
+        return Tourney.Result(matches: matches, champion: change.champion, reopen: change.reopen)
+    }
+
+    func activeMatch(_ data: TourneyData, tournamentID: String) -> TourneyActiveMatch? {
+        guard let b = bracket(data, tournamentID), let m = RRShared.Match.shared.current(t: b) else { return nil }
+        return TourneyActiveMatch(matchId: m.id, live: m.status == RRShared.MatchStatus.live)
+    }
+
+    func matchSeats(_ data: TourneyData, tournamentID: String, matchID: String) -> [TourneyMatchSeat]? {
+        guard let b = bracket(data, tournamentID), let seats = RRShared.Match.shared.seats(t: b, matchId: matchID) else { return nil }
+        return seats.map {
+            TourneyMatchSeat(slot: Int($0.slot), playerId: $0.playerId, name: $0.name, heroClass: $0.heroClass,
+                             portraitId: Int($0.portraitId) ?? 0, bot: $0.bot)
+        }
+    }
+
+    func stageSeed(_ data: TourneyData, tournamentID: String, matchID: String) -> Int? {
+        bracket(data, tournamentID).map { Int(RRShared.Match.shared.stageSeed(t: $0, matchId: matchID)) }
+    }
+
+    func role(_ data: TourneyData, tournamentID: String, playerID: String) -> TourneyMatchRole {
+        guard let b = bracket(data, tournamentID),
+              let f = RRShared.Match.shared.role(t: b, playerId: playerID) as? MatchRole.Fighter else { return .none }
+        return .fighter(matchId: f.matchId, slot: Int(f.slot))
+    }
+
+    func canWatch(_ data: TourneyData, tournamentID: String, playerID: String) -> Bool {
+        bracket(data, tournamentID).map { RRShared.Match.shared.canWatch(t: $0, playerId: playerID) } ?? false
+    }
+
+    func watchLine(_ hit: TourneyWatchHit, casterName: String, targetName: String, cardName: String) -> String {
+        let h = WatchHit(caster: Int32(clamping: hit.caster), target: Int32(clamping: hit.target), card: Int32(clamping: hit.card),
+                         damage: Int32(clamping: hit.damage), weakness: hit.weakness, blocked: hit.blocked, reflected: hit.reflected,
+                         knockedOut: hit.knockedOut, poison: hit.poison, selfCast: hit.selfCast)
+        return Watch.shared.hitLine(hit: h, casterName: casterName, targetName: targetName, cardName: cardName, text: Watch.shared.text)
+    }
+
+    func call(_ data: TourneyData, tournamentID: String) -> Tourney.Result? {
+        bracket(data, tournamentID).flatMap { Self.result(RRShared.Match.shared.call(t: $0)) }
+    }
+
+    func goLive(_ data: TourneyData, tournamentID: String, matchID: String) -> Tourney.Result? {
+        bracket(data, tournamentID).flatMap { Self.result(RRShared.Match.shared.goLive(t: $0, matchId: matchID)) }
+    }
+
+    func replay(_ data: TourneyData, tournamentID: String, matchID: String) -> Tourney.Result? {
+        bracket(data, tournamentID).flatMap { Self.result(RRShared.Match.shared.replay(t: $0, matchId: matchID)) }
+    }
+
+    func played(_ data: TourneyData, tournamentID: String, matchID: String, winnerSlot: Int) -> Tourney.Result? {
+        bracket(data, tournamentID).flatMap {
+            Self.result(RRShared.Match.shared.played(t: $0, matchId: matchID, winnerSlot: Int32(clamping: winnerSlot)))
+        }
+    }
+
+    func relaunch(_ data: TourneyData, tournamentID: String) -> Tourney.Result? {
+        bracket(data, tournamentID).flatMap { Self.result(RRShared.Match.shared.relaunch(t: $0)) }
+    }
+
+    func matchPanel(_ data: TourneyData, tournamentID: String, seats: [TourneySeatState], live: TourneyMatchLive?,
+                    lastMatchID: String?, restarted: Bool, saving: TourneySavingState?) -> TourneyHostMatchPanel? {
+        guard let b = bracket(data, tournamentID) else { return nil }
+        // Phase 6: the engine's state of each seat (ready, connected, the no-show clock) as the shared `SeatState`.
+        let states = seats.map {
+            SeatState(playerId: $0.playerId, ready: $0.ready, connected: $0.connected,
+                      noShowMsLeft: $0.noShowMsLeft.map { KotlinLong(value: $0) }, waitedMs: $0.waitedMs.map { KotlinLong(value: $0) })
+        }
+        let savingState: SavingState? = switch saving {
+        case .saving: .saving
+        case .stillSaving: .stillSaving
+        case nil: nil
+        }
+        guard let p = RRShared.Match.shared.host(t: b, seats: states, live: live.map(Self.kotlin), text: Registration.shared.hostText,
+                                                 lastMatchId: lastMatchID, restarted: restarted, saving: savingState)
+        else { return nil }
+        let button: TourneyHostMatchButton? = p.button.flatMap { b in
+            b == HostMatchButton.nextMatch ? .nextMatch
+                : b == HostMatchButton.startMatch ? .startMatch
+                : b == HostMatchButton.startMatchWaiting ? .startMatchWaiting : nil
+        }
+        return TourneyHostMatchPanel(
+            title: p.title, seatLines: p.seatLines, button: button, statusLine: p.statusLine,
+            forfeit: p.forfeit.map {
+                TourneyForfeitOffer(slot: Int($0.slot), label: $0.label, title: $0.title, message: $0.message, highlighted: $0.highlighted)
+            },
+            restart: p.restart, changeResult: p.changeResult, locked: p.locked)
+    }
+
+    // MARK: Phase 6 (shared `Match`: FORFEIT, RESTART MATCH, CHANGE RESULT)
+
+    func forfeit(_ data: TourneyData, tournamentID: String, matchID: String, loserSlot: Int) -> Tourney.Result? {
+        bracket(data, tournamentID).flatMap {
+            Self.result(RRShared.Match.shared.forfeit(t: $0, matchId: matchID, loserSlot: Int32(clamping: loserSlot)))
+        }
+    }
+
+    func bracketMatch(_ data: TourneyData, tournamentID: String, matchID: String) -> Tourney.Match? {
+        bracket(data, tournamentID)?.matches.first { $0.id == matchID }.flatMap(Self.match)
+    }
+
+    func restart(_ data: TourneyData, tournamentID: String, matchID: String) -> Tourney.Result? {
+        bracket(data, tournamentID).flatMap { Self.result(RRShared.Match.shared.restart(t: $0, matchId: matchID)) }
+    }
+
+    func correct(_ data: TourneyData, tournamentID: String, matchID: String, winnerSlot: Int?, how: Tourney.MatchEnd) -> Tourney.Result? {
+        let end: MatchEnd = how == .forfeit ? .forfeit : .played
+        return bracket(data, tournamentID).flatMap {
+            Self.result(RRShared.Match.shared.correct(t: $0, matchId: matchID,
+                                                     winnerSlot: winnerSlot.map { KotlinInt(int: Int32(clamping: $0)) }, how: end))
+        }
+    }
+
+    func correctionSheet(_ data: TourneyData, tournamentID: String, matchID: String) -> TourneyCorrectionSheet? {
+        guard let b = bracket(data, tournamentID),
+              let sheet = RRShared.Match.shared.correctionSheet(t: b, matchId: matchID, text: Registration.shared.hostText) else { return nil }
+        return TourneyCorrectionSheet(title: sheet.title, options: sheet.options.map {
+            TourneyCorrectionOption(winnerSlot: $0.winnerSlot?.intValue, label: $0.label, confirmTitle: $0.confirmTitle,
+                                    confirmMessage: $0.confirmMessage, current: $0.current)
+        })
+    }
+
+    func resumeCard(_ data: TourneyData, tournamentID: String) -> TourneyResumeCard? {
+        guard let b = bracket(data, tournamentID),
+              let card = Ladder.shared.resumeCard(t: b, text: Registration.shared.hostText) else { return nil }
+        return TourneyResumeCard(title: card.title, line: card.line, next: card.next)
+    }
+
+    /// The host engine's match as the shared rule's `MatchLive`.
+    private static func kotlin(_ l: TourneyMatchLive) -> MatchLive {
+        let outcome = l.outcome.map { o in
+            let how: ArenaRoomEnd = switch o.how {
+            case .knockout: .knockout
+            case .timeHp: .timeHp
+            case .timeDamage: .timeDamage
+            case .replay: .replay
+            case .forfeit: .forfeit
+            }
+            return ArenaRoomResult(winnerTeam: o.winnerTeam.map { KotlinInt(int: Int32(clamping: $0)) }, how: how,
+                                   hpPerMille: o.hpPerMille.map { KotlinInt(int: Int32(clamping: $0)) },
+                                   damageDealt: o.damageDealt.map { KotlinInt(int: Int32(clamping: $0)) }, endedAtMs: o.endedAtMs)
+        }
+        return MatchLive(msLeft: l.msLeft, hpPerMille: l.hpPerMille.map { KotlinInt(int: Int32(clamping: $0)) }, countdown: l.countdown,
+                         outcome: outcome)
+    }
+
+    /// A Kotlin `BracketMatch` as the Swift write twin; nil only for a wire word this build doesn't know.
+    private static func match(_ m: BracketMatch) -> Tourney.Match? {
+        guard let status = Tourney.MatchStatus(rawValue: m.status.wire) else { return nil }
+        var how: Tourney.MatchEnd?
+        if let h = m.how {
+            guard let known = Tourney.MatchEnd(rawValue: h.wire) else { return nil }
+            how = known
+        }
+        return Tourney.Match(id: m.id, round: Int(m.round), index: Int(m.index), teamA: m.teamA, teamB: m.teamB, status: status,
+                             winner: m.winner, how: how, feedsMatch: m.feedsMatch)
+    }
+
+    func tournament(_ data: TourneyData, tournamentID: String) -> Tourney.TournamentDoc? {
+        guard let t = parse(data).tournaments.first(where: { $0.tournamentId == tournamentID }),
+              let format = Tourney.Format(rawValue: TourneyDocs.shared.formatWire(f: t.format)),
+              let status = Tourney.Status(rawValue: t.status.wire) else { return nil }
+        return Tourney.TournamentDoc(
+            tournamentId: t.tournamentId, hostPeerKey: t.hostPeerKey, hostName: t.hostName, format: format, status: status,
+            rules: t.rules?.intValue, protocol: t.protocol?.intValue, eventName: t.eventName, tableLabel: t.tableLabel,
+            seed: t.seed, createdAtMs: t.createdAtMs, updatedAtMs: t.updatedAtMs)
+    }
+
+    let hostText: TourneyHostText = {
+        let x = Registration.shared.hostText
+        return TourneyHostText(
+            modeRaid: x.modeRaid, modeTournament: x.modeTournament, format: x.format, oneVOne: x.oneVOne, twoVTwo: x.twoVTwo,
+            twoVTwoLocked: x.twoVTwoLocked, open: x.open, opening: x.opening, entrants: x.entrants, bot: x.bot,
+            remove: x.remove, removeMessage: x.removeMessage, removeConfirm: x.removeConfirm, removeKeep: x.removeKeep,
+            cancel: x.cancel, cancelTitle: x.cancelTitle, cancelMessage: x.cancelMessage, cancelConfirm: x.cancelConfirm,
+            cancelKeep: x.cancelKeep, cancelling: x.cancelling, cancelFailed: x.cancelFailed,
+            idleTitle: x.idleTitle, idleLine: x.idleLine, raidPaused: x.raidPaused,
+            openFailed: x.openFailed, openNoSync: x.openNoSync, raidStarting: x.raidStarting,
+            start: x.start, startTitle: x.startTitle, startMessage: x.startMessage, startConfirm: x.startConfirm,
+            startKeep: x.startKeep, starting: x.starting, startFailed: x.startFailed, startLocked: x.startLocked,
+            notFullAnyMore: x.notFullAnyMore, ladder: x.ladder, champion: x.champion, championTbd: x.championTbd,
+            twoVTwoLater: x.twoVTwoLater, cancelRunningMessage: x.cancelRunningMessage, newTournament: x.newTournament,
+            nextMatch: x.nextMatch, startMatch: x.startMatch,
+            startingIn: x.startingIn, boothWins: x.boothWins, replayLine: x.replayLine,
+            forfeitConfirm: x.forfeitConfirm, forfeitKeep: x.forfeitKeep,
+            restart: x.restart, restartTitle: x.restartTitle, restartMessage: x.restartMessage,
+            restartConfirm: x.restartConfirm, restartKeep: x.restartKeep,
+            saving: x.saving, stillSaving: x.stillSaving, winsByForfeit: x.winsByForfeit,
+            changeResult: x.changeResult, changeConfirm: x.changeConfirm, changeKeep: x.changeKeep,
+            resumeTitle: x.resumeTitle, resume: x.resume, resuming: x.resuming,
+            won: Registration.shared.phoneText.won, against: Registration.shared.phoneText.against)
+    }()
+
+    func launchLine(_ state: TournamentHost.LaunchState) -> String? {
+        Registration.shared.hostLaunchLine(state: Self.shared(state))
+    }
+
+    func modeLockLine(registrationOpen: Bool, raidTableInUse: Bool, inRaid: Bool, launch: TournamentHost.LaunchState,
+                      tournamentRunning: Bool) -> String? {
+        Registration.shared.modeLockLine(registrationOpen: registrationOpen, raidTableInUse: raidTableInUse, inRaid: inRaid,
+                                         launch: Self.shared(launch), tournamentRunning: tournamentRunning)
+    }
+
+    func openLockLine(raidTableInUse: Bool, syncRunning: Bool) -> String? {
+        Registration.shared.openLockLine(raidTableInUse: raidTableInUse, syncRunning: syncRunning)
+    }
+
+    func removeTitle(_ name: String) -> String { Registration.shared.removeTitle(name: name) }
+
+    /// One case each way (Kotlin `HostLaunchState`).
+    private static func shared(_ state: TournamentHost.LaunchState) -> HostLaunchState {
+        switch state {
+        case .ready: .ready
+        case .waitingForDocuments: .waitingForDocuments
+        case .cancellingSaved: .cancellingSaved
+        case .heldRaidTableInUse: .heldRaidTableInUse
+        case .heldCancelFailed: .heldCancelFailed
+        case .heldNoSync: .heldNoSync
+        }
+    }
+
+    func newTeamCodes(_ data: TourneyData, tournamentID: String, count: Int, seed: Int64) -> [String] {
+        let p = parse(data)
+        guard let t = p.tournaments.first(where: { $0.tournamentId == tournamentID }) else { return [] }
+        return Registration.shared.doNewTeamCodes(v: Registration.shared.view(t: t, entries: p.entries), entries: p.entries,
+                                                  count: Int32(clamping: count), seed: seed)
+    }
+
+    /// The parse for `data`'s version, made outside the lock.
+    private func parse(_ data: TourneyData) -> Parsed {
+        if let c = lock.withLock({ cache }), c.version == data.version { return c }
+        let made = Parsed(
+            version: data.version,
+            tournaments: read(data.tournaments, collection: Tourney.Collections.tournaments) { TourneyDocs.shared.tournamentFromJson(json: $0) },
+            entries: read(data.entries, collection: Tourney.Collections.entries) { TourneyDocs.shared.entryFromJson(json: $0) })
+        lock.withLock { if (cache?.version ?? -1) < made.version { cache = made } }
+        return made
+    }
+
+    private func read<T>(_ json: [String], collection: String, _ reader: (String) -> T?) -> [T] {
+        json.compactMap { doc in
+            if let parsed = reader(doc) { return parsed }
+            let id = TourneyDocs.shared.idForLog(json: doc)
+            if lock.withLock({ skipped.insert("\(collection) \(id)").inserted }) {
+                AppLog.log("tourney: skipped \(collection) \(id)", level: .warning)
+            }
+            return nil
+        }
+    }
+}
+
+/// RRNet's `TourneyMatchRules` over the shared Kotlin `MatchRun` (shared/…/tournament/MatchRun.kt), as `SharedRaidRules`
+/// wraps `RaidRoom`: one per played match, built at `begin` (the countdown's end). Only translation lives here.
+final class SharedTourneyMatchRules: TourneyMatchRules {
+    private let balance = Balance.companion.default_
+    private var run: MatchRun?
+
+    func begin(classIds: [String], botSlots: Set<Int>, startMs: Int64) {
+        do {
+            run = try MatchRun(balance: balance, classIds: classIds,
+                               botSlots: Set(botSlots.map { KotlinInt(int: Int32(clamping: $0)) }), startMs: startMs)
+        } catch {
+            AppLog.log("tourney match: the room could not be built for \(classIds): \(error)", level: .error)
+        }
+    }
+
+    func cast(slot: Int, card: Int, target: Int, nowMs: Int64) -> TourneyCastStatus {
+        guard let run else { return .invalid }
+        let s = run.cast(slot: Int32(clamping: slot), cardWireId: Int32(clamping: card), targetSlot: Int32(clamping: target), nowMs: nowMs)
+        switch s {
+        case .ok: return .ok
+        case .noPower: return .noPower
+        case .noTarget: return .noTarget
+        case .knockedDown: return .knockedDown
+        default: return .invalid
+        }
+    }
+
+    func tick(nowMs: Int64) { run?.tick(nowMs: nowMs) }
+
+    func view(slot: Int, nowMs: Int64) -> TourneyRoomSnapshot {
+        guard let run else { return TourneyRoomSnapshot(heroes: [], remainingMs: 0, result: nil) }
+        let v = slot < 0 ? run.spectatorView(nowMs: nowMs) : run.view(slot: Int32(clamping: slot), nowMs: nowMs)
+        return TourneyRoomSnapshot(
+            heroes: v.heroes.map { h in
+                TourneyHeroSnapshot(hp: Int(h.hp), maxHp: Int(h.maxHp), powerMilli: Int(h.powerMilli), hand: h.hand.map { $0.intValue },
+                                    weakness: h.weakness.name.lowercased(), glowing: h.glowing, knockedOut: h.knockedOut,
+                                    shielded: h.shielded, reflecting: h.reflecting, poisoned: h.poisoned, marked: h.marked)
+            },
+            remainingMs: v.remainingMs, result: v.result.map(Self.result))
+    }
+
+    func drainEvents() -> [TourneyRoomEvent] {
+        guard let run else { return [] }
+        return run.drainEvents().compactMap { e -> TourneyRoomEvent? in
+            switch e {
+            case let x as ArenaRoomEvent.SelfCast: .selfCast(slot: Int(x.slot), card: Int(x.cardWireId))
+            case let x as ArenaRoomEvent.Hit:
+                .hit(casterSlot: Int(x.casterSlot), targetSlot: Int(x.targetSlot), card: Int(x.cardWireId), damage: Int(x.damage),
+                     weakness: x.weakness, blocked: x.blocked, reflected: Int(x.reflected), knockedOut: x.knockedOut)
+            case let x as ArenaRoomEvent.Poison: .poison(slot: Int(x.slot), damage: Int(x.damage))
+            case let x as ArenaRoomEvent.KnockedOut: .knockedOut(slot: Int(x.slot), atMs: x.atMs)
+            case let x as ArenaRoomEvent.Finished: .finished(Self.result(x.result))
+            default: nil
+            }
+        }
+    }
+
+    var result: TourneyRoomResult? { run?.result.map(Self.result) }
+
+    func forfeit(slot: Int, nowMs: Int64) { run?.forfeit(slot: Int32(clamping: slot), nowMs: nowMs) }
+
+    private static func result(_ r: ArenaRoomResult) -> TourneyRoomResult {
+        let how: TourneyMatchEnd = switch r.how {
+        case .knockout: .knockout
+        case .timeHp: .timeHp
+        case .timeDamage: .timeDamage
+        case .replay: .replay
+        default: .forfeit
+        }
+        return TourneyRoomResult(winnerTeam: r.winnerTeam.map { $0.intValue }, how: how, hpPerMille: r.hpPerMille.map { $0.intValue },
+                                 damageDealt: r.damageDealt.map { $0.intValue }, endedAtMs: r.endedAtMs)
     }
 }

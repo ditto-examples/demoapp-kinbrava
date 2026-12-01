@@ -29,9 +29,10 @@ let package = Package(
             resources: [.copy("Resources/Portraits"), .copy("Resources/Monsters"), .copy("Resources/Cards"), .copy("Resources/Animations"), .copy("Resources/Backgrounds"), .copy("Resources/UI"), .copy("Resources/Icons"), .copy("Resources/Fonts"), .copy("Resources/Branding")]
         ),
         // Pure helpers with no Ditto dependency (NumberText, FeedbackLine, FightScreen…), so they can be unit tested on the Mac.
-        .target(name: "RRFormat"),
+        // RRProto (no Ditto) for the tournament match engine's core, `TourneyMatchCore`, which speaks the stream messages.
+        .target(name: "RRFormat", dependencies: [.product(name: "RRProto", package: "RRProto")]),
         // `swift test --package-path apple/Packages/RRNet --filter RRFormatTests`
-        .testTarget(name: "RRFormatTests", dependencies: ["RRFormat"]),
+        .testTarget(name: "RRFormatTests", dependencies: ["RRFormat", .product(name: "RRProto", package: "RRProto")]),
     ],
     swiftLanguageModes: [.v5]
 )

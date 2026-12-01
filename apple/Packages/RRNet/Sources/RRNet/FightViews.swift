@@ -187,9 +187,11 @@ enum CardRulesText {
     static func longestWordWidth(_ text: String, size: CGFloat, weight: Font.Weight = .medium, wholeLine: Bool = false) -> CGFloat {
         let font = CTFontCreateWithName(PixelFont.name(weight) as CFString, size, nil)
         let key = NSAttributedString.Key(kCTFontAttributeName as String)
+        // As drawn: no ligatures (`PixelFont.ligaturesOffTracking`).
+        let noLigatures = NSAttributedString.Key(kCTLigatureAttributeName as String)
         let pieces = wholeLine ? [Substring(text)] : text.split(separator: " ")
         return pieces.map { word in
-            let line = CTLineCreateWithAttributedString(NSAttributedString(string: String(word), attributes: [key: font]))
+            let line = CTLineCreateWithAttributedString(NSAttributedString(string: String(word), attributes: [key: font, noLigatures: 0]))
             return CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil))
         }.max() ?? 0
     }

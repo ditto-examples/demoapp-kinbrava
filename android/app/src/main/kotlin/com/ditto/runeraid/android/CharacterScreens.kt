@@ -191,7 +191,7 @@ fun SpellbookScreen(roster: CharacterRoster, balance: Balance, editing: HeroChar
                 InkLabel("NAME")
                 BasicTextField(
                     value = name, onValueChange = { name = PlayerNames.clean(it) }, singleLine = true,
-                    textStyle = TextStyle(color = InkText, fontSize = 26.sp, fontWeight = FontWeight.Bold, fontFamily = PixelifyPublic),
+                    textStyle = TextStyle(color = InkText, fontSize = 26.sp, fontWeight = FontWeight.Bold, fontFamily = PixelifyPublic, fontFeatureSettings = NO_LIGATURES),
                     cursorBrush = SolidColor(InkRed),
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, autoCorrectEnabled = false, imeAction = ImeAction.Done),
                     decorationBox = { inner ->

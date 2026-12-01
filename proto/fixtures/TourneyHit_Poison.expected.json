@@ -1,0 +1,12 @@
+{
+  "seq" : 210,
+  "tourneyHit" : {
+    "blocked" : true,
+    "casterSlot" : 1,
+    "damage" : 4,
+    "knockedOut" : true,
+    "poison" : true,
+    "reflected" : true,
+    "weakness" : true
+  }
+}

@@ -33,5 +33,9 @@ class WriteDocumentTest {
         val w = RecordDocs.arenaWriteDocument(r)
         assertTrue("codeHash" in w && "eventName" in w)
         assertNull(w["codeHash"])
+        assertTrue("selfBot" in w, "a record from before the field is written with an explicit null")
+        assertNull(w["selfBot"])
+        assertEquals(true, RecordDocs.arenaWriteDocument(r.copy(selfBot = true))["selfBot"])
+        assertEquals(false, RecordDocs.arenaWriteDocument(r.copy(selfBot = false))["selfBot"])
     }
 }

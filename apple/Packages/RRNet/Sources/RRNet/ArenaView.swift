@@ -128,11 +128,16 @@ struct ArenaView<Shelf: View>: View {
 /// the arena backdrop with the opponent(s) in it, the action bar (0 pt in Stage 1), your hand, and your party with the
 /// big power gauge. Always one column (user, 2026-11-22), every iPhone and iPad in every orientation; sizes from
 /// `ArenaDuelLayout` (unit tested, the same rules and numbers as Android's `ArenaDuel`).
+/// Phase 5: a watched tournament match (`arena.spectating`) is read-only: no drag, tap or aim, the Message card shows the
+/// neutral hit line (`watchLine`), the hand's row says who is watched (`watchRow`), and the party card is side A's hero.
 struct ArenaDuelView: View {
-    let arena: ArenaClient
+    /// The Arena's `ArenaClient`, or a tournament match's `TourneyMatchClient`.
+    let arena: any DuelModel
     let table: TableClient
     let layout: PlayerLayout
     let tablet: Bool
+    /// While spectating: "Watching: {a} against {b}" in the hand's place.
+    var watchRow: String? = nil
     @State private var selected: UInt32?
     @State private var dragging: UInt32?
     @State private var dragOffset: CGSize = .zero
@@ -189,13 +194,22 @@ struct ArenaDuelView: View {
 
     @ViewBuilder
     private func message(_ stage: ArenaStage) -> some View {
-        if case .countdown(let until) = arena.phase {
-            // "Lava Bridge — 3": whole seconds, at least 1.
+        if let until = arena.countdownUntil {
+            // "Lava Bridge — 3": whole seconds, at least 1. A tournament match: "Lava Bridge" / "Starting in 3".
             TimelineView(.periodic(from: .now, by: 0.25)) { context in
                 let secs = Int(until.timeIntervalSince(context.date).rounded(.up))
-                ArenaMessageCard(lines: ArenaMessage.lines(phase: .countdown, stage: stage, countdownS: secs, opponentName: nil, lastLine: nil),
-                                 accent: Palette.gold, firstColor: Palette.gold)
+                let lines = arena.countdownLine.map { [stage.name, $0.replacingOccurrences(of: "{n}", with: "\(max(1, secs))")] }
+                    ?? ArenaMessage.lines(phase: .countdown, stage: stage, countdownS: secs, opponentName: nil, lastLine: nil)
+                ArenaMessageCard(lines: lines, accent: Palette.gold, firstColor: Palette.gold)
             }
+        } else if arena.spectating {
+            // Watching: the newest neutral hit line, the winner, or the replay line (never how to cast).
+            // VoiceOver hears only the winner line, not every hit (final fix wave, M4), and once per match and result
+            // (Task 6): keyed on `watchWinnerKey`, so the names filling in (class → hero) don't announce it again.
+            ArenaMessageCard(lines: [arena.watchLine ?? stage.name], firstColor: arena.isLive ? Palette.text : Palette.gold)
+                .onChange(of: arena.watchWinnerKey) { _, key in
+                    if key != nil, arena.watchWinner, let line = arena.watchLine { AccessibilityNotification.Announcement(line).post() }
+                }
         } else {
             // The newer of the last hit on you and your last cast (by `seq`, `ArenaFeedback`), then how to cast.
             let hit = arena.lastHitTaken
@@ -220,7 +234,7 @@ struct ArenaDuelView: View {
                 HStack {
                     Text(stage.name.uppercased()).font(.px(size: 13, .bold)).foregroundStyle(Palette.text).lineLimit(1).onArtText()
                     Spacer(minLength: 8)
-                    if arena.phase == .live {
+                    if arena.isLive {
                         TimelineView(.periodic(from: .now, by: 0.5)) { _ in
                             Text(String(format: "%d:%02d", arena.secondsLeft / 60, arena.secondsLeft % 60))
                                 .font(.px(size: 18, .bold)).foregroundStyle(Palette.gold).onArtText()
@@ -267,11 +281,12 @@ struct ArenaDuelView: View {
         }
         .contentShape(Rectangle())
         .onTapGesture {
+            guard !arena.spectating else { return }
             if let id = selected, let card = arena.catalogCards?.card(id) { arena.cast(card); selected = nil }
         }
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { if index == 0 { opponentFrame = $0 } }
-        .accessibilityAddTraits(.isButton)
-        .accessibilityHint(selected != nil ? "Casts the selected card" : "Select a card first")
+        .accessibilityAddTraits(arena.spectating ? [] : .isButton)
+        .accessibilityHint(arena.spectating ? "" : selected != nil ? "Casts the selected card" : "Select a card first")
     }
 
     private func ring(_ incoming: RaidCard?) -> Color? {
@@ -281,8 +296,20 @@ struct ArenaDuelView: View {
     // MARK: Hand
 
     /// The hand, a row of 4 (the hint is in the Message card), 6 pt above and below (`ArenaLayout.handDp` counts them).
-    /// Before the duel (the countdown) the row is empty.
+    /// Before the duel (the countdown) the row is empty. Watching: the row says who is watched, and there is no hand.
+    @ViewBuilder
     private func hand(cardMaxWidth: CGFloat, cardMaxHeight: CGFloat) -> some View {
+        if arena.spectating {
+            Text(watchRow ?? "").font(.px(.callout, .bold)).foregroundStyle(Palette.text)
+                .multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.7)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .accessibilityAddTraits(.updatesFrequently)
+        } else {
+            cards(cardMaxWidth: cardMaxWidth, cardMaxHeight: cardMaxHeight)
+        }
+    }
+
+    private func cards(cardMaxWidth: CGFloat, cardMaxHeight: CGFloat) -> some View {
         let me = arena.me
         let power = Double(me?.powerMilli ?? 0) / 1000
         let glow = arena.opponent?.glow
@@ -331,14 +358,14 @@ struct ArenaDuelView: View {
             ArenaPartyMember(name: $0.name, portraitID: $0.portraitID, classID: $0.classID, hp: $0.hp, maxHp: $0.maxHp,
                              powerMilli: $0.powerMilli, maxPower: maxPower, isMe: false)
         }
-        let chips = [me.glowing ? ArenaChip(text: "WEAK: \(me.weakness.label.uppercased())", color: me.weakness.color) : nil,
-                     me.shielded ? ArenaChip(text: "SHIELD UP", color: Palette.gold) : nil,
-                     me.reflecting ? ArenaChip(text: "TAUNT: reflecting", color: Palette.gold) : nil,
-                     me.poisoned ? ArenaChip(text: "POISONED", color: Palette.warn) : nil,
-                     me.marked ? ArenaChip(text: "MARKED", color: Palette.warn) : nil].compactMap { $0 }
-        return team + [ArenaPartyMember(name: arena.playerName ?? "", portraitID: table.portraitID, classID: table.classID,
+        let chips = ArenaChip.statuses(weakness: me.weakness, glowing: me.glowing, shielded: me.shielded, reflecting: me.reflecting,
+                                       poisoned: me.poisoned, marked: me.marked)
+        // Watching: side A's hero, not this phone's.
+        let look = arena.partyLook
+        return team + [ArenaPartyMember(name: look?.name ?? arena.playerName ?? "", portraitID: look?.portraitID ?? table.portraitID,
+                                        classID: look?.classID ?? table.classID,
                                         hp: me.hp, maxHp: me.maxHp, powerMilli: me.powerMilli, maxPower: maxPower, isMe: true,
-                                        chips: chips)]
+                                        chips: chips, watched: look != nil)]
     }
 }
 

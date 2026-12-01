@@ -176,6 +176,44 @@ public final class StatsSync: @unchecked Sendable {
         return result.get()
     }
 
+    /// Removes exactly the records in `set` from the whole mesh (host only: "remove bot-only records"). The set must be
+    /// the one the user confirmed, built only from the shared rule `BotOnlyRules.find` (the host app's
+    /// `BotRecordsCleanup`); nothing else may call this. It is `public` only because the host app is a separate Xcode
+    /// target outside this package (`package` access can't reach it).
+    ///
+    /// DQL `DELETE` writes a tombstone that syncs to every device (write-dql skill: `EVICT` would be local only) and
+    /// cannot be undone. A device offline longer than the tombstone's life can bring a record back; running it again
+    /// removes that copy. It deletes by `_id`, so it removes whatever that document holds NOW, not what the rule saw.
+    /// That is acceptable here: `runs` and `arenaResults` are write-once per id (one writer each, rewritten only with
+    /// the same record, e.g. a run's final record over its partial one) and the rule keeps any record with a prize code. `claims` is never touched. An empty set
+    /// runs no statement.
+    ///
+    /// Never throws: a failed delete is in the report's `failure`, with whatever an earlier delete already removed.
+    public func removeRecords(_ set: Stats.RemovalSet) async -> Stats.RemovalReport {
+        var report = Stats.RemovalReport()
+        for statement in set.statements {
+            do {
+                let result = try await ditto.store.execute(query: statement.query, arguments: ["ids": statement.ids])
+                // Each mutated id is the `_id` object, e.g. ["hostCode": "LABX", "runId": "r1"] (checked on 5.2.0).
+                report.record(collection: statement.collection, mutatedIDs: result.mutatedDocumentIDs().map(\.value))
+            } catch {
+                AppLog.log("stats: removing \(statement.collection) failed: \(error)", level: .error)
+                report.failure = "\(statement.collection): \(error.localizedDescription)"
+                break
+            }
+        }
+        if report.idsUnreadable {
+            AppLog.log("stats: removal: Ditto reported \(report.rawRuns) runs and \(report.rawArenaResults) arenaResults removed, "
+                + "but only \(report.runs.count) and \(report.arenaResults.count) ids could be read; counting Ditto's numbers", level: .error)
+        }
+        AppLog.log("stats: removed bot-only records: \(report.raids) of \(set.raids) raids "
+            + "[\(report.runs.map { "\($0.hostCode)/\($0.runId)" }.joined(separator: ", "))], "
+            + "\(report.arenaMatches) of \(set.arenaMatches) Arena matches (\(report.rawArenaResults) of \(set.arenaResults.count) arenaResults) "
+            + "[\(report.arenaResults.map { "\($0.matchId)/\($0.heroId)" }.joined(separator: ", "))]"
+            + (report.failure.map { "; failed: \($0)" } ?? ""))
+        return report
+    }
+
     private final class DocBox: @unchecked Sendable {
         let doc: [String: Any?]
         init(_ doc: [String: Any?]) { self.doc = doc }

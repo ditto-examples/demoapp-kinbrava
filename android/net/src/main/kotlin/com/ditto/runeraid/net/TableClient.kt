@@ -395,7 +395,8 @@ class TableClient(
                     syncContinue()
                 }
                 e.room_results?.let { onRoomResults(it) }
-                e.state?.let { onState(it) }
+                // No seat (no Welcome yet, or a fan-out test host, RR_FANOUT): the State is another seat's, not ours.
+                e.state?.let { if (_state.value.phase is Phase.Connected) onState(it) }
                 e.cast_result?.let { onCastResult(it) }
                 e.hurt?.let { onHurt(it) }
                 e.catch_prompt?.let { onCatchPrompt(it) }
@@ -468,10 +469,24 @@ class TableClient(
                     }
                 }
                 e.join_refused?.let { refused ->
-                    _state.value.hostPeerKey?.let { refusedBy[it] = SystemClock.elapsedRealtime() }
+                    val host = _state.value.hostPeerKey
+                    host?.let { refusedBy[it] = SystemClock.elapsedRealtime() }
+                    // Only a tournament holds bot mode off that host for a minute; a launch pause (STARTING) opens in seconds.
+                    if (refused.reason == JoinRefusal.JOIN_REFUSAL_TOURNAMENT && host != null) tournamentRefusedBy[host] = SystemClock.elapsedRealtime()
+                    if (_state.value.bot?.joinCode != null) {
+                        // A join code: the tables it can join are that code's (the list goes with leave()).
+                        val reachable = try {
+                            ditto?.presence?.graph?.remotePeers?.map { it.peerKey }?.toSet().orEmpty()
+                        } catch (t: Throwable) { emptySet() }
+                        botHosts = TableChoice.codeBotHosts(tableCandidates?.second?.map { it.candidate } ?: emptyList(), reachable, host)
+                    }
                     leave()
-                    val reason = if (refused.reason == JoinRefusal.JOIN_REFUSAL_TABLE_FULL) "This table is full."
-                    else "This raid has already started. Wait for the next one."
+                    val reason = when (refused.reason) {
+                        JoinRefusal.JOIN_REFUSAL_TABLE_FULL -> "This table is full."
+                        JoinRefusal.JOIN_REFUSAL_TOURNAMENT -> "This table is running a PvP tournament. The Raid is paused until it ends."
+                        JoinRefusal.JOIN_REFUSAL_STARTING -> "This table is starting up. Try again in a moment."
+                        else -> "This raid has already started. Wait for the next one."
+                    }
                     _state.update { it.copy(error = reason) }
                 }
                 val set = message.envelope.set_transports
@@ -558,6 +573,12 @@ class TableClient(
 
     /** The code being hashed on [kotlinx.coroutines.Dispatchers.Default] right now. */
     @Volatile private var hashing: String? = null
+
+    /**
+     * The hash Hello carries ("" in bot mode, or while it is being worked out): a tournament match's `TourneyHello.code_hash`
+     * ([TourneyMatchClient.codeHash], logged only by the host). Swift twin: `TableClient.claimCodeHash()`.
+     */
+    fun claimCodeHash(): String = if (bot != null) "" else currentCodeHash()
 
     /**
      * The hash of the claim code for this (or the next) run, or "" while it's being worked out. The code is made and kept
@@ -939,6 +960,13 @@ class TableClient(
     private var lastJoinTryMs = 0L
     /** Hosts that turned this phone away (raid in progress), and when: "nearest" tries others first. */
     private val refusedBy = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    /**
+     * Each host's last `JOIN_REFUSAL_TOURNAMENT` (elapsedRealtime): bot mode leaves that host alone for a minute, and
+     * waits only while every table it could join is held ([TableChoice.botJoinDue], fix6). Cleared when bot mode starts.
+     */
+    private val tournamentRefusedBy = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    /** The hosts of the open tables bot mode saw last ([joinNearest]'s list, or the join code's tables). */
+    @Volatile private var botHosts: Set<String> = emptySet()
 
     /**
      * Bot mode on: this phone plays by itself with the shared [BotPlayer]. It joins [joinCode] (null =
@@ -960,6 +988,8 @@ class TableClient(
         resendHello() // bot mode: no claim code, the row counts as a bot
         botJob?.cancel()
         lastJoinTryMs = 0L
+        tournamentRefusedBy.clear() // a refusal seen before bot mode (a person's join) doesn't hold it off
+        botHosts = emptySet()
         botJob = scope.launch {
             while (isActive) {
                 val now = SystemClock.elapsedRealtime()
@@ -967,7 +997,10 @@ class TableClient(
                 val (outputs, gestures) = synchronized(current) { current.tick(now) to current.gestures }
                 outputs.forEach { route(it.bytes) }
                 if (gestures != _state.value.botGestures) _state.update { it.copy(botGestures = gestures) }
-                if (_state.value.phase == Phase.Idle && now - lastJoinTryMs >= BOT_RETRY_MS) {
+                // A nearest-table bot keeps its 6 s cadence: joinNearest re-reads the tables and leaves held tournament hosts
+                // out itself, so a Raid table that appears during a hold is joined at once (hw7, twin of Swift). Only a code bot waits.
+                val holdHosts = if (joinCode == null) emptySet() else botHosts
+                if (_state.value.phase == Phase.Idle && TableChoice.botJoinDue(now, lastJoinTryMs, holdHosts, HashMap(tournamentRefusedBy))) {
                     lastJoinTryMs = now
                     if (joinCode != null) { setCode(joinCode); join() } else joinNearest()
                 }
@@ -1021,11 +1054,15 @@ class TableClient(
                     "SELECT * FROM tables WHERE _id.eventId = :eventId AND status = 'open'", mapOf("eventId" to EVENT_ID),
                 ) { result -> result.items.map { JSONObject(it.jsonString()) } }
                 // A table in its lobby first: skip hosts that turned us away in the last 30 s (raid in
-                // progress) while there's another; then direct links, then the newest.
+                // progress) while there's another; then direct links, then the newest. A host running a PvP tournament
+                // that refused us is left out for a minute (fix6, [TableChoice.tournamentHeld]).
                 val now = SystemClock.elapsedRealtime()
                 fun refused(host: String) = refusedBy[host]?.let { now - it < 30_000 } ?: false
-                val best = tables
-                    .filter { it.optString("hostPeerKey") in reachable && it.optString("joinCode").length == 4 }
+                val listed = tables.filter { it.optString("hostPeerKey") in reachable && it.optString("joinCode").length == 4 }
+                botHosts = listed.map { it.optString("hostPeerKey") }.toSet()
+                val held = TableChoice.tournamentHeld(HashMap(tournamentRefusedBy), now)
+                val best = listed
+                    .filter { it.optString("hostPeerKey") !in held }
                     .sortedWith(compareBy<JSONObject> { refused(it.optString("hostPeerKey")) }
                         .thenByDescending { it.optString("hostPeerKey") in direct }.thenByDescending { it.optString("updatedAt") })
                     .firstOrNull() ?: return@launch
@@ -1270,7 +1307,6 @@ class TableClient(
         }
         private const val REVERT_AFTER_MS = 8_000L
         private const val BOT_TICK_MS = 33L
-        private const val BOT_RETRY_MS = 6_000L
 
         fun heroClassOf(classId: String): HeroClass = when (classId) {
             "mage" -> HeroClass.HERO_CLASS_MAGE

@@ -247,6 +247,18 @@ object ArenaRules {
     fun joinable(matchRules: Int?, myRules: Int): Boolean = matchRules != null && matchRules == myRules
 
     /**
+     * Protocol rule (from protocol 9, the agreed start): two phones duel only on the same stream protocol
+     * (`StreamHub.PROTOCOL_VERSION`). [theirs] is the `protocol` in their `arenaMatches` players entry, or their
+     * `ArenaHello.protocol_version`; null = no `protocol` in the entry (a build from before 9, which never sends or
+     * understands `ArenaStart`). The lobby greys such a match out as "needs update"; a duel that meets one stops in
+     * "connecting" with [UPDATE_BOTH_PHONES]. Swift twin: `ArenaLobbyRules.sameProtocol` (RRFormat).
+     */
+    fun sameProtocol(theirs: Int?, mine: Int): Boolean = theirs != null && theirs == mine
+
+    /** What a phone shows when its opponent's build speaks another protocol. Swift twin: `ArenaLobbyRules.updateBothPhones`. */
+    const val UPDATE_BOTH_PHONES = "Update Rune Raid on both phones to play"
+
+    /**
      * A class's full PvP HP (balance `arenaHp`): the opponent card shows it until their first ArenaState (the
      * countdown). An unknown class (a newer build's) counts as the first class. Swift twin: `ArenaClient.arenaHp`.
      */

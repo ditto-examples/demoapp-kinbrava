@@ -198,9 +198,13 @@ extension Stats {
         public var hasBots: Bool
         /// `me`'s claim-code hash (nil for a bot).
         public var codeHash: String?
+        /// `me` played by itself (autoplay): true for a bot's record, false for a human's, nil from a build that did not
+        /// know the field (older builds; readers then fall back to "bots and no code").
+        public var selfBot: Bool?
 
         public init(matchId: String, playedAtMs: Int64, eventName: String?, me: ArenaSide, opponent: ArenaSide,
-                    outcome: ArenaOutcome, hpLeft: Int, damageDealt: Int, hasBots: Bool, codeHash: String?) {
+                    outcome: ArenaOutcome, hpLeft: Int, damageDealt: Int, hasBots: Bool, codeHash: String?, selfBot: Bool? = nil) {
+            self.selfBot = selfBot
             self.matchId = matchId; self.playedAtMs = playedAtMs; self.eventName = eventName; self.me = me
             self.opponent = opponent; self.outcome = outcome; self.hpLeft = hpLeft; self.damageDealt = damageDealt
             self.hasBots = hasBots; self.codeHash = codeHash
@@ -218,6 +222,7 @@ extension Stats {
             ]
             doc["eventName"] = eventName
             doc["codeHash"] = codeHash
+            if let selfBot { doc["selfBot"] = selfBot }
             return doc
         }
 
@@ -227,6 +232,7 @@ extension Stats {
             var doc: [String: Any?] = document.mapValues { $0 }
             doc["eventName"] = .some(eventName)
             doc["codeHash"] = .some(codeHash)
+            doc["selfBot"] = .some(selfBot)
             return doc
         }
 
@@ -238,7 +244,8 @@ extension Stats {
                   let hpLeft = Doc.int(d["hpLeft"]), let damageDealt = Doc.int(d["damageDealt"]),
                   let hasBots = Doc.bool(d["hasBots"]) else { return nil }
             self.init(matchId: matchId, playedAtMs: playedAtMs, eventName: Doc.string(d["eventName"]), me: me, opponent: opponent,
-                      outcome: outcome, hpLeft: hpLeft, damageDealt: damageDealt, hasBots: hasBots, codeHash: Doc.string(d["codeHash"]))
+                      outcome: outcome, hpLeft: hpLeft, damageDealt: damageDealt, hasBots: hasBots, codeHash: Doc.string(d["codeHash"]),
+                      selfBot: Doc.bool(d["selfBot"]))
         }
 
         public init?(json: String) {

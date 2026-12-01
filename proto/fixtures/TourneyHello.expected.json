@@ -1,0 +1,11 @@
+{
+  "seq" : 200,
+  "tourneyHello" : {
+    "botMode" : true,
+    "codeHash" : "8O/u7ezr6uno5+bl5OPi4Q==",
+    "heroId" : "5D3C9A1E-7B2F-4C8A-9E61-0F4B2D7A8C35",
+    "playerId" : "ABEiM0RVZneImaq7zN3u/w==",
+    "protocolVersion" : 10,
+    "tournamentId" : "3f0c2a8e-6b1d-4c7e-9a52-0d4e8b7f1a90"
+  }
+}

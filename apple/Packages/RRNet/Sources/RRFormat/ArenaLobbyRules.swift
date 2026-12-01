@@ -10,6 +10,19 @@ public enum ArenaLobbyRules {
         guard let matchRules else { return false }
         return matchRules == myRules
     }
+
+    /// Protocol rule (from protocol 9, the agreed start): two phones duel only on the same stream protocol
+    /// (`StreamHub.protocolVersion`). `theirs` is the `protocol` in their `arenaMatches` players entry, or their
+    /// `ArenaHello.protocol_version`; nil = no `protocol` in the entry (a build from before 9, which never sends or
+    /// understands `ArenaStart`). The lobby greys such a match out as "needs update"; a duel that meets one stops in
+    /// "connecting" with `updateBothPhones`. Kotlin twin: `ArenaRules.sameProtocol`.
+    public static func sameProtocol(theirs: Int?, mine: Int) -> Bool {
+        guard let theirs else { return false }
+        return theirs == mine
+    }
+
+    /// What a phone shows when its opponent's build speaks another protocol. Kotlin twin: `ArenaRules.UPDATE_BOTH_PHONES`.
+    public static let updateBothPhones = "Update Rune Raid on both phones to play"
 }
 
 /// The lobby's line when Ditto didn't start on this phone (CREATE is greyed out; matches can't be seen or made).

@@ -1,0 +1,35 @@
+{
+  "seq" : 203,
+  "tourneyMatch" : {
+    "matchId" : "r1m0",
+    "msLeft" : 45000,
+    "outcome" : {
+      "damageDealt" : [
+        120,
+        120
+      ],
+      "end" : "TOURNEY_END_REPLAY",
+      "hpPerMille" : [
+        500,
+        500
+      ],
+      "winnerSlot" : -1
+    },
+    "phase" : "TOURNEY_PHASE_CALLED",
+    "seats" : [
+      {
+        "heroClass" : "mage",
+        "playerId" : "ABEiM0RVZneImaq7zN3u/w==",
+        "ready" : true
+      },
+      {
+        "bot" : true,
+        "heroClass" : "warrior",
+        "playerId" : "8O/u7ezr6uno5+bl5OPi4Q==",
+        "ready" : true,
+        "slot" : 1
+      }
+    ],
+    "stageId" : "lava_bridge"
+  }
+}

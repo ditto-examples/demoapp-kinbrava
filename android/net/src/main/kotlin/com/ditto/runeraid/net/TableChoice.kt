@@ -25,6 +25,41 @@ object TableChoice {
     /** How long the current host is kept after its `rr_ctrl` closed (longer than a Bluetooth flap or a quick restart). */
     const val HOLD_MS = 10_000L
 
+    /** Bot mode tries to join again this often while it has no seat (a raid in progress, a full table). */
+    const val BOT_RETRY_MS = 6_000L
+    /**
+     * A host that refused this phone with `JOIN_REFUSAL_TOURNAMENT` is left alone this long (fix5 M5, per host since
+     * fix6): its Raid table stays published while it runs a PvP tournament, which lasts for many minutes, so a booth
+     * phone left in bot mode must not open `rr_ctrl`, send Hello and be turned away every 6 s for all of it.
+     */
+    const val BOT_TOURNAMENT_RETRY_MS = 60_000L
+
+    /**
+     * The hosts bot mode leaves alone now: each refused this phone with `JOIN_REFUSAL_TOURNAMENT` ([refusedAtMs], per
+     * host peer key) less than [BOT_TOURNAMENT_RETRY_MS] ago. "Nearest" skips them (fix6). Twin of RRFormat's.
+     */
+    fun tournamentHeld(refusedAtMs: Map<String, Long>, nowMs: Long): Set<String> =
+        refusedAtMs.filterValues { nowMs - it < BOT_TOURNAMENT_RETRY_MS }.keys.toSet()
+
+    /**
+     * The tables a join-code bot can join, for [botJoinDue]'s `hosts` (fix6b): the code's documents whose host is in
+     * presence ([reachable]), plus the host that just refused it. A stale document of a host that has gone is left out,
+     * so it can't keep the phone trying every 6 s. Twin of RRFormat's `TableChoice.codeBotHosts`.
+     */
+    fun codeBotHosts(candidates: List<Candidate>, reachable: Set<String>, refusedBy: String?): Set<String> =
+        candidates.map { it.host }.filter { it.isNotEmpty() && it in reachable }.toSet() + listOfNotNull(refusedBy)
+
+    /**
+     * Whether bot mode tries to join now: every [BOT_RETRY_MS] from [lastTryMs] (0 = no try yet), except while every
+     * host it could join is held ([tournamentHeld]). [hosts]: the hosts of the open tables it saw last ("nearest": every
+     * listed table; a join code: that code's tables); empty = none seen yet, so it tries. Twin of RRFormat's
+     * `TableChoice.botJoinDue`.
+     */
+    fun botJoinDue(nowMs: Long, lastTryMs: Long, hosts: Set<String>, tournamentRefusedAtMs: Map<String, Long>): Boolean {
+        if (hosts.isNotEmpty() && tournamentHeld(tournamentRefusedAtMs, nowMs).containsAll(hosts)) return false
+        return nowMs - lastTryMs >= BOT_RETRY_MS
+    }
+
     /**
      * The host to connect to, or null when no document names one. [reachable]: peer keys in presence.
      * [ctrlOpen]: this phone has an open `rr_ctrl` to [current] now. [ctrlClosedAtMs]: when its `rr_ctrl` to

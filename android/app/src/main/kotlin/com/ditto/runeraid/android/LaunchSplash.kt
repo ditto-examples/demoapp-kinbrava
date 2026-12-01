@@ -97,11 +97,11 @@ fun LaunchSplash(onDone: () -> Unit) {
             Art("emblem", emblem, pixel = true, trim = gap * 0.6f)
             Text("Powered by", Modifier.padding(top = gap),
                 style = TextStyle(fontFamily = Pixelify, fontWeight = FontWeight.Medium,
-                    fontSize = if (large) 17.sp else 15.sp, letterSpacing = 0.5.sp, color = PoweredBy))
+                    fontSize = if (large) 17.sp else 15.sp, letterSpacing = 0.5.sp, color = PoweredBy, fontFeatureSettings = NO_LIGATURES))
             Art("ditto-white", ditto, pixel = false, modifier = Modifier.padding(top = gap * 0.35f))
         }
         Text("tap to skip", Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 14.dp)
-            .graphicsLayer { alpha = art.value }.clearAndSetSemantics {}, style = TextStyle(fontSize = 11.sp, color = Hint))
+            .graphicsLayer { alpha = art.value }.clearAndSetSemantics {}, style = TextStyle(fontSize = 11.sp, color = Hint, fontFeatureSettings = NO_LIGATURES))
     }
 }
 

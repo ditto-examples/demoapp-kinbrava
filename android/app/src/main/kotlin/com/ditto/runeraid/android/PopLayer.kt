@@ -84,7 +84,7 @@ private fun androidx.compose.foundation.layout.BoxScope.PopView(pop: TableClient
             color = color,
             maxLines = 1,
             style = TextStyle(
-                fontFamily = PixelifyPublic, fontWeight = FontWeight.Black, fontSize = 24.sp,
+                fontFamily = PixelifyPublic, fontWeight = FontWeight.Black, fontSize = 24.sp, fontFeatureSettings = NO_LIGATURES,
                 shadow = Shadow(Color.Black, androidx.compose.ui.geometry.Offset(4f, 4f), 0f),
             ),
             modifier = Modifier.graphicsLayer {

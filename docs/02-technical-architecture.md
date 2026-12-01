@@ -101,7 +101,7 @@ Raid loot uses the same ItemClaim/ItemAwarded messages, judged by the host.
 | --- | --- | --- | --- |
 | `tables` | Host | Phones and tablets at the event | `_id` (eventId:tableNo), eventId, tableNo, hostPeerKey, joinCode, status |
 | `runs` | Host, end of run | Other hosts, Big Peer, leaderboard | `_id`, eventId, tableNo, teamName, bracket (duo/trio/squad), playerCount, players [{portraitId, heroClass}], score, durationMs, wings, bossDefeated, combos, weaknessHits, finishedAt |
-| `arenaMatches` | Phones | Phones nearby, hosts, Big Peer, leaderboard | `_id`, eventId, format (1v1/2v2), status (lobby/live/done), seed, startAt, `players` map keyed by playerId {name, portraitId, peerKey, heroClass, team}, `results` map keyed by playerId {placed, kos, damage, weaknessHits} |
+| `arenaMatches` | Phones | Phones nearby, hosts, Big Peer, leaderboard | `_id`, eventId, format (1v1/2v2), status (lobby/live/done), seed, startAt, `players` map keyed by playerId {name, portraitId, peerKey, heroClass, team, protocol}, `results` map keyed by playerId {placed, kos, damage, weaknessHits} |
 | `events` | Staff (booth mode) | All hosts, leaderboard | `_id` (eventId), name, prizePeriod, startsAt, endsAt |
 
 - Badges stay on the phone (UserDefaults / DataStore); players are anonymous.

@@ -40,6 +40,10 @@ public final class DittoStatus {
     /// A locked mirror of `statsRules` that `StatsSync` reads off the main thread to parse each change before it is
     /// published. Set both with `installStatsRules`.
     @ObservationIgnored public nonisolated let rulesBox = StatsRulesBox()
+    /// PvP Tournament documents held on this device, per collection (`tournaments`, `tournamentEntries`; `TournamentSync`).
+    public var tourneyCounts: [String: Int] = [:]
+    /// Every PvP Tournament document on this device (newer than this launch − 24 h), as JSON, live (`TournamentSync`).
+    public var tourneyData = TourneyData()
 
     public func installStatsRules(_ rules: StatsRules) {
         statsRules = rules
@@ -74,6 +78,8 @@ public final class DittoBootstrap: @unchecked Sendable {
     private var transportDefaults: TransportDefaults?
     /// The event stats subscriptions (`runs`, `arenaResults`, `claims`), on every device from start.
     public private(set) var stats: StatsSync?
+    /// The PvP Tournament subscriptions (`tournaments`, `tournamentEntries`), on every device from start.
+    public private(set) var tournaments: TournamentSync?
 
     /// Pass a status object to share one; by default a new one is created.
     /// The default is built inside the initializer (which runs on the main actor),
@@ -83,8 +89,21 @@ public final class DittoBootstrap: @unchecked Sendable {
         self.status = status ?? DittoStatus()
     }
 
+    private let startLock = NSLock()
+    private var startRequested = false
+
     /// Opens Ditto with Data Streams enabled, authenticates or activates, and starts sync.
+    /// Only the first call opens Ditto: a second open on the same store fails with "File already locked" (a second
+    /// Mac window did that before the apps became single-window; `LaunchOnce`).
     public func start(settings: DittoSettings = .fromInfoPlist()) async {
+        let first = startLock.withLock { () -> Bool in
+            defer { startRequested = true }
+            return !startRequested
+        }
+        guard first else {
+            AppLog.log("Ditto start asked for again in this process; ignored (one Ditto per process)")
+            return
+        }
         do {
             try await open(settings: settings)
         } catch {
@@ -142,13 +161,30 @@ public final class DittoBootstrap: @unchecked Sendable {
         // Test runs: RR_TCP_LISTEN=4040 accepts direct TCP connections (ditto-mesh-networking skill,
         // transports.md §6), e.g. from an Android emulator, which can't discover peers over mDNS but
         // can reach this Mac at 10.0.2.2.
-        if let port = ProcessInfo.processInfo.environment["RR_TCP_LISTEN"].flatMap(UInt16.init) {
+        // RR_TCP_LISTEN_LOCAL=1 binds it to 127.0.0.1 instead of every interface (ditto-mesh-networking transports.md §6:
+        // bind an interface IP, never "localhost"), so only processes on this Mac (simulators) can connect.
+        // Test runs: RR_TCP_CONNECT=127.0.0.1:4040 connects to such a listener (`connect.tcpServers`, swift-sdk
+        // transports.md and data-streams.md). With RR_TRANSPORTS=ble on two simulators (no Bluetooth there) and a
+        // loopback listener, the two are each other's only peer: an isolated two-device mesh on one Mac.
+        let env = ProcessInfo.processInfo.environment
+        if let port = env["RR_TCP_LISTEN"].flatMap(UInt16.init), port > 0 {
+            let ip = env["RR_TCP_LISTEN_LOCAL"] == "1" ? "127.0.0.1" : "0.0.0.0"
             ditto.updateTransportConfig { config in
                 config.listen.tcp.isEnabled = true
-                config.listen.tcp.interfaceIP = "0.0.0.0"
+                config.listen.tcp.interfaceIP = ip
                 config.listen.tcp.port = port
             }
-            AppLog.log("TCP listener on port \(port) (test switch)")
+            AppLog.log("TCP listener on \(ip):\(port) (test switch)")
+        }
+        if let value = env["RR_TCP_CONNECT"] {
+            // The transport config setter is fatal on a value Ditto rejects (swift-sdk transports.md): accept only
+            // host:port with safe characters and a port in 1…65535 (as Android's tcpConnect).
+            if let address = TcpAddress.valid(value) {
+                ditto.updateTransportConfig { config in config.connect.tcpServers.insert(address) }
+                AppLog.log("TCP peer \(address) (test switch)")
+            } else {
+                AppLog.log("ignoring RR_TCP_CONNECT=\(value): not host:port", level: .error)
+            }
         }
         let available = transportDefaults?.available ?? .all
         await MainActor.run { status.transportsAvailable = available }
@@ -166,6 +202,8 @@ public final class DittoBootstrap: @unchecked Sendable {
         try await startSyncOnLargeStack(ditto)
         // Event stats records sync to every device, host and phone alike (StatsSync).
         stats = StatsSync(ditto: ditto, status: status)
+        // PvP Tournament documents too, so any device relays them (TournamentSync).
+        tournaments = TournamentSync(ditto: ditto, status: status)
 
         // Touch the preview SPI so a missing import fails the build now, not in Phase 3.
         let streamsEndpoint = ditto.dataStreams

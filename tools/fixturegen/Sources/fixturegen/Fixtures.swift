@@ -74,6 +74,9 @@ enum Fixtures {
             $0.difficulty = .hard; $0.roomCount = 1; $0.runID = "run-0ff1-ce01"; $0.specialRun = "ditto_office"
         })))
         add("JoinRefused", envelope(seq: 50, .joinRefused(.with { $0.reason = .raidInProgress })))
+        // PVP TOURNAMENT mode: the Raid table takes no new seats (JOIN_REFUSAL_TOURNAMENT = 3).
+        add("JoinRefused_Tournament", envelope(seq: 51, .joinRefused(.with { $0.reason = .tournament })))
+        add("JoinRefused_Starting", envelope(seq: 52, .joinRefused(.with { $0.reason = .starting })))
         add("DifficultyVote", envelope(seq: 22, slot: 1, .difficultyVote(.with { $0.difficulty = .easy })))
         add("Pong", envelope(seq: 46, .pong(.with { $0.clientTimeMs = 123_456_789; $0.responderTimeMs = 5_000_000_123 })))
         add("State", envelope(seq: 300, slot: 2, .state(.with {
@@ -142,6 +145,77 @@ enum Fixtures {
             $0.atMs = 89_999; $0.logSeq = 41
         })))
         add("ArenaNote", envelope(seq: 82, .arenaNote(.with { $0.logSeq = 19; $0.atMs = 61_350; $0.cardID = 208; $0.castID = 12 })))
+        add("ArenaStart", envelope(seq: 83, .arenaStart(.with { $0.startMatchMs = 5_000_123_456 })))
+
+        // ---------- PvP Tournament match ----------
+        add("TourneyHello", envelope(seq: 200, .tourneyHello(.with {
+            $0.playerID = playerA; $0.tournamentID = "3f0c2a8e-6b1d-4c7e-9a52-0d4e8b7f1a90"; $0.protocolVersion = 10
+            $0.codeHash = playerB; $0.heroID = "5D3C9A1E-7B2F-4C8A-9E61-0F4B2D7A8C35"; $0.botMode = true
+        })))
+        add("TourneyWelcome_Fighter", envelope(seq: 201, slot: 1, .tourneyWelcome(.with {
+            $0.role = .fighter; $0.slot = 1; $0.matchID = "r1m0"
+        })))
+        add("TourneyWelcome_None", envelope(seq: 202, .tourneyWelcome(.with { $0.role = .none; $0.slot = 3; $0.matchID = "r2m1" })))
+        add("TourneyMatch_Called", envelope(seq: 203, .tourneyMatch(.with {
+            $0.matchID = "r1m0"; $0.phase = .called; $0.stageID = "lava_bridge"
+            $0.seats = [
+                .with { $0.slot = 0; $0.playerID = playerA; $0.heroClass = "mage"; $0.ready = true; $0.bot = false },
+                .with { $0.slot = 1; $0.playerID = playerB; $0.heroClass = "warrior"; $0.ready = true; $0.bot = true },
+            ]
+            $0.msLeft = 45_000
+            $0.outcome = .with { $0.winnerSlot = -1; $0.end = .replay; $0.hpPerMille = [500, 500]; $0.damageDealt = [120, 120] }
+        })))
+        add("TourneyMatch_Finished", envelope(seq: 204, .tourneyMatch(.with {
+            $0.matchID = "r1m1"; $0.phase = .finished; $0.stageID = "crypt"
+            $0.seats = [
+                .with { $0.slot = 0; $0.playerID = playerA; $0.heroClass = "rogue"; $0.ready = true; $0.bot = true },
+                .with { $0.slot = 1; $0.playerID = playerB; $0.heroClass = "cleric"; $0.ready = true; $0.bot = false },
+            ]
+            $0.msLeft = 1_500
+            $0.outcome = .with { $0.winnerSlot = 1; $0.end = .knockout; $0.hpPerMille = [0, 730]; $0.damageDealt = [310, 1_240] }
+        })))
+        add("TourneyReady", envelope(seq: 205, .tourneyReady(.with { $0.matchID = "r1m0" })))
+        add("TourneyCast", envelope(seq: 206, .tourneyCast(.with { $0.castID = 5_000_000_007; $0.cardID = 104; $0.targetSlot = 1 })))
+        add("TourneyAim", envelope(seq: 207, .tourneyAim(.with { $0.cardID = 208; $0.targetSlot = 1; $0.progress = 640 })))
+        add("TourneyCastResult", envelope(seq: 208, .tourneyCastResult(.with { $0.castID = 5_000_000_007; $0.status = .tourneyCastNotLive })))
+        add("TourneyHit", envelope(seq: 209, .tourneyHit(.with {
+            $0.casterSlot = 0; $0.targetSlot = 1; $0.cardID = 104; $0.damage = 37
+            $0.weakness = true; $0.blocked = true; $0.reflected = true; $0.knockedOut = true; $0.poison = false
+        })))
+        add("TourneyHit_Poison", envelope(seq: 210, .tourneyHit(.with {
+            $0.casterSlot = 1; $0.targetSlot = 0; $0.cardID = 0; $0.damage = 4
+            $0.weakness = true; $0.blocked = true; $0.reflected = true; $0.knockedOut = true; $0.poison = true
+        })))
+        add("TourneyState_Fighter", envelope(seq: 211, .tourneyState(.with {
+            $0.matchID = "r1m0"; $0.msLeft = 88_250
+            $0.heroes = [
+                .with { $0.slot = 0; $0.hp = 140; $0.maxHp = 180; $0.weakness = "fire"; $0.glowing = true; $0.knockedOut = true
+                        $0.shielded = true; $0.reflecting = true; $0.poisoned = true; $0.marked = true },
+                .with { $0.slot = 1; $0.hp = 90; $0.maxHp = 160; $0.weakness = "ice"; $0.glowing = true; $0.knockedOut = true
+                        $0.shielded = true; $0.reflecting = true; $0.poisoned = true; $0.marked = true },
+            ]
+            $0.hand = [101, 104, 208]; $0.powerMilli = 6_500
+            $0.aims = [.with { $0.slot = 1; $0.cardID = 104; $0.targetSlot = 0; $0.progress = 320 }]
+        })))
+
+        add("TourneyHello_Watch", envelope(seq: 212, .tourneyHello(.with {
+            $0.playerID = playerB; $0.tournamentID = "3f0c2a8e-6b1d-4c7e-9a52-0d4e8b7f1a90"; $0.protocolVersion = 11
+            $0.codeHash = playerA; $0.heroID = "5D3C9A1E-7B2F-4C8A-9E61-0F4B2D7A8C35"; $0.botMode = true; $0.watch = true
+        })))
+        add("TourneyWelcome_Spectator", envelope(seq: 213, slot: 4, .tourneyWelcome(.with {
+            $0.role = .spectator; $0.slot = 4; $0.matchID = "r2m1"
+        })))
+        add("TourneyWelcome_Full", envelope(seq: 214, .tourneyWelcome(.with { $0.role = .none; $0.slot = 5; $0.matchID = "r3m0"; $0.full = true })))
+        add("TourneyState_Spectator", envelope(seq: 215, .tourneyState(.with {
+            $0.matchID = "r2m1"; $0.msLeft = 41_500
+            $0.heroes = [
+                .with { $0.slot = 0; $0.hp = 120; $0.maxHp = 170; $0.weakness = "ice"; $0.glowing = true; $0.knockedOut = true
+                        $0.shielded = true; $0.reflecting = true; $0.poisoned = true; $0.marked = true },
+                .with { $0.slot = 1; $0.hp = 60; $0.maxHp = 150; $0.weakness = "fire"; $0.glowing = true; $0.knockedOut = true
+                        $0.shielded = true; $0.reflecting = true; $0.poisoned = true; $0.marked = true },
+            ]
+            $0.aims = [.with { $0.slot = 0; $0.cardID = 208; $0.targetSlot = 1; $0.progress = 450 }]
+        })))
 
         // ---------- Items ----------
         add("ItemClaim", envelope(seq: 90, .itemClaim(.with { $0.itemID = 6; $0.tapTimeMs = 1_731_800_000_123 })))  // > 2^32

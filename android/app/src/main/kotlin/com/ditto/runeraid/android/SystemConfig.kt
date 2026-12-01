@@ -163,7 +163,7 @@ fun SystemConfigContent(
                     OutlinedTextField(
                         value = code, onValueChange = { v -> code = v.uppercase().filter { it in 'A'..'Z' }.take(4) },
                         placeholder = { Text("CODE") }, singleLine = true,
-                        textStyle = TextStyle(color = GoldPublic, fontFamily = PixelifyPublic, fontWeight = FontWeight.Black, fontSize = 22.sp),
+                        textStyle = TextStyle(color = GoldPublic, fontFamily = PixelifyPublic, fontWeight = FontWeight.Black, fontSize = 22.sp, fontFeatureSettings = NO_LIGATURES),
                         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, autoCorrectEnabled = false),
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -187,7 +187,7 @@ fun SystemConfigContent(
                 OutlinedTextField(
                     value = eventName, onValueChange = { eventName = it.take(EventSettings.MAX_LENGTH) },
                     placeholder = { Text("DevCon 2026") }, singleLine = true,
-                    textStyle = TextStyle(color = GoldPublic, fontFamily = PixelifyPublic, fontWeight = FontWeight.Bold, fontSize = 18.sp),
+                    textStyle = TextStyle(color = GoldPublic, fontFamily = PixelifyPublic, fontWeight = FontWeight.Bold, fontSize = 18.sp, fontFeatureSettings = NO_LIGATURES),
                     modifier = Modifier.fillMaxWidth(),
                 )
             }

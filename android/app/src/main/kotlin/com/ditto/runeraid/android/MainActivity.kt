@@ -91,6 +91,8 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -165,17 +167,24 @@ internal val Pixelify = FontFamily(
     androidx.compose.ui.text.font.Font(R.font.pixelify_sans_bold, FontWeight.Black),
 )
 
-/** Material typography with every style in Pixelify Sans. */
+/**
+ * Pixelify Sans draws "fi", "fl", "ff" as ligatures that read as an "A" ("3 more All a bracket"); Android shapes with
+ * `liga` on by default at zero letter spacing. Off in every theme style (a `Text` with its own `TextStyle` doesn't
+ * get it). Twin of RRNet `PixelFont.ligaturesOffTracking`.
+ */
+internal const val NO_LIGATURES = "liga 0"
+
+/** Material typography with every style in Pixelify Sans, ligatures off ([NO_LIGATURES]). */
 private val PixelTypography = androidx.compose.material3.Typography().let { base ->
     androidx.compose.material3.Typography(
-        displayLarge = base.displayLarge.copy(fontFamily = Pixelify, letterSpacing = 0.sp, lineHeight = androidx.compose.ui.unit.TextUnit.Unspecified), displayMedium = base.displayMedium.copy(fontFamily = Pixelify, letterSpacing = 0.sp, lineHeight = androidx.compose.ui.unit.TextUnit.Unspecified),
-        displaySmall = base.displaySmall.copy(fontFamily = Pixelify, letterSpacing = 0.sp, lineHeight = androidx.compose.ui.unit.TextUnit.Unspecified), headlineLarge = base.headlineLarge.copy(fontFamily = Pixelify, letterSpacing = 0.sp, lineHeight = androidx.compose.ui.unit.TextUnit.Unspecified),
-        headlineMedium = base.headlineMedium.copy(fontFamily = Pixelify, letterSpacing = 0.sp, lineHeight = androidx.compose.ui.unit.TextUnit.Unspecified), headlineSmall = base.headlineSmall.copy(fontFamily = Pixelify, letterSpacing = 0.sp, lineHeight = androidx.compose.ui.unit.TextUnit.Unspecified),
-        titleLarge = base.titleLarge.copy(fontFamily = Pixelify, letterSpacing = 0.sp, lineHeight = androidx.compose.ui.unit.TextUnit.Unspecified), titleMedium = base.titleMedium.copy(fontFamily = Pixelify, letterSpacing = 0.sp, lineHeight = androidx.compose.ui.unit.TextUnit.Unspecified),
-        titleSmall = base.titleSmall.copy(fontFamily = Pixelify, letterSpacing = 0.sp, lineHeight = androidx.compose.ui.unit.TextUnit.Unspecified), bodyLarge = base.bodyLarge.copy(fontFamily = Pixelify, letterSpacing = 0.sp, lineHeight = androidx.compose.ui.unit.TextUnit.Unspecified),
-        bodyMedium = base.bodyMedium.copy(fontFamily = Pixelify, letterSpacing = 0.sp, lineHeight = androidx.compose.ui.unit.TextUnit.Unspecified), bodySmall = base.bodySmall.copy(fontFamily = Pixelify, letterSpacing = 0.sp, lineHeight = androidx.compose.ui.unit.TextUnit.Unspecified),
-        labelLarge = base.labelLarge.copy(fontFamily = Pixelify, letterSpacing = 0.sp, lineHeight = androidx.compose.ui.unit.TextUnit.Unspecified), labelMedium = base.labelMedium.copy(fontFamily = Pixelify, letterSpacing = 0.sp, lineHeight = androidx.compose.ui.unit.TextUnit.Unspecified),
-        labelSmall = base.labelSmall.copy(fontFamily = Pixelify, letterSpacing = 0.sp, lineHeight = androidx.compose.ui.unit.TextUnit.Unspecified),
+        displayLarge = base.displayLarge.copy(fontFamily = Pixelify, letterSpacing = 0.sp, lineHeight = androidx.compose.ui.unit.TextUnit.Unspecified, fontFeatureSettings = NO_LIGATURES), displayMedium = base.displayMedium.copy(fontFamily = Pixelify, letterSpacing = 0.sp, lineHeight = androidx.compose.ui.unit.TextUnit.Unspecified, fontFeatureSettings = NO_LIGATURES),
+        displaySmall = base.displaySmall.copy(fontFamily = Pixelify, letterSpacing = 0.sp, lineHeight = androidx.compose.ui.unit.TextUnit.Unspecified, fontFeatureSettings = NO_LIGATURES), headlineLarge = base.headlineLarge.copy(fontFamily = Pixelify, letterSpacing = 0.sp, lineHeight = androidx.compose.ui.unit.TextUnit.Unspecified, fontFeatureSettings = NO_LIGATURES),
+        headlineMedium = base.headlineMedium.copy(fontFamily = Pixelify, letterSpacing = 0.sp, lineHeight = androidx.compose.ui.unit.TextUnit.Unspecified, fontFeatureSettings = NO_LIGATURES), headlineSmall = base.headlineSmall.copy(fontFamily = Pixelify, letterSpacing = 0.sp, lineHeight = androidx.compose.ui.unit.TextUnit.Unspecified, fontFeatureSettings = NO_LIGATURES),
+        titleLarge = base.titleLarge.copy(fontFamily = Pixelify, letterSpacing = 0.sp, lineHeight = androidx.compose.ui.unit.TextUnit.Unspecified, fontFeatureSettings = NO_LIGATURES), titleMedium = base.titleMedium.copy(fontFamily = Pixelify, letterSpacing = 0.sp, lineHeight = androidx.compose.ui.unit.TextUnit.Unspecified, fontFeatureSettings = NO_LIGATURES),
+        titleSmall = base.titleSmall.copy(fontFamily = Pixelify, letterSpacing = 0.sp, lineHeight = androidx.compose.ui.unit.TextUnit.Unspecified, fontFeatureSettings = NO_LIGATURES), bodyLarge = base.bodyLarge.copy(fontFamily = Pixelify, letterSpacing = 0.sp, lineHeight = androidx.compose.ui.unit.TextUnit.Unspecified, fontFeatureSettings = NO_LIGATURES),
+        bodyMedium = base.bodyMedium.copy(fontFamily = Pixelify, letterSpacing = 0.sp, lineHeight = androidx.compose.ui.unit.TextUnit.Unspecified, fontFeatureSettings = NO_LIGATURES), bodySmall = base.bodySmall.copy(fontFamily = Pixelify, letterSpacing = 0.sp, lineHeight = androidx.compose.ui.unit.TextUnit.Unspecified, fontFeatureSettings = NO_LIGATURES),
+        labelLarge = base.labelLarge.copy(fontFamily = Pixelify, letterSpacing = 0.sp, lineHeight = androidx.compose.ui.unit.TextUnit.Unspecified, fontFeatureSettings = NO_LIGATURES), labelMedium = base.labelMedium.copy(fontFamily = Pixelify, letterSpacing = 0.sp, lineHeight = androidx.compose.ui.unit.TextUnit.Unspecified, fontFeatureSettings = NO_LIGATURES),
+        labelSmall = base.labelSmall.copy(fontFamily = Pixelify, letterSpacing = 0.sp, lineHeight = androidx.compose.ui.unit.TextUnit.Unspecified, fontFeatureSettings = NO_LIGATURES),
     )
 }
 
@@ -251,6 +260,8 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState != null) {
             chosen = MainMenu.Screen.entries.firstOrNull { it.name == savedInstanceState.getString("screen") } ?: MainMenu.Screen.MENU
         } else applyLaunchExtras()
+        // Recreated (fold, rotate) or a launch with no extras: Ditto mustn't wait for switches that never come.
+        app.dittoService.setLaunchNetwork(com.ditto.runeraid.net.DittoService.LaunchNetwork())
         missing = DittoSyncPermissions(this).missingPermissions().toList()
         setContent {
             Box(Modifier.fillMaxSize()) {
@@ -271,6 +282,8 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         // The Game Mode docs: read it every time the app resumes (Game Booster or `cmd game mode` while in the background).
         app.gameMode.refresh()
+        // A permission granted (or revoked) in Settings while we were away: the lobbies' "Missing: …" line follows it.
+        missing = DittoSyncPermissions(this).missingPermissions().toList()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -309,9 +322,15 @@ class MainActivity : ComponentActivity() {
         if (intent.getBooleanExtra("autoAim", false)) app.tableClient.autoAim = true
         // Debug: --ez autoPlay true turns bot mode on (Good; class from --es classId, table from --es joinCode),
         // for this launch only: the bot mode saved in System Configuration is left as it was.
+        // The tournament match's auto-cast is this launch's only: a later intent without `--ez autoPlay true --es tourney`
+        // turns it off (it is read again on the next match start).
+        app.tournamentClient.matchClient.autoPlay = intent.getBooleanExtra("autoPlay", false) && intent.getStringExtra("tourney") != null
         if (intent.getBooleanExtra("autoPlay", false)) {
             app.arenaClient.autoPlay = true
-            if (intent.getStringExtra("arena") == null) {
+            // With --es tourney it is the tournament match's auto-cast instead (TourneyMatchClient: the shared ArenaBot at
+            // most every 1.5 s while live), never Raid bot mode (twin of RR_AUTOPLAY=1 with RR_TOURNEY on Apple).
+            val tourney = intent.getStringExtra("tourney") != null
+            if (intent.getStringExtra("arena") == null && !tourney) {
                 startBot(com.ditto.runeraid.bot.BotSkill.GOOD, intent.getStringExtra("classId") ?: app.tableClient.state.value.classId,
                     intent.getStringExtra("joinCode"), remember = false)
             }
@@ -339,17 +358,28 @@ class MainActivity : ComponentActivity() {
         intent.getStringExtra("arenaMock")?.let { if (it == "2v2") { chosen = MainMenu.Screen.ARENA; app.arenaClient.startMock(it) } }
         // Debug: --es dropLive 20:close|abandon|dup|orphan drops only rr_live once, 20 s after it connects (StreamHub.setTestDrop).
         intent.getStringExtra("dropLive")?.let { com.ditto.runeraid.net.StreamHub.setTestDrop(it) }
-        // Debug: --es tcpConnect 10.0.2.2:4040 connects straight to a Mac host started with RR_TCP_LISTEN=4040.
-        intent.getStringExtra("tcpConnect")?.let { address ->
-            app.appScope.launch {
-                app.dittoService.status.first { it.started }
-                app.dittoService.connectTcp(address)
-            }
+        // Debug: --es tourney register|create|solo|join:CODE opens the Tournament screen and acts there (TournamentSwitch;
+        // register = the selected hero into the newest joinable 1v1 tournament once one appears). This launch only.
+        intent.getStringExtra("tourney")?.let { value ->
+            if (com.ditto.runeraid.net.TournamentSwitch.phone(value) != null) chosen = MainMenu.Screen.TOURNAMENT
+            app.tournamentClient.applyLaunchSwitch(value, app.roster.state.value.selected)
         }
-        TransportMode.fromArg(intent.getStringExtra("transports"))?.let { mode ->
+        // Debug: --ez tourneyWatch true presses WATCH whenever the ladder offers it (phase 5, Decision 11; twin of
+        // RR_TOURNEY_WATCH=1), so a lab phone nobody taps can watch. This launch only: an intent without it turns it off.
+        app.tournamentClient.autoWatch = intent.getBooleanExtra("tourneyWatch", false)
+        // Debug: --es transports ble|lan|p2p, then --es tcpConnect 10.0.2.2:4040 (connects straight to a host started
+        // with RR_TCP_LISTEN=4040), in that order in one coroutine: the radios are set before the TCP server is added.
+        val transportMode = TransportMode.fromArg(intent.getStringExtra("transports"))
+        val tcpAddress = intent.getStringExtra("tcpConnect")
+        // First launch: handed to DittoService before Ditto opens, so they apply before sync starts (no LAN moment on a
+        // fresh install told Bluetooth-only). Later (a new intent, or Ditto already open): applied once it has started.
+        val beforeStart = app.dittoService.setLaunchNetwork(
+            com.ditto.runeraid.net.DittoService.LaunchNetwork(transportMode?.let { com.ditto.runeraid.net.TransportSet.of(it) }, tcpAddress))
+        if (!beforeStart && (transportMode != null || tcpAddress != null)) {
             app.appScope.launch {
                 app.dittoService.status.first { it.started }
-                app.dittoService.setTransports(mode)
+                transportMode?.let { app.dittoService.setTransports(it) }
+                tcpAddress?.let { app.dittoService.connectTcp(it) }
             }
         }
     }
@@ -430,9 +460,15 @@ class MainActivity : ComponentActivity() {
                 val atTable by remember(tableState) { androidx.compose.runtime.derivedStateOf { tableState.value.phase != TableClient.Phase.Idle } }
                 val inMatch by remember(arenaState) { androidx.compose.runtime.derivedStateOf { arenaState.value.phase != ArenaClient.Phase.Lobby } }
                 val screen = MainMenu.screen(chosen, atTable, inMatch)
+                // Phase 4: my tournament match counts down or is live: no way back (MainMenu.canGoBack), it would stop it.
+                val tourneyMatch = app.tournamentClient.matchClient
+                val tourneyDuel by remember(tourneyMatch) { tourneyMatch.view.map { it.onDuelScreen }.distinctUntilChanged() }
+                    .collectAsStateWithLifecycle(tourneyMatch.view.value.onDuelScreen)
                 LaunchedEffect(screen) { chosen = screen }
                 val resultsUp by remember(tableState) { androidx.compose.runtime.derivedStateOf { tableState.value.results != null } }
-                LaunchedEffect(place) { app.dittoService.setPlace(place) }
+                // The Tournament lobby reports `lobby` (call: no new presence value, which older builds would not know).
+                val presencePlace = if (screen == MainMenu.Screen.TOURNAMENT) PlayerMetadata.Place.LOBBY else place
+                LaunchedEffect(presencePlace) { app.dittoService.setPlace(presencePlace) }
                 // A fight (or its room results) on a window too short to play sideways (the Fold5's cover screen) is held
                 // in portrait; everywhere else, and on any other window, the phone turns freely. Goes by the window's
                 // shorter side, which turning doesn't change, so the lock can't flip with the rotation it causes; folding,
@@ -451,8 +487,8 @@ class MainActivity : ComponentActivity() {
                 // At a table (lobby, raid, Arena) the screen stays on: you may watch for a while without
                 // touching it (waiting for the host, watching after you fall). Menus sleep as usual.
                 val view = androidx.compose.ui.platform.LocalView.current
-                DisposableEffect(place) {
-                    view.keepScreenOn = place != PlayerMetadata.Place.MENU
+                DisposableEffect(presencePlace) {
+                    view.keepScreenOn = presencePlace != PlayerMetadata.Place.MENU
                     onDispose { view.keepScreenOn = false }
                 }
                 androidx.compose.runtime.CompositionLocalProvider(LocalStats provides stats, LocalEffects provides effects, LocalGameMode provides gameMode) {
@@ -463,12 +499,15 @@ class MainActivity : ComponentActivity() {
                     },
                     hasHero = heroes.selected != null,
                     screen = screen,
-                    canGoBack = MainMenu.canGoBack(screen, seated = tableState.value.phase is TableClient.Phase.Connected, inMatch = inMatch),
+                    canGoBack = MainMenu.canGoBack(screen, seated = tableState.value.phase is TableClient.Phase.Connected, inMatch = inMatch,
+                        inTourneyDuel = tourneyDuel),
                     // Back while still looking for the table or connecting gives that up.
                     onScreen = { if (it == MainMenu.Screen.MENU && atTable) app.tableClient.leave(); chosen = it },
                     arenaState = arenaState,
                     arenaHub = arenaHub,
                     arenaClient = app.arenaClient,
+                    tournamentClient = app.tournamentClient,
+                    hero = heroes.selected,
                     status = status,
                     tableState = tableState,
                     tableHub = tableHub,
@@ -550,6 +589,9 @@ private fun PlayerScreen(
     arenaState: androidx.compose.runtime.State<ArenaClient.UiState>,
     arenaHub: StreamHub?,
     arenaClient: ArenaClient,
+    tournamentClient: com.ditto.runeraid.net.TournamentClient,
+    /** The selected hero on the shelf (REGISTER enters it). */
+    hero: com.ditto.runeraid.net.HeroCharacter?,
     status: DittoStatus,
     /** The table's UiState as a reader: only the screen that shows a value reads it. */
     tableState: androidx.compose.runtime.State<TableClient.UiState>,
@@ -563,8 +605,19 @@ private fun PlayerScreen(
     onOpenStats: (String) -> Unit,
 ) {
     val arenaMode = screen == MainMenu.Screen.ARENA
+    // The PvP Tournament lobby (TournamentScreens.kt), on the Arena's flat background.
+    val tournamentMode = screen == MainMenu.Screen.TOURNAMENT
+    // Phase 4: this phone's tournament match connects only while the tournament screen shows (leaving it stops the match).
+    LaunchedEffect(tournamentMode) { tournamentClient.setScreenActive(tournamentMode) }
     val atMenu = screen == MainMenu.Screen.MENU
-    androidx.activity.compose.BackHandler(enabled = canGoBack) { onScreen(MainMenu.Screen.MENU) }
+    // Phase 5: watching a tournament match (WATCH), until STOP WATCHING or Back. Its own flow, so the tournament's other
+    // state changes recompose nothing here.
+    val tourneyWatching by remember(tournamentClient) { tournamentClient.state.map { it.watching }.distinctUntilChanged() }
+        .collectAsStateWithLifecycle(tournamentClient.state.value.watching)
+    // Back (the gesture and the header's arrow): while watching it stops watching and shows the ladder (Decision 7, never
+    // blocked); otherwise the Main screen.
+    val back = { if (tournamentMode && tourneyWatching) tournamentClient.stopWatching() else onScreen(MainMenu.Screen.MENU) }
+    androidx.activity.compose.BackHandler(enabled = canGoBack) { back() }
     // Which screen: derived from the State, so a State that doesn't change the screen recomposes nothing here.
     val route by remember(tableState) { androidx.compose.runtime.derivedStateOf { TableRoute.of(tableState.value) } }
     // Connected to the host: its own distinct flow (not the whole hub state, which changes with every ping).
@@ -589,7 +642,7 @@ private fun PlayerScreen(
     val fightScreen = !arenaMode && connected && !route.results && !route.roomResults && route.inRoom
     // The Main screen's backdrop runs edge to edge, under the safe areas.
     if (atMenu) MainMenuBackground()
-    BoxWithConstraints(Modifier.fillMaxSize().then(if (atMenu) Modifier else if (arenaMode) Modifier.background(ArenaBackgroundColor) else if (fightScreen) FightBackground else Modifier.background(Background))
+    BoxWithConstraints(Modifier.fillMaxSize().then(if (atMenu) Modifier else if (arenaMode || tournamentMode) Modifier.background(ArenaBackgroundColor) else if (fightScreen) FightBackground else Modifier.background(Background))
         .windowInsetsPadding(WindowInsets.safeDrawing.exclude(WindowInsets.ime))) {
         val screenW = constraints.maxWidth.toFloat()
         val screenH = constraints.maxHeight.toFloat()
@@ -597,7 +650,7 @@ private fun PlayerScreen(
         val width = maxWidth
         val inRoomNow = connected && route.inRoom
         val fighting = !arenaMode && !(connected && route.results) && inRoomNow && !route.roomResults
-        val joining = !atMenu && !arenaMode && !(connected && route.results) && !inRoomNow && !(connected && route.atTable)
+        val joining = !atMenu && !arenaMode && !tournamentMode && !(connected && route.results) && !inRoomNow && !(connected && route.atTable)
         // A phone on its side (or a cover screen in landscape): the title row moves into a column (the join screen's
         // left column, the fight's side column) so the content gets the full height.
         val titleInColumn = layout.short && joining
@@ -608,7 +661,7 @@ private fun PlayerScreen(
         @Composable
         fun TitleRow() {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (canGoBack) BackArrow { onScreen(MainMenu.Screen.MENU) }
+                if (canGoBack) BackArrow(if (tournamentMode && tourneyWatching) StopWatchingLabel else "Back to the main screen") { back() }
                 GameBrand(modifier = Modifier.pointerInput(Unit) {
                         detectTapGestures {
                             val now = SystemClock.elapsedRealtime()
@@ -617,7 +670,9 @@ private fun PlayerScreen(
                         }
                     })
                 screen.header?.let {
-                    Text(it, color = Gold, fontFamily = Pixelify, fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 2,
+                    // Shrinks to fit two lines (Task 8 Bug 4: on the Fold5 cover the Back arrow left room for "PVP" /
+                    // "TOURNAMENT ·" only, and "WITH A HOST" was cut).
+                    Text(it, color = Gold, fontFamily = Pixelify, fontWeight = FontWeight.Bold, maxLines = 2, autoSize = HeaderAutoSize,
                         modifier = Modifier.weight(1f, fill = false).semantics { heading() })
                 }
                 bot.value?.let { BotBadge(it.skill) { showConfig = true } }
@@ -632,13 +687,20 @@ private fun PlayerScreen(
             }
         }
 
+        // The missing Bluetooth / nearby-devices permissions and the button that asks for them; gone once granted. Every
+        // lobby shows it (Raid, Arena, Tournament): whichever mode a fresh install opens first is where it is asked.
         @Composable
-        fun JoinProblems() {
-            ReadTable(tableState) { table -> (table.error ?: status.error)?.let { Text(it, color = Warn) } }
+        fun PermissionProblems() {
             if (missingPermissions.isNotEmpty()) {
                 Text("Missing: " + missingPermissions.joinToString { it.substringAfterLast('.') }, color = Warn)
                 Button(onClick = onRequestPermissions) { Text("Grant Bluetooth & nearby Wi-Fi") }
             }
+        }
+
+        @Composable
+        fun JoinProblems() {
+            ReadTable(tableState) { table -> (table.error ?: status.error)?.let { Text(it, color = Warn) } }
+            PermissionProblems()
         }
 
         if (atMenu) {
@@ -648,6 +710,7 @@ private fun PlayerScreen(
                     MainMenu.Item.DEMO -> {}   // shown, does nothing yet
                     MainMenu.Item.RAID -> onScreen(MainMenu.Screen.RAID)
                     MainMenu.Item.ARENA -> onScreen(MainMenu.Screen.ARENA)
+                    MainMenu.Item.TOURNAMENT -> onScreen(MainMenu.Screen.TOURNAMENT)
                     MainMenu.Item.LEADERBOARDS -> onOpenStats("leaderboard")
                     MainMenu.Item.SETTINGS -> showConfig = true
                     MainMenu.Item.PRESENCE -> onOpenPresence()
@@ -663,7 +726,24 @@ private fun PlayerScreen(
             if (!titleInColumn && !fighting) TitleRow()
             val fill = Modifier.weight(1f)
             if (arenaMode) {
-                ArenaScreen(arenaState, arenaClient, tableState, layout, width, fill, shelf, hasHero, dittoError = status.error)
+                ArenaScreen(arenaState, arenaClient, tableState, layout, width, fill, shelf, hasHero, dittoError = status.error,
+                    permissions = { PermissionProblems() })
+            } else if (tournamentMode) {
+                // Phase 4: my match's countdown and duel on the Arena's duel screen (one column); otherwise the lobby, with
+                // YOU'RE UP or the result above the ladder.
+                // Starts from the current value: a rotation or fold mid-duel recreates the activity, and starting at false
+                // would compose the lobby for a frame and drop the duel's selected card.
+                val onDuel by remember(tournamentClient) { tournamentClient.matchClient.view.map { it.onDuelScreen }.distinctUntilChanged() }
+                    .collectAsStateWithLifecycle(tournamentClient.matchClient.view.value.onDuelScreen)
+                // Phase 5: watching shows the watch screen (the duel read-only from the countdown to the result, else its
+                // card) with STOP WATCHING, in place of the lobby.
+                val matchWatching by remember(tournamentClient) { tournamentClient.matchClient.view.map { it.watching }.distinctUntilChanged() }
+                    .collectAsStateWithLifecycle(tournamentClient.matchClient.view.value.watching)
+                if (onDuel) TournamentDuel(tournamentClient.matchClient, tableState, layout, width, fill)
+                else if (tourneyWatching || matchWatching) TourneyWatchScreen(tournamentClient, fill) { m ->
+                    TournamentDuel(tournamentClient.matchClient, tableState, layout, width, m)
+                }
+                else TournamentScreen(tournamentClient, hero, shelf, fill, permissions = { PermissionProblems() })
             } else if (connected && route.results) {
                 // The run's end: VICTORY (the boss room's results) or the results panel, chosen from a derived value.
                 val end by remember(tableState) { androidx.compose.runtime.derivedStateOf { RunEnd.of(tableState.value) } }
@@ -861,11 +941,14 @@ private fun JoinCode(status: DittoStatus, table: TableClient.UiState, client: Ta
     }
 }
 
-/** The lobby header's way back to the Main screen: a gold chevron, 40 dp to tap. */
+/** "Stop watching" (shared [com.ditto.runeraid.tournament.PhoneText.stopWatchingLabel]), the header arrow's label while watching. */
+private val StopWatchingLabel = com.ditto.runeraid.tournament.Registration.phoneText.stopWatchingLabel
+
+/** The lobby header's way back to the Main screen (while watching a tournament match: stop watching): a gold chevron, 40 dp to tap. */
 @Composable
-private fun BackArrow(onClick: () -> Unit) {
-    Box(Modifier.size(40.dp).clickable(role = Role.Button, onClickLabel = "Back to the main screen", onClick = onClick)
-        .semantics { contentDescription = "Back to the main screen" }, contentAlignment = Alignment.Center) {
+private fun BackArrow(label: String = "Back to the main screen", onClick: () -> Unit) {
+    Box(Modifier.size(40.dp).clickable(role = Role.Button, onClickLabel = label, onClick = onClick)
+        .semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
         androidx.compose.foundation.Canvas(Modifier.size(12.dp, 20.dp)) {
             val path = androidx.compose.ui.graphics.Path().apply { moveTo(size.width, 0f); lineTo(0f, size.height / 2f); lineTo(size.width, size.height) }
             drawPath(path, Gold, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 3.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round,
@@ -1188,6 +1271,8 @@ private fun RoomHeader(fight: Fight, headerIcons: @Composable () -> Unit, onRoom
 }
 
 private val RoomLabelAutoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(7.sp, 12.sp, 0.5.sp)
+/** A lobby header's mode ("PVP TOURNAMENT · WITH A HOST"): 14 sp, down to 9 sp to fit two lines next to the Back arrow. */
+private val HeaderAutoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(minFontSize = 9.sp, maxFontSize = 14.sp, stepSize = 0.5.sp)
 /** The Message card's lines: 9–15 sp. */
 private val MessageAutoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(minFontSize = 9.sp, maxFontSize = 15.sp, stepSize = 0.5.sp)
 
@@ -3027,7 +3112,9 @@ private fun ArenaScreen(state: androidx.compose.runtime.State<ArenaClient.UiStat
                         tableState: androidx.compose.runtime.State<TableClient.UiState>, layout: PlayerLayout,
                         width: androidx.compose.ui.unit.Dp, modifier: Modifier, shelf: @Composable () -> Unit, hasHero: Boolean,
                         /** Why Ditto didn't start (DittoService status), for the lobby's line when the Arena is offline. */
-                        dittoError: String? = null) {
+                        dittoError: String? = null,
+                        /** The lobby's missing-permissions line and grant button (PlayerScreen's `PermissionProblems`). */
+                        permissions: @Composable () -> Unit = {}) {
     val phase by remember(state) { androidx.compose.runtime.derivedStateOf { state.value.phase } }
     val error by remember(state) { androidx.compose.runtime.derivedStateOf { state.value.error } }
     val seed by remember(state) { androidx.compose.runtime.derivedStateOf { state.value.seed } }
@@ -3038,7 +3125,7 @@ private fun ArenaScreen(state: androidx.compose.runtime.State<ArenaClient.UiStat
     Column(modifier.then(if (phase == ArenaClient.Phase.Lobby) Modifier.verticalScroll(lobbyScroll) else Modifier),
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
         when (val p = phase) {
-            ArenaClient.Phase.Lobby -> { ArenaLobby(state, client, stage, shelf, hasHero, dittoError) }
+            ArenaClient.Phase.Lobby -> { ArenaLobby(state, client, stage, shelf, hasHero, dittoError); permissions() }
             is ArenaClient.Phase.Waiting -> ArenaWaiting(
                 com.ditto.runeraid.net.ArenaMessage.lines(com.ditto.runeraid.net.ArenaMessagePhase.WAITING, stage, 0, null, null,
                     matchId = p.matchId), client::leave)
@@ -3053,7 +3140,11 @@ private fun ArenaScreen(state: androidx.compose.runtime.State<ArenaClient.UiStat
                 val outer = androidx.compose.ui.platform.LocalDensity.current
                 androidx.compose.runtime.CompositionLocalProvider(
                     androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(outer.density, outer.fontScale.coerceAtMost(FIGHT_FONT_SCALE_MAX)),
-                ) { ArenaDuel(state, client, tableState, layout, width, stage, Modifier.weight(1f)) }
+                ) {
+                    // The duel screen's view of the Arena's state, derived here (no hop: the look is unchanged).
+                    val duel = remember(state, client) { androidx.compose.runtime.derivedStateOf { client.duelOf(state.value) } }
+                    ArenaDuel(duel, client, tableState, layout, width, stage, Modifier.weight(1f))
+                }
             }
             is ArenaClient.Phase.Finished -> ArenaFinished(state, p.result, client, layout, stage)
         }
@@ -3091,12 +3182,33 @@ private fun ArenaWaiting(lines: List<String>, onCancel: () -> Unit) {
     Button(onClick = onCancel) { Text("Cancel") }
 }
 
-/** COUNTDOWN in the Message card: "Lava Bridge — 3", whole seconds (at least 1), recomposed once a second. */
+/**
+ * COUNTDOWN in the Message card: "Lava Bridge — 3", whole seconds (at least 1), recomposed once a second. A tournament
+ * match ([line] "Starting in {n}", the shared PhoneText): "Lava Bridge" / "Starting in 3" (Swift `ArenaDuelView.message`).
+ */
 @Composable
-private fun ArenaCountdownMessage(stage: com.ditto.runeraid.net.ArenaStage, untilMs: Long) {
+private fun ArenaCountdownMessage(stage: com.ditto.runeraid.net.ArenaStage, untilMs: Long, line: String? = null) {
     val secs by rememberWholeSecondsLeft(untilMs)
-    ArenaMessageCard(com.ditto.runeraid.net.ArenaMessage.lines(com.ditto.runeraid.net.ArenaMessagePhase.COUNTDOWN, stage, secs, null, null),
-        accent = Gold, firstColor = Gold)
+    val lines = line?.let { listOf(stage.name, it.replace("{n}", maxOf(1, secs).toString())) }
+        ?: com.ditto.runeraid.net.ArenaMessage.lines(com.ditto.runeraid.net.ArenaMessagePhase.COUNTDOWN, stage, secs, null, null)
+    ArenaMessageCard(lines, accent = Gold, firstColor = Gold)
+}
+
+/**
+ * Phase 4: this phone's tournament match on the Arena's duel screen ([ArenaDuel], one column, text capped as the
+ * Arena's), from [com.ditto.runeraid.net.TourneyMatchClient]. Twin of the Swift `TournamentLobbyView` showing
+ * `ArenaDuelView(arena: matchClient)`.
+ */
+@Composable
+private fun TournamentDuel(source: com.ditto.runeraid.net.TourneyMatchClient, tableState: androidx.compose.runtime.State<TableClient.UiState>,
+                           layout: PlayerLayout, width: androidx.compose.ui.unit.Dp, modifier: Modifier) {
+    val duel = source.duel.collectAsStateWithLifecycle()
+    val stageState = remember(duel) { androidx.compose.runtime.derivedStateOf { duel.value.stage ?: com.ditto.runeraid.net.ArenaStage.forSeed(0) } }
+    val stage by stageState
+    val outer = androidx.compose.ui.platform.LocalDensity.current
+    androidx.compose.runtime.CompositionLocalProvider(
+        androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(outer.density, outer.fontScale.coerceAtMost(FIGHT_FONT_SCALE_MAX)),
+    ) { ArenaDuel(duel, source, tableState, layout, width, stage, modifier) }
 }
 
 /**
@@ -3104,7 +3216,7 @@ private fun ArenaCountdownMessage(stage: com.ditto.runeraid.net.ArenaStage, unti
  * `seq`, [com.ditto.runeraid.net.ArenaFeedback]), then how to cast. A derived selection: a power tick recomposes nothing here.
  */
 @Composable
-private fun ArenaLiveMessage(state: androidx.compose.runtime.State<ArenaClient.UiState>, stage: com.ditto.runeraid.net.ArenaStage, selected: Boolean) {
+private fun ArenaLiveMessage(state: androidx.compose.runtime.State<com.ditto.runeraid.net.DuelUi>, stage: com.ditto.runeraid.net.ArenaStage, selected: Boolean) {
     val name by remember(state) { androidx.compose.runtime.derivedStateOf { state.value.opponent?.name } }
     val newest by remember(state) {
         androidx.compose.runtime.derivedStateOf {
@@ -3119,12 +3231,31 @@ private fun ArenaLiveMessage(state: androidx.compose.runtime.State<ArenaClient.U
         selected = selected), firstColor = line?.second ?: Muted)
 }
 
-/** The duel's "1:23" (ArenaClient.secondsLeft), recomposed once a second; drawn on the arena art, so it has a shadow. */
+/**
+ * Phase 5, watching: the Message card shows the newest neutral hit line (shared `Watch.hitLine`), "{name} wins!" or the
+ * replay line, never how to cast; the stage's name until the first hit. Swift twin: `ArenaDuelView.message` (spectating).
+ */
 @Composable
-private fun ArenaMatchClock(state: androidx.compose.runtime.State<ArenaClient.UiState>, client: ArenaClient) {
-    val since by remember(state) { androidx.compose.runtime.derivedStateOf { state.value.liveSinceMs } }
-    val start = since ?: return Text("0:00", color = Gold, fontFamily = Pixelify, fontWeight = FontWeight.Bold, fontSize = 18.sp, style = OnArtText)
-    val s by rememberWholeSecondsLeft(start + client.balance.arena.matchMs)
+private fun ArenaWatchMessage(state: androidx.compose.runtime.State<com.ditto.runeraid.net.DuelUi>, stage: com.ditto.runeraid.net.ArenaStage) {
+    val line by remember(state) { androidx.compose.runtime.derivedStateOf { state.value.watchLine to state.value.live } }
+    val winner by remember(state) { androidx.compose.runtime.derivedStateOf { state.value.watchWinner } }
+    val shown = line.first ?: stage.name
+    // TalkBack hears only the winner line (a polite live region), not every hit (final fix wave, M4); the card reads as
+    // its one line either way.
+    Box(Modifier.clearAndSetSemantics {
+        contentDescription = shown
+        if (winner) liveRegion = LiveRegionMode.Polite
+    }) {
+        ArenaMessageCard(listOf(shown), firstColor = if (line.second) TextColor else Gold)
+    }
+}
+
+/** The duel's "1:23" (to [com.ditto.runeraid.net.DuelUi.liveEndsAtMs]), recomposed once a second; drawn on the arena art, so it has a shadow. */
+@Composable
+private fun ArenaMatchClock(state: androidx.compose.runtime.State<com.ditto.runeraid.net.DuelUi>) {
+    val ends by remember(state) { androidx.compose.runtime.derivedStateOf { state.value.liveEndsAtMs } }
+    val end = ends ?: return Text("0:00", color = Gold, fontFamily = Pixelify, fontWeight = FontWeight.Bold, fontSize = 18.sp, style = OnArtText)
+    val s by rememberWholeSecondsLeft(end)
     Text("%d:%02d".format(s / 60, s % 60), color = Gold, fontFamily = Pixelify, fontWeight = FontWeight.Bold, fontSize = 18.sp, style = OnArtText)
 }
 
@@ -3132,7 +3263,7 @@ private fun ArenaMatchClock(state: androidx.compose.runtime.State<ArenaClient.Ui
  * Text drawn straight on the arena art: a hard dark drop shadow (no blur, pixel style) keeps it readable on any backdrop. A
  * blurred shadow is re-rasterised on every frame the window redraws.
  */
-private val OnArtText = androidx.compose.ui.text.TextStyle(
+private val OnArtText = androidx.compose.ui.text.TextStyle(fontFeatureSettings = NO_LIGATURES,
     shadow = androidx.compose.ui.graphics.Shadow(Color.Black, Offset(0f, 3f), 0f))
 
 @Composable
@@ -3223,12 +3354,14 @@ private data class OpponentLook(val name: String, val classId: String, val portr
  * card keeps one height for the whole match ([OpponentCardFace]).
  */
 @Composable
-private fun OpponentCard(state: androidx.compose.runtime.State<ArenaClient.UiState>, client: ArenaClient, armed: Boolean,
+private fun OpponentCard(state: androidx.compose.runtime.State<com.ditto.runeraid.net.DuelUi>, client: com.ditto.runeraid.net.DuelSource, armed: Boolean,
                          compact: Boolean, modifier: Modifier = Modifier,
                          /** A wide one column (ArenaDuelLayout.large): a bigger portrait and text. */
                          large: Boolean = false,
-                         /** Which opponent: 0 is [ArenaClient.UiState.opponent] (a real 1v1's only one), then `otherOpponents`. */
-                         index: Int = 0, onTap: () -> Unit) {
+                         /** Which opponent: 0 is [com.ditto.runeraid.net.DuelUi.opponent] (a real 1v1's only one), then `otherOpponents`. */
+                         index: Int = 0,
+                         /** False while watching (phase 5): a read-only card, no tap and no button role. */
+                         tappable: Boolean = true, onTap: () -> Unit) {
     val o by remember(state, index) {
         androidx.compose.runtime.derivedStateOf {
             val a = state.value
@@ -3250,7 +3383,7 @@ private fun OpponentCard(state: androidx.compose.runtime.State<ArenaClient.UiSta
     }
     val ring = if (armed) Gold else incoming?.let { it.element?.color() ?: Gold }
     OpponentCardFace(o, incoming, ring, compact, large,
-        modifier.clickable(onClickLabel = "Cast the selected card", onClick = onTap))
+        if (tappable) modifier.clickable(onClickLabel = "Cast the selected card", onClick = onTap) else modifier)
 }
 
 /**
@@ -3404,22 +3537,29 @@ private data class ArenaMeLook(val hp: Int, val maxHp: Int, val chips: List<Pair
  * from [state]; the gauge reads the power only where it draws.
  */
 @Composable
-private fun ArenaDuel(state: androidx.compose.runtime.State<ArenaClient.UiState>, client: ArenaClient,
+private fun ArenaDuel(state: androidx.compose.runtime.State<com.ditto.runeraid.net.DuelUi>, client: com.ditto.runeraid.net.DuelSource,
                       tableState: androidx.compose.runtime.State<TableClient.UiState>, layout: PlayerLayout,
                       width: androidx.compose.ui.unit.Dp, stage: com.ditto.runeraid.net.ArenaStage, modifier: Modifier) {
     var selected by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<Int?>(null) }
     // The opponent card on screen (its coordinates from onPlaced, read as root px when a card is dropped).
     val opponentFrame = remember { FrameSlot() }
-    val countdownUntil by remember(state) { androidx.compose.runtime.derivedStateOf { (state.value.phase as? ArenaClient.Phase.Countdown)?.untilMs } }
-    val live by remember(state) { androidx.compose.runtime.derivedStateOf { state.value.phase == ArenaClient.Phase.Live } }
+    val countdownUntil by remember(state) { androidx.compose.runtime.derivedStateOf { state.value.countdownUntilMs } }
+    val countdownLine by remember(state) { androidx.compose.runtime.derivedStateOf { state.value.countdownLine } }
+    val live by remember(state) { androidx.compose.runtime.derivedStateOf { state.value.live } }
     // How many opponents and party cards (1 and 1 in a real 1v1; the 2v2 mock has 2 and 2).
     val opponents by remember(state) { androidx.compose.runtime.derivedStateOf { 1 + state.value.otherOpponents.size } }
     val partySize by remember(state) { androidx.compose.runtime.derivedStateOf { 1 + state.value.teammates.size } }
+    // Phase 5: a watched tournament match is read-only (no hand, drag, tap or aim; DuelUi.spectating). Always false in the Arena.
+    val spectating by remember(state) { androidx.compose.runtime.derivedStateOf { state.value.spectating } }
 
     @Composable
     fun Message() {
         val until = countdownUntil
-        if (until != null) ArenaCountdownMessage(stage, until) else ArenaLiveMessage(state, stage, selected != null)
+        // A tournament match: "Lava Bridge" / "Starting in 3" (countdownLine); the Arena: "Lava Bridge — 3".
+        if (until != null) ArenaCountdownMessage(stage, until, countdownLine)
+        // Watching: the newest neutral hit line, the winner, or the replay line (never how to cast). Swift `ArenaDuelView`.
+        else if (spectating) ArenaWatchMessage(state, stage)
+        else ArenaLiveMessage(state, stage, selected != null)
     }
 
     // The arena: its name and the match clock along the top, the opponent standing at the bottom. [compact]: a short
@@ -3432,14 +3572,14 @@ private fun ArenaDuel(state: androidx.compose.runtime.State<ArenaClient.UiState>
                     verticalAlignment = Alignment.CenterVertically) {
                     Text(stage.name.uppercase(), color = TextColor, fontFamily = Pixelify, fontWeight = FontWeight.Bold, fontSize = 13.sp,
                         maxLines = 1, style = OnArtText, modifier = Modifier.weight(1f))
-                    if (live) ArenaMatchClock(state, client)
+                    if (live) ArenaMatchClock(state)
                 }
                 val castSelected = {
-                    selected?.let { id -> client.balance.cardByWireId(id)?.let(client::cast) }
+                    selected?.let(client::cast)
                     selected = null
                 }
                 if (opponents <= 1) {
-                    OpponentCard(state, client, armed = selected != null, compact = compact, large = large,
+                    OpponentCard(state, client, armed = selected != null, compact = compact, large = large, tappable = !spectating,
                         modifier = Modifier.align(Alignment.BottomCenter).padding(start = 12.dp, end = 12.dp, bottom = if (compact) 6.dp else 12.dp)
                             .widthIn(max = if (large) 520.dp else 360.dp).onPlaced { opponentFrame.coords = it }, onTap = castSelected)
                 } else {
@@ -3474,16 +3614,20 @@ private fun ArenaDuel(state: androidx.compose.runtime.State<ArenaClient.UiState>
         }
         val hero by remember(tableState) { androidx.compose.runtime.derivedStateOf { tableState.value.portraitId to tableState.value.classId } }
         val power = remember(state) { { (state.value.me?.powerMilli ?: 0) / 1000.0 } }
-        // The hero's name follows a rename mid-match (CharacterRoster → ArenaClient.playerNameState).
+        // The hero's name follows a rename mid-match (CharacterRoster → ArenaClient.playerNameState; a tournament: the seat's).
         val name = client.playerNameState.collectAsState().value.orEmpty()
         // Teammates (2v2; only the mock today) above you, each power read where its gauge draws.
         val team by remember(state) { androidx.compose.runtime.derivedStateOf { state.value.teammates.map { it.copy(powerMilli = 0) } } }
+        // Watching: side A's hero, not this phone's (no "(you)", no power gauge).
+        val look by remember(state) { androidx.compose.runtime.derivedStateOf { state.value.partyLook } }
         val members = me?.let { m ->
             val (portraitId, classId) = hero
+            val watched = look
             team.mapIndexed { i, t ->
                 ArenaPartyMember(t.name, t.portraitId, t.classId, t.hp, t.maxHp,
                     { (state.value.teammates.getOrNull(i)?.powerMilli ?: 0) / 1000.0 }, client.balance.power.max, isMe = false)
-            } + ArenaPartyMember(name, portraitId, classId, m.hp, m.maxHp, power, client.balance.power.max, isMe = true, chips = m.chips)
+            } + ArenaPartyMember(watched?.name ?: name, watched?.portraitId ?: portraitId, watched?.classId ?: classId, m.hp, m.maxHp, power,
+                client.balance.power.max, isMe = true, chips = m.chips, watched = watched != null)
         } ?: emptyList()
         ArenaPartyArea(stage, members, modifier, client.balance, large)
     }
@@ -3509,6 +3653,15 @@ private fun ArenaDuel(state: androidx.compose.runtime.State<ArenaClient.UiState>
                 } }
             }
         }
+        // Watching: the row says who is watched ("Watching: Vex against Mara"), and there is no hand.
+        if (spectating) {
+            val row by remember(state) { androidx.compose.runtime.derivedStateOf { state.value.watchRow.orEmpty() } }
+            Box(modifier.fillMaxWidth().padding(horizontal = 8.dp).semantics { liveRegion = LiveRegionMode.Polite }, contentAlignment = Alignment.Center) {
+                Text(row, color = TextColor, fontFamily = Pixelify, fontWeight = FontWeight.Bold, fontSize = 16.sp, maxLines = 2,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            }
+            return
+        }
         // The same trading cards as the Raid (PlayingCardFace), centred when they hit their widest; 6 + 6 dp around the
         // row (ArenaLayout.HAND_DP counts them).
         Row(modifier.fillMaxWidth().zIndex(1f).padding(top = 6.dp, bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
@@ -3521,7 +3674,7 @@ private fun ArenaDuel(state: androidx.compose.runtime.State<ArenaClient.UiState>
                     onTap = { selected = if (selected == id) null else id },
                     arena = true, maxWidth = cardMaxWidth,
                     dropTarget = { p -> opponentFrame.rect()?.contains(p) == true },
-                    onCast = { _, _ -> client.cast(card) },
+                    onCast = { _, _ -> client.cast(card.wireId) },
                     onAim = { _, _ -> client.aim(card.wireId, 1f) },
                     onAimEnd = client::endAim,
                     modifier = Modifier.weight(1f, fill = false).then(if (capWidth) Modifier.widthIn(max = cardMaxWidth) else Modifier),
@@ -4026,9 +4179,9 @@ private fun TelegraphBanner(m: TableClient.MonsterView,
 }
 
 /** The Message card's warning title at 15 sp, as the fit check measures it (no LocalTextStyle merged; as before). */
-private val TelegraphTitleStyle = androidx.compose.ui.text.TextStyle(fontFamily = Pixelify, fontWeight = FontWeight.Black, fontSize = 15.sp)
+private val TelegraphTitleStyle = androidx.compose.ui.text.TextStyle(fontFamily = Pixelify, fontWeight = FontWeight.Black, fontSize = 15.sp, fontFeatureSettings = NO_LIGATURES)
 /** The counters and hit after the title on the Message card's warning line. */
-private val TelegraphDetailStyle = androidx.compose.ui.text.TextStyle(fontFamily = Pixelify, fontWeight = FontWeight.Bold, fontSize = 9.sp)
+private val TelegraphDetailStyle = androidx.compose.ui.text.TextStyle(fontFamily = Pixelify, fontWeight = FontWeight.Bold, fontSize = 9.sp, fontFeatureSettings = NO_LIGATURES)
 
 /**
  * The warning line's title (shrinking to fit, 6–15 sp) and, after it, the counters and hit ([details]) only when the

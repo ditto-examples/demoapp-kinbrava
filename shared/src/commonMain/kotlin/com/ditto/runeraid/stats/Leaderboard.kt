@@ -55,6 +55,20 @@ data class ArenaRank(
     val lastPlayedAtMs: Long,
 )
 
+/** Ids of the Arena matches where any record says bots played (either phone's record is enough). The one rule for "a bot match". */
+fun botMatchIds(records: List<ArenaRecord>): Set<String> = records.filter { it.hasBots }.map { it.matchId }.toSet()
+
+/** True when any record of Arena match [matchId] says bots played ([botMatchIds]). */
+fun arenaMatchHasBots(records: List<ArenaRecord>, matchId: String): Boolean = matchId in botMatchIds(records)
+
+/**
+ * True for the record a phone in bot mode wrote (its own player was a bot). Read from [ArenaRecord.selfBot]. A record
+ * without that field (written by an older build) falls back to `hasBots && codeHash == null` (a bot never gets a code).
+ * That fallback is wrong for one case: a human's record of a result that was not confirmed (no claim code is made) against
+ * a bot, from an older build, is taken for a bot's, so lookup by name hides it and it names nobody.
+ */
+internal val ArenaRecord.isBotSide: Boolean get() = selfBot ?: (hasBots && codeHash == null)
+
 /** Every board for one filter. */
 data class LeaderboardView(
     val teams: List<DifficultyBoard>,
@@ -94,7 +108,7 @@ object Leaderboard {
         return recordEvent?.trim()?.equals(f, ignoreCase = true) == true
     }
 
-    /** Hero id → the name in its most recent record (runs by end time, Arena by play time, either side). */
+    /** Hero id → the name in its most recent human record (runs by end time, Arena by play time, either side; bot rows skipped). */
     fun latestNames(runs: List<RunRecord>, arena: List<ArenaRecord>): Map<String, String> {
         // (time, own record first at equal times, name)
         val best = HashMap<String, Triple<Long, Int, String>>()
@@ -103,10 +117,12 @@ object Leaderboard {
             val cur = best[heroId]
             if (cur == null || at > cur.first || (at == cur.first && priority > cur.second)) best[heroId] = Triple(at, priority, name)
         }
-        runs.forEach { r -> r.players.forEach { offer(it.heroId, r.endedAtMs, 1, it.characterName) } }
-        arena.forEach { r ->
+        // Bot rows never name a hero. In an Arena record with bots, the bot's own record has no code (it names
+        // nobody); a human's record has a code and its opponent is the bot (it names only its own side).
+        runs.forEach { r -> r.players.filter { !it.isBot }.forEach { offer(it.heroId, r.endedAtMs, 1, it.characterName) } }
+        arena.filter { !it.isBotSide }.forEach { r ->
             offer(r.me.heroId, r.playedAtMs, 1, r.me.characterName)
-            offer(r.opponent.heroId, r.playedAtMs, 0, r.opponent.characterName)
+            if (!r.hasBots) offer(r.opponent.heroId, r.playedAtMs, 0, r.opponent.characterName)
         }
         return best.mapValues { it.value.third }
     }
@@ -146,7 +162,7 @@ object Leaderboard {
     /** Most wins; ties: fewer matches, then earliest to reach that many wins. Heroes with no win are left off. */
     fun arenaWins(arena: List<ArenaRecord>, eventName: String?, runs: List<RunRecord> = emptyList()): List<ArenaRank> {
         val names = latestNames(runs, arena)
-        val botted = arena.filter { it.hasBots }.map { it.matchId }.toSet()
+        val botted = botMatchIds(arena)
 
         class Entry(val outcome: ArenaResult, val at: Long, val own: Boolean, val side: ArenaSide)
         // (match id, hero key) → the hero's result in that match; its own record wins over the opponent's view.

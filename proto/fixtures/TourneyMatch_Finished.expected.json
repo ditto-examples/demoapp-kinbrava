@@ -1,0 +1,35 @@
+{
+  "seq" : 204,
+  "tourneyMatch" : {
+    "matchId" : "r1m1",
+    "msLeft" : 1500,
+    "outcome" : {
+      "damageDealt" : [
+        310,
+        1240
+      ],
+      "end" : "TOURNEY_END_KNOCKOUT",
+      "hpPerMille" : [
+        0,
+        730
+      ],
+      "winnerSlot" : 1
+    },
+    "phase" : "TOURNEY_PHASE_FINISHED",
+    "seats" : [
+      {
+        "bot" : true,
+        "heroClass" : "rogue",
+        "playerId" : "ABEiM0RVZneImaq7zN3u/w==",
+        "ready" : true
+      },
+      {
+        "heroClass" : "cleric",
+        "playerId" : "8O/u7ezr6uno5+bl5OPi4Q==",
+        "ready" : true,
+        "slot" : 1
+      }
+    ],
+    "stageId" : "crypt"
+  }
+}

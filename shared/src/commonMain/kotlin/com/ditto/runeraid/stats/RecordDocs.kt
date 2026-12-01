@@ -1,14 +1,12 @@
 package com.ditto.runeraid.stats
 
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonElement
-import kotlinx.serialization.json.JsonNull
+import com.ditto.runeraid.docs.DocJson.bool
+import com.ditto.runeraid.docs.DocJson.int
+import com.ditto.runeraid.docs.DocJson.long
+import com.ditto.runeraid.docs.DocJson.parse
+import com.ditto.runeraid.docs.DocJson.str
+import com.ditto.runeraid.docs.DocJson.toJson
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.booleanOrNull
-import kotlinx.serialization.json.doubleOrNull
-import kotlinx.serialization.json.longOrNull
 
 /**
  * Ditto document shapes of the stats records (data-modeling skill: one document per run / match / claim,
@@ -87,6 +85,7 @@ object RecordDocs {
         "damageDealt" to r.damageDealt,
         "hasBots" to r.hasBots,
         "codeHash" to r.codeHash,
+        "selfBot" to r.selfBot,
     )
 
     fun claimDocument(c: ClaimRecord): Map<String, Any?> = mapOf(
@@ -99,7 +98,7 @@ object RecordDocs {
 
     /**
      * The documents as they are written to Ditto: every optional field present, as null when it has no value (a run's
-     * `eventName` and each row's `codeHash`; an Arena record's `eventName` and `codeHash`). A write with
+     * `eventName` and each row's `codeHash`; an Arena record's `eventName`, `codeHash` and `selfBot`). A write with
      * `ON ID CONFLICT DO UPDATE` merges objects key by key and keeps keys the new document leaves out (data-modeling
      * skill: "a MAP overwrite keeps omitted keys"), so leaving a field out could keep an older write's value. Readers
      * treat null as no value. [runDocument] / [arenaDocument] stay the compact form of the test vectors.
@@ -114,7 +113,7 @@ object RecordDocs {
     }
 
     fun arenaWriteDocument(r: ArenaRecord): Map<String, Any?> =
-        arenaDocument(r) + mapOf("eventName" to r.eventName, "codeHash" to r.codeHash)
+        arenaDocument(r) + mapOf("eventName" to r.eventName, "codeHash" to r.codeHash, "selfBot" to r.selfBot)
 
     /** The document as compact JSON with keys sorted at every level (the test vectors' form). */
     fun runToJson(r: RunRecord): String = toJson(runDocument(r)).toString()
@@ -188,6 +187,7 @@ object RecordDocs {
             damageDealt = o.int("damageDealt") ?: return null,
             hasBots = o.bool("hasBots") ?: return null,
             codeHash = o.str("codeHash"),
+            selfBot = o.bool("selfBot"),
         )
     }
 
@@ -205,28 +205,4 @@ object RecordDocs {
     // ---- Helpers ----
 
     private fun compact(vararg pairs: Pair<String, Any?>): Map<String, Any?> = pairs.filter { it.second != null }.toMap()
-
-    private fun parse(json: String): JsonObject? = try {
-        Json.parseToJsonElement(json) as? JsonObject
-    } catch (_: Exception) {
-        null
-    }
-
-    private fun JsonObject.prim(key: String): JsonPrimitive? = (this[key] as? JsonPrimitive)?.takeIf { it !is JsonNull }
-    private fun JsonObject.str(key: String): String? = prim(key)?.takeIf { it.isString }?.content
-    private fun JsonObject.bool(key: String): Boolean? = prim(key)?.takeIf { !it.isString }?.booleanOrNull
-    private fun JsonObject.long(key: String): Long? = prim(key)?.takeIf { !it.isString }?.let { p ->
-        p.longOrNull ?: p.doubleOrNull?.takeIf { it.isFinite() && it == kotlin.math.floor(it) }?.toLong()
-    }
-    private fun JsonObject.int(key: String): Int? = long(key)?.takeIf { it in Int.MIN_VALUE..Int.MAX_VALUE }?.toInt()
-
-    private fun toJson(v: Any?): JsonElement = when (v) {
-        null -> JsonNull
-        is String -> JsonPrimitive(v)
-        is Boolean -> JsonPrimitive(v)
-        is Number -> JsonPrimitive(v)
-        is Map<*, *> -> JsonObject(v.entries.sortedBy { it.key as String }.associate { (k, x) -> k as String to toJson(x) })
-        is List<*> -> JsonArray(v.map(::toJson))
-        else -> error("Not a document value: $v")
-    }
 }
