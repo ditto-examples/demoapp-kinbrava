@@ -9,6 +9,11 @@
 class MeshPage final : public cocos2d::Node, private cocos2d::ui::EditBoxDelegate {
   public:
     CREATE_FUNC(MeshPage);
+    cocos2d::Node* accessibleRoot() {
+        if (auto detail = overlay->getChildByName("mesh-detail"))
+            return detail;
+        return this;
+    }
     bool init() override;
     void apply(const rapidjson::Document& data);
     void update(float dt) override;

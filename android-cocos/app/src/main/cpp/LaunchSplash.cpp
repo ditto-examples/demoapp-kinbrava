@@ -1,3 +1,4 @@
+#include "SceneAccessibility.h"
 #include "LaunchSplash.h"
 #include "AppDelegate.h"
 #include "platform/android/jni/JniHelper.h"
@@ -81,6 +82,8 @@ void LaunchSplash::layout() {
     if (size.equals(lastSize) && bottom == lastBottom && density == lastDensity && fontScale == lastFontScale)
         return;
     lastSize = size;
+    setContentSize(size);
+    sceneaccess::control(this, "skip", "Kinbrava Mesh, skip intro", [this] { dismiss(); });
     lastDensity = density;
     lastFontScale = fontScale;
     lastBottom = bottom;

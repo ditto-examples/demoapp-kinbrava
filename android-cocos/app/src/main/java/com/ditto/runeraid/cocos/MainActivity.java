@@ -32,6 +32,7 @@ public final class MainActivity extends Cocos2dxActivity {
     private static final int REQUEST_SYNC_PERMISSIONS = 4101;
     private static final String KEY_REPLAY_STARTED = "cocosReplayStarted";
 
+    private SceneAccessibility accessibility;
     private boolean replayStarted;
     private int safeLeft;
     private int safeTop;
@@ -96,6 +97,11 @@ public final class MainActivity extends Cocos2dxActivity {
         attributes.layoutInDisplayCutoutMode =
                 WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
         getWindow().setAttributes(attributes);
+        accessibility = new SceneAccessibility(this, getGLSurfaceView());
+        mFrameLayout.addView(accessibility);
+        // The legacy IME proxy sits behind the surface. Our dialogs and mesh editor have their own inputs.
+        getGLSurfaceView().getCocos2dxEditText().setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        getGLSurfaceView().setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         installWindowBack();
         installSafeAreaListener();
 
@@ -145,6 +151,7 @@ public final class MainActivity extends Cocos2dxActivity {
     @Override
     protected void onResume() {
         super.onResume();
+        if (accessibility != null) accessibility.setResumed(true);
         CocosReplayBridge.setPlayerVisible(true);
         refreshGameMode();
         CocosReplayBridge.attach(this);
@@ -161,6 +168,7 @@ public final class MainActivity extends Cocos2dxActivity {
 
     @Override
     protected void onPause() {
+        if (accessibility != null) accessibility.setResumed(false);
         CocosReplayBridge.setPlayerVisible(false);
         CocosReplayBridge.endAim();
         super.onPause();

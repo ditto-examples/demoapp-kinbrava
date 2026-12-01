@@ -2,6 +2,15 @@
 
 Every screen on the host and the players, in the order people see them, with the code that draws it. This is how the apps behave today; the intended design is in [../01-game-design.md](../01-game-design.md). Rules are in [05-game-rules.md](05-game-rules.md).
 
+## Android Cocos accessibility
+
+The Cocos player exposes visible labels, scroll areas, and controls as Android accessibility nodes.
+When adding a Cocos control, bind its action, name, disabled state and selection with
+`sceneaccess::control`. The shared button helpers in `PlayerPage.cpp` do this for standard buttons.
+Use a stable action key for each target so TalkBack can retain focus across live updates. The
+mesh detail card and splash take over focus while open. `SceneAccessibilityTest` exercises
+navigation, native text entry and Arena card targeting through Android accessibility actions.
+
 ## Who decides what
 
 | Thing | Authority | Where |

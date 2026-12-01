@@ -1,6 +1,7 @@
 #pragma once
 
 #include "cocos2d.h"
+#include "SceneAccessibility.h"
 #include "json/document.h"
 #include "ui/UIScale9Sprite.h"
 
@@ -18,6 +19,7 @@ public:
     static std::string currentReplayJson();
     static void refreshRunningScene();
 
+    void accessibilityItems(std::vector<sceneaccess::Item>& items);
     bool init() override;
     void update(float dt) override;
     CREATE_FUNC(ArenaShellScene);
@@ -27,6 +29,7 @@ private:
     struct CardHit {
         cocos2d::Rect rect;
         std::string id;
+        std::string accessibilityLabel;
         cocos2d::Node* node = nullptr;
         cocos2d::Vec2 home;
         bool affordable = true;
@@ -98,6 +101,8 @@ private:
     std::unordered_map<std::string, cocos2d::Size> textSizeCache;
     cocos2d::Rect opponentRect;
     cocos2d::Rect backRect;
+    std::string backLabel, opponentLabel;
+    void castTappedCard(const std::string& id, cocos2d::Vec2 origin);
     std::vector<CardHit> cards;
     std::string selectedCard;
     std::string draggingCard;

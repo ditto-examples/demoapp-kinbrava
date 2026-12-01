@@ -1,3 +1,4 @@
+#include "SceneAccessibility.h"
 #include "PlayerPage.h"
 #include "RoundedPanel.h"
 #include "PrizeQr.h"
@@ -54,6 +55,10 @@ void sparkle(DrawNode* draw, float x, float y, float radius) {
     for (int i = 0; i < 8; ++i) draw->drawTriangle(Vec2(x, y), points[i], points[(i + 1) % 8], Color4F(gold));
 }
 
+sceneaccess::Action playerAction(const std::string& id) {
+    return [id] { JniHelper::callStaticVoidMethod(bridge, "pick", id); };
+}
+
 void button(Node* parent, const std::string& text, const std::string& action, const std::string& icon,
             bool enabled, float x, float y, float w, float font, float height = 56,
             ButtonContent alignment = ButtonContent::Leading) {
@@ -105,6 +110,7 @@ void button(Node* parent, const std::string& text, const std::string& action, co
         }
     }
     hit->setTouchEnabled(enabled);
+    sceneaccess::control(hit, action, text, playerAction(action), enabled);
     hit->addTouchEventListener([](Ref* sender, ui::Widget::TouchEventType type) {
         auto node = static_cast<Node*>(sender);
         float scale = type == ui::Widget::TouchEventType::BEGAN ? .97f : 1.f;
@@ -165,12 +171,16 @@ ScrollView* scroll(Node* parent, float x, float y, Size viewport, float height, 
     parent->addChild(area);
     return area;
 }
-Button* textHit(Node* parent, const std::string& action, float x, float y, float width, float height) {
+Button* textHit(Node* parent, const std::string& action, float x, float y, float width, float height,
+                const std::string& title, bool selected = false, bool enabled = true,
+                sceneaccess::Action hold = {}) {
     auto hit = Button::create();
     hit->ignoreContentAdaptWithSize(false);
     hit->setContentSize(Size(width, height));
     hit->setPosition(Vec2(x, y));
     hit->setPropagateTouchEvents(true);
+    hit->setTouchEnabled(enabled);
+    sceneaccess::control(hit, action, title, playerAction(action), enabled, selected, std::move(hold));
     parent->addChild(hit);
     hit->addClickEventListener([action](Ref*) { JniHelper::callStaticVoidMethod(bridge, "pick", action); });
     return hit;
@@ -191,7 +201,7 @@ Label* leftText(Node* parent, const std::string& value, float size, const Color4
 }
 
 void joinHeader(Node* parent, float width, float top, float font) {
-    auto back = textHit(parent, "back", 20, top - 20, 40, 40);
+    auto back = textHit(parent, "back", 20, top - 20, 40, 40, "Back");
     auto arrow = DrawNode::create(3);
     arrow->drawLine(Vec2(23, 28), Vec2(15, 20), Color4F(gold));
     arrow->drawLine(Vec2(15, 20), Vec2(23, 12), Color4F(gold));
@@ -214,7 +224,9 @@ Node* hostCard(const rapidjson::Value& join, float w, float font) {
     y -= heading->getBoundingBox().size.height + 8;
     const float btnWidth = std::min(78.f * font, w * .36f);
     const float field = std::max(1.f, w - btnWidth - 32);
-    auto code = textHit(card, "code", 12 + field / 2, y - 21, field, 42);
+    auto code = textHit(card, "code", 12 + field / 2, y - 21, field, 42,
+                        join["code"].GetStringLength() ? std::string("Host code, ") + join["code"].GetString()
+                                                       : "Host code");
     const std::string value = join["code"].GetString();
     auto fieldText = label(code, value.empty() ? "CODE" : value, 32 * font, value.empty() ? Color4B(78, 65, 89, 255) : gold);
     fieldText->setAnchorPoint(Vec2(0, .5f));
@@ -276,7 +288,9 @@ Node* heroShelf(const rapidjson::Value& heroes, float w, float font) {
     for (const auto& hero : heroes.GetArray()) {
         const std::string id = hero["id"].GetString(), name = hero["name"].GetString();
         bool selected = hero["selected"].GetBool();
-        auto tile = textHit(strip->getInnerContainer(), "select/" + id, x + 68, (height + 12) / 2, 136, height);
+        auto tile =
+            textHit(strip->getInnerContainer(), "select/" + id, x + 68, (height + 12) / 2, 136, height,
+                    name + ", " + hero["class"].GetString(), selected, true, playerAction("edit/" + id));
         auto frame = ui::Scale9Sprite::create(Rect(42, 51, 108, 158), "ui/hero_card_frame.png");
         if (frame) {
             frame->setScale(.5f);
@@ -314,7 +328,7 @@ Node* heroShelf(const rapidjson::Value& heroes, float w, float font) {
             }
         });
         if (selected) {
-            auto edit = textHit(shelf, "edit/" + id, w * .75f, -header / 2, w * .5f, header);
+            auto edit = textHit(shelf, "edit/" + id, w * .75f, -header / 2, w * .5f, header, "Edit " + name);
             auto editTitle = label(edit, "Edit " + name, 12 * font, gold);
             editTitle->setAnchorPoint(Vec2(1, .5f));
             editTitle->setPosition(Vec2(w * .5f, header / 2));
@@ -327,7 +341,7 @@ Node* heroShelf(const rapidjson::Value& heroes, float w, float font) {
         }
         x += 146;
     }
-    auto add = textHit(strip->getInnerContainer(), "new", x + 52, (height + 12) / 2, 104, 150);
+    auto add = textHit(strip->getInnerContainer(), "new", x + 52, (height + 12) / 2, 104, 150, "New hero");
     auto border = DrawNode::create(2);
     for (int side = 0; side < 2; ++side) {
         for (int i = 0; i < 104; i += 11)
@@ -407,7 +421,8 @@ void spellbook(Node* page, const rapidjson::Document& data, float x, float y, fl
         item->setPosition(Vec2(w / 2, top - lineHeight / 2));
         top -= lineHeight;
     };
-    auto pick = [](Button* hit, const std::string& id) {
+    auto pick = [](Button* hit, const std::string& id, const std::string& title, bool selected = false) {
+        sceneaccess::control(hit, id, title, playerAction(id), true, selected);
         hit->setPropagateTouchEvents(true);
         hit->addClickEventListener([id](Ref*) { JniHelper::callStaticVoidMethod(bridge, "pick", id); });
     };
@@ -419,7 +434,9 @@ void spellbook(Node* page, const rapidjson::Document& data, float x, float y, fl
     name->setContentSize(Size(usable, 38 * font));
     name->setPosition(Vec2(w / 2, top - 19 * font));
     content->addChild(name);
-    pick(name, "name");
+    pick(name, "name",
+         data["heroName"].GetStringLength() ? std::string("Hero name, ") + data["heroName"].GetString()
+                                            : "Hero name");
     const std::string value = data["heroName"].GetString();
     auto field =
         label(name, value.empty() ? "your hero's name" : value, 24 * font, value.empty() ? faded : ink);
@@ -437,7 +454,7 @@ void spellbook(Node* page, const rapidjson::Document& data, float x, float y, fl
         hit->setContentSize(Size(width, classHeight));
         hit->setPosition(Vec2(pad + width / 2 + (i % 2) * (width + 10), top - classHeight / 2));
         content->addChild(hit);
-        pick(hit, row["action"].GetString());
+        pick(hit, row["action"].GetString(), row["text"].GetString(), !row["enabled"].GetBool());
         auto border = DrawNode::create();
         border->drawRect(Vec2::ZERO, Vec2(width, classHeight),
                          row["enabled"].GetBool() ? Color4F(faded) : Color4F(brass));
@@ -462,7 +479,7 @@ void spellbook(Node* page, const rapidjson::Document& data, float x, float y, fl
         hit->setContentSize(Size(diameter, diameter));
         hit->setPosition(Vec2(pad + columnWidth / 2 + (i % 5) * (columnWidth + 8), top - diameter / 2));
         content->addChild(hit);
-        pick(hit, row["action"].GetString());
+        pick(hit, row["action"].GetString(), row["text"].GetString(), !row["enabled"].GetBool());
         auto clip = ClippingNode::create();
         auto disc = DrawNode::create();
         disc->drawSolidCircle(Vec2::ZERO, diameter / 2, 0, 40, Color4F::WHITE);
@@ -568,6 +585,9 @@ void prizeHistory(Node* page, const rapidjson::Document& data, float x, float y,
             hit->setPosition(Vec2(pad + codeWidth / 2, top - codeRow / 2));
             hit->setPropagateTouchEvents(true);
             content->addChild(hit);
+            sceneaccess::control(hit, "copy/" + action,
+                                 std::string("Copy prize code ") + c["code"].GetString(),
+                                 playerAction("copy/" + action), true, false, playerAction("copy/" + action));
             std::chrono::steady_clock::time_point start;
             hit->addTouchEventListener([action, start, density]
                                        (Ref* sender, ui::Widget::TouchEventType type) mutable {
@@ -707,7 +727,10 @@ void settingsPage(Node* page, const rapidjson::Document& data, float x, float y,
                         if (hint) text(cell["hint"].GetString(), left + 3, top - height + 3, cellW - 6,
                                        height * .45f, 9, color, TextHAlignment::CENTER);
                     }
-                    if (enabled) textHit(content, action, center, middle, cellW, height);
+                    const std::string hint =
+                        !enabled && radio ? "Not available on this device." : cell["hint"].GetString();
+                    textHit(content, action, center, middle, cellW, height,
+                            hint.empty() ? title : title + ", " + hint, selected, enabled);
                 } else {
                     button(content, title, action, "", enabled, center, middle, cellW, 15 * font,
                            height, ButtonContent::Center);
@@ -772,7 +795,8 @@ void leaderboard(Node* page, const rapidjson::Document& data, float x, float y, 
                  choice - 8, filterHeight * .53f, 13, foreground, TextHAlignment::CENTER);
             text(i ? "every record" : "this event", left + 4, rect.getMinY(), choice - 8,
                  filterHeight * .38f, 9, foreground, TextHAlignment::CENTER);
-            textHit(content, i ? "allTime" : "thisEvent", rect.getMidX(), rect.getMidY(), choice, rect.size.height);
+            textHit(content, i ? "allTime" : "thisEvent", rect.getMidX(), rect.getMidY(), choice,
+                    rect.size.height, i ? "All time" : data["event"].GetString(), selected);
         }
     } else {
         text("ALL TIME · no event set (System Configuration → EVENT)", 0, top - filterHeight,

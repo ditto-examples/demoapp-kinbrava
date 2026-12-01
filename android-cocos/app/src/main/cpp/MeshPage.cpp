@@ -1,3 +1,4 @@
+#include "SceneAccessibility.h"
 #include "MeshPage.h"
 #include "AppDelegate.h"
 #include "RoundedPanel.h"
@@ -45,12 +46,15 @@ DrawNode* box(Node* parent, Rect r, Color4F fill, Color4F stroke, float radius =
     roundedPanel(ink, r, radius, fill, stroke);
     return ink;
 }
-ui::Button* hit(Node* parent, Rect r, std::function<void()> action) {
+ui::Button* hit(Node* parent, Rect r, std::function<void()> action, const std::string& key = "",
+                const std::string& title = "") {
     auto b = ui::Button::create();
     b->ignoreContentAdaptWithSize(false);
     b->setContentSize(r.size);
     b->setPosition(Vec2(r.getMidX(), r.getMidY()));
     b->setPropagateTouchEvents(true);
+    if (!key.empty())
+        sceneaccess::control(b, key, title, action);
     b->addClickEventListener([action](Ref*) { action(); });
     parent->addChild(b);
     return b;
@@ -153,20 +157,23 @@ void MeshPage::rebuildHeader() {
         header->addChild(frame);
     }
     label(header, "CLOSE", 14 * font, density, gold, Vec2(close.getMidX(), close.getMidY()));
-    hit(header, close, [] { send("close"); });
+    hit(header, close, [] { send("close"); }, "close", "Close mesh graph");
     Rect field(12, 5, w - 24, searchH);
     box(header, field, Color4F(dark), Color4F(.42f, .36f, .48f, 1), 6);
     Rect find(13, 5, 32, searchH), clear(w - 45, 5, 32, searchH);
     glyph(header, find, "search", Color4F(muted));
-    hit(header, find, [] { send("submit"); });
+    hit(header, find, [] { send("submit"); }, "submit", "Submit search");
     auto clearGroup = Node::create();
     clearGroup->setName("clear");
     header->addChild(clearGroup);
     glyph(clearGroup, clear, "close", Color4F(muted));
-    hit(clearGroup, clear, [this] {
-        search->setText("");
-        send("clear");
-    });
+    hit(
+        clearGroup, clear,
+        [this] {
+            search->setText("");
+            send("clear");
+        },
+        "clear", "Clear search");
     const Size size(std::max(1.f, w - 96), searchH);
     // The Android editor measures the font in physical pixels and ignores parent scale.
     search = ui::EditBox::create(size * density, ui::Scale9Sprite::create());
@@ -253,6 +260,8 @@ void MeshPage::apply(const rapidjson::Document& data) {
     effects = data["effects"].GetBool();
     motes->setVisible(effects);
     const std::string q = data["query"].GetString();
+    sceneaccess::control(search, "search", q.empty() ? "Search peers in the mesh" : "Search peers, " + q,
+                         [this] { search->openKeyboard(); });
     if (!editing && q != search->getText())
         search->setText(q.c_str());
     header->getChildByName("clear")->setVisible(!q.empty());
@@ -295,6 +304,11 @@ void MeshPage::apply(const rapidjson::Document& data) {
         Size old = peer.hitSize;
         stylePeer(peer, v);
         peer.active = v["active"].GetBool();
+        const std::string name = v["label"].GetString();
+        sceneaccess::control(
+            peer.node, "peer/" + key, peer.active ? name : "", [key] { send("tap/" + key); }, peer.active,
+            key == focus, {},
+            Rect(-peer.hitSize.width / 2, -peer.hitSize.height / 2, peer.hitSize.width, peer.hitSize.height));
         Vec2 layout(v["x"].GetDouble(), v["y"].GetDouble());
         if (reset || switched)
             peer.pinned = false;
@@ -344,6 +358,7 @@ void MeshPage::apply(const rapidjson::Document& data) {
         }
         peer.active = false;
         peer.leaving = true;
+        sceneaccess::control(peer.node, "leaving", "", {});
         peer.node->stopAllActions();
         auto vanish = Spawn::create(FadeOut::create(.3f), ScaleTo::create(.3f, .5f),
                                     MoveTo::create(.3f, Vec2::ZERO), nullptr);
@@ -659,6 +674,7 @@ void MeshPage::rebuildOverlay(const rapidjson::Document& data, bool resized) {
     auto oldDetail = overlay->getChildByName("mesh-detail");
     const bool changeDetail = nextDetail != shownDetail;
     if (changeDetail && oldDetail && !reduced && !resized) {
+        sceneaccess::control(oldDetail, "closing", "", {});
         oldDetail->retain();
         oldDetail->removeFromParentAndCleanup(false);
         canvas->addChild(oldDetail, 4);
@@ -678,27 +694,31 @@ void MeshPage::rebuildOverlay(const rapidjson::Document& data, bool resized) {
     const float percentWidth = 39;
     const float barWidth = 10 + (side + 4) * (visible ? 5 : 3) + (visible ? percentWidth + 3 : 0);
     box(overlay, Rect(right - barWidth + 4, margin - 4, barWidth, side + 8), panel, border);
-    auto tool = [&](const std::string& icon, std::function<void()> action, bool on = true) {
+    auto tool = [&](const std::string& icon, const std::string& title, std::function<void()> action,
+                    bool on = true) {
         Rect r(right - side, margin, side, side);
 
         glyph(overlay, r, icon, on ? Color4F(gold) : Color4F(muted));
-        hit(overlay, r, action);
+        hit(overlay, r, action, "tool/" + icon, title);
         right -= side + 4;
     };
-    tool(visible ? "eye" : "hidden", [] { send("controls"); });
-    tool("stars", [] { send("effects"); }, effects);
+    tool(visible ? "eye" : "hidden", visible ? "Hide graph controls" : "Show graph controls",
+         [] { send("controls"); });
+    tool(
+        "stars", effects ? "Hide background effects" : "Show background effects", [] { send("effects"); },
+        effects);
     if (visible) {
         Vec2 center(w / 2, h / 2);
-        tool("plus",
+        tool("plus", "Zoom in",
              [this, center] { zoomAt(1.f / std::max(.5f, 1.f / zoom - .1f) / zoom, center, center); });
 
         zoomText = label(overlay, std::to_string(int(std::round(zoom * 100))) + "%", 12, density, paper,
                          Vec2(right - percentWidth / 2, margin + side / 2));
         right -= percentWidth + 3;
-        tool("minus",
+        tool("minus", "Zoom out",
              [this, center] { zoomAt(1.f / std::min(4.f, 1.f / zoom + .1f) / zoom, center, center); });
     }
-    tool("reset", [] { send("reset"); });
+    tool("reset", "Reset view", [] { send("reset"); });
     if (visible) {
         const auto& legend = data["legend"];
         const float row = 18 * font;
@@ -736,7 +756,7 @@ void MeshPage::rebuildOverlay(const rapidjson::Document& data, bool resized) {
               banner.size.width - 37);
         glyph(overlay, Rect(banner.getMaxX() - 30, banner.origin.y, 30, banner.size.height), "close",
               Color4F(muted));
-        hit(overlay, banner, [] { send("unfocus"); });
+        hit(overlay, banner, [] { send("unfocus"); }, "unfocus", name + ", exit focus");
     }
     auto scroll = [&](Node* parent, Rect rect, float contentHeight, const std::string& id) {
         auto list = ui::ScrollView::create();
@@ -787,7 +807,7 @@ void MeshPage::rebuildOverlay(const rapidjson::Document& data, bool resized) {
               Vec2(card.getMidX() - 16, top - 12 * font), width - 2 * pad - 30, TextHAlignment::LEFT);
         Rect close(card.getMaxX() - pad - 28, top - 26 * font, 28, 26 * font);
         glyph(layer, close, "close", Color4F(muted));
-        hit(layer, close, [] { send("dismiss"); });
+        hit(layer, close, [] { send("dismiss"); }, "dismiss", "Close peer details");
         const std::string subtitle = d["subtitle"].GetString();
         float subtitleH = subtitle.empty() ? 0.f : 15 * font;
         if (!subtitle.empty()) {
@@ -809,7 +829,9 @@ void MeshPage::rebuildOverlay(const rapidjson::Document& data, bool resized) {
         }
         if (d["refocus"].GetBool()) {
             label(items, "FOCUS THIS PEER", 14 * font, density, gold, Vec2(body.size.width / 2, 20 * font));
-            hit(items, Rect(0, 0, body.size.width, 40 * font), [] { send("refocus"); });
+            hit(
+                items, Rect(0, 0, body.size.width, 40 * font), [] { send("refocus"); }, "refocus",
+                "Focus this peer");
         }
     }
     if (data["resultsOpen"].GetBool()) {
@@ -834,7 +856,7 @@ void MeshPage::rebuildOverlay(const rapidjson::Document& data, bool resized) {
             label(items, m["shortKey"].GetString(), 10 * font, density, muted,
                   Vec2(width - 10 - keyWidth / 2, y - rowH / 2), keyWidth, TextHAlignment::RIGHT);
             const std::string id = m["key"].GetString();
-            hit(items, Rect(0, y - rowH, width, rowH), [id] { send("pick/" + id); });
+            hit(items, Rect(0, y - rowH, width, rowH), [id] { send("pick/" + id); }, "result/" + id, title);
             y -= rowH;
         }
     }

@@ -16,8 +16,6 @@ Read `AGENTS.md` first, then this file, then `docs/07-prototype-plan.md` (Phase 
   `build/parity/raid-join-comparison.png`. Routine UI checks use virtual devices until the
   full performance passes. The Pixel Fold AVD retained Raid through cover
   rotation and unfolding; opening the spellbook and using Android Back worked on both displays.
-  Android accessibility inspection sees the Cocos surface without individually labelled controls.
-  TalkBack navigation remains open.
 - Physical UI smoke test on Pixel 6, Pixel 3a XL, Galaxy S20+ (SM-G986U, wireless ADB)
   and Pixel Tablet: opened Raid and the spellbook in portrait, rotated with the book open, and
   used Back to reach Raid and Main in landscape. On the tablet, corrected portrait row height
@@ -87,8 +85,14 @@ Read `AGENTS.md` first, then this file, then `docs/07-prototype-plan.md` (Phase 
   the selected peer and query across a cover/inner display change. IME text matched the rendered
   text on both devices. As in the compact iPhone reference, open search results can cover the
   focus banner. Clear the query to reveal it. Captures are in `build/parity/mesh/`.
+- TalkBack can focus and activate Cocos controls, including the hero shelf, spellbook, Settings,
+  mesh peers, combat cards and targets. The S20+ opened Settings by touch exploration and double-tap,
+  then scrolled in landscape. On the Pixel Tablet an accessibility action selected Cleave, targeted
+  Adam Fish, landed damage, drew a replacement, and returned to Join after the Raid against the iPad.
+  The Pixel Fold emulator verified focus, scroll, selected and disabled controls, and the native
+  host-code dialog on the cover and inner displays. Device evidence is in `build/parity/accessibility/`.
 - Before retiring Compose, compare the remaining Raid/Arena screens and animation timings with
-  SwiftUI and expose controls to TalkBack. Verify a physical
+  SwiftUI. Verify a physical
   iPhone player, room transitions while folding, and sustained release performance on older and
   newer devices. The Cocos flavor has a separate application ID. Test an upgrade from the
   existing Compose install with saved heroes, history and synced records before switching users over.

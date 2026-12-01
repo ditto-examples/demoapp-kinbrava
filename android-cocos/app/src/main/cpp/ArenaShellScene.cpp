@@ -1274,6 +1274,7 @@ void ArenaShellScene::applyReplayJson(const std::string& json,
         const float btnHeight = std::max(context.dp(40), textSize.height + context.dp(16));
         const Rect button(available.getMidX() - btnWidth * 0.5f, available.getMaxY() - btnHeight, btnWidth, btnHeight);
         backRect = button;
+        backLabel = buttonText;
         auto buttonBatch = acquireDrawNode(replayRoot, 3);
         drawRoundedRectangle(buttonBatch, button, color("D0BCFF"), button.size.height * 0.5f);
         ArenaSceneOps::labelInRect(*this, replayRoot, buttonText, button, fontSize, color("381E72"), false,
@@ -1328,6 +1329,7 @@ void ArenaShellScene::applyReplayJson(const std::string& json,
         const float right = std::min(hit.getMaxX(), br.getMaxX());
         const float top = std::min(hit.getMaxY(), br.getMaxY());
         opponentRect = right > left && top > bottom ? Rect(left, bottom, right - left, top - bottom) : Rect::ZERO;
+        opponentLabel = text(*opponent, "name") + ", " + text(*opponent, "hpText");
         const bool armed = !selectedCard.empty();
         const bool incoming = boolean(*opponent, "incomingVisible");
         const float radius = context.dp(12);
@@ -1546,6 +1548,9 @@ void ArenaShellScene::applyReplayJson(const std::string& json,
             hit.id = id;
             hit.node = root;
             hit.home = root->getPosition();
+            hit.accessibilityLabel = cardName + ", cost " +
+                                     std::to_string(static_cast<int>(number(value, "cost"))) + ", " +
+                                     cardSummary;
             hit.affordable = affordable;
             hit.attack = boolean(value, "attack", true);
             cards.push_back(hit);
@@ -1857,14 +1862,7 @@ void ArenaShellScene::onTouchEnded(Touch* touch, Event*) {
         opponentPressed = false;
         if (interactive && opponentRect.containsPoint(point) && !selectedCard.empty()) {
             const std::string id = selectedCard;
-            lastCastCardId = id;
-            lastCastOrigin = resolveCastOrigin(id, true);
-            lastCastOriginAt = std::chrono::steady_clock::now();
-            selectedCard.clear();
-            prevSelectedCard.clear();
-            selectReplay(false);
-            castReplay(id);
-            refreshSelection();
+            castTappedCard(id, resolveCastOrigin(id, true));
         }
         return;
     }
@@ -1898,14 +1896,7 @@ void ArenaShellScene::onTouchEnded(Touch* touch, Event*) {
     }
     if (!dragMoved) {
         if (!attack) {
-            lastCastCardId = id;
-            lastCastOrigin = cardHome;
-            lastCastOriginAt = std::chrono::steady_clock::now();
-            selectedCard.clear();
-            prevSelectedCard.clear();
-            selectReplay(false);
-            castReplay(id);
-            refreshSelection();
+            castTappedCard(id, cardHome);
         } else {
             // Compose's clickable and drag gestures are exclusive: only a completed tap toggles selection.
             setSelected(id);
@@ -2659,4 +2650,67 @@ Java_com_ditto_runeraid_cocos_MainActivity_nativeRenderReplay(JNIEnv* env, jobje
 extern "C" JNIEXPORT void JNICALL
 Java_com_ditto_runeraid_cocos_MainActivity_nativeClearReplay(JNIEnv*, jobject) {
     ArenaShellScene::clearReplayJson();
+}
+
+void ArenaShellScene::castTappedCard(const std::string& id, Vec2 origin) {
+    lastCastCardId = id;
+    lastCastOrigin = origin;
+    lastCastOriginAt = std::chrono::steady_clock::now();
+    selectedCard.clear();
+    prevSelectedCard.clear();
+    selectReplay(false);
+    castReplay(id);
+    refreshSelection();
+}
+
+void ArenaShellScene::accessibilityItems(std::vector<sceneaccess::Item>& items) {
+    if (auto intro = getChildByName("launch-splash")) {
+        sceneaccess::collect(intro, "splash", items);
+    } else if (playerPage) {
+        auto mesh = dynamic_cast<MeshPage*>(playerPage);
+        sceneaccess::collect(mesh ? mesh->accessibleRoot() : playerPage, playerPage->getName(), items);
+    } else {
+        sceneaccess::collect(replayRoot, "arena", items);
+        const std::string prefix = "match/" + activeMatchId + "/";
+        if (backRect.size.width > 0) {
+            sceneaccess::Item item;
+            item.key = prefix + "leave";
+            item.label = backLabel;
+            item.bounds = backRect;
+            item.button = true;
+            item.click = [] { leaveReplay(); };
+            items.push_back(std::move(item));
+        }
+        for (const auto& hit : cards) {
+            sceneaccess::Item item;
+            const std::string id = hit.id;
+            const Vec2 origin = hit.home;
+            const bool attack = hit.attack;
+            item.key = prefix + "card/" + id;
+            item.label = hit.accessibilityLabel;
+            item.bounds = RectApplyAffineTransform(Rect(-hit.rect.size.width / 2, -hit.rect.size.height / 2,
+                                                        hit.rect.size.width, hit.rect.size.height),
+                                                   hit.node->getNodeToWorldAffineTransform());
+            item.button = true;
+            item.enabled = interactive && hit.affordable;
+            item.selected = selectedCard == id;
+            item.click = [this, id, origin, attack] {
+                if (attack)
+                    setSelected(id);
+                else
+                    castTappedCard(id, origin);
+            };
+            items.push_back(std::move(item));
+        }
+        if (interactive && !selectedCard.empty() && opponentRect.size.width > 0) {
+            sceneaccess::Item item;
+            const std::string id = selectedCard;
+            item.key = prefix + "target/" + id;
+            item.label = "Cast on " + opponentLabel;
+            item.bounds = opponentRect;
+            item.button = true;
+            item.click = [this, id] { castTappedCard(id, resolveCastOrigin(id, true)); };
+            items.push_back(std::move(item));
+        }
+    }
 }

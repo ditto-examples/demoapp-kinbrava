@@ -1,3 +1,4 @@
+#include "SceneAccessibility.h"
 #include "RaidPage.h"
 #include "RoundedPanel.h"
 #include "PrizeQr.h"
@@ -161,6 +162,7 @@ bool RaidPage::init() {
         leave->addChild(border);
     }
     textAt(label(leave, 14), "LEAVE", 0, 0, 78, 38, Color4B(255, 124, 105, 255));
+    sceneaccess::control(leave, "leave", "Leave table", [this] { send("leave"); });
     leave->addClickEventListener([this](Ref*) { send("leave"); });
     auto headerButton = [this](const char* art, const char* command) {
         auto button = Button::create();
@@ -172,6 +174,9 @@ bool RaidPage::init() {
             icon->setPosition(Vec2(18, 18));
             button->addChild(icon);
         }
+        sceneaccess::control(button, command,
+                             std::string(command) == "settings" ? "Settings" : "Presence viewer",
+                             [this, command] { send(command); });
         button->addClickEventListener([this, command](Ref*) { send(command); });
         addChild(button, 3);
         return button;
@@ -542,6 +547,16 @@ void RaidPage::apply(const rapidjson::Document& data) {
             t.action = c["action"].GetString();
             t.enabled = c["enabled"].GetBool();
             const bool picked = c["picked"].GetBool();
+            std::string description = c["text"].GetString();
+            if (c["detail"].GetStringLength())
+                description += std::string(", ") + c["detail"].GetString();
+            if (style == "cards")
+                description += ", cost " + std::to_string(c["cost"].GetInt());
+            const auto action = t.action;
+            sceneaccess::control(t.hit, context + "/" + key + "/" + action, description,
+                                 action.empty() ? sceneaccess::Action{}
+                                                : sceneaccess::Action([this, action] { send(action); }),
+                                 action.empty() || t.enabled, picked);
             t.hit->setContentSize(Size(width, row.height));
             t.hit->setPosition(Vec2(cellX, y));
             t.hit->setPropagateTouchEvents(

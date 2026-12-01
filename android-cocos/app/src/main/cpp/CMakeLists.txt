@@ -11,6 +11,7 @@ add_subdirectory(${COCOS2DX_ROOT_PATH}/cocos ${ENGINE_BINARY_PATH}/cocos/core)
 
 option(ENABLE_DITTO_CPP "Build and link the C++ Ditto SDK bridge" ON)
 set(RUNERAID_COCOS_SOURCES
+    SceneAccessibility.cpp
     MeshPage.cpp
     PlayerPage.cpp
     RaidPage.cpp
