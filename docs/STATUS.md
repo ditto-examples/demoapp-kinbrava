@@ -91,11 +91,35 @@ Read `AGENTS.md` first, then this file, then `docs/07-prototype-plan.md` (Phase 
   Adam Fish, landed damage, drew a replacement, and returned to Join after the Raid against the iPad.
   The Pixel Fold emulator verified focus, scroll, selected and disabled controls, and the native
   host-code dialog on the cover and inner displays. Device evidence is in `build/parity/accessibility/`.
-- Before retiring Compose, compare the remaining Raid/Arena screens and animation timings with
-  SwiftUI. Verify a physical
-  iPhone player, room transitions while folding, and sustained release performance on older and
-  newer devices. The Cocos flavor has a separate application ID. Test an upgrade from the
-  existing Compose install with saved heroes, history and synced records before switching users over.
+- Raid and Arena now use SwiftUI’s 150 ms ease-out for selecting and deselecting cards. The
+  bottom edge rises 14 dp and the card grows to 1.06×. Drag releases use the 200 ms spring.
+  Raid hand replacements and HP bars, including the Arena opponent’s bar, ease over 200 ms.
+  Raid damage uses the attacking monster’s color. The flash fades over 500 ms and the number
+  rises 40 dp and fades by 1.2 s. Room results and the next fight appear directly. These timings
+  apply with Full effects. Reduced keeps the immediate card pose and simpler hit feedback.
+- The iPhone simulator reference measured 147 ms for Raid selection, 145 ms for Arena selection
+  and 200 ms for Arena opponent HP. In the Pixel Fold emulator recording the Raid card rose in
+  152 ms, a health bar moved in 188 ms, and a released drag reached its original pixel position
+  in 225 ms. Both displays passed portrait and landscape Raid checks. The Arena replay reached
+  the defeat screen across inner → cover → inner. On first launch with the recorder running,
+  the Arena game surface was black through 4.2 s. A process relaunch showed the countdown by 1 s.
+- A physical Pixel Tablet warrior cleared all three rooms against the physical iPad host.
+  The recording covers selection, a canceled drag, casts, damage, both intermediate results,
+  and both room changes. The live run preceded a final cleanup for canceled Arena gestures
+  and stale Raid flashes. The tablet then passed the selection/deselection PixelCopy test on
+  the final APK. Local recordings and timing data are in `build/parity/combat-motion/` and
+  `build/parity/motion/fold/`. The iPad returned to LABX.
+- The final Android instrumentation suite passed all seven tests on both the physical Fold5
+  and Pixel 10a. The Arena regression checked the resting and selected card bounds across
+  a fresh state update, cast on an opponent, and checked the return to the resting bounds.
+  The Pixel 3a XL passed Raid’s frame regression. Its Arena accessibility test timed out
+  finding the menu, and wireless ADB disconnected during diagnosis. The Pixel 6 stayed at
+  the lock screen during its Raid test.
+- Before retiring Compose, verify an end-to-end run with the physical iPhone player, compare
+  remaining screens and Arena-specific effects with SwiftUI, and measure sustained release
+  performance on older and newer devices. The Cocos flavor has a separate application ID.
+  Test an upgrade from the existing Compose install with saved heroes, history and synced
+  records before switching users over.
 - Verified locally with the `kotlinDitto` flavor. Cocos debug and release builds, Cocos unit tests,
   Android core tests, shared rules tests and all 18 Raid balance gates passed. The release APK
   passed the 16 KB ZIP and ELF checks. The full build script passed 8 of 12 steps. Its signed iOS

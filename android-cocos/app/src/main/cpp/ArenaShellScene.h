@@ -2,6 +2,7 @@
 
 #include "cocos2d.h"
 #include "SceneAccessibility.h"
+#include "CombatMotion.h"
 #include "json/document.h"
 #include "ui/UIScale9Sprite.h"
 
@@ -38,10 +39,8 @@ private:
 
     struct CardSnapAnim {
         std::string id;
-        cocos2d::Vec2 from;
-        cocos2d::Vec2 to;
+        cocos2d::Vec2 offset;
         float age;
-        float duration;
     };
 
     struct FxProjectile {
@@ -175,12 +174,11 @@ private:
     cocos2d::Rect messageRectPx;
 
     std::vector<CardSnapAnim> cardSnapAnims;
-    float selectAnimAge = 1.0f;
-    std::string prevSelectedCard;
+    std::unordered_map<std::string, combatmotion::Tween> cardLifts;
+    combatmotion::Tween opponentHpMotion;
     std::string lastCastCardId;
     cocos2d::Vec2 lastCastOrigin;
     std::chrono::steady_clock::time_point lastCastOriginAt;
-    float dragVelX = 0.0f;
 
     std::vector<FxProjectile> fxProjectiles;
     std::vector<FxBurst> fxBursts;
@@ -229,7 +227,9 @@ private:
     void onTouchCancelled(cocos2d::Touch* touch, cocos2d::Event* event);
     void setSelected(const std::string& id);
     void refreshSelection();
+    void returnDraggedCard(const std::string& id);
     void updateDragVisual();
+    void placeCard(const CardHit& hit);
     void ensureFxLayer();
     void updateFxClipRects();
     void resetFxState();

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "cocos2d.h"
+#include "CombatMotion.h"
 #include "ui/CocosGUI.h"
 #include "json/document.h"
 #include <map>
@@ -26,7 +27,11 @@ class RaidPage final : public cocos2d::Node {
         cocos2d::ui::Scale9Sprite* frame = nullptr;
         cocos2d::DrawNode* ink = nullptr;
         std::string action, art, framePath;
-        bool enabled = false;
+        bool enabled = false, card = false, picked = false;
+        cocos2d::Vec2 home, dragOffset, returnFrom;
+        float returnAge = combatmotion::returnSettled;
+        combatmotion::Tween lift, handX, hp;
+        cocos2d::DrawNode* hpBar = nullptr;
     };
     cocos2d::ui::ScrollView *area = nullptr, *resultsSide = nullptr;
     cocos2d::DrawNode* resultsPanels[2] = {};
@@ -41,7 +46,9 @@ class RaidPage final : public cocos2d::Node {
     cocos2d::Sprite* landscape = nullptr;
     std::string landscapePath;
     int lastPop = -1;
-    cocos2d::Sprite* dragImage = nullptr;
+    void placeCard(Tile& tile);
+    void showHit(const Tile& tile, const rapidjson::Value& pop, bool soft);
+    void paintHp(Tile& tile);
     std::map<std::string, Tile> tiles;
     std::map<std::string, cocos2d::Label*> headings;
     std::string context, stage, pressed, heldAction;

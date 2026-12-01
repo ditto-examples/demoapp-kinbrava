@@ -74,7 +74,7 @@ class SceneAccessibilityTest {
         val context = instrumentation.targetContext
         val activity = instrumentation.startActivitySync(Intent(context, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
-            .putExtra("splash", false)) as MainActivity
+            .putExtra("splash", false).putExtra("effects", "full")) as MainActivity
         val casts = LinkedBlockingQueue<String>()
         val driver = object : CocosArenaDriver {
             override fun cast(cardId: String) { casts.add(cardId) }
@@ -82,26 +82,49 @@ class SceneAccessibilityTest {
             override fun endAim() {}
             override fun leave() {}
         }
+        val initialFlags = automation.serviceInfo.flags
         try {
+            automation.serviceInfo = automation.serviceInfo.apply {
+                flags = initialFlags or AccessibilityServiceInfo.FLAG_REQUEST_TOUCH_EXPLORATION_MODE
+            }
+            waitFor("player menu before starting the fixture") { it.contentDescription == "RAID W/HOST" }
             val frame = ArenaReplayEngine(Balance.default, 10_000).advanceTo(0)
+            val fight = CocosReplayState(CocosReplayPhase.LIVE, 0, 0,
+                frame.local.copy(powerMilli = 10_000), frame.opponent, interactive = true)
             instrumentation.runOnMainSync {
                 CocosReplayBridge.closeNavigation()
                 CocosReplayBridge.startLive(driver)
-                CocosReplayBridge.publishLiveState(CocosReplayState(CocosReplayPhase.LIVE, 0, 0,
-                    frame.local.copy(powerMilli = 10_000), frame.opponent, interactive = true))
+                CocosReplayBridge.publishLiveState(fight)
             }
             fun backstab(node: AccessibilityNodeInfo) =
                 node.isClickable && node.contentDescription?.startsWith("Backstab, cost ") == true
-            assertTrue(waitFor("Arena attack", ::backstab).performAction(AccessibilityNodeInfo.ACTION_CLICK))
-            assertTrue(waitFor("selected Arena attack") { backstab(it) && it.isSelected }.isEnabled)
+            fun bounds(node: AccessibilityNodeInfo) = Rect().also(node::getBoundsInScreen)
+            val attack = waitFor("Arena attack", ::backstab)
+            val resting = bounds(attack)
+            assertTrue(attack.performAction(AccessibilityNodeInfo.ACTION_CLICK))
+            val density = activity.resources.displayMetrics.density
+            fun raised(node: AccessibilityNodeInfo): Boolean {
+                if (!backstab(node) || !node.isSelected || !node.isEnabled) return false
+                val box = bounds(node)
+                // SwiftUI scales around the bottom edge, which also rises 14 points.
+                return kotlin.math.abs(box.width() - resting.width() * 1.06f) <= 2 &&
+                    kotlin.math.abs(resting.bottom - box.bottom - 14 * density) <= 2
+            }
+            waitFor("settled Arena attack", ::raised)
+            instrumentation.runOnMainSync { CocosReplayBridge.publishLiveState(fight.copy(elapsedMs = 50)) }
+            waitFor("selected card after a fresh match snapshot", ::raised)
             val opponent = waitFor("Arena opponent target") { it.contentDescription?.startsWith("Cast on ") == true }
             assertTrue(opponent.performAction(AccessibilityNodeInfo.ACTION_CLICK))
             assertEquals("backstab", casts.poll(5, TimeUnit.SECONDS))
+            waitFor("card returned to its original position after the cast") {
+                backstab(it) && !it.isSelected && bounds(it) == resting
+            }
         } finally {
             instrumentation.runOnMainSync {
                 CocosReplayBridge.stopLive(driver)
                 activity.finish()
             }
+            automation.serviceInfo = automation.serviceInfo.apply { flags = initialFlags }
         }
     }
 }

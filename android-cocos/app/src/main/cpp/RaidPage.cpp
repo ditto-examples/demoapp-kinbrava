@@ -207,9 +207,14 @@ void RaidPage::send(const std::string& action) {
 void RaidPage::cancelGesture() {
     if (dragging)
         send("endAim");
-    if (dragImage) {
-        dragImage->removeFromParent();
-        dragImage = nullptr;
+    auto it = tiles.find(pressed);
+    if (it != tiles.end() && dragging) {
+        auto& t = it->second;
+        t.returnFrom = t.dragOffset;
+        t.returnAge = reduced ? combatmotion::returnSettled : 0;
+        t.dragOffset = Vec2::ZERO;
+        t.lift.target(t.card && t.picked ? 1 : 0, reduced ? 0 : combatmotion::liftSeconds);
+        placeCard(t);
     }
     dragging = false;
     pressed.clear();
@@ -243,18 +248,14 @@ void RaidPage::touch(const std::string& key, ui::Widget::TouchEventType event) {
     const float distance = point.distance(start) / density;
     if (source && distance > 8 && !dragging) {
         dragging = true;
-        if (tile.image) {
-            dragImage = Sprite::create(tile.art);
-            if (dragImage) {
-                dragImage->setScale(52 / dragImage->getContentSize().height);
-                dragImage->setOpacity(220);
-                addChild(dragImage, 10);
-            }
-        }
+        tile.returnAge = combatmotion::returnSettled;
+        tile.lift.target(tile.card ? 1 : 0, reduced ? 0 : combatmotion::liftSeconds);
         lastAim = -1;
     }
-    if (dragImage)
-        dragImage->setPosition(convertToNodeSpace(point));
+    if (dragging) {
+        tile.dragOffset = (point - start) / density;
+        placeCard(tile);
+    }
     if (moved) {
         if (dragging && starts(heldAction, "card/") && elapsed - lastAim > .06f) {
             lastAim = elapsed;
@@ -326,8 +327,18 @@ void RaidPage::apply(const rapidjson::Document& data) {
     std::string next = data["context"].GetString();
     const bool changed = next != context;
     const bool resized = !background->getContentSize().equals(Size(px.width / d, px.height / d));
-    if (changed || resized)
+    if (changed || resized) {
         cancelGesture();
+        for (auto pane : {area, resultsSide}) {
+            auto body = pane->getInnerContainer();
+            while (auto old = body->getChildByName("outgoing-card"))
+                old->removeFromParent();
+        }
+        for (auto& entry : tiles) {
+            entry.second.returnAge = combatmotion::returnSettled;
+            entry.second.hit->removeChildByName("hit-feedback");
+        }
+    }
     context = next;
     stage = data["phase"].GetString();
     reduced = data["reduced"].GetBool();
@@ -458,7 +469,8 @@ void RaidPage::apply(const rapidjson::Document& data) {
     }
     std::set<std::string> seen, named;
     waiting = nullptr;
-    if (changed)
+    // The client numbers hits across rooms. A late snapshot may still contain a hit from the last fight.
+    if (stage == "lobby")
         lastPop = -1;
     if (monsterScene)
         monsterScene->setVisible(false);
@@ -527,10 +539,13 @@ void RaidPage::apply(const rapidjson::Document& data) {
                     cellX += widths[col];
                 width = widths[i];
             }
-            const std::string key = id + "/" + std::to_string(i);
+            const bool card = style == "cards";
+            const std::string key =
+                id + "/" + (card ? std::string(c["action"].GetString()) : std::to_string(i));
             seen.insert(key);
             auto& t = tiles[key];
-            if (!t.hit) {
+            const bool added = !t.hit;
+            if (added) {
                 t.hit = RaidButton::create();
                 t.hit->ignoreContentAdaptWithSize(false);
                 t.hit->setAnchorPoint(Vec2::ZERO);
@@ -558,7 +573,19 @@ void RaidPage::apply(const rapidjson::Document& data) {
                                                 : sceneaccess::Action([this, action] { send(action); }),
                                  action.empty() || t.enabled, picked);
             t.hit->setContentSize(Size(width, row.height));
-            t.hit->setPosition(Vec2(cellX, y));
+            if (added && card && !changed && !resized && !reduced) {
+                t.hit->setCascadeOpacityEnabled(true);
+                t.hit->setOpacity(0);
+                t.hit->runAction(FadeIn::create(combatmotion::handSeconds));
+            }
+            t.card = card;
+            t.picked = picked;
+            t.home = Vec2(cellX, y);
+            const bool immediate = added || changed || resized || reduced;
+            t.handX.target(cellX, !card || immediate ? 0 : combatmotion::handSeconds);
+            t.lift.target(card && (picked || (pressed == key && dragging)) ? 1 : 0,
+                          immediate ? 0 : combatmotion::liftSeconds);
+            placeCard(t);
             t.hit->setPropagateTouchEvents(
                 !(starts(t.action, "card/") || starts(t.action, "potion/") || starts(t.action, "catch/")));
             t.hit->setTouchEnabled(!t.action.empty() && t.enabled);
@@ -643,11 +670,20 @@ void RaidPage::apply(const rapidjson::Document& data) {
             textAt(t.detail, c["detail"].GetString(), 4, baseY, width - 8, std::max(1.f, detailH), muted,
                    line);
             const float fraction = static_cast<float>(c["meter"].GetDouble());
-            if (fraction >= 0 && style != "monsters") {
-                t.ink->drawSolidRect(Vec2(4, 1), Vec2(width - 4, 5), Color4F::BLACK);
-                t.ink->drawSolidRect(Vec2(4, 1), Vec2(4 + (width - 8) * std::min(1.f, fraction), 5),
-                                     style == "monsters" ? red : green);
-            }
+            if (fraction >= 0) {
+                if (!t.hpBar) {
+                    t.hpBar = DrawNode::create();
+                    t.hit->addChild(t.hpBar, 2);
+                }
+                t.hpBar->setPosition(Vec2(
+                    4, style == "monsters" ? row.height - std::min(36 * font, row.height * .38f) - 4 : 1));
+                t.hpBar->setContentSize(Size(std::max(0.f, width - 8), 4));
+                t.hpBar->setColor(style == "monsters" ? Color3B(red) : Color3B(green));
+                t.hp.target(std::min(1.f, fraction), immediate ? 0 : combatmotion::healthSeconds);
+                t.hpBar->setVisible(true);
+                paintHp(t);
+            } else if (t.hpBar)
+                t.hpBar->setVisible(false);
             if (style == "monsters") {
                 const float strip = std::min(36 * font, row.height * .38f);
                 if (t.animated) {
@@ -664,10 +700,6 @@ void RaidPage::apply(const rapidjson::Document& data) {
                 textAt(t.name, cellText, 2, row.height - strip / 2, width - 4, strip / 2, paper);
                 textAt(t.detail, c["detail"].GetString(), 2, row.height - strip + 2, width - 4, strip / 2,
                        gold);
-                t.ink->drawSolidRect(Vec2(4, row.height - strip - 4), Vec2(width - 4, row.height - strip),
-                                     Color4F::BLACK);
-                t.ink->drawSolidRect(Vec2(4, row.height - strip - 4),
-                                     Vec2(4 + (width - 8) * fraction, row.height - strip), red);
             }
             if (c.HasMember("power")) {
                 const int maxPower = c["powerMax"].GetInt();
@@ -803,7 +835,18 @@ void RaidPage::apply(const rapidjson::Document& data) {
         }
         if (pressed == it->first)
             cancelGesture();
-        it->second.hit->removeFromParent();
+        auto outgoing = it->second.hit;
+        if (it->second.card && !changed && !resized && !reduced) {
+            outgoing->setTouchEnabled(false);
+            sceneaccess::control(outgoing, "outgoing", "", {});
+            outgoing->setName("outgoing-card");
+            outgoing->setLocalZOrder(0);
+            outgoing->setCascadeOpacityEnabled(true);
+            outgoing->stopAllActions();
+            outgoing->runAction(
+                Sequence::create(FadeOut::create(combatmotion::handSeconds), RemoveSelf::create(), nullptr));
+        } else
+            outgoing->removeFromParent();
         it = tiles.erase(it);
     }
     for (auto it = headings.begin(); it != headings.end();) {
@@ -821,28 +864,9 @@ void RaidPage::apply(const rapidjson::Document& data) {
         lastPop = seq;
         const std::string target = pop["target"].GetString();
         for (const auto& entry : tiles) {
-            const auto& t = entry.second;
-            if (t.action != target)
+            if (entry.second.action != target)
                 continue;
-            const std::string type = pop["kind"].GetString();
-            const Color4B tint = type == "HEAL" ? Color4B(green) : (type == "DAMAGE" ? Color4B(red) : gold);
-            const auto size = t.hit->getContentSize();
-            if (!reduced) {
-                auto flash = LayerColor::create(tint, size.width, size.height);
-                t.hit->addChild(flash, 4);
-                flash->setOpacity(90);
-                flash->runAction(Sequence::create(FadeOut::create(.5f), RemoveSelf::create(), nullptr));
-            }
-            const std::string message = pop["text"].GetString();
-            if (!message.empty()) {
-                auto popText = label(t.hit, 20);
-                popText->setLocalZOrder(5);
-                textAt(popText, message, 0, size.height * .35f, size.width, 24, tint);
-                if (!reduced)
-                    popText->runAction(EaseSineOut::create(MoveBy::create(.5f, Vec2(0, 20))));
-                popText->runAction(Sequence::create(DelayTime::create(.8f), FadeOut::create(.4f),
-                                                    RemoveSelf::create(), nullptr));
-            }
+            showHit(entry.second, pop, starts(target, "monster/") && landscape != nullptr);
             break;
         }
     }
@@ -850,7 +874,105 @@ void RaidPage::apply(const rapidjson::Document& data) {
     catchDuration = data["catchMs"].GetInt();
 }
 
+void RaidPage::showHit(const Tile& t, const rapidjson::Value& pop, bool soft) {
+    const std::string type = pop["kind"].GetString();
+    const auto size = t.hit->getContentSize();
+    const float age = std::max(0.f, (uptimeMs() - pop["at"].GetInt64()) / 1000.f);
+    if (age >= 1)
+        return;
+    const Color4B monsters[] = {
+        {176, 124, 255, 255}, {54, 214, 195, 255}, {255, 95, 162, 255}, {255, 177, 59, 255}};
+    Color4B tint = type == "HEAL" ? Color4B(green) : gold;
+    if (type == "DAMAGE") {
+        tint = pop.HasMember("source") && pop["source"].IsInt()
+                   ? monsters[(pop["source"].GetInt() % 4 + 4) % 4]
+                   : Color4B(255, 122, 69, 255);
+    }
+    auto layer = t.hit->getChildByName("hit-feedback");
+    if (!layer) {
+        layer = Node::create();
+        layer->setName("hit-feedback");
+        sceneaccess::control(layer, "feedback", "", {});
+        t.hit->addChild(layer, 5);
+    }
+    auto effect = Node::create();
+    layer->addChild(effect);
+    const Vec2 center(size.width / 2, size.height / 2);
+    LayerRadialGradient* glow = nullptr;
+    DrawNode* flash = nullptr;
+    if (!reduced && soft) {
+        glow = LayerRadialGradient::create(tint, Color4B(tint.r, tint.g, tint.b, 0),
+                                           std::min(size.width, size.height) / 2, center, 0);
+        glow->setContentSize(size);
+        effect->addChild(glow);
+    } else if (!reduced) {
+        flash = DrawNode::create();
+        roundedPanel(flash, Rect(Vec2::ZERO, size), 10, Color4F(tint), Color4F(tint));
+        effect->addChild(flash);
+    }
+    Label* number = nullptr;
+    const std::string message = pop["text"].GetString();
+    if (!message.empty()) {
+        number = label(effect, 24);
+        textAt(number, message, 0, center.y - 18 * font, size.width, 36 * font, tint);
+        number->enableShadow(Color4B::BLACK, Size(2 * density, -2 * density), 0);
+    }
+    const float baseScale = 1 / density;
+    const bool still = reduced;
+    auto paint = [=](float time) {
+        const float flashAlpha = 1 - combatmotion::easeOut(time / .5f);
+        if (glow)
+            glow->setStartOpacity(static_cast<uint8_t>(140 * flashAlpha));
+        if (flash)
+            flash->setOpacity(static_cast<uint8_t>(115 * flashAlpha));
+        if (number) {
+            const float rise = still ? 0 : combatmotion::spring(time, .9f, .3f);
+            number->setPosition(center + Vec2(0, 40 * rise));
+            number->setScale(baseScale * (still ? 1 : .7f + .4f * rise));
+            number->setOpacity(static_cast<uint8_t>(255 * combatmotion::easeOut((1.2f - time) / .4f)));
+        }
+    };
+    paint(age);
+    effect->runAction(
+        Sequence::create(ActionFloat::create(1.2f - age, age, 1.2f, paint), RemoveSelf::create(), nullptr));
+}
+
+void RaidPage::placeCard(Tile& t) {
+    const float lift = t.lift.value();
+    const float scale = 1 + combatmotion::liftScale * lift;
+    Vec2 position(t.handX.value() - t.hit->getContentSize().width * (scale - 1) / 2,
+                  t.home.y + combatmotion::liftPoints * lift);
+    position += t.dragOffset;
+    if (t.returnAge < combatmotion::returnSettled)
+        position += t.returnFrom * (1 - combatmotion::spring(t.returnAge, combatmotion::returnPeriod, 0));
+    t.hit->setPosition(position);
+    t.hit->setScale(scale);
+    t.hit->setLocalZOrder(
+        !t.dragOffset.isZero() || t.returnAge < combatmotion::returnSettled ? 8 : (lift > 0 ? 3 : 0));
+}
+
+void RaidPage::paintHp(Tile& t) {
+    const auto size = t.hpBar->getContentSize();
+    t.hpBar->clear();
+    t.hpBar->drawSolidRect(Vec2::ZERO, Vec2(size.width, size.height), Color4F::BLACK);
+    t.hpBar->drawSolidRect(Vec2::ZERO, Vec2(size.width * t.hp.value(), size.height),
+                           Color4F(t.hpBar->getColor()));
+}
+
 void RaidPage::update(float dt) {
+    for (auto& entry : tiles) {
+        auto& t = entry.second;
+        if (t.lift.running() || t.handX.running() || t.returnAge < combatmotion::returnSettled) {
+            t.lift.advance(dt);
+            t.handX.advance(dt);
+            t.returnAge = std::min(combatmotion::returnSettled, t.returnAge + dt);
+            placeCard(t);
+        }
+        if (t.hp.running()) {
+            t.hp.advance(dt);
+            paintHp(t);
+        }
+    }
     const int tick = int(elapsed * 2);
     elapsed += dt;
     if (waiting && !reduced && tick != int(elapsed * 2))

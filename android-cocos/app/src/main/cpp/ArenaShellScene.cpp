@@ -1208,7 +1208,6 @@ void ArenaShellScene::applyReplayJson(const std::string& json,
     interactive = boolean(document, "interactive", false);
     if (!interactive) {
         selectedCard.clear();
-        prevSelectedCard.clear();
         if (aimActive) {
             aimActive = false;
             endAimReplay();
@@ -1217,7 +1216,6 @@ void ArenaShellScene::applyReplayJson(const std::string& json,
         draggingAttack = true;
         dragMoved = false;
         dragVelocityY = 0.0f;
-        dragVelX = 0.0f;
         opponentPressed = false;
     }
     const auto accent = color(text(document, "messageAccent", "E0A13B"));
@@ -1392,6 +1390,8 @@ void ArenaShellScene::applyReplayJson(const std::string& json,
         } else if (oppTargetVal > oppHpTarget) {
             oppHpTrail = std::max(oppHpTrail, oppHpDisplay);
         }
+        opponentHpMotion.target(oppTargetVal,
+                                !fxHasState || reducedEffects ? 0.f : combatmotion::healthSeconds);
         oppHpTarget = oppTargetVal;
         oppGlowing = boolean(*opponent, "glowing");
         oppWeaknessColor = elementColor(text(*opponent, "weakness"));
@@ -1451,23 +1451,6 @@ void ArenaShellScene::applyReplayJson(const std::string& json,
             };
             const std::string id = text(value, "id");
             const bool selected = id == selectedCard;
-            if (selected) {
-                // Compose scales around the bottom-center transform origin, then applies the 14 dp lift.
-                const float t = reducedEffects ? 1.0f : easeOutBack(std::min(1.0f, selectAnimAge / 0.12f));
-                root->setPositionY(root->getPositionY() + (cr.size.height * 0.03f + context.dp(14)) * t);
-                root->setScale(1.0f + 0.06f * t);
-            }
-            if (!reducedEffects) {
-                for (const auto& snap : cardSnapAnims) {
-                    if (snap.id == id && snap.duration > 0.0f) {
-                        const float t = easeOutCubic(snap.age / snap.duration);
-                        const Vec2 pos = snap.from.lerp(snap.to, t);
-                        root->setPosition(pos);
-                        root->setLocalZOrder(11);
-                        break;
-                    }
-                }
-            }
             if (selected || boolean(value, "glowMatch")) {
                 const auto glow = selected ? color("FFD75E") : elementColor(text(value, "element"));
                 const float spread = context.dp(selected ? 7 : 4);
@@ -1547,13 +1530,14 @@ void ArenaShellScene::applyReplayJson(const std::string& json,
             hit.rect = cr;
             hit.id = id;
             hit.node = root;
-            hit.home = root->getPosition();
+            hit.home = home;
             hit.accessibilityLabel = cardName + ", cost " +
                                      std::to_string(static_cast<int>(number(value, "cost"))) + ", " +
                                      cardSummary;
             hit.affordable = affordable;
             hit.attack = boolean(value, "attack", true);
             cards.push_back(hit);
+            placeCard(hit);
         }
     }
 
@@ -1721,10 +1705,6 @@ void ArenaShellScene::applyReplayJson(const std::string& json,
 
 void ArenaShellScene::setSelected(const std::string& id) {
     selectedCard = id == selectedCard ? std::string() : id;
-    if (!reducedEffects && !selectedCard.empty() && selectedCard != prevSelectedCard) {
-        selectAnimAge = 0.0f;
-    }
-    prevSelectedCard = selectedCard;
     selectReplay(!selectedCard.empty());
     refreshSelection();
 }
@@ -1753,7 +1733,6 @@ bool ArenaShellScene::onTouchBegan(Touch* touch, Event*) {
             dragOrigin = point;
             dragCurrent = point;
             dragVelocityY = 0.0f;
-            dragVelX = 0.0f;
             dragMoved = false;
             aimActive = false;
             if (!reducedEffects) updateDragVisual();
@@ -1767,6 +1746,32 @@ bool ArenaShellScene::onTouchBegan(Touch* touch, Event*) {
     return false;
 }
 
+void ArenaShellScene::placeCard(const CardHit& hit) {
+    const bool dragging = dragMoved && hit.id == draggingCard;
+    auto& lift = cardLifts[hit.id];
+    lift.target(hit.id == selectedCard || dragging ? 1.f : 0.f,
+                reducedEffects ? 0.f : combatmotion::liftSeconds);
+    const float progress = lift.value();
+    const float scale = 1 + combatmotion::liftScale * progress;
+    Vec2 position = hit.home + Vec2(0, density * combatmotion::liftPoints * progress +
+                                           hit.rect.size.height * (scale - 1) / 2);
+    bool aboveHand = dragging;
+    if (dragging) {
+        position += dragCurrent - dragOrigin;
+    } else {
+        for (const auto& snap : cardSnapAnims) {
+            if (snap.id != hit.id)
+                continue;
+            position += snap.offset * (1 - combatmotion::spring(snap.age, combatmotion::returnPeriod, 0));
+            aboveHand = true;
+            break;
+        }
+    }
+    hit.node->setPosition(position);
+    hit.node->setScale(scale);
+    hit.node->setLocalZOrder(aboveHand ? 11 : 10);
+}
+
 void ArenaShellScene::updateDragVisual() {
     if (draggingCard.empty()) return;
     bool found = false;
@@ -1774,16 +1779,7 @@ void ArenaShellScene::updateDragVisual() {
         if (hit.node == nullptr) continue;
         if (hit.id == draggingCard && hit.affordable) {
             found = true;
-            // CastableCard puts the dragged card above its neighbours; selected-alone keeps the normal order.
-            hit.node->setLocalZOrder(11);
-            hit.node->setPosition(hit.home + (dragCurrent - dragOrigin));
-            if (!reducedEffects) {
-                hit.node->setScale(1.07f);
-                const float tilt = std::max(-9.0f, std::min(9.0f, -dragVelX * 0.006f));
-                hit.node->setRotation(tilt);
-            }
-        } else {
-            hit.node->setLocalZOrder(10);
+            placeCard(hit);
         }
     }
     if (!found) {
@@ -1795,7 +1791,6 @@ void ArenaShellScene::updateDragVisual() {
         draggingAttack = true;
         dragMoved = false;
         dragVelocityY = 0.0f;
-        dragVelX = 0.0f;
     }
 }
 
@@ -1810,7 +1805,6 @@ void ArenaShellScene::onTouchMoved(Touch* touch, Event*) {
         draggingAttack = true;
         dragMoved = false;
         dragVelocityY = 0.0f;
-        dragVelX = 0.0f;
         refreshSelection();
         return;
     }
@@ -1821,7 +1815,6 @@ void ArenaShellScene::onTouchMoved(Touch* touch, Event*) {
         // Compose starts its flick velocity when drag slop is crossed, not at the initial touch-down.
         dragMoved = true;
         dragVelocityY = 0.0f;
-        dragVelX = 0.0f;
         dragLastTime = now;
         if (draggingAttack) {
             aimActive = true;
@@ -1831,7 +1824,6 @@ void ArenaShellScene::onTouchMoved(Touch* touch, Event*) {
         const float seconds = std::chrono::duration<float>(now - dragLastTime).count();
         if (seconds > 0) {
             dragVelocityY = (point.y - dragCurrent.y) / seconds;
-            dragVelX = (point.x - dragCurrent.x) / seconds;
         }
         dragLastTime = now;
         if (draggingAttack && std::chrono::duration_cast<std::chrono::milliseconds>(now - aimLastSentTime).count() >= 66) {
@@ -1886,7 +1878,6 @@ void ArenaShellScene::onTouchEnded(Touch* touch, Event*) {
     draggingCard.clear();
     draggingAttack = true;
     aimActive = false;
-    dragVelX = 0.0f;
     if (wasAiming) endAimReplay();
     if (!interactive) {
         dragMoved = false;
@@ -1907,21 +1898,25 @@ void ArenaShellScene::onTouchEnded(Touch* touch, Event*) {
             lastCastOrigin = draggedPos;
             lastCastOriginAt = std::chrono::steady_clock::now();
             selectedCard.clear();
-            prevSelectedCard.clear();
             selectReplay(false);
             castReplay(id);
         } else if (!reducedEffects) {
-            cardSnapAnims.erase(
-                std::remove_if(cardSnapAnims.begin(), cardSnapAnims.end(),
-                               [&](const CardSnapAnim& a) { return a.id == id; }),
-                cardSnapAnims.end());
-            cardSnapAnims.push_back({id, draggedPos, cardHome, 0.0f, 0.14f});
+            returnDraggedCard(id);
         }
         refreshSelection();
     }
 }
 
+void ArenaShellScene::returnDraggedCard(const std::string& id) {
+    cardSnapAnims.erase(std::remove_if(cardSnapAnims.begin(), cardSnapAnims.end(),
+                                       [&](const CardSnapAnim& snap) { return snap.id == id; }),
+                        cardSnapAnims.end());
+    cardSnapAnims.push_back({id, dragCurrent - dragOrigin, 0.f});
+}
+
 void ArenaShellScene::onTouchCancelled(Touch*, Event*) {
+    if (interactive && dragMoved && !draggingCard.empty() && !reducedEffects)
+        returnDraggedCard(draggingCard);
     backPressed = false;
     opponentPressed = false;
     if (aimActive) {
@@ -1932,7 +1927,6 @@ void ArenaShellScene::onTouchCancelled(Touch*, Event*) {
     draggingAttack = true;
     dragMoved = false;
     dragVelocityY = 0.0f;
-    dragVelX = 0.0f;
     refreshSelection();
 }
 
@@ -1978,6 +1972,7 @@ void ArenaShellScene::updateFxClipRects() {
 void ArenaShellScene::resetFxState() {
     lastProcessedEventSeq = 0;
     fxHasState = false;
+    cardLifts.clear();
     cardSnapAnims.clear();
     fxProjectiles.clear();
     fxBursts.clear();
@@ -2006,7 +2001,11 @@ bool ArenaShellScene::hasActiveFx() const {
     if (shakeDuration > 0.0f || cardFailShakeAge > 0.0f || resultTransitionDuration > 0.0f) return true;
     if (!reducedEffects) {
         if (!cardSnapAnims.empty()) return true;
-        if (!selectedCard.empty() && selectAnimAge < 0.12f) return true;
+        for (const auto& lift : cardLifts)
+            if (lift.second.running())
+                return true;
+        if (opponentHpMotion.running())
+            return true;
         if (std::fabs(oppHpDisplay - oppHpTarget) > 0.25f || std::fabs(oppHpTrail - oppHpDisplay) > 0.25f) return true;
         if (std::fabs(localHpDisplay - localHpTarget) > 0.25f || std::fabs(localHpTrail - localHpDisplay) > 0.25f) return true;
         if (std::fabs(localPowerDisplay - localPowerTarget) > 0.005 || powerPipFlash > 0.0f) return true;
@@ -2219,38 +2218,21 @@ void ArenaShellScene::update(float dt) {
     fxClock += clampedDt;
 
     if (!reducedEffects) {
-        if (selectAnimAge < 0.12f) {
-            selectAnimAge = std::min(0.12f, selectAnimAge + clampedDt);
-            const float t = easeOutBack(std::min(1.0f, selectAnimAge / 0.12f));
-            for (const auto& hit : cards) {
-                if (hit.node != nullptr && hit.id == selectedCard && hit.id != draggingCard) {
-                    hit.node->setPositionY(hit.home.y + (hit.rect.size.height * 0.03f + density * 14.0f) * t);
-                    hit.node->setScale(1.0f + 0.06f * t);
-                }
-            }
-        }
-
-        for (auto it = cardSnapAnims.begin(); it != cardSnapAnims.end();) {
-            it->age += clampedDt;
-            const float t = it->duration > 0.0f ? easeOutCubic(it->age / it->duration) : 1.0f;
-            for (const auto& hit : cards) {
-                if (hit.node != nullptr && hit.id == it->id && hit.id != draggingCard) {
-                    hit.node->setPosition(it->from.lerp(it->to, t));
-                    hit.node->setRotation(0.0f);
-                    hit.node->setLocalZOrder(t < 1.0f ? 11 : 10);
-                }
-            }
-            if (it->age >= it->duration) it = cardSnapAnims.erase(it);
-            else ++it;
-        }
+        for (auto& entry : cardLifts)
+            entry.second.advance(dt);
+        for (auto& snap : cardSnapAnims)
+            snap.age += dt;
+        cardSnapAnims.erase(
+            std::remove_if(cardSnapAnims.begin(), cardSnapAnims.end(),
+                           [](const CardSnapAnim& snap) { return snap.age >= combatmotion::returnSettled; }),
+            cardSnapAnims.end());
+        for (const auto& hit : cards)
+            placeCard(hit);
 
         const float hpEase = 1.0f - std::exp(-18.0f * clampedDt);
         const float trailEase = 1.0f - std::exp(-7.0f * clampedDt);
-        if (std::fabs(oppHpDisplay - oppHpTarget) > 0.25f) {
-            oppHpDisplay += (oppHpTarget - oppHpDisplay) * hpEase;
-        } else {
-            oppHpDisplay = oppHpTarget;
-        }
+        opponentHpMotion.advance(dt);
+        oppHpDisplay = opponentHpMotion.value();
         if (oppTrailHold > 0.0f) {
             oppTrailHold = std::max(0.0f, oppTrailHold - clampedDt);
         } else if (oppHpTrail > oppHpDisplay + 0.25f) {
@@ -2321,13 +2303,7 @@ void ArenaShellScene::update(float dt) {
             const float ox = std::sin(cardFailShakeAge * 90.0f) * density * 4.0f * (cardFailShakeAge / 0.18f);
             for (const auto& hit : cards) {
                 if (hit.node != nullptr && hit.id != draggingCard) {
-                    hit.node->setPositionX(hit.home.x + ox);
-                }
-            }
-        } else {
-            for (const auto& hit : cards) {
-                if (hit.node != nullptr && hit.id != draggingCard) {
-                    hit.node->setPositionX(hit.home.x);
+                    hit.node->setPositionX(hit.node->getPositionX() + ox);
                 }
             }
         }
@@ -2486,7 +2462,7 @@ void ArenaShellScene::renderFxFrame() {
         if (!reducedEffects && !draggingCard.empty() && dragMoved) {
             for (const auto& hit : cards) {
                 if (hit.id == draggingCard && hit.affordable) {
-                    const Vec2 pos = hit.home + (dragCurrent - dragOrigin);
+                    const Vec2 pos = hit.node->getPosition();
                     const bool hovered = draggingAttack && opponentRect.containsPoint(dragCurrent);
                     Color4B aura = hovered ? color("FFFFFF") : color("FFD75E");
                     aura.a = hovered ? 140 : 95;
@@ -2657,7 +2633,6 @@ void ArenaShellScene::castTappedCard(const std::string& id, Vec2 origin) {
     lastCastOrigin = origin;
     lastCastOriginAt = std::chrono::steady_clock::now();
     selectedCard.clear();
-    prevSelectedCard.clear();
     selectReplay(false);
     castReplay(id);
     refreshSelection();

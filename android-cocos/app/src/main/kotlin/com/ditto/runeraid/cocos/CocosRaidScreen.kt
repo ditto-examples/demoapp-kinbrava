@@ -194,7 +194,7 @@ internal object CocosRaidScreen {
                 is PopTarget.Monster -> "monster/${t.index}"
             }
             pops.put(JSONObject().put("id", pop.id).put("target", action).put("text", pop.text)
-                .put("kind", pop.kind.name).put("at", pop.atMs))
+                .put("kind", pop.kind.name).put("at", pop.atMs).put("source", pop.source))
         }
         val pending = s.pendingCatch
         if (pending != null && s.results == null) row("catch", "button", "HEAL FROM ${name(seat(pending.fromSlot)).uppercase()}", 1,

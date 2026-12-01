@@ -159,6 +159,71 @@ class RaidScreenDeviceTest {
     }
 
     @Test
+    fun selectingAndDeselectingRaidCardRendersIntermediateFrames() {
+        val context = instrumentation.targetContext
+        val activity = instrumentation.startActivitySync(Intent(context, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+            .putExtra("splash", false)) as MainActivity
+        try {
+            instrumentation.runOnMainSync { CocosReplayBridge.closeNavigation() }
+            val fight = states().first { it.first == "fight" }.second
+            val raid = requireNotNull(fight.raid)
+            fun publish(selected: Boolean, reduced: Boolean) {
+                val page = JSONObject(CocosRaidScreen.build(fight, host, Balance.default,
+                    if (selected) "card/${raid.hand.first()}" else null, raid.receivedAtMs, reduced))
+                // Isolate the real hand so monster sprites and combat timers cannot count as card motion.
+                val groups = page.getJSONArray("groups")
+                val hand = (0 until groups.length()).map(groups::getJSONObject).single { it.getString("id") == "hand" }
+                page.put("groups", org.json.JSONArray().put(hand))
+                instrumentation.runOnMainSync { CocosReplayBridge.publishPage(page.toString()) }
+            }
+
+            val surface = activity.glSurfaceView
+            fun capture(): IntArray {
+                val bitmap = Bitmap.createBitmap(240, 240 * surface.height / surface.width, Bitmap.Config.ARGB_8888)
+                val ready = CountDownLatch(1)
+                var status = PixelCopy.ERROR_UNKNOWN
+                PixelCopy.request(surface, bitmap, { status = it; ready.countDown() }, mainHandler)
+                check(ready.await(2, TimeUnit.SECONDS) && status == PixelCopy.SUCCESS)
+                val pixels = IntArray(bitmap.width * bitmap.height)
+                bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+                bitmap.recycle()
+                return pixels
+            }
+
+            publish(false, true)
+            val portrait = activity.resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT
+            frame(activity, portrait).recycle()
+            SystemClock.sleep(300)
+            val resting = capture()
+            publish(true, true)
+            SystemClock.sleep(300)
+            val raised = capture()
+            assertTrue("Selected artwork matches the resting frame", !resting.contentEquals(raised))
+
+            for (selected in listOf(false, true)) {
+                val start = if (selected) resting else raised
+                val finish = if (selected) raised else resting
+                publish(selected, false)
+                val deadline = SystemClock.elapsedRealtime() + 800
+                var intermediate = 0
+                var settled = false
+                var previous = start
+                while (!settled && SystemClock.elapsedRealtime() < deadline) {
+                    val image = capture()
+                    settled = image.contentEquals(finish)
+                    if (!settled && !image.contentEquals(start) && !image.contentEquals(previous)) intermediate++
+                    previous = image
+                }
+                assertTrue("selected=$selected, distinct intermediate frames=$intermediate, settled=$settled",
+                    settled && intermediate >= 2)
+            }
+        } finally {
+            instrumentation.runOnMainSync { activity.finish() }
+        }
+    }
+
+    @Test
     fun prizeHistoryProtectsOtherHeroesAndRendersRegisteredQr() {
         // Only in-memory records: these fixture codes never register on the mesh.
         val mage = ArenaSide("hazel", "D-TEST", "Hazel", "mage", 1)
