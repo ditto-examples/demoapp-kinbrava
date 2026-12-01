@@ -157,10 +157,12 @@ Read `AGENTS.md` first, then this file, then `docs/07-prototype-plan.md` (Phase 
   runs the 95th-percentile frame interval was 16.71–16.85 ms. Thermal status was normal at the
   beginning and end of each run. The deterministic offline replay also finished at 28.5 s on both.
   Per-device data and measurement details are in `build/parity/sustained-arena/candidate/`.
-- The physical iPad accepted connections from the installed iPhone 14 player but rejected its
-  protocol 11 handshake. This PR uses protocol 8. The iPhone 13 Pro had no installed player, and
-  Xcode had no valid profile for this team's player bundle. A physical iPhone Raid remains open
-  pending a signed build of this revision. Logs are in `build/parity/physical-iphone-handshake/`.
+- The physical iPhone 14 player uses protocol 11 and the PR host uses protocol 8. For the iPhone
+  13 Pro, a current team provisioning profile from the lab iPhone 14 covers the player bundle,
+  the 13 Pro's UDID and the development certificate on this Mac. With that profile installed,
+  Xcode automatic signing can reach CodeSign using its local cache. The PR device build compiled
+  with the same Ditto settings as the Cocos player. The macOS keychain requested approval to sign.
+  Evidence is under `build/parity/signed-iphone-raid/`. The physical iPhone Raid is pending.
 - Verified locally with the `kotlinDitto` flavor. Cocos debug and release builds, Cocos unit tests,
   Android core tests, shared rules tests and all 18 Raid balance gates passed. The release APK
   passed the 16 KB ZIP and ELF checks. The full build script passed 8 of 12 steps. Its signed iOS
