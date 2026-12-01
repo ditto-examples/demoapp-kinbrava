@@ -10,6 +10,8 @@ val dittoCppAar = rootProject.file("android-cocos/build/deps/ditto-cpp/ditto-cpp
 val dittoCppPackage = rootProject.file("android-cocos/build/deps/ditto-cpp/package")
 val dittoCppExtraJni = rootProject.file("android-cocos/build/deps/ditto-cpp/extra-jni")
 val dittoCppSupport = rootProject.file("android-cocos/build/deps/ditto-cpp/support")
+val useComposeIdentity = providers.gradleProperty("cocosPlayerUpgrade")
+    .map { it.toBooleanStrict() }.orElse(false)
 val canonicalAssets = rootProject.file("android/app/src/main/assets")
 val canonicalFonts = rootProject.file("android/app/src/main/res/font")
 val dittoProps = Properties().apply {
@@ -44,7 +46,6 @@ android {
                 targets += "runeraid_cocos"
                 arguments += listOf(
                     "-DCMAKE_FIND_ROOT_PATH=",
-                    "-DANDROID_STL=c++_shared",
                     "-DANDROID_TOOLCHAIN=clang",
                     "-DANDROID_ARM_NEON=TRUE",
                     "-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON",
@@ -63,6 +64,7 @@ android {
             externalNativeBuild {
                 cmake {
                     arguments += listOf(
+                        "-DANDROID_STL=c++_shared",
                         "-DENABLE_DITTO_CPP=ON",
                         "-DDITTO_CPP_ROOT_PATH=${dittoCppPackage.absolutePath}",
                     )
@@ -71,11 +73,25 @@ android {
         }
         create("kotlinDitto") {
             dimension = "networking"
-            applicationIdSuffix = ".kotlin"
+            if (useComposeIdentity.get()) {
+                applicationId = "com.ditto.runeraid"
+                ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86") }
+                versionCode = 2
+                versionName = "0.1.0"
+            } else {
+                applicationIdSuffix = ".kotlin"
+            }
             buildConfigField("boolean", "IS_CPP_DITTO", "false")
             externalNativeBuild {
                 cmake {
-                    arguments += listOf("-DENABLE_DITTO_CPP=OFF")
+                    arguments += "-DENABLE_DITTO_CPP=OFF"
+                    if (useComposeIdentity.get()) {
+                        // The NDK's 32-bit shared libc++ has 4 KB segments. This flavor has one C++ library.
+                        arguments += listOf("-DANDROID_STL=c++_static",
+                            "-DCMAKE_SHARED_LINKER_FLAGS=-Wl,-z,max-page-size=16384")
+                    } else {
+                        arguments += "-DANDROID_STL=c++_shared"
+                    }
                 }
             }
         }
@@ -92,6 +108,9 @@ android {
     }
 
     sourceSets {
+        if (useComposeIdentity.get()) {
+            getByName("kotlinDitto").manifest.srcFile("src/composeUpgrade/AndroidManifest.xml")
+        }
         getByName("main") {
             // Package the canonical installed art and font directly; do not maintain a copied asset tree.
             assets.srcDirs(canonicalAssets, canonicalFonts)

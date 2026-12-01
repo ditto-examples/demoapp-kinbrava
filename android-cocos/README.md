@@ -46,6 +46,37 @@ test device. From the repository root, Gradle can install and run both with
 `./gradlew :android-cocos:app:connectedKotlinDittoDebugAndroidTest`. The Raid test captures
 portrait and landscape PNGs under the app's external files directory in `raid-screen-test/`.
 
+## Compose installation upgrade
+
+Build the Kotlin networking flavor with `-PcocosPlayerUpgrade=true` to use the Compose application
+ID `com.ditto.runeraid`, version code 2, and the original launcher component. The launcher alias
+opens the Cocos activity. Android retains the package's UID, the `runeraid` SharedPreferences
+(roster, selected hero, device identity and claim history), and the Kotlin SDK's `files/ditto`
+store. The upgrade package also inherits Compose’s platform-default backup configuration.
+Both apps use minSdk 29 and targetSdk 36.
+
+For a rehearsal, install the debug Compose APK on a disposable arm64 emulator, select a hero, and
+finish a human Raid or Arena match. Wait until My Codes shows its registered prize. Disable Wi-Fi
+and mobile data on that emulator so the candidate must reopen the previously synced record.
+From the repository root, run the following commands with `ANDROID_HOME` set.
+
+```sh
+./gradlew -PcocosPlayerUpgrade=true :android-cocos:app:assembleKotlinDittoDebug
+python3 android-cocos/tools/check_compose_upgrade.py emulator-5554 \
+    android-cocos/app/build/outputs/apk/kotlinDitto/debug/app-kotlinDitto-debug.apk
+```
+
+The check replaces the installed debug app, launches the original component, compares the saved
+roster, selection and history, and verifies that the same registered prize appears offline in
+both UIs. Both APKs must use the same application ID and a compatible signing identity. A store
+release also needs a version code higher than the highest published version.
+
+The upgrade flavor includes ARM64, 32-bit ARM and 32-bit x86. The Compose release also ships
+x86_64. The pinned Cocos v4 Android dependencies lack x86_64 archives, including Box2D, FreeType,
+PNG and OpenSSL. Devices requiring x86_64 still need the Compose build until those dependencies
+are built and validated. A Play release that includes 32-bit x86 also requires x86_64.
+[Android 64-bit support](https://developer.android.com/google/play/requirements/64-bit) · [Cocos third-party Android build targets](https://github.com/cocos2d/cocos2d-x-3rd-party-libs-src#how-to-use)
+
 ## Bootstrap
 
 Requirements: macOS, Python 3, Git, Java 17, the Android SDK, and the pinned draft C++ PR-stack
