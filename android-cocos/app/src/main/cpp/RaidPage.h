@@ -10,6 +10,7 @@ class RaidMonsterSprite;
 class RaidMessagePanel;
 class RaidBadges;
 class RaidFightHeader;
+class RaidPlayingCard;
 
 // Keeps controls alive across rr_live snapshots, including while a finger is holding a card.
 class RaidPage final : public cocos2d::Node {
@@ -24,9 +25,12 @@ class RaidPage final : public cocos2d::Node {
         cocos2d::ui::Button* hit = nullptr;
         cocos2d::Label* name = nullptr;
         cocos2d::Label* detail = nullptr;
-        cocos2d::Label* cost = nullptr;
+        RaidPlayingCard* face = nullptr;
+        int cost = 0;
+        bool affordable = true;
+        std::string description;
         cocos2d::Label* tag = nullptr;
-        cocos2d::DrawNode* gem = nullptr;
+
         cocos2d::Sprite* image = nullptr;
         RaidBadges* badges = nullptr;
         cocos2d::LayerRadialGradient* halo = nullptr;
@@ -81,6 +85,12 @@ class RaidPage final : public cocos2d::Node {
     void placeCard(Tile& tile);
     void showHit(const Tile& tile, const std::string& type, const std::string& text, long long at, int source, bool soft);
     void paintHp(Tile& tile);
+    void presentPower(long long now, bool refresh);
+    long long powerObserved = 0;
+    int powerTenths = 0, powerMaximum = 0, powerRefill = 0, displayedTenths = -1, displayedSpendable = -1;
+    cocos2d::DrawNode* powerMeter = nullptr;
+    cocos2d::Rect powerTextBox;
+    std::string powerName;
     std::map<std::string, Tile> tiles;
     std::map<std::string, cocos2d::Label*> headings;
     std::string context, stage, pressed, heldAction;

@@ -106,6 +106,11 @@ void control(Node* node, const std::string& key, const std::string& label, Actio
     item.bounds = bounds;
 }
 
+void describe(Node* node, const std::string& label) {
+    if (auto data = dynamic_cast<Control*>(node->getUserObject()))
+        data->item.label = label;
+}
+
 void collect(Node* node, const std::string& route, std::vector<Item>& items) {
     if (node)
         visit(node, route, "0", Rect(Vec2::ZERO, Director::getInstance()->getVisibleSize()), items);

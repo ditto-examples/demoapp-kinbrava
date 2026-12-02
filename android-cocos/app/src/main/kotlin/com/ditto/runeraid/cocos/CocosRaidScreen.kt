@@ -147,9 +147,11 @@ internal object CocosRaidScreen {
                 }
             } else {
                 row("hand", "cards", "", 1, raid?.hand.orEmpty().mapNotNull(balance::cardByWireId).map { c ->
+                    val style = CocosArenaAssets.frameStyle(c.element)
                     cell(c.name, CardText.summary(c, balance.heal), "card/${c.wireId}", CocosArenaAssets.card(c.id),
                         s.me?.down == false, selected == "card/${c.wireId}", frame = CocosArenaAssets.frame(c.element)).put("cost", c.cost)
-                        .put("tag", CardKind.tag(c.element?.name?.lowercase(), c.target.fightTarget))
+                        .put("borders", JSONArray(listOf(style.left, style.right, style.top, style.bottom)))
+                        .put("banner", style.banner.toInt(16)).put("tag", CardKind.tag(c.element?.name?.lowercase(), c.target.fightTarget))
                 })
             }
             if (raid != null && s.me?.life != HeroLife.DEAD) {
@@ -167,7 +169,7 @@ internal object CocosRaidScreen {
                 val power = raid?.powerTenths ?: 0
                 val resource = balance.classes.find { it.id == hero.classId }?.powerName ?: "Power"
                 row("you", "party", "", 1, listOf(heroTile(hero, false).put("power", power)
-                    .put("powerMax", balance.power.max).put("powerLabel", "${resource.uppercase()} ${power / 10}/${balance.power.max}")
+                    .put("resource", resource.uppercase()).put("powerMax", balance.power.max).put("powerLabel", "${resource.uppercase()} ${power / 10}/${balance.power.max}")
                     .put("powerColor", CocosArenaAssets.powerColor(hero.classId).toInt(16))))
             }
         } else {
@@ -274,6 +276,8 @@ internal object CocosRaidScreen {
             .put("title", title).put("subtitle", subtitle).put("hud", hud).put("reduced", reduced)
             .put("stillMonsterArt", stillMonsterArt).put("scoreboard", showBoard).put("finalBoard", board?.lastRoom == true)
             .put("observed", raid?.receivedAtMs ?: 0)
+            .put("powerTenths", raid?.powerTenths ?: 0).put("powerMax", balance.power.max)
+            .put("powerRefill", if (s.betweenRooms) 0 else balance.power.refillPerSecond)
             .put("backdrop", if (stage == "fight" && s.roomWing.isNotEmpty()) RoomBackdrop.assetPath(s.roomWing) else "")
             .put("history", JSONArray(if (stage == "lobby") peer?.rttHistory.orEmpty() else emptyList()))
             .put("catchAt", pending?.receivedAtMs ?: 0).put("catchMs", pending?.windowMs ?: 0)

@@ -232,10 +232,11 @@ internal class RaidMonsterMotionCheck(
 
 
 /** On-screen bounds from the same native hit targets used by TalkBack. */
-internal fun Instrumentation.raidControlBounds(label: String): Rect {
+internal fun Instrumentation.raidControlBounds(label: String, matches: (String) -> Boolean = { true }): Rect {
     fun find(node: AccessibilityNodeInfo?): Rect? {
         if (node == null) return null
-        if (node.isVisibleToUser && node.contentDescription?.startsWith(label, ignoreCase = true) == true)
+        val description = node.contentDescription?.toString().orEmpty()
+        if (node.isVisibleToUser && description.startsWith(label, ignoreCase = true) && matches(description))
             return Rect().also(node::getBoundsInScreen)
         for (i in 0 until node.childCount) find(node.getChild(i))?.let { return it }
         return null

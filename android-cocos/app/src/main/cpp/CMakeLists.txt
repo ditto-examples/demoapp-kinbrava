@@ -24,6 +24,7 @@ set(RUNERAID_COCOS_SOURCES
     MeshPage.cpp
     PlayerPage.cpp
     RaidPage.cpp
+    RaidPlayingCard.cpp
     RaidFightHeader.cpp
     RaidBadges.cpp
     RaidMessagePanel.cpp

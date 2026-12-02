@@ -307,6 +307,58 @@ class RaidScreenDeviceTest {
     }
 
     @Test
+    fun lowPowerDimsTheWholeCardAndRefillRestoresItBetweenSnapshots() {
+        val context = instrumentation.targetContext
+        val activity = instrumentation.startActivitySync(Intent(context, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+            .putExtra("splash", false)) as MainActivity
+        try {
+            instrumentation.runOnMainSync { CocosReplayBridge.closeNavigation() }
+            val fight = states().first { it.first == "fight" }.second
+            val raid = requireNotNull(fight.raid)
+            fun publish(tenths: Int, held: Boolean) {
+                val now = SystemClock.elapsedRealtime()
+                val state = fight.copy(raid = raid.copy(powerTenths = tenths, receivedAtMs = now), betweenRooms = held)
+                val json = CocosRaidScreen.build(state, host, Balance.default, null, now, reduced = true)
+                instrumentation.runOnMainSync { CocosReplayBridge.publishPage(json) }
+            }
+            fun chroma(low: Boolean): Double {
+                val surface = activity.glSurfaceView
+                val region = instrumentation.raidControlBounds("Flame Brand,") { ("not enough power" in it) == low }
+                val origin = IntArray(2)
+                surface.getLocationOnScreen(origin)
+                region.offset(-origin[0], -origin[1])
+                check(region.intersect(0, 0, surface.width, surface.height))
+                val bitmap = Bitmap.createBitmap(96, 96, Bitmap.Config.ARGB_8888)
+                val ready = CountDownLatch(1)
+                var status = PixelCopy.ERROR_UNKNOWN
+                PixelCopy.request(surface, region, bitmap, { status = it; ready.countDown() }, mainHandler)
+                check(ready.await(2, TimeUnit.SECONDS) && status == PixelCopy.SUCCESS)
+                val pixels = IntArray(96 * 96)
+                bitmap.getPixels(pixels, 0, 96, 0, 0, 96, 96)
+                bitmap.recycle()
+                return pixels.map {
+                    val r = (it shr 16) and 255
+                    val g = (it shr 8) and 255
+                    val b = it and 255
+                    maxOf(r, g, b) - minOf(r, g, b)
+                }.average()
+            }
+            publish(100, held = true)
+            val full = chroma(low = false)
+            publish(20, held = true)
+            instrumentation.raidControlBounds("Cleave,") { "not enough power" !in it }
+            val dimmed = chroma(low = true)
+            assertTrue("Flame Brand should lose color at two power. Full=$full low=$dimmed", dimmed < full * .55)
+            publish(20, held = false)
+            val refilled = chroma(low = false)
+            assertTrue("Refill should restore the original colors. Full=$full refilled=$refilled", abs(refilled - full) < 3)
+        } finally {
+            instrumentation.runOnMainSync { activity.finish() }
+        }
+    }
+
+    @Test
     fun selectingAndDeselectingRaidCardRendersIntermediateFrames() {
         val context = instrumentation.targetContext
         val activity = instrumentation.startActivitySync(Intent(context, MainActivity::class.java)

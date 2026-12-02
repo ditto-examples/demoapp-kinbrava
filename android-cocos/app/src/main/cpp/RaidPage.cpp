@@ -1,5 +1,6 @@
 #include "SceneAccessibility.h"
 #include "RaidPage.h"
+#include "RaidPlayingCard.h"
 #include "RaidFightHeader.h"
 #include "RaidBadges.h"
 #include "RaidButton.h"
@@ -352,6 +353,10 @@ void RaidPage::apply(const rapidjson::Document& data) {
     }
     context = next;
     stage = data["phase"].GetString();
+    powerObserved = data["observed"].GetInt64();
+    powerTenths = data["powerTenths"].GetInt();
+    powerMaximum = data["powerMax"].GetInt();
+    powerRefill = data["powerRefill"].GetInt();
     reduced = data["reduced"].GetBool();
     // Only the explicit Reduced preference holds numbers still. Standard Game Mode keeps their rise.
     stillFeedback = data.HasMember("stillMonsterArt") && data["stillMonsterArt"].GetBool();
@@ -454,12 +459,14 @@ void RaidPage::apply(const rapidjson::Document& data) {
         float x = wideFight ? (col ? fieldWidth + 16 : 0) : col * (colWidth + 14);
         float top = used[col];
         int gridRows = 1;
+        if (fighting && id == "hand") {
+            x += 5;
+            width -= 10; // Leave room for the gem outside the first card.
+        }
         if (wideFight && col) {
             if (id != "message" && id != "party" && firstBottom < 0)
                 firstBottom = static_cast<int>(rows.size());
             if (id == "hand") {
-                x += 4;
-                width -= 8;
                 rh = (shortWindow ? 100.f : (safeH < 720 ? 116.f : 140.f));
                 top += 6;
             } else if (id == "party" && !shortWindow) {
@@ -686,14 +693,20 @@ void RaidPage::apply(const rapidjson::Document& data) {
                     t.badges = RaidBadges::create();
                     t.hit->addChild(t.badges, 4);
                 }
-                t.name = label(
-                    t.hit,
-                    style == "monsters" || style == "party" ? 11 : style == "outcome"
-                        ? 40
-                        : (style == "victory" ? 30 : (style == "scoreRow" || style == "metrics" ? 13 : 15)));
-                if (t.badges)
-                    t.name->enableWrap(false);
-                t.detail = label(t.hit, style == "monsters" ? 10 : (style == "party" ? 9 : 12));
+                if (card) {
+                    t.face = RaidPlayingCard::create();
+                    t.hit->addChild(t.face);
+                    t.hit->setCascadeOpacityEnabled(true);
+                } else {
+                    t.name = label(
+                        t.hit,
+                        style == "monsters" || style == "party" ? 11 : style == "outcome"
+                            ? 40
+                            : (style == "victory" ? 30 : (style == "scoreRow" || style == "metrics" ? 13 : 15)));
+                    if (t.badges)
+                        t.name->enableWrap(false);
+                    t.detail = label(t.hit, style == "monsters" ? 10 : (style == "party" ? 9 : 12));
+                }
                 t.hit->addTouchEventListener(
                     [this, key](Ref*, ui::Widget::TouchEventType e) { touch(key, e); });
             }
@@ -705,10 +718,9 @@ void RaidPage::apply(const rapidjson::Document& data) {
             const auto& spoken = c.HasMember("accessibility") ? c["accessibility"] : c["detail"];
             if (spoken.GetStringLength())
                 description += std::string(", ") + spoken.GetString();
-            if (c.HasMember("powerLabel"))
-                description += std::string(", ") + c["powerLabel"].GetString();
             if (style == "cards")
                 description += ", cost " + std::to_string(c["cost"].GetInt());
+            t.description = description;
             const auto action = t.action;
             sceneaccess::control(t.hit, context + "/" + key + "/" + action, description,
                                  action.empty() ? sceneaccess::Action{}
@@ -731,6 +743,14 @@ void RaidPage::apply(const rapidjson::Document& data) {
             t.hit->setPropagateTouchEvents(
                 !(starts(t.action, "card/") || starts(t.action, "potion/") || starts(t.action, "catch/")));
             t.hit->setTouchEnabled(!t.action.empty() && t.enabled);
+            if (card) {
+                t.cost = c["cost"].GetInt();
+                t.face->layout(c, Size(width, row.height), density, font, shortWindow);
+                t.ink->clear();
+                if (picked)
+                    t.ink->drawRect(Vec2(1, 1), Vec2(width - 1, row.height - 1), Color4F(gold));
+                continue;
+            }
             std::string frame = c["frame"].GetString();
             if (style == "heroes" || style == "connection")
                 frame = "ui/hero_card_frame.png";
@@ -745,7 +765,7 @@ void RaidPage::apply(const rapidjson::Document& data) {
                 if (!frame.empty()) {
                     Rect caps = style == "button" || belt
                                     ? Rect(28, 24, 249, 77)
-                                    : (style == "cards" ? Rect(27, 30, 140, 245) : Rect(42, 51, 108, 158));
+                                    : Rect(42, 51, 108, 158);
                     if (style == "party")
                         caps = Rect(26, 23, 324, 122);
                     t.frame = ui::Scale9Sprite::create(caps, frame);
@@ -790,7 +810,7 @@ void RaidPage::apply(const rapidjson::Document& data) {
             }
             float top = row.height - 3;
             if (t.image) {
-                const float room = std::max(10.f, row.height - (style == "cards" ? 33 : 37) * font);
+                const float room = std::max(10.f, row.height - 37 * font);
                 const auto size = t.image->getContentSize();
                 t.image->setScale(std::min((width - 8) / size.width, room / size.height));
                 t.image->setPosition(Vec2(width / 2, top - room / 2));
@@ -1003,65 +1023,17 @@ void RaidPage::apply(const rapidjson::Document& data) {
                     if (!t.tag)
                         t.tag = label(t.hit, 10);
                     const float labelWidth = span * .36f;
-                    textAt(t.tag, c["powerLabel"].GetString(), tx, pad, labelWidth, line, gold, true);
-                    const int maxPower = c["powerMax"].GetInt();
-                    const float step = (span - labelWidth) / std::max(1, maxPower);
-                    const float available = c["power"].GetInt() / 10.f;
-                    const int rgb = c.HasMember("powerColor") ? c["powerColor"].GetInt() : 0xff8c33;
-                    const Color4F tint(Color3B((rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255));
-                    for (int n = 0; n < maxPower; ++n) {
-                        const Vec2 at(tx + labelWidth + n * step, pad + line * .25f);
-                        const float bar = std::max(0.f, step - 1);
-                        t.ink->drawSolidRect(at, at + Vec2(bar, line * .5f), Color4F::BLACK);
-                        const float fill = clampf(available - n, 0.f, 1.f);
-                        if (fill > 0)
-                            t.ink->drawSolidRect(at, at + Vec2(bar * fill, line * .5f),
-                                                 tint);
+                    powerName = c["resource"].GetString();
+                    powerTextBox = Rect(tx, pad, labelWidth, line);
+                    if (!powerMeter) {
+                        powerMeter = DrawNode::create();
+                        t.hit->addChild(powerMeter, 2);
                     }
+                    powerMeter->setPosition(Vec2(tx + labelWidth, pad + line * .25f));
+                    powerMeter->setContentSize(Size(span - labelWidth, line * .5f));
+                    const int rgb = c["powerColor"].GetInt();
+                    powerMeter->setColor(Color3B((rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255));
                 }
-            }
-            if (style == "cards" && c.HasMember("cost")) {
-                const float inset = std::min(7.f, width * .09f);
-                const float tagH = std::min(12.f * font, row.height * .12f);
-                const float detail = row.height * .21f, name = row.height * .15f;
-                const float pictureY = tagH + detail + name + 3;
-                if (t.image) {
-                    const auto size = t.image->getContentSize();
-                    const float pictureH = std::max(1.f, row.height - pictureY - inset);
-                    t.image->setScale(std::min((width - 2 * inset) / size.width, pictureH / size.height));
-                    t.image->setPosition(Vec2(width / 2, pictureY + pictureH / 2));
-                }
-                const Color4B ink(40, 25, 17, 255);
-                t.ink->drawSolidRect(Vec2(inset, tagH), Vec2(width - inset, tagH + detail),
-                                     Color4F(.90f, .80f, .62f, 1));
-                t.ink->drawSolidRect(Vec2(inset, tagH + detail + 1), Vec2(width - inset, pictureY - 1),
-                                     Color4F(.79f, .65f, .45f, 1));
-                textAt(t.name, cellText, inset + 1, tagH + detail + 1, width - 2 * inset - 2, name, ink);
-                textAt(t.detail, c["detail"].GetString(), inset + 1, tagH, width - 2 * inset - 2, detail,
-                       ink);
-                if (c.HasMember("tag")) {
-                    if (!t.tag)
-                        t.tag = label(t.hit, 8);
-                    const float tagWidth = std::min(width - 2, c["tag"].GetStringLength() * 5.f * font + 8);
-                    const Vec2 lo((width - tagWidth) / 2, 0), hi(lo.x + tagWidth, tagH);
-                    t.ink->drawSolidRect(lo, hi, Color4F::BLACK);
-                    t.ink->drawRect(lo, hi, Color4F(gold));
-                    textAt(t.tag, c["tag"].GetString(), lo.x, 0, tagWidth, tagH, gold);
-                }
-                const float radius = std::min(11.f, width * .15f);
-                if (!t.gem) {
-                    t.gem = DrawNode::create();
-                    t.hit->addChild(t.gem, 3);
-                }
-                t.gem->clear();
-                t.gem->drawSolidCircle(Vec2(radius + 2, row.height - radius - 2), radius + 1, 0, 8,
-                                       Color4F(gold));
-                t.gem->drawSolidCircle(Vec2(radius + 2, row.height - radius - 2), radius, 0, 8,
-                                       Color4F(.13f, .35f, .62f, 1));
-                if (!t.cost)
-                    t.cost = label(t.hit, 12);
-                textAt(t.cost, std::to_string(c["cost"].GetInt()), 2, row.height - 2 * radius - 2, 2 * radius,
-                       2 * radius, paper);
             }
             if (style == "scoreRow") {
                 const bool player = cells[0].HasMember("slot");
@@ -1175,6 +1147,7 @@ void RaidPage::apply(const rapidjson::Document& data) {
         }
         if (pressed == it->first)
             cancelGesture();
+        if (it->first == "you/0") powerMeter = nullptr;
         auto outgoing = it->second.hit;
         if (it->second.card && !changed && !resized && !reduced) {
             outgoing->setTouchEnabled(false);
@@ -1189,6 +1162,7 @@ void RaidPage::apply(const rapidjson::Document& data) {
             outgoing->removeFromParent();
         it = tiles.erase(it);
     }
+    if (fighting) presentPower(uptimeMs(), true);
     for (auto it = headings.begin(); it != headings.end();) {
         if (named.count(it->first)) {
             ++it;
@@ -1314,6 +1288,7 @@ void RaidPage::placeCard(Tile& t) {
         position += t.returnFrom * (1 - combatmotion::spring(t.returnAge, combatmotion::returnPeriod, 0));
     t.hit->setPosition(position);
     t.hit->setScale(scale);
+    if (t.face) t.face->appearance(t.affordable, !t.enabled, lift);
     const bool moving = !t.dragOffset.isZero() || !t.botOffset.isZero() || t.returnAge < combatmotion::returnSettled;
     t.hit->setLocalZOrder(moving ? 8 : (lift > 0 ? 3 : 0));
 }
@@ -1412,10 +1387,53 @@ void RaidPage::updateBot(long long now) {
     }
 }
 
+// Extrapolate the signed-in hero's power from the last authoritative state, exactly as
+// TableClient.predictedPower does. A new snapshot can spend power or correct the projection.
+void RaidPage::presentPower(long long now, bool refresh) {
+    const auto elapsedMs = std::max(0LL, now - powerObserved);
+    const auto milli = std::min(powerMaximum * 1000LL, powerTenths * 100LL + elapsedMs * powerRefill);
+    // SwiftUI uses a 0.001-point tolerance for card availability.
+    const int tenths = static_cast<int>(milli / 100);
+    const int spendable = static_cast<int>((milli + 1) / 1000);
+    if (!refresh && tenths == displayedTenths && spendable == displayedSpendable) return;
+    const bool meterChanged = refresh || displayedTenths != tenths;
+    displayedTenths = tenths;
+    displayedSpendable = spendable;
+    for (auto& entry : tiles) {
+        auto& t = entry.second;
+        if (!t.face) continue;
+        const bool affordable = t.cost <= spendable;
+        if (refresh || t.affordable != affordable) {
+            t.affordable = affordable;
+            t.face->appearance(affordable, !t.enabled, std::max(t.lift.value(), t.botLift));
+            sceneaccess::describe(t.hit, t.description + (affordable ? "" : ", not enough power"));
+        }
+    }
+    if (!powerMeter || !meterChanged || powerMaximum <= 0) return;
+    auto& you = tiles.at("you/0");
+    const auto value = powerName + " " + std::to_string(tenths / 10) + "/" + std::to_string(powerMaximum);
+    textAt(you.tag, value, powerTextBox.origin.x, powerTextBox.origin.y, powerTextBox.size.width,
+           powerTextBox.size.height, gold, true);
+    sceneaccess::describe(you.hit, you.description + ", " + value);
+    powerMeter->clear();
+    const auto size = powerMeter->getContentSize();
+    const float step = size.width / powerMaximum;
+    for (int n = 0; n < powerMaximum; ++n) {
+        const float x = n * step, width = std::max(0.f, step - 1);
+        powerMeter->drawSolidRect(Vec2(x, 0), Vec2(x + width, size.height), Color4F::BLACK);
+        const float fill = clampf(tenths / 10.f - n, 0, 1);
+        if (fill > 0)
+            powerMeter->drawSolidRect(Vec2(x, 0), Vec2(x + width * fill, size.height), Color4F(powerMeter->getColor()));
+    }
+}
+
 void RaidPage::update(float dt) {
     const auto now = uptimeMs();
     updateBot(now);
-    if (fightHeader->isVisible()) fightHeader->tick(now);
+    if (fightHeader->isVisible()) {
+        fightHeader->tick(now);
+        presentPower(now, false);
+    }
     for (auto& entry : tiles) {
         auto& t = entry.second;
         if (t.lift.running() || t.handX.running() || t.returnAge < combatmotion::returnSettled) {

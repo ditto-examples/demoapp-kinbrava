@@ -17,5 +17,6 @@ struct Item {
 void control(cocos2d::Node* node, const std::string& key, const std::string& label, Action click,
              bool enabled = true, bool selected = false, Action hold = {},
              cocos2d::Rect localBounds = cocos2d::Rect::ZERO);
+void describe(cocos2d::Node* node, const std::string& label);
 void collect(cocos2d::Node* node, const std::string& route, std::vector<Item>& items);
 } // namespace sceneaccess

@@ -244,9 +244,25 @@ Read `AGENTS.md` first, then this file, then `docs/07-prototype-plan.md` (Phase 
   covered unfolding, refolding and narrow-cover portrait behavior. The physical Fold5 was locked.
   See `build/parity/short-landscape/apple/physical-landscape.png` and
   `build/parity/short-fight-fold/candidate-fold-four-layouts.jpg`.
-- The next hand comparison is low power: SwiftUI desaturates and dims unaffordable cards and
-  announces insufficient power. The Cocos Raid hand currently presents cost without that treatment.
-  Text and artwork sizing also differ in the live phone comparison.
+- The Raid hand draws each card at display resolution with cropped artwork, its element's name
+  banner, Pixelify rules text and an overlaid cost gem and tag. Below the card's cost the whole
+  face uses 25% saturation and 55% opacity, and TalkBack includes “not enough power.” The card
+  remains selectable and draggable while the hero is up. The You meter and hand advance together
+  from the host's last power reading and refill rate. Between rooms the display holds that reading.
+- The Pixel 6a and Pixel Tablet verified zero, mixed and full power in portrait and landscape,
+  including a return to full color without another room snapshot. All nine Raid screen tests
+  passed on the physical Pixel 10a, including a pixel-color and accessibility regression.
+  The SwiftUI iPhone 14 comparison captured two 3-cost cards changing together as mana fell
+  from 3 to 2. On the Pixel Fold emulator the card faces and hit targets survived unfolding,
+  refolding and going Home and back. The 320dp, 344dp and standard covers showed all four cost
+  gems. The physical Fold5 remained locked. Captures are under `build/parity/low-power/`,
+  including `pixel6a-power-threshold.jpg` and `apple/pows/iphone14-2-to-3-mana.png`.
+- The final release defeated Adam for 6,250 points with a physical iPad Pro host, SwiftUI iPhone
+  14, Cocos Pixel 6a and Pixel Tablet. In an 18.8-second combat sample the Pixel 6a in Standard
+  mode averaged 60.03 fps (p95 frame interval 16.83 ms). The tablet in Performance mode averaged
+  60.01 fps over 18.7 seconds (p95 16.69 ms).
+- Still to compare in the Raid hand: the colored glow around cards that match a monster's
+  weakness, the ice glow on physical attacks against frozen monsters and the selected-card glow.
 - Xcode signed the player and host with the lab team's development credentials. The full build
   script passed all 12 steps, including iOS hardware and macOS builds. All 18 Raid balance gates
   passed. The separate Cocos four-ABI Kotlin Ditto release passed APK and ELF 16 KB alignment
