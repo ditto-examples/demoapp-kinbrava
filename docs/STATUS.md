@@ -355,6 +355,11 @@ Read `AGENTS.md` first, then this file, then `docs/07-prototype-plan.md` (Phase 
   compared with 245.7 pt on the SwiftUI iPhone. On the Fold5 cover the two labels fit with a
   9.9 dp gap. At large text sizes a narrow window can place the version on a second row.
   Screenshots and typography regression results are in `build/parity/settings-title/`.
+- Live Arena snapshots now redraw the board beneath System Configuration. On the physical
+  Pixel Tablet, a screenshot regression samples both sides of the open sheet as an opponent
+  joins. It failed against the previous APK and passed against the fix. Closing the sheet then
+  exposed the live hand and the test cast Backstab through the same match driver. Results are
+  in `build/parity/arena-backdrop/`.
 - Xcode signed the player and host with the lab team's development credentials. The full build
   script passed all 12 steps, including iOS hardware and macOS builds. All 18 Raid balance gates
   passed. The separate Cocos four-ABI Kotlin Ditto release passed APK and ELF 16 KB alignment

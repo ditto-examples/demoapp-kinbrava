@@ -315,12 +315,13 @@ object CocosReplayBridge {
             balance = Balance.default,
             reducedEffects = isReducedEffects(),
         )
-        latestJson = CocosReplayJson.encode(snapshot.copy(settingsShortcut = navigation != null))
+        val matchJson = CocosReplayJson.encode(snapshot.copy(settingsShortcut = navigation != null))
+        latestJson = matchJson
         if (snapshot.phase != loggedPhase) {
             Log.i(TAG, "arena live ${state.matchId ?: snapshot.id}: ${snapshot.phase} elapsed=${snapshot.elapsedMs} result=${snapshot.result}")
             loggedPhase = snapshot.phase
         }
-        if (matchOverlayJson == null) pushLatest()
+        attached?.nativeRenderReplay(matchJson, matchOverlayJson != null)
     }
 
     @Synchronized
@@ -510,6 +511,6 @@ object CocosReplayBridge {
     private fun pushLatest() {
         val activity = attached ?: return
         val text = matchOverlayJson ?: latestJson ?: return
-        activity.nativeRenderReplay(text)
+        activity.nativeRenderReplay(text, false)
     }
 }

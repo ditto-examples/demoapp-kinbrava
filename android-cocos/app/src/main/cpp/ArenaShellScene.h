@@ -16,7 +16,7 @@
 class ArenaShellScene final : public cocos2d::Scene {
 public:
     static cocos2d::Scene* createScene();
-    static void updateReplayJson(const std::string& json);
+    static void updateReplayJson(const std::string& json, bool behindSettings);
     static void clearReplayJson();
     static std::string currentReplayJson();
     static void refreshRunningScene();
@@ -223,7 +223,7 @@ private:
     float cachedSteppedFontSize(const std::string& value, const char* face, float minSize, float maxSize,
                                 float step, float width, float height, float lineHeight, int maxLines);
     void applyReplayJson(const std::string& json,
-                         std::chrono::steady_clock::time_point enqueuedAt = {});
+                         std::chrono::steady_clock::time_point enqueuedAt = {}, bool behindSettings = false);
     void flushRenderLatencyLog(const char* reason);
     void renderBase(const rapidjson::Document& document, bool& record);
     void renderFallback();

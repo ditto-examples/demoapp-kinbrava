@@ -420,9 +420,9 @@ std::string ArenaShellScene::currentReplayJson() {
     return replayJson;
 }
 
-void ArenaShellScene::updateReplayJson(const std::string& json) {
+void ArenaShellScene::updateReplayJson(const std::string& json, bool behindSettings) {
     const auto enqueuedAt = std::chrono::steady_clock::now();
-    {
+    if (!behindSettings) {
         std::lock_guard<std::mutex> lock(replayMutex);
         replayJson = json;
     }
@@ -430,9 +430,9 @@ void ArenaShellScene::updateReplayJson(const std::string& json) {
     auto director = Director::getInstance();
     auto scheduler = director != nullptr ? director->getScheduler() : nullptr;
     if (scheduler == nullptr) return;
-    scheduler->performFunctionInCocosThread([json, enqueuedAt] {
+    scheduler->performFunctionInCocosThread([json, enqueuedAt, behindSettings] {
         auto scene = dynamic_cast<ArenaShellScene*>(Director::getInstance()->getRunningScene());
-        if (scene != nullptr) scene->applyReplayJson(json, enqueuedAt);
+        if (scene != nullptr) scene->applyReplayJson(json, enqueuedAt, behindSettings);
     });
 }
 
@@ -1031,7 +1031,9 @@ void ArenaShellScene::renderFallback() {
 }
 
 void ArenaShellScene::applyReplayJson(const std::string& json,
-                                      std::chrono::steady_clock::time_point enqueuedAt) {
+                                      std::chrono::steady_clock::time_point enqueuedAt, bool behindSettings) {
+    auto sheet = getChildByName<SettingsSheet*>("settings-sheet");
+    if (behindSettings && (!sheet || sheet->isClosing())) return;
     const auto applyStart = std::chrono::steady_clock::now();
     struct RenderSampleGuard {
         ArenaShellScene* scene;
@@ -1054,7 +1056,10 @@ void ArenaShellScene::applyReplayJson(const std::string& json,
         __android_log_print(ANDROID_LOG_ERROR, kLogTag, "invalid replay render snapshot");
         return;
     }
-    auto sheet = getChildByName<SettingsSheet*>("settings-sheet");
+    if (behindSettings) {
+        renderBase(document, sampleGuard.record);
+        return;
+    }
     if (document.HasMember("page") && text(document, "page") == "SETTINGS") {
         const bool resized = sheet && sheet->needsLayout();
         if (!sheet || resized || sheet->isClosing()) {
@@ -2626,8 +2631,8 @@ void ArenaShellScene::renderFxFrame() {
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_com_ditto_runeraid_cocos_MainActivity_nativeRenderReplay(JNIEnv* env, jobject, jstring json) {
-    ArenaShellScene::updateReplayJson(javaString(env, json));
+Java_com_ditto_runeraid_cocos_MainActivity_nativeRenderReplay(JNIEnv* env, jobject, jstring json, jboolean behindSettings) {
+    ArenaShellScene::updateReplayJson(javaString(env, json), behindSettings);
 }
 
 extern "C" JNIEXPORT void JNICALL

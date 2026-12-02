@@ -43,7 +43,7 @@ public final class MainActivity extends Cocos2dxActivity {
     private native void nativeSetSafeArea(int left, int top, int right, int bottom, int gestureTop);
 
     /** Called by the Kotlin bridge on the main thread; C++ consumes it at a frame boundary. */
-    public native void nativeRenderReplay(String json);
+    public native void nativeRenderReplay(String json, boolean behindSettings);
 
     /** Clears only renderer state after an explicit leave. */
     public native void nativeClearReplay();

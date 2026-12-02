@@ -321,10 +321,41 @@ class SceneAccessibilityTest {
                     .performAction(AccessibilityNodeInfo.ACTION_CLICK))
             }
             waitFor("match settings") { it.contentDescription == "SYSTEM CONFIGURATION" }
-            instrumentation.runOnMainSync {
-                CocosReplayBridge.publishLiveState(fight)
-                assertTrue(CocosReplayBridge.handleBackPressed())
+            // On a wide tablet the centered 580dp sheet leaves the board visible on both sides.
+            val config = activity.resources.configuration
+            val checkBackdrop = config.smallestScreenWidthDp >= 600 && config.screenWidthDp >= 800
+            fun sampleBoard(): List<Int> {
+                val image = requireNotNull(automation.takeScreenshot())
+                try {
+                    return buildList {
+                        for (row in 1..18) for (column in 1..8) {
+                            val x = column * image.width / 100
+                            val y = row * image.height / 20
+                            add(image.getPixel(x, y))
+                            add(image.getPixel(image.width - 1 - x, y))
+                        }
+                    }
+                } finally {
+                    image.recycle()
+                }
             }
+            val waitingBoard = if (checkBackdrop) {
+                SystemClock.sleep(500) // Let the sheet presentation finish before sampling.
+                sampleBoard()
+            } else emptyList()
+            instrumentation.runOnMainSync { CocosReplayBridge.publishLiveState(fight) }
+            if (checkBackdrop) {
+                val deadline = SystemClock.elapsedRealtime() + 5000
+                var changed: Int
+                do {
+                    SystemClock.sleep(100)
+                    val liveBoard = sampleBoard()
+                    changed = waitingBoard.indices.count { waitingBoard[it] != liveBoard[it] }
+                } while (changed < waitingBoard.size / 10 && SystemClock.elapsedRealtime() < deadline)
+                assertTrue("Arena must redraw behind the open settings sheet", changed >= waitingBoard.size / 10)
+            }
+            waitFor("settings stays open after combat starts") { it.contentDescription == "SYSTEM CONFIGURATION" }
+            instrumentation.runOnMainSync { assertTrue(CocosReplayBridge.handleBackPressed()) }
             // The opponent joined under the overlay. Back must reveal the live hand and keep the driver.
             fun backstab(node: AccessibilityNodeInfo) =
                 node.isClickable && node.contentDescription?.startsWith("Backstab, cost ") == true
