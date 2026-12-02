@@ -316,6 +316,16 @@ Read `AGENTS.md` first, then this file, then `docs/07-prototype-plan.md` (Phase 
   displayed the menu; the Galaxy Z Fold5 displayed it on cover and inner screens. The SM-X400 locked
   before its menu comparison. On the Pixel 10a, tested opening Arena and the spellbook, rotating
   while the book was open, and using system Back twice to return to the Main screen.
+- The Galaxy A51 (SM-A515U) and Galaxy S20+ ran the current Cocos release on Android 13.
+  Both completed the Arena replay at 28.5 seconds with the expected 0/250 versus 30/300 HP.
+  Both passed Arena selection and casting. The A51 exposed a cold-start race in the Adam
+  recovery test. Waiting for the native menu before publishing its Office fixture passed on
+  cold starts in both A51 orientations, on the Pixel 10a and on the Galaxy Z Fold5.
+  Both Samsung phones won a 7,225-point Office raid with an iPhone 14 and iPad Pro host.
+  The A51 averaged 59.72 fps over
+  17.87 seconds in portrait and 59.83 fps over 17.68 seconds in landscape. The S20+ averaged
+  60.18 fps over 14.72 seconds in landscape. The 95th-percentile frame intervals were 16.84,
+  16.85 and 16.70 ms respectively. Logs and screenshots are in `build/parity/samsung-check/`.
 - Three short portrait runs of the signed `kotlinDitto` release with the deterministic Arena replay
   and full effects sampled SurfaceFlinger presentation times for about four seconds of live replay
   per run. FPS ranges: Pixel 3a XL 56.7–58.5, SM-A515U 59.1–59.6, Pixel 6a 59.7, Pixel 10a 60.0.

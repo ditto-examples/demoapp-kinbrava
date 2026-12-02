@@ -329,6 +329,8 @@ class RaidScreenDeviceTest {
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
             .putExtra("splash", false)) as MainActivity
         try {
+            // A cold GL surface must present the player before the fixture takes over its scene.
+            instrumentation.raidControlBounds("RAID W/HOST")
             instrumentation.runOnMainSync { CocosReplayBridge.closeNavigation() }
             val fight = states().first { it.first == "fight" }.second
             val output = File(context.getExternalFilesDir(null), "raid-screen-test/boss-heal")
