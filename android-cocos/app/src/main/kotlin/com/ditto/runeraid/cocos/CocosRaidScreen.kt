@@ -70,6 +70,7 @@ internal object CocosRaidScreen {
         }
         val title: String
         var subtitle = ""
+        var hud: JSONObject? = null
         val result = s.results
         val board = s.roomResults
         val showBoard = board != null && (result == null || result.victory && board.lastRoom)
@@ -105,8 +106,11 @@ internal object CocosRaidScreen {
             val room = "ROOM ${(s.roomIndex ?: 0) + 1}${if (s.roomCount > 0) "/${s.roomCount}" else ""}"
             val kind = when (s.roomKind) { "boss" -> "BOSS · $room"; "normal" -> room; else -> "$room · ${s.roomKind.uppercase()}" }
             title = listOfNotNull(kind, RunLabel.header(s.specialRun, s.difficulty?.name)).joinToString(" · ")
-            subtitle = listOfNotNull(raid?.let { if (it.enraged) "ENRAGED" else roomClockText(it.roomMsLeftAt(now)) },
-                raid?.let { "SCORE ${NumberText.grouped(it.score)}" }, peer?.rttMs?.let { "$it ms" }).joinToString(" · ")
+            hud = JSONObject().put("kind", s.roomKind).put("score", "SCORE ${NumberText.grouped(raid?.score ?: 0)}")
+                .put("ping", peer?.let { host -> host.rttMs?.let { "$it ms" } ?: "—" }.orEmpty())
+                .put("bot", s.bot?.skill?.name?.lowercase().orEmpty())
+                .put("enraged", raid?.enraged == true && !raid.cleared).put("cleared", raid?.cleared == true)
+                .put("roomMs", raid?.takeIf { it.monsters.isNotEmpty() }?.roomMsLeft ?: 0)
             val monsters = raid?.monsters.orEmpty()
             row("message", "message", "", 1, CocosRaidMessage.rows(s, balance, selected, dropHint) { name(seat(it)) })
             row("monsters", "monsters", "", 0, monsters.map { m ->
@@ -267,7 +271,7 @@ internal object CocosRaidScreen {
         if (pending != null && stage != "fight" && s.results == null) row("catch", "button", "HEAL FROM ${name(seat(pending.fromSlot)).uppercase()}", 1,
             listOf(cell("TAP OR SWIPE UP", action = "catch/${pending.catchId}")))
         return JSONObject().put("page", "RAID_TABLE").put("phase", stage).put("context", context(s))
-            .put("title", title).put("subtitle", subtitle).put("reduced", reduced)
+            .put("title", title).put("subtitle", subtitle).put("hud", hud).put("reduced", reduced)
             .put("stillMonsterArt", stillMonsterArt).put("scoreboard", showBoard).put("finalBoard", board?.lastRoom == true)
             .put("observed", raid?.receivedAtMs ?: 0)
             .put("backdrop", if (stage == "fight" && s.roomWing.isNotEmpty()) RoomBackdrop.assetPath(s.roomWing) else "")

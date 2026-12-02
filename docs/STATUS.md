@@ -232,8 +232,21 @@ Read `AGENTS.md` first, then this file, then `docs/07-prototype-plan.md` (Phase 
   displays and narrow covers. At 320dp a long boss name can use two lines to remain legible.
   Fold5 hardware remains unverified because its lock screen was active. Visual evidence is in
   `build/parity/combat-badges/` and `build/parity/badges-fold/boss-fold-four-layouts.jpg`.
-- Next visual check before retiring Compose is the short-landscape fight layout. Compare matching
-  SwiftUI and Cocos states as the fight moves between portrait, short landscape and the inner display.
+- Wide Raid fights now place the room header above the monsters and anchor the hand and You card
+  to the bottom of the right column. Short windows place the belt beside You. Taller windows stack
+  the belt above You and arrange teammates two per row. Changing party size, dying or choosing Watch
+  preserves the footer. The room clock advances between snapshots; five room-title taps or one BOT
+  tap open System Configuration.
+- The physical Pixel 6a and SwiftUI iPhone 14 displayed the same Always Rock warning at 1.8 s.
+  Both and the Pixel Tablet finished the Adam fight on the iPad Pro 11-inch host at 7,675 points.
+  The Pixel 6a and tablet also passed cross-column drops, both Settings shortcuts, Interrupt, Catch,
+  Watch and rotation. All eight Raid screen tests passed on Pixel 10a. The Pixel Fold emulator
+  covered unfolding, refolding and narrow-cover portrait behavior. The physical Fold5 was locked.
+  See `build/parity/short-landscape/apple/physical-landscape.png` and
+  `build/parity/short-fight-fold/candidate-fold-four-layouts.jpg`.
+- The next hand comparison is low power: SwiftUI desaturates and dims unaffordable cards and
+  announces insufficient power. The Cocos Raid hand currently presents cost without that treatment.
+  Text and artwork sizing also differ in the live phone comparison.
 - Xcode signed the player and host with the lab team's development credentials. The full build
   script passed all 12 steps, including iOS hardware and macOS builds. All 18 Raid balance gates
   passed. The separate Cocos four-ABI Kotlin Ditto release passed APK and ELF 16 KB alignment

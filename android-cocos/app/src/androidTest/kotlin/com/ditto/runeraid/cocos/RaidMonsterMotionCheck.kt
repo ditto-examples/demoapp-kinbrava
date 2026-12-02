@@ -166,26 +166,12 @@ internal class RaidMonsterMotionCheck(
 
     /** Wait for this fixture's native monster control, then map its screen bounds into the GL surface. */
     private fun monsterBounds(label: String): Rect {
-        fun find(node: AccessibilityNodeInfo?): Rect? {
-            if (node == null) return null
-            if (node.isVisibleToUser && node.contentDescription?.startsWith(label, ignoreCase = true) == true)
-                return Rect().also(node::getBoundsInScreen)
-            for (i in 0 until node.childCount) find(node.getChild(i))?.let { return it }
-            return null
-        }
-        val deadline = SystemClock.elapsedRealtime() + 8_000
-        do {
-            val rect = find(instrumentation.uiAutomation.rootInActiveWindow)
-            if (rect != null && !rect.isEmpty) {
-                val origin = IntArray(2)
-                surface.getLocationOnScreen(origin)
-                rect.offset(-origin[0], -origin[1])
-                check(rect.intersect(0, 0, surface.width, surface.height))
-                return rect
-            }
-            SystemClock.sleep(50)
-        } while (SystemClock.elapsedRealtime() < deadline)
-        error("Missing native monster control for $label")
+        val rect = instrumentation.raidControlBounds(label)
+        val origin = IntArray(2)
+        surface.getLocationOnScreen(origin)
+        rect.offset(-origin[0], -origin[1])
+        check(rect.intersect(0, 0, surface.width, surface.height))
+        return rect
     }
 
     /** Locate the actual sprite against its empty backdrop; timers, cards and the monster HUD cannot enter the crop. */
@@ -242,4 +228,22 @@ internal class RaidMonsterMotionCheck(
         check(ready.await(2, TimeUnit.SECONDS) && status == PixelCopy.SUCCESS) { "GL capture failed ($status)" }
         return result
     }
+}
+
+
+/** On-screen bounds from the same native hit targets used by TalkBack. */
+internal fun Instrumentation.raidControlBounds(label: String): Rect {
+    fun find(node: AccessibilityNodeInfo?): Rect? {
+        if (node == null) return null
+        if (node.isVisibleToUser && node.contentDescription?.startsWith(label, ignoreCase = true) == true)
+            return Rect().also(node::getBoundsInScreen)
+        for (i in 0 until node.childCount) find(node.getChild(i))?.let { return it }
+        return null
+    }
+    val deadline = SystemClock.elapsedRealtime() + 8_000
+    do {
+        find(uiAutomation.rootInActiveWindow)?.takeUnless { it.isEmpty }?.let { return it }
+        SystemClock.sleep(50)
+    } while (SystemClock.elapsedRealtime() < deadline)
+    error("Missing native Raid control for $label")
 }

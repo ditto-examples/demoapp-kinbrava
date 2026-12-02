@@ -106,6 +106,7 @@ class RaidScreenDeviceTest {
                 val desiredRotation = if (portrait == naturalPortrait) Surface.ROTATION_0 else Surface.ROTATION_90
                 assertTrue("Unable to rotate display", automation.setRotation(desiredRotation))
                 val orientation = if (portrait) "portrait" else "landscape"
+                var footerBottom: Int? = null
                 var previous = frame(activity, portrait)
                 for ((screen, state) in states()) {
                     val phase = when (screen) {
@@ -186,6 +187,25 @@ class RaidScreenDeviceTest {
                     val current = frame(activity, portrait, previous)
                     File(captureDir, "$screen-$orientation.png").outputStream().use {
                         assertTrue(current.compress(Bitmap.CompressFormat.PNG, 100, it))
+                    }
+                    val config = activity.resources.configuration
+                    if (!portrait && phase == "fight" && config.screenWidthDp >= 600 &&
+                        config.screenHeightDp >= 350 && config.fontScale <= 1.05f) {
+                        val you = instrumentation.raidControlBounds(cells("you").single().getString("text") + ",")
+                        val monster = instrumentation.raidControlBounds(cells("monsters").first().getString("text") + ",")
+                        val header = instrumentation.raidControlBounds(page.getString("title"))
+                        assertTrue("Room title must be above the monster", header.bottom <= monster.top)
+                        assertTrue("Player controls must stay in the right column", you.left > monster.right)
+                        assertTrue("Monster and player footer should reach the bottom together", abs(monster.bottom - you.bottom) <= 2)
+                        footerBottom?.let { assertEquals("Footer moved on $screen", it, you.bottom) }
+                        footerBottom = you.bottom
+                        if (screen == "fight") {
+                            val card = instrumentation.raidControlBounds("Cleave,")
+                            val potion = instrumentation.raidControlBounds("Health Potion")
+                            assertTrue("Hand must be above the belt", card.bottom <= potion.top)
+                            if (config.screenHeightDp < 520)
+                                assertTrue("Short-window belt must be beside You", potion.right < you.left && potion.centerY() in you.top..you.bottom)
+                        }
                     }
                     if (screen == "end" && !portrait) {
                         val x = current.width * 3 / 4
@@ -299,7 +319,8 @@ class RaidScreenDeviceTest {
             fun publish(selected: Boolean, reduced: Boolean) {
                 val page = JSONObject(CocosRaidScreen.build(fight, host, Balance.default,
                     if (selected) "card/${raid.hand.first()}" else null, raid.receivedAtMs, reduced))
-                // Isolate the real hand so monster sprites and combat timers cannot count as card motion.
+                // Only the hand should move during the whole-frame comparison.
+                page.getJSONObject("hud").put("roomMs", 0)
                 val groups = page.getJSONArray("groups")
                 val hand = (0 until groups.length()).map(groups::getJSONObject).single { it.getString("id") == "hand" }
                 page.put("groups", org.json.JSONArray().put(hand))

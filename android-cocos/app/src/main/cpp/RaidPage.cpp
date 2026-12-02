@@ -1,5 +1,6 @@
 #include "SceneAccessibility.h"
 #include "RaidPage.h"
+#include "RaidFightHeader.h"
 #include "RaidBadges.h"
 #include "RaidButton.h"
 #include "RaidMessagePanel.h"
@@ -190,6 +191,9 @@ bool RaidPage::init() {
     emblem = brand("branding/emblem.png");
     wordmark = brand("branding/wordmark-stacked.png");
     mode = label(this, 13);
+    fightHeader = RaidFightHeader::create();
+    area->getInnerContainer()->addChild(fightHeader, 3);
+    fightHeader->configure(density, font, [this] { send("settings"); });
     finger = DrawNode::create();
     finger->setVisible(false);
     addChild(finger, 10);
@@ -316,18 +320,20 @@ void RaidPage::apply(const rapidjson::Document& data) {
     const float d = density;
     const auto px = Director::getInstance()->getVisibleSize();
     const auto safe = currentSafeAreaInsets();
-    const float left = safe.left / d + 12;
-    const float bottom = safe.bottom / d + 8;
-    const float w = std::max(1.f, (px.width - safe.left - safe.right) / d - 24);
-    const float h = std::max(1.f, (px.height - safe.top - safe.bottom) / d - 16);
-    const bool wide = w + 24 >= 600 && w + 24 >= (h + 16) * .85f;
-    const bool shortWindow = wide && h + 16 < 520;
+    const bool fighting = std::string(data["phase"].GetString()) == "fight";
+    const float safeW = (px.width - safe.left - safe.right) / d, safeH = (px.height - safe.top - safe.bottom) / d;
+    const bool wide = safeW >= 600 && safeW >= safeH * .85f;
+    const bool shortWindow = wide && safeH < 520;
+    const float padX = fighting ? 16 : 12, padY = fighting && !shortWindow ? 16 : 8;
+    const float left = safe.left / d + padX, bottom = safe.bottom / d + padY;
+    const float w = std::max(1.f, safeW - 2 * padX), h = std::max(1.f, safeH - 2 * padY);
     std::string next = data["context"].GetString();
     const bool changed = next != context;
     const bool resized = !background->getContentSize().equals(Size(px.width / d, px.height / d));
     if (changed || resized) {
         cancelGesture();
         resetBotTile();
+        fightHeader->resetTaps();
         fingerStart = -1;
         for (auto pane : {area, resultsSide}) {
             auto body = pane->getInnerContainer();
@@ -362,7 +368,8 @@ void RaidPage::apply(const rapidjson::Document& data) {
     leave->setVisible(canLeave);
     leave->setPosition(Vec2(left + w - 39, bottom + h - 20));
     const std::string sub = data["subtitle"].GetString();
-    const bool fighting = stage == "fight";
+    settings->setVisible(!fighting);
+    presence->setVisible(!fighting);
     const float strip = fighting ? 0.f : (shortWindow ? 32.f : 42.f);
     const float headerY = bottom + h - (fighting ? 17 : strip / 2);
     float right = left + w - (canLeave ? 82 : 0);
@@ -392,35 +399,34 @@ void RaidPage::apply(const rapidjson::Document& data) {
     const bool paneChanged = split != splitBoard;
     splitBoard = split;
     resultsSide->setVisible(split);
-    title->setVisible(!resultsLayout);
-    subtitle->setVisible(!resultsLayout);
-    const float head =
-        resultsLayout ? strip : strip + (fighting ? 32 * font : 36 * font + (sub.empty() ? 0 : 18 * font));
-    if (fighting) {
-        const float available = std::max(1.f, right - left);
-        textAt(title, data["title"].GetString(), left, bottom + h - head, available * .52f, head, gold, true);
-        textAt(subtitle, sub, left + available * .52f, bottom + h - head, available * .48f, head, muted);
-    } else {
+    title->setVisible(!resultsLayout && !fighting);
+    subtitle->setVisible(!resultsLayout && !fighting);
+    const float head = resultsLayout ? strip : strip + 36 * font + (sub.empty() ? 0 : 18 * font);
+    if (!fighting) {
         textAt(title, data["title"].GetString(), left, bottom + h - strip - 32 * font, w, 32 * font, gold,
                stage == "lobby");
         textAt(subtitle, sub, left, bottom + h - head, w, 20 * font, muted, stage == "lobby");
     }
-    const Size viewport(w, std::max(1.f, h - head - 4));
+    const Size viewport(w, fighting ? h : std::max(1.f, h - head - 4));
     const float sideWidth = split ? std::min(380.f, w * .34f) : 0;
     const float mainWidth = split ? w - 12 - sideWidth : (resultsLayout ? std::min(640.f, w) : w);
     const float padding = board ? (shortWindow ? 10.f : 16.f) : 0;
     area->setPosition(Vec2(left + (resultsLayout && !split ? (w - mainWidth) / 2 : 0), bottom));
     resultsSide->setPosition(Vec2(left + mainWidth + 12, bottom));
     const float colWidth = wide ? (w - 14) / 2 : w;
-    float used[] = {padding, padding};
-    float beltTop = -1;
+    const bool wideFight = fighting && wide;
+    const float playerWidth = wideFight ? std::min(460.f, safeW * (shortWindow ? .5f : .46f)) : w;
+    const float fieldWidth = wideFight ? w - playerWidth - 16 : w;
+    const float headerHeight = 18 * font;
+    float used[] = {fighting ? headerHeight + 8 : padding, padding};
     std::vector<Row> rows;
+    int firstBottom = -1, beltRow = -1;
     for (const auto& group : data["groups"].GetArray()) {
         int col = (resultsLayout ? split : wide) ? group["side"].GetInt() : 0;
         std::string style = group["style"].GetString();
         float rh = rowHeight(style, shortWindow, font);
         if (style == "monsters" && wide)
-            rh = viewport.height - 8;
+            rh = std::max(48.f, viewport.height - used[0]);
         if (style == "line") {
             const auto& c = group["cells"][0];
             if (c["detail"].GetStringLength() || c["text"].GetStringLength() > 42)
@@ -444,27 +450,54 @@ void RaidPage::apply(const rapidjson::Document& data) {
             if (id == "whole")
                 rh = 16 * font;
         }
-        const bool sharedFoot =
-            stage == "fight" && shortWindow && (id == "belt" || (id == "you" && beltTop >= 0));
+        float width = wideFight ? (col ? playerWidth : fieldWidth) : colWidth;
+        float x = wideFight ? (col ? fieldWidth + 16 : 0) : col * (colWidth + 14);
         float top = used[col];
-        if (sharedFoot && id == "belt")
-            beltTop = top;
-        if (sharedFoot && id == "you")
-            top = beltTop;
-        float width = sharedFoot ? (colWidth - 8) / 2 : colWidth;
-        float x = col * (colWidth + 14) + (sharedFoot && id == "you" ? width + 8 : 0);
+        int gridRows = 1;
+        if (wideFight && col) {
+            if (id != "message" && id != "party" && firstBottom < 0)
+                firstBottom = static_cast<int>(rows.size());
+            if (id == "hand") {
+                x += 4;
+                width -= 8;
+                rh = (shortWindow ? 100.f : (safeH < 720 ? 116.f : 140.f));
+                top += 6;
+            } else if (id == "party" && !shortWindow) {
+                gridRows = (group["cells"].Size() + 1) / 2;
+            } else if (id == "belt" && shortWindow) {
+                beltRow = static_cast<int>(rows.size());
+                const int slots = group["cells"].Size();
+                width = std::min(width * .55f, slots * 32.f + (slots - 1) * 6.f + 6);
+            } else if (id == "you" && beltRow >= 0) {
+                auto& belt = rows[beltRow];
+                top = belt.top;
+                belt.top += std::max(0.f, (rh - belt.height) / 2);
+                x += belt.width + 8;
+                width -= belt.width + 8;
+            }
+        }
         if (resultsLayout) {
             width = (col == 0 ? mainWidth : sideWidth) - 2 * padding;
             x = padding;
         }
         rows.push_back({&group, x, width, top, rh, heading, split ? col : 0});
-        used[col] = std::max(used[col], top + rh + heading + (shortWindow ? 5 : 8));
+        const float gap = wideFight ? 8 : (shortWindow ? 5 : 8);
+        used[col] = std::max(used[col], top + rh * gridRows + 6 * (gridRows - 1) + heading + gap +
+                                        (wideFight && id == "hand" ? 4 : 0));
     }
-    if (stage == "fight") {
-        // Fit the portrait hand and both landscape columns together on phone-height windows.
-        // Very small windows can still scroll instead of shrinking controls past readability.
-        const float total = std::max(used[0], used[1]);
-        if (!wide && total < viewport.height) {
+    if (wideFight) {
+        // The two columns share a scroll surface so cards and potions can cross the gutter.
+        used[0] -= 8;
+        used[1] -= 8;
+        if (firstBottom >= 0) {
+            const float spacer = std::max(0.f, viewport.height - used[1]);
+            for (size_t i = firstBottom; i < rows.size(); ++i)
+                if ((*rows[i].data)["side"].GetInt() == 1) rows[i].top += spacer;
+            used[1] += spacer;
+        }
+    } else if (fighting) {
+        const float total = used[0];
+        if (total < viewport.height) {
             // The SwiftUI monster panel takes the remaining height above the hand and
             // belt.
             const float extra = viewport.height - total;
@@ -480,20 +513,25 @@ void RaidPage::apply(const rapidjson::Document& data) {
             if (belowMonsters)
                 used[0] += extra;
         } else if (total > viewport.height) {
-            const float scale = std::max(.77f, viewport.height / total);
+            const float scale = std::max(.77f, (viewport.height - headerHeight) / (total - headerHeight));
             for (auto& row : rows) {
-                row.top *= scale;
+                row.top = headerHeight + (row.top - headerHeight) * scale;
                 row.height *= scale;
                 row.heading *= scale;
             }
-            used[0] *= scale;
-            used[1] *= scale;
+            used[0] = headerHeight + (used[0] - headerHeight) * scale;
         }
     }
     placeScroll(area, Size(mainWidth, viewport.height),
                 (split ? used[0] : std::max(used[0], used[1])) + padding, changed || paneChanged);
     if (split)
         placeScroll(resultsSide, Size(sideWidth, viewport.height), used[1] + padding, changed || paneChanged);
+    fightHeader->setVisible(fighting);
+    if (fighting) {
+        fightHeader->setContentSize(Size(fieldWidth, headerHeight));
+        fightHeader->setPosition(Vec2(0, area->getInnerContainerSize().height - headerHeight));
+        fightHeader->apply(data, fieldWidth, uptimeMs(), stillFeedback);
+    }
     for (int i = 0; i < 2; ++i) {
         auto ink = resultsPanels[i];
         ink->clear();
@@ -586,8 +624,10 @@ void RaidPage::apply(const rapidjson::Document& data) {
         const auto& cells = group["cells"];
         const int count = static_cast<int>(cells.Size());
         int columns = id == "heroes" ? std::max(3, count) : count;
+        const bool partyGrid = wideFight && !shortWindow && id == "party";
+        if (partyGrid) columns = 2;
         const bool monsterRow = style == "monsters";
-        const float gap = style == "scoreRow" ? 0 : (monsterRow ? 8 : (belt ? 6 : 5));
+        const float gap = style == "scoreRow" ? 0 : (monsterRow || (wideFight && style == "cards") ? 8 : (belt || style == "party" ? 6 : 5));
         float weights = std::max(1, columns);
         if (monsterRow && count > 1) {
             for (const auto& monster : cells.GetArray())
@@ -595,9 +635,14 @@ void RaidPage::apply(const rapidjson::Document& data) {
         }
         const float defaultWidth = std::max(1.f, (row.width - (columns - 1) * gap) / weights);
         float monsterX = x;
+        const float firstY = y;
         for (int i = 0; i < count; ++i) {
             const auto& c = cells[i];
             float width = defaultWidth, cellX = x + i * (width + gap);
+            if (partyGrid) {
+                cellX = x + (i % columns) * (width + gap);
+                y = firstY - (i / columns) * (row.height + 6);
+            }
             if (monsterRow) {
                 if (count > 1 && c["boss"].GetBool()) width *= 1.4f;
                 cellX = monsterX;
@@ -898,7 +943,7 @@ void RaidPage::apply(const rapidjson::Document& data) {
             if (style == "party") {
                 const bool you = c.HasMember("power");
                 const float pad = std::min(10.f, width * .06f);
-                const bool full = !you && (wide ? !shortWindow && count <= 2 : h + 16 >= 770);
+                const bool full = !you && (wide ? safeH >= 720 && count <= 2 : safeH >= 770);
                 const float side = full ? std::min({42.f * font, width - 2 * pad, row.height * .43f})
                                         : std::min({(you ? 38.f : 26.f) * font, row.height - 2 * pad, width * .30f});
                 const Rect portrait(full ? (width - side) / 2 : pad,
@@ -1368,7 +1413,9 @@ void RaidPage::updateBot(long long now) {
 }
 
 void RaidPage::update(float dt) {
-    updateBot(uptimeMs());
+    const auto now = uptimeMs();
+    updateBot(now);
+    if (fightHeader->isVisible()) fightHeader->tick(now);
     for (auto& entry : tiles) {
         auto& t = entry.second;
         if (t.lift.running() || t.handX.running() || t.returnAge < combatmotion::returnSettled) {
