@@ -270,3 +270,13 @@ void RaidMessagePanel::update(float) {
         motion->drawSolidRect(start + Vec2(marker, 0), start + Vec2(marker + 4, h), Color4F::WHITE);
     }
 }
+
+Node* RaidMessagePanel::botControl(const std::string& action) const {
+    if (!isVisible() || action.empty())
+        return nullptr;
+    if (action == interruptAction)
+        return interrupt;
+    if (action == catchAction)
+        return catchHit;
+    return nullptr;
+}

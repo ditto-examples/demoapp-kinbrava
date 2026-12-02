@@ -31,6 +31,10 @@ class RaidPage final : public cocos2d::Node {
         cocos2d::DrawNode* ink = nullptr;
         std::string action, art, framePath;
         bool enabled = false, card = false, picked = false;
+        cocos2d::Vec2 botOffset;
+        float botLift = 0;
+        int monsterPercent = -1;
+        long long lastDamageAt = -10000;
         cocos2d::Vec2 home, dragOffset, returnFrom;
         float returnAge = combatmotion::returnSettled;
         combatmotion::Tween lift, handX, hp;
@@ -49,9 +53,24 @@ class RaidPage final : public cocos2d::Node {
     cocos2d::ui::Layout* monsterScene = nullptr;
     cocos2d::Sprite* landscape = nullptr;
     std::string landscapePath;
+    struct BotMove {
+        std::string source, target;
+        long long start, press, release;
+        int seed;
+        bool drag, hit;
+    };
+    std::vector<BotMove> botMoves;
+    cocos2d::DrawNode* finger = nullptr;
+    cocos2d::Vec2 lastFinger;
+    long long fingerStart = -1;
+    int fingerStyle = -1;
+    std::string movingTile;
+    void updateBot(long long now);
+    void resetBotTile();
     int lastPop = -1;
+    bool stillFeedback = false;
     void placeCard(Tile& tile);
-    void showHit(const Tile& tile, const rapidjson::Value& pop, bool soft);
+    void showHit(const Tile& tile, const std::string& type, const std::string& text, long long at, int source, bool soft);
     void paintHp(Tile& tile);
     std::map<std::string, Tile> tiles;
     std::map<std::string, cocos2d::Label*> headings;

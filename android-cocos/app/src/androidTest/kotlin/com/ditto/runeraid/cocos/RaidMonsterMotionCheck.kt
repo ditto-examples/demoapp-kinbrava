@@ -98,11 +98,60 @@ internal class RaidMonsterMotionCheck(
         }
     }
 
+    /** Exercise a recovery that gets interrupted in most automated live parties. */
+    fun verifyRecoveryNumber() {
+        output.mkdirs()
+        publish(still = true, hpPercent = 40)
+        val tile = monsterBounds(boss.name)
+        val region = Rect(tile.left + tile.width() / 4, tile.top, tile.right - tile.width() / 4,
+            tile.centerY() + tile.height() / 6)
+        val width = 240
+        val height = width * region.height() / region.width()
+        SystemClock.sleep(350)
+        val baseline = pixels(region, width, height)
+        val before = colors(baseline)
+        baseline.recycle()
+        publish(hpPercent = 56)
+        val until = SystemClock.elapsedRealtime() + 1_150
+        var firstY: Double? = null
+        do {
+            val image = pixels(region, width, height)
+            val rgb = colors(image)
+            var count = 0
+            var sumY = 0L
+            for (i in rgb.indices) {
+                if (rgb[i] == before[i]) continue
+                val r = (rgb[i] ushr 16) and 255
+                val g = (rgb[i] ushr 8) and 255
+                val b = rgb[i] and 255
+                if (g > 150 && g - r > 65 && g - b > 45) {
+                    count++
+                    sumY += i / width
+                }
+            }
+            if (count >= 18) {
+                val y = sumY.toDouble() / count
+                if (firstY == null) firstY = y
+                if (firstY - y > 5) {
+                    File(output, "boss-recovery-plus-16-percent.png").outputStream().use {
+                        check(image.compress(Bitmap.CompressFormat.PNG, 100, it))
+                    }
+                    image.recycle()
+                    return
+                }
+            }
+            image.recycle()
+            SystemClock.sleep(18)
+        } while (SystemClock.elapsedRealtime() < until)
+        error("The Office HP change from 40% to 56% did not show a rising green number over the boss")
+    }
+
     private fun publish(ability: Int = 0, reduced: Boolean = true, still: Boolean = false,
-                        frozen: Boolean = false, remainingMs: Int? = null, hideArt: Boolean = false) {
+                        frozen: Boolean = false, remainingMs: Int? = null, hideArt: Boolean = false,
+                        hpPercent: Int = raid.monsters.single().hpPercent) {
         val now = SystemClock.elapsedRealtime()
         val windup = balance.ability(ability)?.windupMs?.toInt() ?: 0
-        val monster = raid.monsters.single().copy(wireId = boss.wireId, ability = ability, abilityWindupMs = windup,
+        val monster = raid.monsters.single().copy(wireId = boss.wireId, hpPercent = hpPercent, ability = ability, abilityWindupMs = windup,
             abilityMs = remainingMs ?: windup, frozen = frozen, marked = false, glow = null)
         val state = fight.copy(roomWing = "office_cubes", roomKind = "boss",
             raid = raid.copy(monsters = listOf(monster), receivedAtMs = now))

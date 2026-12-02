@@ -3,7 +3,7 @@
 Where the Rune Raid prototype stands, for the next agent session (Claude Code on the Mac).
 Read `AGENTS.md` first, then this file, then `docs/07-prototype-plan.md` (Phase 0 checklist).
 
-## Android Cocos player UI (2026-12-01, branch `android-cplusplus`)
+## Android Cocos player UI (2026-12-02, branch `android-cplusplus`)
 
 - Ordinary launches now show the timed, skippable branded splash and the Cocos Main screen. The
   menu uses the six entries defined by this revision of `MainMenu`. Short landscape windows split
@@ -203,6 +203,19 @@ Read `AGENTS.md` first, then this file, then `docs/07-prototype-plan.md` (Phase 
   A Pixel 10a fixture sampled only the boss pixels and verified the idle blink, Karate Chop,
   Always Rock, Vulcan Salute, Executive Recovery, freeze and thaw. The timestamp sent to the Kotlin
   pose clock uses an explicit 64-bit JNI argument on every Android ABI.
+- The Cocos Raid screen now lifts and drags the bot's actual card or potion to its live target.
+  It draws the same touch indicator as SwiftUI and uses the shared bot's press and release times.
+  Standard Game Mode with Auto effects now shows damage and healing numbers rising over their
+  targets. Own attack results and hero HP changes use points. Other observed monster HP changes,
+  including recovery, use the percentages the host sends. Explicit Reduced holds the numbers still.
+- On the physical iPad Pro 11 host, the Pixel Tablet cleric, Pixel 6a warrior, iPhone 14 mage and
+  iPhone 11 rogue defeated Adam twice. The first run reproduced the missing card motion despite
+  77 cleric casts and 83 warrior casts. In the corrected 7,175-point run the Pixel 6a recorded Cleave
+  crossing its empty hand slot toward Adam, and the tablet recorded cleric card travel in landscape.
+  Both the orange −10 over Adam and the green +36 on the warrior rose in successive frames.
+  The warrior interrupted Executive Recovery. A separate physical Pixel 10a fixture changed Adam's
+  HP from 40% to 56% and captured the green +16% rising over his sprite.
+  Recordings and the paired number crops are in `build/parity/adam-casts/`.
 - Remaining visual checks before retiring Compose include boss and hero status badges and the
   short-landscape arrangement. Compare matching states and transitions across both foldable displays.
 - Xcode signed the player and host with the lab team's development credentials. The full build

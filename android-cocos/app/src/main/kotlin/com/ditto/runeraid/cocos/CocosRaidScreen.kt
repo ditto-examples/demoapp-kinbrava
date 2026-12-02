@@ -1,5 +1,6 @@
 package com.ditto.runeraid.cocos
 
+import com.ditto.runeraid.bot.BotGesture
 import com.ditto.runeraid.net.*
 import com.ditto.runeraid.rules.*
 import com.ditto.runeraid.stats.RunLabel
@@ -204,6 +205,23 @@ internal object CocosRaidScreen {
                 row("leave", "button", "", if (showBoard) 1 else 0, listOf(cell("LEAVE", action = "leave")))
             }
         }
+        val gestures = JSONArray()
+        if (s.botActive) for (g in s.botGestures) {
+            if (g.releaseMs + 260 < now) continue
+            val source = when (g.kind) {
+                BotGesture.Kind.CARD -> "card/${g.wireId}"
+                BotGesture.Kind.POTION -> "potion/${g.wireId}/"
+                BotGesture.Kind.LOOT -> "loot/${g.wireId}"
+                BotGesture.Kind.CATCH -> "catch/${g.wireId}"
+                BotGesture.Kind.INTERRUPT -> "interrupt/${g.targetMonster}"
+                BotGesture.Kind.CONTINUE_ROOM -> "continue/${g.wireId}"
+            }
+            val drag = g.kind == BotGesture.Kind.CARD || g.kind == BotGesture.Kind.POTION
+            val target = if (drag) g.targetMonster?.let { "monster/$it" } ?: g.targetHero?.let { "hero/$it" } else null
+            gestures.put(JSONObject().put("source", source).put("target", target.orEmpty())
+                .put("drag", drag).put("start", g.startMs).put("press", g.pressMs)
+                .put("release", g.releaseMs).put("seed", g.wobbleSeed).put("hit", g.hit))
+        }
         val pops = JSONArray()
         if (stage == "fight") for (pop in s.pops) {
             if (now - pop.atMs !in 0L..1200L) continue
@@ -224,6 +242,6 @@ internal object CocosRaidScreen {
             .put("backdrop", if (stage == "fight" && s.roomWing.isNotEmpty()) RoomBackdrop.assetPath(s.roomWing) else "")
             .put("history", JSONArray(if (stage == "lobby") peer?.rttHistory.orEmpty() else emptyList()))
             .put("catchAt", pending?.receivedAtMs ?: 0).put("catchMs", pending?.windowMs ?: 0)
-            .put("pops", pops).put("groups", groups).toString()
+            .put("gestures", gestures).put("pops", pops).put("groups", groups).toString()
     }
 }

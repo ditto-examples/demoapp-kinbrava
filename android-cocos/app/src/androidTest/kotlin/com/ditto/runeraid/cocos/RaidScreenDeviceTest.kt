@@ -11,6 +11,9 @@ import android.provider.Settings
 import android.view.PixelCopy
 import android.view.Surface
 import androidx.test.platform.app.InstrumentationRegistry
+import com.ditto.runeraid.bot.BotGesture
+import com.ditto.runeraid.bot.BotSkill
+import com.ditto.runeraid.net.BotSettings
 import com.ditto.runeraid.net.PendingCatch
 import com.ditto.runeraid.net.ClaimHashes
 import com.ditto.runeraid.net.HeroView
@@ -210,6 +213,49 @@ class RaidScreenDeviceTest {
             instrumentation.runOnMainSync { activity.finish() }
             automation.setRotation(if (rotationWasAutomatic) UiAutomation.ROTATION_UNFREEZE else previousRotation)
         }
+    }
+
+    @Test
+    fun officeRecoveryRaisesAGreenPercentageAboveTheBoss() {
+        val context = instrumentation.targetContext
+        val activity = instrumentation.startActivitySync(Intent(context, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+            .putExtra("splash", false)) as MainActivity
+        try {
+            instrumentation.runOnMainSync { CocosReplayBridge.closeNavigation() }
+            val fight = states().first { it.first == "fight" }.second
+            val output = File(context.getExternalFilesDir(null), "raid-screen-test/boss-heal")
+            RaidMonsterMotionCheck(activity, instrumentation, fight, host, output).verifyRecoveryNumber()
+        } finally {
+            instrumentation.runOnMainSync { activity.finish() }
+        }
+    }
+
+    @Test
+    fun botCardAndPotionTravelUseTheLiveTargetsAndReleaseClockInStandardGameMode() {
+        val fight = states().first { it.first == "fight" }.second
+        val now = SystemClock.elapsedRealtime()
+        val wire = requireNotNull(fight.raid).hand.first()
+        val card = BotGesture(1, BotGesture.Kind.CARD, wire, 0, null, now - 150, now - 80, now + 200, 51)
+        val potion = card.copy(id = 2, kind = BotGesture.Kind.POTION, wireId = 42, targetMonster = null, targetHero = 1,
+            startMs = now + 500, pressMs = now + 675, releaseMs = now + 900)
+        val bot = fight.copy(bot = BotSettings(BotSkill.GOOD, "warrior", "TEST"), botGestures = listOf(card, potion))
+        fun gestures(state: TableUiState, at: Long) =
+            JSONObject(CocosRaidScreen.build(state, host, Balance.default, null, at, reduced = true))
+                .getJSONArray("gestures")
+        val active = gestures(bot, now)
+        assertEquals(2, active.length())
+        val attack = active.getJSONObject(0)
+        assertEquals("card/$wire", attack.getString("source"))
+        assertEquals("monster/0", attack.getString("target"))
+        assertTrue(attack.getBoolean("drag"))
+        assertEquals(card.pressMs, attack.getLong("press"))
+        assertEquals(card.releaseMs, attack.getLong("release"))
+        val heal = active.getJSONObject(1)
+        assertEquals("potion/42/", heal.getString("source"))
+        assertEquals("hero/1", heal.getString("target"))
+        assertEquals(1, gestures(bot, card.releaseMs + 261).length())
+        assertEquals(0, gestures(bot.copy(bot = null), now).length())
     }
 
     @Test

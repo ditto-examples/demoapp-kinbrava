@@ -14,6 +14,7 @@ class RaidMessagePanel final : public cocos2d::Node {
     void apply(const rapidjson::Value& cells, cocos2d::Size size, float density, float fontScale,
                long long observed, const std::string& context, bool reduced,
                std::function<void(const std::string&)> send);
+    cocos2d::Node* botControl(const std::string& action) const;
     void cancelPress();
     void update(float dt) override;
 
