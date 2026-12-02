@@ -1,5 +1,6 @@
 package com.ditto.runeraid.cocos
 
+import android.os.SystemClock
 import androidx.annotation.Keep
 import com.ditto.runeraid.net.MonsterAnimation
 import com.ditto.runeraid.net.MonsterAnimator
@@ -28,15 +29,16 @@ internal object CocosMonsterPose {
         actor.observe(ability, left, windup, frozen, beats, at)
     }
 
-    @JvmStatic fun frame(id: Int, now: Long, reduced: Boolean): String {
+    @JvmStatic fun frame(id: Int, still: Boolean): String {
         val actor = actors[id] ?: return ""
         val art = actor.animation
+        val now = SystemClock.elapsedRealtime()
         val pose = actor.frameAt(now)
-        val clip = if (reduced) null else art.clips.getOrNull(MonsterAnimator.clipOf(pose))
-        val cell = if (reduced) art.idle.cells.first() else MonsterAnimator.cellOf(pose)
+        val clip = if (still) null else art.clips.getOrNull(MonsterAnimator.clipOf(pose))
+        val cell = if (still) art.idle.cells.first() else MonsterAnimator.cellOf(pose)
         val rect = clip?.cell(cell) ?: art.idle.cell(cell)
         val crop = clip?.crop ?: art.idle.crop
-        val wait = if (reduced) Int.MAX_VALUE else actor.msUntilNextChange(now).coerceIn(1, Int.MAX_VALUE.toLong()).toInt()
+        val wait = if (still) Int.MAX_VALUE else actor.msUntilNextChange(now).coerceIn(1, Int.MAX_VALUE.toLong()).toInt()
         return JSONObject().put("sheet", "animations/" + (clip?.sheet ?: art.idle.sheet))
             .put("x", rect.x).put("y", rect.y).put("w", rect.w).put("h", rect.h)
             .put("left", crop.x).put("top", crop.y).put("canvas", art.canvas).put("wait", wait).toString()

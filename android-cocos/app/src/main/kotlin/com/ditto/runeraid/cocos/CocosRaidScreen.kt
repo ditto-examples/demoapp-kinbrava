@@ -24,7 +24,8 @@ internal object CocosRaidScreen {
             .put("enabled", enabled).put("picked", picked).put("meter", meter.toDouble()).put("frame", frame)
 
     fun build(state: TableUiState, peer: HubPeer?, balance: Balance, selected: String?, now: Long,
-              reduced: Boolean, claimRow: StatsModels.CodeRow? = null, watching: Boolean = false, dropHint: String? = null): String {
+              reduced: Boolean, claimRow: StatsModels.CodeRow? = null, watching: Boolean = false, dropHint: String? = null,
+              stillMonsterArt: Boolean = false): String {
         val groups = JSONArray()
         fun row(id: String, style: String, heading: String, side: Int, cells: List<JSONObject>) {
             if (cells.isNotEmpty()) groups.put(JSONObject().put("id", id).put("style", style)
@@ -218,7 +219,7 @@ internal object CocosRaidScreen {
             listOf(cell("TAP OR SWIPE UP", action = "catch/${pending.catchId}")))
         return JSONObject().put("page", "RAID_TABLE").put("phase", stage).put("context", context(s))
             .put("title", title).put("subtitle", subtitle).put("reduced", reduced)
-            .put("scoreboard", showBoard).put("finalBoard", board?.lastRoom == true)
+            .put("stillMonsterArt", stillMonsterArt).put("scoreboard", showBoard).put("finalBoard", board?.lastRoom == true)
             .put("observed", raid?.receivedAtMs ?: 0)
             .put("backdrop", if (stage == "fight" && s.roomWing.isNotEmpty()) RoomBackdrop.assetPath(s.roomWing) else "")
             .put("history", JSONArray(if (stage == "lobby") peer?.rttHistory.orEmpty() else emptyList()))

@@ -7,10 +7,10 @@
 USING_NS_CC;
 namespace {
 constexpr auto animator = "com/ditto/runeraid/cocos/CocosMonsterPose";
-long elapsedMs() {
+int64_t elapsedMs() {
     timespec ts{};
     clock_gettime(CLOCK_BOOTTIME, &ts);
-    return ts.tv_sec * 1000L + ts.tv_nsec / 1000000L;
+    return ts.tv_sec * 1000LL + ts.tv_nsec / 1000000L;
 }
 } // namespace
 
@@ -50,14 +50,23 @@ RaidMonsterSprite::~RaidMonsterSprite() {
     }
 }
 
-void RaidMonsterSprite::observe(int ability, int left, int windup, bool frozen, long received, bool reduced) {
+void RaidMonsterSprite::observe(int ability, int left, int windup, bool frozen, int64_t received, bool useStill) {
     if (observed != received) {
-        JniHelper::callStaticVoidMethod(animator, "observe", actor, ability, left, windup, frozen, received);
+        // Cocos v4 infers Java long from native long, which is only 32 bits on two Android ABIs.
+        JniMethodInfo method;
+        if (JniHelper::getStaticMethodInfo(method, animator, "observe", "(IIIIZJ)V")) {
+            method.env->CallStaticVoidMethod(method.classID, method.methodID, actor, ability, left, windup,
+                                             static_cast<jboolean>(frozen), static_cast<jlong>(received));
+            method.env->DeleteLocalRef(method.classID);
+        }
         observed = received;
-        nextFrame = 0;
+        // Idle blinks and releases already have a deadline. An ordinary idle snapshot needn't wake them.
+        if (!useStill && (ability || lastAbility))
+            nextFrame = 0;
+        lastAbility = ability;
     }
-    if (still != reduced) {
-        still = reduced;
+    if (still != useStill) {
+        still = useStill;
         nextFrame = 0;
     }
     fit();
@@ -72,10 +81,10 @@ void RaidMonsterSprite::fit() {
 }
 
 void RaidMonsterSprite::update(float) {
-    const long now = elapsedMs();
+    const int64_t now = elapsedMs();
     bool changed = now >= nextFrame;
     if (changed) {
-        const auto json = JniHelper::callStaticStringMethod(animator, "frame", actor, now, still);
+        const auto json = JniHelper::callStaticStringMethod(animator, "frame", actor, still);
         rapidjson::Document frame;
         frame.Parse(json.c_str());
         if (!frame.IsObject())

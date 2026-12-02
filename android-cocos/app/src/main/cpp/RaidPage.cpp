@@ -763,7 +763,8 @@ void RaidPage::apply(const rapidjson::Document& data) {
                     t.animated->setContentSize(Size(width - 6, row.height - strip));
                     t.animated->setPosition(Vec2(3, 0));
                     t.animated->observe(c["ability"].GetInt(), c["left"].GetInt(), c["windup"].GetInt(),
-                                        c["frozen"].GetBool(), data["observed"].GetInt64(), reduced);
+                                        c["frozen"].GetBool(), data["observed"].GetInt64(),
+                                        data.HasMember("stillMonsterArt") && data["stillMonsterArt"].GetBool());
                 }
                 if (t.image) {
                     const auto size = t.image->getContentSize();

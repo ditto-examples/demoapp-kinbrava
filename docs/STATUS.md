@@ -186,9 +186,25 @@ Read `AGENTS.md` first, then this file, then `docs/07-prototype-plan.md` (Phase 
   interval was 16.85 ms, and 9 of 1,819 intervals exceeded 1.5 refresh periods. The live death
   prompt appeared before the party wiped. A later run displayed the mage resource and reconnected
   after a Wi-Fi stream timeout and player relaunch. The iPad host returned to LABX with four seats open.
-- Remaining visual checks before retiring Compose include SwiftUI's compact interrupt/countdown,
-  status messages while down or spectating, boss and hero status badges, and the short-landscape
-  arrangement. Compare matching states on phone and foldable and check the transitions in motion.
+- Raid now uses a single two-row message frame for warnings, the heal catch and status text.
+  It shares Kotlin's message priority with Compose. The countdown, Interrupt and independently
+  tappable or swipeable heal meter can coexist without moving the hand or the monster panel.
+  Cocos displays the downed, spectator, selected-card and refused-drop messages in the same frame.
+  Fresh SwiftUI portrait and landscape captures are under `build/parity/raid-message/apple/`.
+  SwiftUI's portrait idle hint adds 22 pt above the monster compared with a single warning in the
+  reference fixture. Cocos keeps that height fixed across idle and warning to preserve target positions.
+- The Pixel 6a in Standard Game Mode reproduced a still Adam Fish during live combat. Auto used the
+  reduced decorative effects tier, which had also pinned the boss to the first idle cell. Auto now
+  plays the idle blink and all four ability sprite sheets using the existing Kotlin pose clock.
+  An explicit Reduced effects choice keeps the still pose. Freezing an ability holds its wind-up pose.
+  A mixed physical Raid with the iPad Pro 11 host and SwiftUI iPhone 13 Pro captured the Android
+  chop, held pose and return to idle in `build/parity/raid-panel-phone/pixel6a-karate-chop.gif`.
+  The Pixel 6a also captured a natural idle blink. Both phones finished the raid in victory at 4,675 points.
+  A Pixel 10a fixture sampled only the boss pixels and verified the idle blink, Karate Chop,
+  Always Rock, Vulcan Salute, Executive Recovery, freeze and thaw. The timestamp sent to the Kotlin
+  pose clock uses an explicit 64-bit JNI argument on every Android ABI.
+- Remaining visual checks before retiring Compose include boss and hero status badges and the
+  short-landscape arrangement. Compare matching states and transitions across both foldable displays.
 - Xcode signed the player and host with the lab team's development credentials. The full build
   script passed all 12 steps, including iOS hardware and macOS builds. All 18 Raid balance gates
   passed. The separate Cocos four-ABI Kotlin Ditto release passed APK and ELF 16 KB alignment

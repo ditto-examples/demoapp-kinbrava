@@ -7,6 +7,8 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.view.PixelCopy
+import android.view.accessibility.AccessibilityNodeInfo
+import com.ditto.runeraid.net.MonsterAnimation
 import com.ditto.runeraid.net.HubPeer
 import com.ditto.runeraid.net.TableUiState
 import com.ditto.runeraid.rules.Balance
@@ -29,88 +31,158 @@ internal class RaidMonsterMotionCheck(
     private val handler = Handler(Looper.getMainLooper())
     private val raid = requireNotNull(fight.raid)
 
+    private val balance = Balance.default
+    private val boss = balance.monster("adam_fish")
+    private val animation = activity.assets.open("animations/monster_${boss.wireId}.json").bufferedReader().use {
+        requireNotNull(MonsterAnimation.parse(it.readText()))
+    }
+
     fun verify() {
         output.mkdirs()
-        val screen = Rect(0, 0, surface.width, surface.height)
-        fun baseline(hideArt: Boolean): Bitmap {
-            publish(reduced = true, frozen = false, hideArt = hideArt)
-            SystemClock.sleep(400)
-            return pixels(screen, 240, 240 * screen.height() / screen.width())
-        }
-        val plain = baseline(hideArt = true)
-        val office = baseline(hideArt = false)
-        File(output, "locator.png").outputStream().use { office.compress(Bitmap.CompressFormat.PNG, 100, it) }
-        val crop = monsterRegion(plain, office, screen)
-        plain.recycle()
-        office.recycle()
-        val report = File(output, "frames.csv")
-        report.writeText("utc,elapsed_ms,condition,frame,changed_pixels,region_x,region_y,region_width,region_height\n")
-        for (condition in listOf("reduced", "full", "frozen", "thawed")) {
-            val remainingMs = if (condition == "frozen" || condition == "thawed") 950 else 1800
-            publish(reduced = condition == "reduced", frozen = condition == "frozen", remainingMs = remainingMs)
-            SystemClock.sleep(200)
-            var previous: IntArray? = null
-            var maxChange = 0
-            repeat(5) { index ->
-                val now = SystemClock.elapsedRealtime()
-                val bitmap = pixels(crop, 192, 192 * crop.height() / crop.width())
-                val data = IntArray(bitmap.width * bitmap.height)
-                bitmap.getPixels(data, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
-                val difference = previous?.let { last -> data.indices.count { data[it] != last[it] } } ?: 0
-                maxChange = maxOf(maxChange, difference)
-                File(output, "$condition-$index.png").outputStream().use {
-                    assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it))
-                }
-                bitmap.recycle()
-                report.appendText("${Instant.now()},$now,$condition,$index,$difference,${crop.left},${crop.top},${crop.width()},${crop.height()}\n")
-                previous = data
-                SystemClock.sleep(165)
+        val crop = locateBoss()
+        File(output, "frames.csv").bufferedWriter().use { report ->
+            report.appendLine("utc,elapsed_ms,condition,frame,changed_pixels,region_x,region_y,region_width,region_height")
+            fun sample(condition: String, moves: Boolean, durationMs: Long, minimumChange: Int = 20) {
+                SystemClock.sleep(200)
+                val start = SystemClock.elapsedRealtime()
+                var previous: IntArray? = null
+                var frame = 0
+                var maxChange = 0
+                var movingFrames = 0
+                do {
+                    val now = SystemClock.elapsedRealtime()
+                    val bitmap = pixels(crop, 192, (192 * crop.height() / crop.width()).coerceAtLeast(1))
+                    val current = colors(bitmap)
+                    val difference = previous?.let { prior -> current.indices.count { prior[it] != current[it] } } ?: 0
+                    if (frame == 0 || difference > maxChange) {
+                        val name = if (frame == 0) "initial" else "changed"
+                        File(output, "$condition-$name.png").outputStream().use {
+                            assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it))
+                        }
+                    }
+                    bitmap.recycle()
+                    report.appendLine("${Instant.now()},$now,$condition,$frame,$difference,${crop.left},${crop.top},${crop.width()},${crop.height()}")
+                    maxChange = maxOf(maxChange, difference)
+                    previous = current
+                    frame++
+                    // A sheet finishing its asynchronous load can change one frame by itself.
+                    if (difference >= minimumChange) movingFrames++
+                    if (moves && movingFrames >= 2) break
+                    // The shortest half-blink in the sheet lasts 83 ms.
+                    SystemClock.sleep(36)
+                } while (SystemClock.elapsedRealtime() - start < durationMs)
+                report.flush()
+                if (moves) assertTrue("$condition had $movingFrames moving frames (peak $maxChange pixels)", movingFrames >= 2)
+                else assertTrue("$condition boss changed by $maxChange pixels", maxChange == 0)
             }
-            if (condition == "reduced" || condition == "frozen") {
-                assertTrue("$condition boss changed by $maxChange pixels", maxChange == 0)
-            } else {
-                assertTrue("$condition boss did not move ($maxChange changed pixels)", maxChange > 20)
+
+            // Standard Game Mode uses reduced decorations while gameplay artwork stays animated.
+            publish()
+            sample("auto-idle-blink", true, animation.idle.cycleMs + 500L, minimumChange = 3)
+            val chop = requireNotNull(balance.ability(708))
+            for (clip in animation.clips) {
+                val ability = requireNotNull(balance.ability(clip.ability))
+                publish(ability.wireId)
+                sample("auto-${ability.id}", true, ability.windupMs)
             }
+            publish(chop.wireId, still = true)
+            sample("explicit-still", false, 850)
+            publish(chop.wireId, frozen = true, remainingMs = 1500)
+            sample("frozen", false, 850)
+            publish(chop.wireId, remainingMs = 1500)
+            sample("thawed", true, 1500)
+            publish(chop.wireId, reduced = false)
+            sample("full", true, chop.windupMs)
+            // The next orientation capture waits for a settled scene. Clear the flashing telegraph.
+            publish(still = true)
         }
     }
 
-    private fun publish(reduced: Boolean, frozen: Boolean, hideArt: Boolean = false, remainingMs: Int = 1800) {
+    private fun publish(ability: Int = 0, reduced: Boolean = true, still: Boolean = false,
+                        frozen: Boolean = false, remainingMs: Int? = null, hideArt: Boolean = false) {
         val now = SystemClock.elapsedRealtime()
-        val boss = raid.monsters.single().copy(wireId = 362, ability = 708, abilityWindupMs = 2000,
-            abilityMs = remainingMs, frozen = frozen, marked = false, glow = null)
+        val windup = balance.ability(ability)?.windupMs?.toInt() ?: 0
+        val monster = raid.monsters.single().copy(wireId = boss.wireId, ability = ability, abilityWindupMs = windup,
+            abilityMs = remainingMs ?: windup, frozen = frozen, marked = false, glow = null)
         val state = fight.copy(roomWing = "office_cubes", roomKind = "boss",
-            raid = raid.copy(monsters = listOf(boss), receivedAtMs = now))
-        val json = JSONObject(CocosRaidScreen.build(state, peer, Balance.default, null, now, reduced))
+            raid = raid.copy(monsters = listOf(monster), receivedAtMs = now))
+        val json = JSONObject(CocosRaidScreen.build(state, peer, balance, null, now, reduced, stillMonsterArt = still))
         if (hideArt) {
             val groups = json.getJSONArray("groups")
             val monsters = (0 until groups.length()).map(groups::getJSONObject).single { it.getString("id") == "monsters" }
-            monsters.getJSONArray("cells").getJSONObject(0).put("image", "").put("artId", 0)
+            monsters.getJSONArray("cells").getJSONObject(0).put("image", "").put("artId", 0).put("text", "Empty office")
         }
         instrumentation.runOnMainSync { CocosReplayBridge.publishPage(json.toString()) }
     }
 
-    /** Hide only the boss art for the location frame; the HUD and backdrop are identical in both captures. */
-    private fun monsterRegion(plain: Bitmap, office: Bitmap, screen: Rect): Rect {
-        var first = 0
-        var last = 0
-        var start = 0
-        for (y in 0 until office.height) {
-            val changed = (0 until office.width).count { x -> plain.getPixel(x, y) != office.getPixel(x, y) }
-            if (changed < 3) start = y + 1
-            else if (y - start > last - first) {
-                first = start
-                last = y
+    /** Wait for this fixture's native monster control, then map its screen bounds into the GL surface. */
+    private fun monsterBounds(label: String): Rect {
+        fun find(node: AccessibilityNodeInfo?): Rect? {
+            if (node == null) return null
+            if (node.isVisibleToUser && node.contentDescription?.startsWith(label, ignoreCase = true) == true)
+                return Rect().also(node::getBoundsInScreen)
+            for (i in 0 until node.childCount) find(node.getChild(i))?.let { return it }
+            return null
+        }
+        val deadline = SystemClock.elapsedRealtime() + 8_000
+        do {
+            val rect = find(instrumentation.uiAutomation.rootInActiveWindow)
+            if (rect != null && !rect.isEmpty) {
+                val origin = IntArray(2)
+                surface.getLocationOnScreen(origin)
+                rect.offset(-origin[0], -origin[1])
+                check(rect.intersect(0, 0, surface.width, surface.height))
+                return rect
             }
-        }
-        check(last - first > 5) { "Could not locate the rendered boss" }
-        val columns = (0 until office.width).filter { x ->
-            (first..last).count { y -> plain.getPixel(x, y) != office.getPixel(x, y) } > 1
-        }
-        val left = columns.first() * screen.width() / office.width
-        val right = (columns.last() + 1) * screen.width() / office.width
-        val top = first * screen.height() / office.height
-        val bottom = (last + 1) * screen.height() / office.height
-        return Rect(left, top, right, bottom)
+            SystemClock.sleep(50)
+        } while (SystemClock.elapsedRealtime() < deadline)
+        error("Missing native monster control for $label")
+    }
+
+    /** Locate the actual sprite against its empty backdrop; timers, cards and the monster HUD cannot enter the crop. */
+    private fun locateBoss(): Rect {
+        publish(still = true, hideArt = true)
+        val tile = monsterBounds("Empty office")
+        val region = Rect(tile)
+        // RaidPage's monster heading is at most 38% of the tile, or 36 scaled dp, plus its four-dp health bar.
+        val metrics = surface.resources.displayMetrics
+        val header = minOf(36f * metrics.scaledDensity, region.height() * .38f) + 5 * metrics.density
+        region.top += kotlin.math.ceil(header.toDouble()).toInt()
+        val w = 240
+        val h = (w * region.height() / region.width()).coerceAtLeast(1)
+        val backdrop = pixels(region, w, h)
+        val plain = colors(backdrop)
+        backdrop.recycle()
+
+        publish(still = true)
+        check(monsterBounds(boss.name) == tile) { "Monster bounds changed while revealing the idle sprite" }
+        val deadline = SystemClock.elapsedRealtime() + 8_000
+        do {
+            val office = pixels(region, w, h)
+            val data = colors(office)
+            val bounds = Rect()
+            var changed = 0
+            for (i in data.indices) if (plain[i] != data[i]) {
+                val x = i % w
+                val y = i / w
+                bounds.union(x, y, x + 1, y + 1)
+                changed++
+            }
+            if (changed > 50 && bounds.height() > 5 && bounds.width() >= 2) {
+                File(output, "locator.png").outputStream().use { office.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                office.recycle()
+                return Rect(region.left + bounds.left * region.width() / w, region.top + bounds.top * region.height() / h,
+                    region.left + (bounds.right * region.width() + w - 1) / w,
+                    region.top + (bounds.bottom * region.height() + h - 1) / h)
+            }
+            office.recycle()
+            SystemClock.sleep(50)
+        } while (SystemClock.elapsedRealtime() < deadline)
+        error("Office boss art never appeared inside its native monster control")
+    }
+
+    private fun colors(bitmap: Bitmap) = IntArray(bitmap.width * bitmap.height).also {
+        bitmap.getPixels(it, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
     }
 
     private fun pixels(region: Rect, width: Int, height: Int): Bitmap {
