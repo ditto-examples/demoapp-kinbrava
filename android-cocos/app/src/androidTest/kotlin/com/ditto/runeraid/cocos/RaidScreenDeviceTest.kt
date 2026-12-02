@@ -307,7 +307,7 @@ class RaidScreenDeviceTest {
     }
 
     @Test
-    fun lowPowerDimsTheWholeCardAndRefillRestoresItBetweenSnapshots() {
+    fun raidCardShadowUpdatesWithMonsterStateAndSelection() {
         val context = instrumentation.targetContext
         val activity = instrumentation.startActivitySync(Intent(context, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
@@ -316,6 +316,78 @@ class RaidScreenDeviceTest {
             instrumentation.runOnMainSync { CocosReplayBridge.closeNavigation() }
             val fight = states().first { it.first == "fight" }.second
             val raid = requireNotNull(fight.raid)
+            val base = raid.monsters.single().copy(glow = null, frozen = false)
+            val id = Balance.default.card("shatter_strike").wireId
+            fun publish(monsters: List<MonsterView>, expectedHint: Int?, selected: Boolean = false) {
+                val state = fight.copy(raid = raid.copy(hand = listOf(id), monsters = monsters))
+                val page = JSONObject(CocosRaidScreen.build(state, host, Balance.default,
+                    if (selected) "card/$id" else null, raid.receivedAtMs, reduced = true))
+                val groups = page.getJSONArray("groups")
+                val hand = (0 until groups.length()).map(groups::getJSONObject).single { it.getString("id") == "hand" }
+                val card = hand.getJSONArray("cells").getJSONObject(0)
+                assertEquals(expectedHint, if (card.has("hintColor")) card.getInt("hintColor") else null)
+                // No other nearby card or telegraph can paint the sampled background.
+                page.put("groups", org.json.JSONArray().put(hand))
+                instrumentation.runOnMainSync { CocosReplayBridge.publishPage(page.toString()) }
+            }
+            fun edge(): IntArray {
+                val surface = activity.glSurfaceView
+                val rect = instrumentation.raidControlBounds("Shatter Strike,")
+                val origin = IntArray(2)
+                surface.getLocationOnScreen(origin)
+                rect.offset(-origin[0], -origin[1])
+                val x = rect.right + (2 * activity.resources.displayMetrics.density).toInt()
+                rect.set(x, rect.centerY() - 8, x + 2, rect.centerY() + 8)
+                val bitmap = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
+                val ready = CountDownLatch(1)
+                var status = PixelCopy.ERROR_UNKNOWN
+                PixelCopy.request(surface, rect, bitmap, { status = it; ready.countDown() }, mainHandler)
+                check(ready.await(2, TimeUnit.SECONDS) && status == PixelCopy.SUCCESS)
+                val rgb = bitmap.getPixel(0, 0)
+                bitmap.recycle()
+                return intArrayOf((rgb shr 16) and 255, (rgb shr 8) and 255, rgb and 255)
+            }
+            fun awaitEdge(label: String, matches: (IntArray) -> Boolean) {
+                val end = SystemClock.elapsedRealtime() + 3_000
+                do {
+                    val rgb = edge()
+                    if (matches(rgb)) return
+                    SystemClock.sleep(45)
+                } while (SystemClock.elapsedRealtime() < end)
+                error("$label shadow at the card edge: ${edge().contentToString()}")
+            }
+            publish(listOf(base), null)
+            val neutral = edge()
+            val weak = base.copy(index = 1, glow = Element.PHYSICAL)
+            publish(listOf(base, weak), 0xCCC7BD)
+            awaitEdge("physical") { it[0] > neutral[0] + 12 && abs(it[0] - it[2]) < 24 }
+            publish(listOf(base.copy(frozen = true), weak), 0x73C7FF)
+            awaitEdge("shatter") { rgb ->
+                val red = rgb[0] - neutral[0]
+                rgb[2] - neutral[2] > red + 10 && rgb[1] - neutral[1] > red + 6
+            }
+            publish(listOf(base.copy(frozen = true), weak), 0x73C7FF, selected = true)
+            awaitEdge("selected") { it[0] > it[2] + 28 && it[1] > it[2] + 12 }
+            publish(listOf(base, weak.copy(hpPercent = 0)), null)
+            awaitEdge("cleared") { rgb -> rgb.indices.all { abs(rgb[it] - neutral[it]) <= 3 } }
+        } finally {
+            instrumentation.runOnMainSync { activity.finish() }
+        }
+    }
+
+    @Test
+    fun lowPowerDimsTheWholeCardAndRefillRestoresItBetweenSnapshots() {
+        val context = instrumentation.targetContext
+        val activity = instrumentation.startActivitySync(Intent(context, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+            .putExtra("splash", false)) as MainActivity
+        try {
+            instrumentation.runOnMainSync { CocosReplayBridge.closeNavigation() }
+            val fight = states().first { it.first == "fight" }.second
+            // Isolate face saturation. A matching weakness casts its own colored shadow
+            // through a translucent card and is measured separately in the shadow test.
+            val snapshot = requireNotNull(fight.raid)
+            val raid = snapshot.copy(monsters = snapshot.monsters.map { it.copy(glow = null, frozen = false) })
             fun publish(tenths: Int, held: Boolean) {
                 val now = SystemClock.elapsedRealtime()
                 val state = fight.copy(raid = raid.copy(powerTenths = tenths, receivedAtMs = now), betweenRooms = held)

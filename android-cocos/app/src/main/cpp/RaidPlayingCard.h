@@ -13,6 +13,11 @@ class RaidPlayingCard final : public cocos2d::Node {
 
   private:
     cocos2d::RenderTexture* face = nullptr;
+    cocos2d::RenderTexture* shadow = nullptr;
+    void makeShadow();
+    cocos2d::backend::UniformLocation shadowColorLocation, shadowStyleLocation;
+    int hintColor = -1, lastHint = -1;
+    bool lastDown = false;
     cocos2d::backend::UniformLocation toneLocation;
     float lastSaturation = -1, lastLift = -1;
     bool shortLayout = false;

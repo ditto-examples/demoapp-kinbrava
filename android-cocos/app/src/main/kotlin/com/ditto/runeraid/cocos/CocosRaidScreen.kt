@@ -148,8 +148,14 @@ internal object CocosRaidScreen {
             } else {
                 row("hand", "cards", "", 1, raid?.hand.orEmpty().mapNotNull(balance::cardByWireId).map { c ->
                     val style = CocosArenaAssets.frameStyle(c.element)
+                    val hint = when {
+                        raid?.frozen == true && c.element == Element.PHYSICAL && c.isAttack -> Element.ICE
+                        c.element != null && monsters.any { it.alive && it.glow == c.element } -> c.element
+                        else -> null
+                    }
                     cell(c.name, CardText.summary(c, balance.heal), "card/${c.wireId}", CocosArenaAssets.card(c.id),
                         s.me?.down == false, selected == "card/${c.wireId}", frame = CocosArenaAssets.frame(c.element)).put("cost", c.cost)
+                        .put("hintColor", hint?.let { CocosArenaAssets.elementColor(it).toInt(16) })
                         .put("borders", JSONArray(listOf(style.left, style.right, style.top, style.bottom)))
                         .put("banner", style.banner.toInt(16)).put("tag", CardKind.tag(c.element?.name?.lowercase(), c.target.fightTarget))
                 })

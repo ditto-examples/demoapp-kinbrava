@@ -254,7 +254,10 @@ The whole screen sits on a charcoal gradient (#2a2a30 at the top, #16161a at 45 
    face at display resolution. Low power applies the SwiftUI face treatment (25% saturation,
    55% opacity) and adds “not enough power” to the card's accessibility description. A low-power
    drag still goes through the normal cast path. As power refills, the hand and You meter update
-   between host snapshots, and the next host reading corrects both.
+   between host snapshots, and the next host reading corrects both. The Cocos renderer derives
+   its soft shadows from the cached card silhouette. Selection and drag use gold, shatter uses ice,
+   and an elemental match uses the matching element's color. A bot press uses gold until its
+   drag starts.
 
 6. **Belt** (4 slots on the pixel `button_frame`): tap a potion then a target, or drag it onto a teammate or YOU. Dims while you're knocked down.
 7. **You card** (`YouCard`; `you_card_frame` at 0.28): your portrait, name, SHIELD / GUARDED / TAUNT chips, HP bar and power pips (class name and colour: Action orange, Mana blue, Holy Light gold; refilled locally between States; "+6" for 2.5 s when the next room opens), the knocked-down / dead / revive overlays, TARGET!, and the pops that land on you. It is a drop target ("a tad bigger" than a bar, so it's easy to hit): it writes `heroFrames[mySlot]`, so card drops, potion drops, tap-then-tap and the bot finger all find it. While a card or potion that can go on you is held, it has a dashed green outline.

@@ -23,6 +23,109 @@ void main() {
     gl_FragColor = v_fragmentColor * c;
 })";
 
+// Blur the cached face alpha in two directions at one texel per layout point. Pack the
+// SwiftUI shadow radii into a single mask so lift, affordability and tint never reblur a card.
+constexpr auto blurFrag = R"(
+#ifdef GL_ES
+precision mediump float;
+#endif
+varying lowp vec4 v_fragmentColor;
+varying mediump vec2 v_texCoord;
+uniform sampler2D u_texture;
+uniform vec3 u_step;
+void main() {
+    vec2 sum = vec2(0.0), total = vec2(0.0);
+    for (int i = -12; i <= 12; ++i) {
+        float k = float(i);
+        vec4 c = texture2D(u_texture, v_texCoord + k * u_step.xy);
+        vec2 weight = exp(-k*k * vec2(0.125, 0.03125));
+        sum += mix(c.rg, c.aa, u_step.z) * weight;
+        total += weight;
+    }
+    vec4 center = texture2D(u_texture, v_texCoord);
+    gl_FragColor = vec4(sum / total, mix(center.b, center.a, u_step.z), 1.0) * v_fragmentColor.a;
+})";
+
+// The second gold shadow in SwiftUI blurs the face AND its first gold shadow.
+// For face opacity q, their composite alpha is q*(face+broad) - q*q*face*broad.
+// Keep both blurred terms so crossing a power threshold only changes a uniform.
+constexpr auto closeBlurFrag = R"(
+#ifdef GL_ES
+precision mediump float;
+#endif
+varying lowp vec4 v_fragmentColor;
+varying mediump vec2 v_texCoord;
+uniform sampler2D u_texture;
+uniform vec3 u_step;
+void main() {
+    vec2 sum = vec2(0.0);
+    float total = 0.0;
+    for (int i = -5; i <= 5; ++i) {
+        float k = float(i);
+        vec4 c = texture2D(u_texture, v_texCoord + k * u_step.xy);
+        float w = exp(-k*k * 0.2222222);
+        sum += mix(c.ba, vec2(0.5*(c.b+c.g), c.b*c.g), u_step.z) * w;
+        total += w;
+    }
+    gl_FragColor = vec4(texture2D(u_texture, v_texCoord).rg, sum / total) * v_fragmentColor.a;
+})";
+
+constexpr auto shadowFrag = R"(
+#ifdef GL_ES
+precision mediump float;
+#endif
+varying lowp vec4 v_fragmentColor;
+varying mediump vec2 v_texCoord;
+uniform sampler2D u_texture;
+uniform vec4 u_hint;
+uniform vec3 u_style; // lift, face opacity from power, hand opacity from player state
+void main() {
+    vec4 mask = texture2D(u_texture, v_texCoord);
+    float lift = u_style.x;
+    float rest = mask.r * u_hint.a * u_style.y * (1.0 - lift);
+    float broad = mask.g * u_style.y;
+    float close = 0.7 * u_style.y * (2.0 * mask.b - u_style.y * mask.a);
+    float selected = (broad + close * (1.0 - broad)) * lift;
+    vec3 gold = vec3(1.0, 0.84, 0.37);
+    gl_FragColor = vec4(u_hint.rgb * rest + gold * selected, rest + selected)
+                   * (v_fragmentColor.a * u_style.z);
+})";
+
+backend::ProgramState* useShader(Sprite* sprite, const char* key, const char* fragment) {
+    auto cache = backend::ProgramCache::getInstance();
+    auto program = cache->getCustomProgram(key);
+    if (!program) {
+        program = backend::Device::getInstance()->newProgram(positionTextureColor_vert, fragment);
+        cache->addCustomProgram(key, program);
+    }
+    auto state = new backend::ProgramState(program);
+    sprite->setProgramState(state);
+    state->release();
+    return sprite->getProgramState();
+}
+
+void blurPass(RenderTexture* input, RenderTexture* output, Size outputSize, bool horizontal, bool closeShadow) {
+    auto image = input->getSprite();
+    auto texture = image->getTexture();
+    auto sample = Sprite::createWithTexture(texture, image->getTextureRect());
+    sample->setFlippedY(image->isFlippedY());
+    sample->setAnchorPoint(Vec2::ZERO);
+    sample->setScaleX(outputSize.width / sample->getContentSize().width);
+    sample->setScaleY(outputSize.height / sample->getContentSize().height);
+    sample->setBlendFunc(BlendFunc::DISABLE); // RGBA are independent mask values.
+    auto state = useShader(sample, closeShadow ? "raid-card-close-blur" : "raid-card-blur",
+                           closeShadow ? closeBlurFrag : blurFrag);
+    // Convert a 2-point tap spacing to the source texture's normalized coordinates.
+    const float step[] = {horizontal ? 2.f / (texture->getPixelsWide() * sample->getScaleX()) : 0,
+                          horizontal ? 0 : 2.f / (texture->getPixelsHigh() * sample->getScaleY()),
+                          horizontal ? 1.f : 0.f};
+    state->setUniform(state->getUniformLocation("u_step"), step, sizeof(step));
+    output->addChild(sample);
+    output->beginWithClear(0, 0, 0, 0);
+    sample->visit(Director::getInstance()->getRenderer(), Mat4::IDENTITY, Node::FLAGS_TRANSFORM_DIRTY);
+    output->end();
+}
+
 const Color4B gold(255, 215, 94, 255);
 Color4F bannerColor(int rgb) {
     return Color4F(Color3B((rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255));
@@ -62,15 +165,20 @@ void octagon(DrawNode* ink, Vec2 center, float radius, Color4F color) {
 } // namespace
 
 void RaidPlayingCard::layout(const rapidjson::Value& card, Size size, float density, float font, bool shortCard) {
+    hintColor = card.HasMember("hintColor") ? card["hintColor"].GetInt() : -1;
     if (face && size.equals(getContentSize()) && shortLayout == shortCard) return;
     setContentSize(size);
     setCascadeOpacityEnabled(true);
     shortLayout = shortCard;
     const float w = size.width, h = size.height;
-    const float margin = std::ceil(8 * std::max(1.f, font)); // gem and tag extend beyond the frame
+    const float margin = std::ceil(8 * std::max(1.f, font)) + 24; // gem, tag and the widest blur
     const int pixelsW = std::ceil((w + 2 * margin) * density), pixelsH = std::ceil((h + 2 * margin) * density);
     auto texture = RenderTexture::create(pixelsW, pixelsH);
     if (!texture) return;
+    if (shadow) {
+        shadow->removeFromParent();
+        shadow = nullptr;
+    }
     if (face) face->removeFromParent();
     face = texture;
     addChild(face);
@@ -80,16 +188,7 @@ void RaidPlayingCard::layout(const rapidjson::Value& card, Size size, float dens
     sprite->setPosition(Vec2(-margin, -margin));
     sprite->setScale(1 / density);
     sprite->getTexture()->setAliasTexParameters();
-    auto cache = backend::ProgramCache::getInstance();
-    auto program = cache->getCustomProgram("raid-card-tone");
-    if (!program) {
-        program = backend::Device::getInstance()->newProgram(positionTextureColor_vert, frag);
-        cache->addCustomProgram("raid-card-tone", program);
-    }
-    auto state = new backend::ProgramState(program);
-    sprite->setProgramState(state);
-    state->release();
-    toneLocation = sprite->getProgramState()->getUniformLocation("u_tone");
+    toneLocation = useShader(sprite, "raid-card-tone", frag)->getUniformLocation("u_tone");
     lastSaturation = -1;
 
     auto source = Node::create();
@@ -156,14 +255,55 @@ void RaidPlayingCard::layout(const rapidjson::Value& card, Size size, float dens
     face->end();
 }
 
+void RaidPlayingCard::makeShadow() {
+    auto image = face->getSprite();
+    const Size size = image->getContentSize() * image->getScale();
+    const Size pixels(std::ceil(size.width), std::ceil(size.height));
+    auto scratch = RenderTexture::create(pixels.width, pixels.height);
+    auto broad = RenderTexture::create(pixels.width, pixels.height);
+    auto closeScratch = RenderTexture::create(pixels.width, pixels.height);
+    auto result = RenderTexture::create(pixels.width, pixels.height);
+    if (!scratch || !broad || !closeScratch || !result) return;
+    blurPass(face, scratch, pixels, true, false);
+    blurPass(scratch, broad, pixels, false, false);
+    blurPass(broad, closeScratch, pixels, true, true);
+    blurPass(closeScratch, result, pixels, false, true);
+    // The intermediate targets own queued renderer commands through the end of this frame.
+    // Cocos autoreleases the targets after drawing; the displayed sprite only needs the last mask.
+    shadow = result;
+    shadow->setCascadeOpacityEnabled(true);
+    addChild(shadow, -1);
+    auto sprite = shadow->getSprite();
+    sprite->setAnchorPoint(Vec2::ZERO);
+    sprite->setPosition(image->getPosition());
+    sprite->setScaleX(size.width / pixels.width);
+    sprite->setScaleY(size.height / pixels.height);
+    auto state = useShader(sprite, "raid-card-shadow", shadowFrag);
+    shadowColorLocation = state->getUniformLocation("u_hint");
+    shadowStyleLocation = state->getUniformLocation("u_style");
+}
+
 void RaidPlayingCard::appearance(bool affordable, bool down, float lift) {
     if (!face) return;
     const float saturation = affordable ? 1.f : .25f;
-    if (lastSaturation != saturation || lastLift != lift) {
-        const float tone[] = {saturation, lift * .06f};
-        face->getSprite()->getProgramState()->setUniform(toneLocation, tone, sizeof(tone));
-        lastSaturation = saturation;
-        lastLift = lift;
+    const bool showShadow = hintColor >= 0 || lift > 0;
+    if (showShadow && !shadow) makeShadow();
+    if (shadow) shadow->setVisible(showShadow);
+    if (lastSaturation == saturation && lastLift == lift && lastHint == hintColor && lastDown == down) return;
+    const float tone[] = {saturation, lift * .06f};
+    face->getSprite()->getProgramState()->setUniform(toneLocation, tone, sizeof(tone));
+    const float opacity = affordable ? 1.f : .55f;
+    face->getSprite()->setOpacity(std::lround(255 * opacity * (down ? .4f : 1.f)));
+    if (shadow && showShadow) {
+        const Color4F tint = hintColor >= 0 ? bannerColor(hintColor) : Color4F::BLACK;
+        const float color[] = {tint.r, tint.g, tint.b, hintColor >= 0 ? .75f : 0.f};
+        const float style[] = {lift, opacity, down ? .4f : 1.f};
+        auto state = shadow->getSprite()->getProgramState();
+        state->setUniform(shadowColorLocation, color, sizeof(color));
+        state->setUniform(shadowStyleLocation, style, sizeof(style));
     }
-    face->getSprite()->setOpacity(std::lround(255 * (affordable ? 1.f : .55f) * (down ? .4f : 1.f)));
+    lastHint = hintColor;
+    lastDown = down;
+    lastSaturation = saturation;
+    lastLift = lift;
 }

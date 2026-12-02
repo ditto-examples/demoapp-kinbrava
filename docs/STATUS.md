@@ -230,7 +230,7 @@ Read `AGENTS.md` first, then this file, then `docs/07-prototype-plan.md` (Phase 
 - Verified on the physical Pixel 6a and Pixel Tablet in both orientations; all eight Raid screen
   instrumentation tests passed on the Pixel 10a. Six Pixel Fold emulator layouts covered both
   displays and narrow covers. At 320dp a long boss name can use two lines to remain legible.
-  Fold5 hardware remains unverified because its lock screen was active. Visual evidence is in
+  The Fold5 lock screen prevented a physical badge check during this pass. Visual evidence is in
   `build/parity/combat-badges/` and `build/parity/badges-fold/boss-fold-four-layouts.jpg`.
 - Wide Raid fights now place the room header above the monsters and anchor the hand and You card
   to the bottom of the right column. Short windows place the belt beside You. Taller windows stack
@@ -255,14 +255,35 @@ Read `AGENTS.md` first, then this file, then `docs/07-prototype-plan.md` (Phase 
   The SwiftUI iPhone 14 comparison captured two 3-cost cards changing together as mana fell
   from 3 to 2. On the Pixel Fold emulator the card faces and hit targets survived unfolding,
   refolding and going Home and back. The 320dp, 344dp and standard covers showed all four cost
-  gems. The physical Fold5 remained locked. Captures are under `build/parity/low-power/`,
+  gems. The Fold5 was locked during that pass; its later hardware check is recorded below. Captures are under `build/parity/low-power/`,
   including `pixel6a-power-threshold.jpg` and `apple/pows/iphone14-2-to-3-mana.png`.
 - The final release defeated Adam for 6,250 points with a physical iPad Pro host, SwiftUI iPhone
   14, Cocos Pixel 6a and Pixel Tablet. In an 18.8-second combat sample the Pixel 6a in Standard
   mode averaged 60.03 fps (p95 frame interval 16.83 ms). The tablet in Performance mode averaged
   60.01 fps over 18.7 seconds (p95 16.69 ms).
-- Still to compare in the Raid hand: the colored glow around cards that match a monster's
-  weakness, the ice glow on physical attacks against frozen monsters and the selected-card glow.
+- Raid cards now show the elemental color around their silhouette when a living monster has the
+  matching active weakness. A frozen primary monster gives physical attacks an ice glow. Selecting
+  or dragging the card, or the bot pressing it, takes precedence with a broader gold glow. When the
+  press ends, the current hint returns. The shadow includes the cost gem and tag and remains
+  visible behind a translucent low-power card. SwiftUI rendering references and device captures
+  are under `build/parity/raid-hand-glow/`.
+- The unlocked physical Galaxy Z Fold5 verified low power and the new shadows on its 904×2316
+  cover and 1812×2176 inner display. Android's posture override switched the real active panel
+  during a fight; the hinge sensor stayed open. The cover retains portrait during combat. Inner
+  portrait and landscape, low-power refill, native drags, refolding and all four cost gems passed.
+  A cover screenshot exposed a cropped gold edge on the leftmost card. The scroll viewport now
+  extends into the side padding while the cards keep their touch bounds. See
+  `fold/gutter-cover-glow-states.jpg` in the same evidence directory.
+- The Pixel 6a and Pixel Tablet verified all five elemental colors, shatter and gold selection
+  in portrait and landscape. Comparisons with the compiled SwiftUI card showed a small difference
+  in the fade at the outer edge. At 12 dp from the selected card, the Pixel 6a's measured gold
+  opacity was 0.14 and SwiftUI measured 0.11 at 12 pt. All ten Raid screen tests passed on Pixel 10a.
+- The physical iPhone 14, Galaxy Z Fold5, Pixel 6a and Pixel Tablet defeated Adam on the iPad
+  host at 6,900 points. During 25.9 seconds of combat the Fold5 inner display presented 120.01 fps
+  (p95 interval 8.33 ms). The Pixel 6a and Pixel Tablet each averaged about 60 fps in 19-second
+  combat samples. Results and recordings are under `build/parity/raid-hand-glow/`.
+- Arena's hand still uses its earlier renderer for the weakness and selection outlines and
+  low-power appearance. Compare those states with SwiftUI before retiring Compose.
 - Xcode signed the player and host with the lab team's development credentials. The full build
   script passed all 12 steps, including iOS hardware and macOS builds. All 18 Raid balance gates
   passed. The separate Cocos four-ABI Kotlin Ditto release passed APK and ELF 16 KB alignment

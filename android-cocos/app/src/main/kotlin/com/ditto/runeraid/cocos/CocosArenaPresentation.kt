@@ -244,6 +244,14 @@ object CocosArenaAssets {
         else -> "FF8C33"
     }
 
+    fun elementColor(element: Element): String = when (element) {
+        Element.PHYSICAL -> "CCC7BD"
+        Element.FIRE -> "FF613D"
+        Element.ICE -> "73C7FF"
+        Element.HOLY -> "FFD75E"
+        Element.POISON -> "73E066"
+    }
+
     /** Exact twin of android/net CardKind.framePixelScale. */
     fun frameScale(cardWidth: Float, cardHeight: Float): Float {
         val byWidth = cardWidth / (195f * 1.2f)

@@ -565,20 +565,12 @@ internal object CocosReplaySnapshotFactory {
     }
 
     private fun chips(view: ArenaHeroView): List<CocosReplayChip> = listOfNotNull(
-        if (view.glowing) CocosReplayChip("WEAK: ${view.weakness.name}", elementColor(view.weakness)) else null,
+        if (view.glowing) CocosReplayChip("WEAK: ${view.weakness.name}", CocosArenaAssets.elementColor(view.weakness)) else null,
         if (view.shielded) CocosReplayChip("SHIELD UP", GOLD) else null,
         if (view.reflecting) CocosReplayChip("TAUNT: reflecting", GOLD) else null,
         if (view.poisoned) CocosReplayChip("POISONED", WARN) else null,
         if (view.marked) CocosReplayChip("MARKED", WARN) else null,
     )
-
-    private fun elementColor(element: com.ditto.runeraid.rules.Element): String = when (element) {
-        com.ditto.runeraid.rules.Element.PHYSICAL -> "CCC7BD"
-        com.ditto.runeraid.rules.Element.FIRE -> "FF613D"
-        com.ditto.runeraid.rules.Element.ICE -> "73C7FF"
-        com.ditto.runeraid.rules.Element.HOLY -> GOLD
-        com.ditto.runeraid.rules.Element.POISON -> "73E066"
-    }
 
     private fun clock(state: CocosReplayState, balance: Balance): String {
         if (state.phase == CocosReplayPhase.COUNTDOWN) return "0:00"

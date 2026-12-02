@@ -416,7 +416,9 @@ void RaidPage::apply(const rapidjson::Document& data) {
     const float sideWidth = split ? std::min(380.f, w * .34f) : 0;
     const float mainWidth = split ? w - 12 - sideWidth : (resultsLayout ? std::min(640.f, w) : w);
     const float padding = board ? (shortWindow ? 10.f : 16.f) : 0;
-    area->setPosition(Vec2(left + (resultsLayout && !split ? (w - mainWidth) / 2 : 0), bottom));
+    // Keep the content inset, but let card shadows draw into the fight's outer padding.
+    const float shadowGutter = fighting ? padX : 0;
+    area->setPosition(Vec2(left - shadowGutter + (resultsLayout && !split ? (w - mainWidth) / 2 : 0), bottom));
     resultsSide->setPosition(Vec2(left + mainWidth + 12, bottom));
     const float colWidth = wide ? (w - 14) / 2 : w;
     const bool wideFight = fighting && wide;
@@ -487,7 +489,7 @@ void RaidPage::apply(const rapidjson::Document& data) {
             width = (col == 0 ? mainWidth : sideWidth) - 2 * padding;
             x = padding;
         }
-        rows.push_back({&group, x, width, top, rh, heading, split ? col : 0});
+        rows.push_back({&group, x + shadowGutter, width, top, rh, heading, split ? col : 0});
         const float gap = wideFight ? 8 : (shortWindow ? 5 : 8);
         used[col] = std::max(used[col], top + rh * gridRows + 6 * (gridRows - 1) + heading + gap +
                                         (wideFight && id == "hand" ? 4 : 0));
@@ -529,14 +531,14 @@ void RaidPage::apply(const rapidjson::Document& data) {
             used[0] = headerHeight + (used[0] - headerHeight) * scale;
         }
     }
-    placeScroll(area, Size(mainWidth, viewport.height),
+    placeScroll(area, Size(mainWidth + 2 * shadowGutter, viewport.height),
                 (split ? used[0] : std::max(used[0], used[1])) + padding, changed || paneChanged);
     if (split)
         placeScroll(resultsSide, Size(sideWidth, viewport.height), used[1] + padding, changed || paneChanged);
     fightHeader->setVisible(fighting);
     if (fighting) {
         fightHeader->setContentSize(Size(fieldWidth, headerHeight));
-        fightHeader->setPosition(Vec2(0, area->getInnerContainerSize().height - headerHeight));
+        fightHeader->setPosition(Vec2(shadowGutter, area->getInnerContainerSize().height - headerHeight));
         fightHeader->apply(data, fieldWidth, uptimeMs(), stillFeedback);
     }
     for (int i = 0; i < 2; ++i) {
@@ -687,8 +689,6 @@ void RaidPage::apply(const rapidjson::Document& data) {
                 t.hit->ignoreContentAdaptWithSize(false);
                 t.hit->setAnchorPoint(Vec2::ZERO);
                 body->addChild(t.hit);
-                t.ink = DrawNode::create();
-                t.hit->addChild(t.ink, 1);
                 if (style == "party" || style == "monsters") {
                     t.badges = RaidBadges::create();
                     t.hit->addChild(t.badges, 4);
@@ -698,6 +698,8 @@ void RaidPage::apply(const rapidjson::Document& data) {
                     t.hit->addChild(t.face);
                     t.hit->setCascadeOpacityEnabled(true);
                 } else {
+                    t.ink = DrawNode::create();
+                    t.hit->addChild(t.ink, 1);
                     t.name = label(
                         t.hit,
                         style == "monsters" || style == "party" ? 11 : style == "outcome"
@@ -746,9 +748,6 @@ void RaidPage::apply(const rapidjson::Document& data) {
             if (card) {
                 t.cost = c["cost"].GetInt();
                 t.face->layout(c, Size(width, row.height), density, font, shortWindow);
-                t.ink->clear();
-                if (picked)
-                    t.ink->drawRect(Vec2(1, 1), Vec2(width - 1, row.height - 1), Color4F(gold));
                 continue;
             }
             std::string frame = c["frame"].GetString();
