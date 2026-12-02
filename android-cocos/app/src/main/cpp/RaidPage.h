@@ -44,6 +44,7 @@ class RaidPage final : public cocos2d::Node {
         bool enabled = false, card = false, picked = false;
         cocos2d::Vec2 botOffset;
         float botLift = 0;
+        cocos2d::Rect numberLane, secondNumberLane;
         int monsterPercent = -1;
         long long lastDamageAt = -10000;
         cocos2d::Vec2 home, dragOffset, returnFrom;

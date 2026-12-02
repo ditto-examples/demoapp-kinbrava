@@ -11,6 +11,9 @@ class RaidMonsterSprite final : public cocos2d::Node {
     ~RaidMonsterSprite() override;
     void observe(int ability, int left, int windup, bool frozen, int64_t received, bool useStill);
     void update(float dt) override;
+    float displayUnits = 220;
+    // Union of the sheet crops in normalized canvas coordinates (Cocos origin at bottom left).
+    cocos2d::Rect poseBounds{0, 0, 1, 1};
 
   private:
     int actor = 0;

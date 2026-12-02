@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.exclude
@@ -1414,10 +1415,10 @@ private fun MonsterPanel(fight: Fight, layout: PlayerLayout, heightDp: Float, mo
         .onPlaced { fight.frames.monsterPanel.coords = it }
         // A tap anywhere in a monster's column of the panel (above its art too) aims the picked attack at it.
         .pointerInput(fight) { detectTapGestures { local -> fight.actions.tapPanel(local) } }) {
-        RoomBackdropView(wing, Modifier.matchParentSize())
+        if (wing != "office_cubes") RoomBackdropView(wing, Modifier.matchParentSize())
         Column(Modifier.fillMaxSize().padding(start = 6.dp, end = 6.dp, top = 8.dp),
             verticalArrangement = Arrangement.Bottom, horizontalAlignment = Alignment.CenterHorizontally) {
-            Monsters(fight, layout, heightDp)
+            Monsters(fight, layout, heightDp, office = wing == "office_cubes")
         }
     }
 }
@@ -1431,7 +1432,7 @@ private data class MonstersInputs(val tiles: List<MonsterTileInputs>, val isWarr
 // The monsters, larger, at the bottom of their room. Art at most max(240, 30 % of the height) for a lone monster or
 // the boss in one column, as big as fits (never taller than wide) in the wide layout's left column.
 @Composable
-private fun Monsters(fight: Fight, layout: PlayerLayout, heightDp: Float) {
+private fun Monsters(fight: Fight, layout: PlayerLayout, heightDp: Float, office: Boolean) {
     val inputs by remember(fight) {
         androidx.compose.runtime.derivedStateOf {
             val t = fight.state.value
@@ -1497,6 +1498,9 @@ private fun Monsters(fight: Fight, layout: PlayerLayout, heightDp: Float) {
                     artMax = artMax(m),
                     besideBoss = bossRow && !m.boss,
                     onBackdrop = true,
+                    officePops = if (office && tiles.size == 1) { mod, lanes ->
+                        FightPops(fight, PopTarget.Monster(index), mod, soft = true, lanes = lanes)
+                    } else null,
                     artWireId = tile.artWireId,
                     telegraph = tile.telegraph,
                     telegraphMsLeft = msLeft,
@@ -1505,7 +1509,8 @@ private fun Monsters(fight: Fight, layout: PlayerLayout, heightDp: Float) {
                     // Always Rock's three-count for the animated monster (shared AbilityCounts).
                     beatStartsMs = beats,
                     modifier = Modifier.fillMaxWidth(), onTap = onTap)
-                FightPops(fight, PopTarget.Monster(index), Modifier.matchParentSize(), soft = true)
+                if (!office || tiles.size != 1)
+                    FightPops(fight, PopTarget.Monster(index), Modifier.matchParentSize(), soft = true)
             }
             }
         }
@@ -1515,9 +1520,10 @@ private fun Monsters(fight: Fight, layout: PlayerLayout, heightDp: Float) {
 
 /** One card's or monster's pops, selected from the State (a new pop or one expiring recomposes only this). */
 @Composable
-private fun FightPops(fight: Fight, target: PopTarget, modifier: Modifier, soft: Boolean = false) {
+private fun FightPops(fight: Fight, target: PopTarget, modifier: Modifier, soft: Boolean = false,
+                      lanes: OfficePopLanes? = null) {
     val pops by remember(fight, target) { androidx.compose.runtime.derivedStateOf { fight.state.value.pops.filter { it.target == target } } }
-    PopLayer(pops, modifier, soft = soft)
+    PopLayer(pops, modifier, soft = soft, lanes = lanes)
 }
 
 private data class PartyInputs(val mates: List<TableClient.HeroView>, val mySlot: Int?, val target: Int?, val armed: Boolean)
@@ -2161,6 +2167,7 @@ private fun MonsterTile(m: TableClient.MonsterView, name: String, isWarrior: Boo
                         besideBoss: Boolean = false,
                         /** Standing in the room's background art (the monster panel): no tile panel, the text on a dark strip. */
                         onBackdrop: Boolean = false,
+                        officePops: (@Composable (Modifier, OfficePopLanes) -> Unit)? = null,
                         /** [m] as the latest State has it (its countdown included), read only in an animated monster's loop. */
                         live: () -> TableClient.MonsterView? = { null },
                         /** When the latest State arrived (elapsedRealtime): an animated monster's clip clock. Read in its loop only. */
@@ -2190,18 +2197,7 @@ private fun MonsterTile(m: TableClient.MonsterView, name: String, isWarrior: Boo
         // monster, its feet on the panel's bottom edge.
         if (onBackdrop) BackdropText(m, name, isWarrior, statusRows)
         val alpha = if (m.alive) 1f else 0.3f
-        // Unbounded (wide layout): no taller than wide, so several monsters stay short tiles.
-        val square = artMax == androidx.compose.ui.unit.Dp.Infinity
-        Box(Modifier.fillMaxWidth().weight(1f, fill = false)
-            .then(if (besideBoss) Modifier.besideBossArt(artMax) else Modifier.heightIn(min = 44.dp, max = artMax))
-            // At most square, never more than the height there is: `aspectRatio` falls back to ignoring the constraints
-            // (a short landscape row got a full-width square that overflowed the tile, the warning and the hand).
-            .then(if (square) Modifier.layout { measurable, c ->
-                val side = minOf(c.maxWidth, if (c.hasBoundedHeight) c.maxHeight else c.maxWidth).coerceIn(c.minHeight, c.maxHeight)
-                val placeable = measurable.measure(androidx.compose.ui.unit.Constraints.fixed(c.maxWidth, side))
-                layout(placeable.width, placeable.height) { placeable.place(0, 0) }
-            } else Modifier)
-            .clipToBounds(), contentAlignment = if (onBackdrop) Alignment.BottomCenter else Alignment.Center) {
+        val figure: @Composable androidx.compose.foundation.layout.BoxScope.() -> Unit = {
             if (glow != null && m.alive) {
                 // In the room: a soft halo behind the monster (RRNet's), not a tinted box over the room's art.
                 if (onBackdrop) SoftHalo(glow.color().copy(alpha = 0.45f), Modifier.matchParentSize())
@@ -2225,6 +2221,33 @@ private fun MonsterTile(m: TableClient.MonsterView, name: String, isWarrior: Boo
             } else {
                 Box(Modifier.fillMaxSize().padding(14.dp).background(Color.Gray.copy(alpha = 0.4f), RoundedCornerShape(8.dp)))
             }
+        }
+        if (officePops != null) {
+            BoxWithConstraints(Modifier.fillMaxWidth().weight(1f).clipToBounds(), contentAlignment = Alignment.Center) {
+                // The same lower-left (240, 190) actor center as the 480 x 360 SpriteKit scene.
+                val scale = minOf(maxOf(maxWidth.value / 480, maxHeight.value / 360),
+                    maxHeight.value / 300, maxWidth.value / 150)
+                RoomBackdropView("office_cubes", Modifier.requiredSize((480 * scale).dp, (360 * scale).dp))
+                val side = ((animation?.displayUnits ?: 220) * scale).dp
+                Box(Modifier.offset(y = (-10 * scale).dp).requiredSize(side), content = figure)
+                val lanes = remember(maxWidth, maxHeight, animation, scale) {
+                    OfficePopLanes.inField(maxWidth.value, maxHeight.value, scale, animation)
+                }
+                officePops(Modifier.matchParentSize(), lanes)
+            }
+        } else {
+            // Unbounded (wide layout): no taller than wide, so several monsters stay short tiles.
+            val square = artMax == androidx.compose.ui.unit.Dp.Infinity
+            Box(Modifier.fillMaxWidth().weight(1f, fill = false)
+                .then(if (besideBoss) Modifier.besideBossArt(artMax) else Modifier.heightIn(min = 44.dp, max = artMax))
+                // At most square, never more than the height there is: `aspectRatio` falls back to ignoring the constraints
+                // (a short landscape row got a full-width square that overflowed the tile, the warning and the hand).
+                .then(if (square) Modifier.layout { measurable, c ->
+                    val side = minOf(c.maxWidth, if (c.hasBoundedHeight) c.maxHeight else c.maxWidth).coerceIn(c.minHeight, c.maxHeight)
+                    val placeable = measurable.measure(androidx.compose.ui.unit.Constraints.fixed(c.maxWidth, side))
+                    layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+                } else Modifier)
+                .clipToBounds(), contentAlignment = if (onBackdrop) Alignment.BottomCenter else Alignment.Center, content = figure)
         }
         // The text under the art: fixed rows, each always there (blank when empty), so the art keeps one size whatever
         // shows (a warning, the weakness glowing or fading, a status). The room's warning lives in the Message card.

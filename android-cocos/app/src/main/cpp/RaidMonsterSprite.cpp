@@ -19,12 +19,24 @@ RaidMonsterSprite* RaidMonsterSprite::create(int artId, Sprite* fallback) {
     auto files = FileUtils::getInstance();
     if (!files->isFileExist(manifest))
         return nullptr;
-    int actor = JniHelper::callStaticIntMethod(animator, "create", files->getStringFromFile(manifest));
+    const auto description = files->getStringFromFile(manifest);
+    int actor = JniHelper::callStaticIntMethod(animator, "create", description);
     if (!actor)
         return nullptr;
     auto node = new RaidMonsterSprite;
     node->init();
     node->actor = actor;
+    rapidjson::Document meta;
+    meta.Parse(description.c_str());
+    node->displayUnits = meta["displayUnits"].GetInt();
+    const float canvas = meta["canvas"].GetInt();
+    auto bounds = [canvas](const rapidjson::Value& crop) {
+        return Rect(crop[0].GetInt() / canvas, 1 - (crop[1].GetInt() + crop[3].GetInt()) / canvas,
+                    crop[2].GetInt() / canvas, crop[3].GetInt() / canvas);
+    };
+    node->poseBounds = bounds(meta["idle"]["crop"]);
+    for (const auto& clip : meta["clips"].GetArray())
+        node->poseBounds.merge(bounds(clip["crop"]));
     node->fallback = fallback;
     node->art = Sprite::create();
     node->art->setVisible(false);

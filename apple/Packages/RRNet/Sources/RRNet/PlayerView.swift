@@ -654,20 +654,21 @@ public struct PlayerView: View {
     /// bottom (their feet on the floor) with their names, HP and status on a dark strip above them, as on the host. It
     /// takes the spare height (it gives up height first on small screens), and all of the wide layout's left column.
     private func monsterPanel(_ raid: PlayerRaidView, catalog: RaidCatalog?, selectedCard: RaidCard?, layout: PlayerLayout, size: CGSize) -> some View {
-        MonsterList(raid: raid, catalog: catalog, isWarrior: client.classID == "warrior", mySlot: client.mySlot,
+        let office = client.roomWing == "office_cubes" && raid.monsters.count == 1
+        return MonsterList(raid: raid, catalog: catalog, isWarrior: client.classID == "warrior", mySlot: client.mySlot,
                     armed: selectedCard?.isAttack == true && selectedCard?.targetsAll == false,
                     // One column: up to 240 pt on a phone, more on a tall window (an iPad in portrait).
                     artMax: layout.wide ? .infinity : max(240, size.height * 0.3),
-                    onBackdrop: true,
+                    onBackdrop: true, office: office,
                     pops: client.pops,
                     onFrame: { index, frame in monsterFrames[index] = frame },
                     onRowFrame: { monsterRow = $0 }) { index in
             if let card = selectedCard, card.isAttack { client.cast(card, monster: index); selected = nil }
         }
         // No bottom padding: the monsters' feet stand on the panel's bottom edge, the room's floor.
-        .padding(.horizontal, 6).padding(.top, 8)
+        .padding(.horizontal, office ? 0 : 6).padding(.top, office ? 0 : 8)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-        .background { RoomBackdropView(wing: client.roomWing) }
+        .background { if office { Palette.panel } else { RoomBackdropView(wing: client.roomWing) } }
         .clipped()
         // A tap anywhere in a monster's column of the panel (above its art too) aims the picked attack at it.
         .contentShape(Rectangle())
@@ -1140,6 +1141,7 @@ struct MonsterList: View {
     var artMax: CGFloat? = nil
     /// Standing in the room's background art (the phone's monster panel): no tile panels, the text on a dark strip.
     var onBackdrop = false
+    var office = false
     /// Recent pops; each tile shows its own.
     var pops: [Pop] = []
     /// A boss room: the boss's art height as measured; the other monsters' art is sized from it.
@@ -1158,7 +1160,7 @@ struct MonsterList: View {
             WeightedRow(spacing: 8, weights: raid.monsters.map { $0.boss && raid.monsters.count > 1 ? MonsterTile.bossWeight : 1 }) {
                 ForEach(raid.monsters) { m in
                     MonsterTile(monster: m, name: catalog?.monsterNames[m.wireID] ?? "—", isWarrior: isWarrior,
-                                armed: armed && m.alive, large: raid.monsters.count == 1 || m.boss, onBackdrop: onBackdrop,
+                                armed: armed && m.alive, large: raid.monsters.count == 1 || m.boss, onBackdrop: onBackdrop, office: office,
                                 // Narrow tiles (two or three to a row on a phone): two status rows, so "FROZEN · SHATTER IT"
                                 // and the like aren't cut. Set by the room's layout, never by what shows: one art size per room.
                                 statusRows: raid.monsters.count > 1 && artMax != .infinity ? 2 : 1,
@@ -1212,6 +1214,7 @@ struct MonsterTile: View {
     let large: Bool
     /// In the room's background art: no panel; the text block sits on a dark strip edged in the monster's colour.
     var onBackdrop = false
+    var office = false
     /// Rows for the status tags (FROZEN, POISON, MARKED and their hints): 2 on narrow tiles. Fixed per room.
     var statusRows = 1
     var artMax: CGFloat? = nil
@@ -1253,40 +1256,31 @@ struct MonsterTile: View {
             // In the room (the phone's monster panel), as the host's RaidScene: the name, BOSS tag, HP bar and status
             // above the monster, its feet on the panel's bottom edge (the room's floor).
             if onBackdrop { backdropText }
-            ZStack(alignment: onBackdrop ? .bottom : .center) {
-                if let glow = monster.glow, monster.alive {
-                    if onBackdrop {
-                        // In the room: a soft halo behind the monster, not a tinted box over the room's art.
-                        GeometryReader { geo in
-                            RadialGradient(colors: [glow.color.opacity(0.45), glow.color.opacity(0)], center: .center,
-                                           startRadius: 0, endRadius: min(geo.size.width, geo.size.height) * 0.5)
-                        }
-                    } else {
-                        Circle().fill(glow.color.opacity(0.35)).blur(radius: 18).padding(10)
+            if office {
+                GeometryReader { geo in
+                    let scale = OfficeScene.scale(in: geo.size)
+                    let units = MonsterAnimations.description(wireID: artWireID ?? monster.wireID)?.displayUnits ?? 220
+                    let side = CGFloat(units) * scale
+                    ZStack {
+                        RoomBackdropView(wing: "office_cubes")
+                            .frame(width: OfficeScene.size.width * scale, height: OfficeScene.size.height * scale)
+                        figure.frame(width: side, height: side)
+                            .opacity(monster.alive ? 1 : 0.3).grayscale(monster.alive ? 0 : 1)
+                            .offset(y: (OfficeScene.size.height / 2 - OfficeScene.actorCenter.y) * scale)
                     }
+                    .frame(width: geo.size.width, height: geo.size.height)
+                    .clipped()
                 }
-                if let animated {
-                    AnimatedMonsterArt(monster: monster, receivedAt: receivedAt, loaded: animated, catalog: catalog)
-                        .colorMultiply(monster.frozen ? Color(red: 0.65, green: 0.88, blue: 1) : .white)
-                        .shadow(color: monster.glow?.color ?? .clear, radius: monster.alive ? 6 : 0)
-                } else if let cg = MonsterArt.cgImage(wireID: artWireID ?? monster.wireID) {
-                    Image(decorative: cg, scale: 1)
-                        .resizable()
-                        .interpolation(.none)
-                        .scaledToFit()
-                        .colorMultiply(monster.frozen ? Color(red: 0.65, green: 0.88, blue: 1) : .white)
-                        .shadow(color: monster.glow?.color ?? .clear, radius: monster.alive ? 6 : 0)
-                } else {
-                    RoundedRectangle(cornerRadius: 8).fill(Color.gray.opacity(0.4)).padding(14)
-                }
+            } else {
+                figure
+                // Full size when there's room; shrinks (to 44) before anything else when the screen is short.
+                .frame(minHeight: 44, maxHeight: artMax ?? (large ? 170 : 104), alignment: onBackdrop ? .bottom : .center)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { onArtHeight?($0) }
+                // Unbounded (wide layout): no taller than wide, so several monsters stay short tiles.
+                .modifier(SquareAtMost(on: artMax == .infinity))
+                .opacity(monster.alive ? 1 : 0.3)
+                .grayscale(monster.alive ? 0 : 1)
             }
-            // Full size when there's room; shrinks (to 44) before anything else when the screen is short.
-            .frame(minHeight: 44, maxHeight: artMax ?? (large ? 170 : 104), alignment: onBackdrop ? .bottom : .center)
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { onArtHeight?($0) }
-            // Unbounded (wide layout): no taller than wide, so several monsters stay short tiles.
-            .modifier(SquareAtMost(on: artMax == .infinity))
-            .opacity(monster.alive ? 1 : 0.3)
-            .grayscale(monster.alive ? 0 : 1)
 
             // The text under the art (a tile, not in the room): fixed rows, each always there (blank when empty), so the
             // art keeps one size whatever shows (the weakness glowing or fading, a status). The room's warning lives in the
@@ -1344,6 +1338,36 @@ struct MonsterTile: View {
                                                            lineWidth: armed || (telegraph != nil && monster.alive) ? 3 : 2))
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(monster.boss ? "Boss " : "")\(name), \(monster.hpPercent) percent\(monster.glow.map { ", weak to \($0.label)" } ?? "")\(telegraph.map { ", winding up \($0.name) on \($0.target)" } ?? "")")
+    }
+
+    private var figure: some View {
+        ZStack(alignment: onBackdrop ? .bottom : .center) {
+            if let glow = monster.glow, monster.alive {
+                if onBackdrop {
+                    // In the room: a soft halo behind the monster, not a tinted box over the room's art.
+                    GeometryReader { geo in
+                        RadialGradient(colors: [glow.color.opacity(0.45), glow.color.opacity(0)], center: .center,
+                                       startRadius: 0, endRadius: min(geo.size.width, geo.size.height) * 0.5)
+                    }
+                } else {
+                    Circle().fill(glow.color.opacity(0.35)).blur(radius: 18).padding(10)
+                }
+            }
+            if let animated {
+                AnimatedMonsterArt(monster: monster, receivedAt: receivedAt, loaded: animated, catalog: catalog)
+                    .colorMultiply(monster.frozen ? Color(red: 0.65, green: 0.88, blue: 1) : .white)
+                    .shadow(color: monster.glow?.color ?? .clear, radius: monster.alive ? 6 : 0)
+            } else if let cg = MonsterArt.cgImage(wireID: artWireID ?? monster.wireID) {
+                Image(decorative: cg, scale: 1)
+                    .resizable()
+                    .interpolation(.none)
+                    .scaledToFit()
+                    .colorMultiply(monster.frozen ? Color(red: 0.65, green: 0.88, blue: 1) : .white)
+                    .shadow(color: monster.glow?.color ?? .clear, radius: monster.alive ? 6 : 0)
+            } else {
+                RoundedRectangle(cornerRadius: 8).fill(Color.gray.opacity(0.4)).padding(14)
+            }
+        }
     }
 
     /// In the room's art, above the monster (as the host draws it): a slim text block, so the monsters stand larger. The

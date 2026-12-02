@@ -101,49 +101,53 @@ internal class RaidMonsterMotionCheck(
     /** Exercise a recovery that gets interrupted in most automated live parties. */
     fun verifyRecoveryNumber() {
         output.mkdirs()
+        val sprite = locateBoss()
         publish(still = true, hpPercent = 40)
-        val tile = monsterBounds(boss.name)
-        val region = Rect(tile.left + tile.width() / 4, tile.top, tile.right - tile.width() / 4,
-            tile.centerY() + tile.height() / 6)
-        val width = 240
-        val height = width * region.height() / region.width()
-        SystemClock.sleep(350)
+        val region = monsterBounds(boss.name)
+        // Let the preceding HP change expire before sampling the 16% heal.
+        SystemClock.sleep(1_250)
+        val width = minOf(480, region.width())
+        val height = (width * region.height() / region.width()).coerceAtLeast(1)
         val baseline = pixels(region, width, height)
         val before = colors(baseline)
         baseline.recycle()
         publish(hpPercent = 56)
         val until = SystemClock.elapsedRealtime() + 1_150
-        var firstY: Double? = null
+        var firstY: Int? = null
+        var rose = false
         do {
             val image = pixels(region, width, height)
             val rgb = colors(image)
-            var count = 0
-            var sumY = 0L
+            val ink = Rect()
             for (i in rgb.indices) {
                 if (rgb[i] == before[i]) continue
                 val r = (rgb[i] ushr 16) and 255
                 val g = (rgb[i] ushr 8) and 255
                 val b = rgb[i] and 255
                 if (g > 150 && g - r > 65 && g - b > 45) {
-                    count++
-                    sumY += i / width
+                    val x = i % width
+                    val y = i / width
+                    ink.union(x, y, x + 1, y + 1)
                 }
             }
-            if (count >= 18) {
-                val y = sumY.toDouble() / count
-                if (firstY == null) firstY = y
-                if (firstY - y > 5) {
+            if (ink.width() > 3 && ink.height() > 2) {
+                val bounds = Rect(region.left + ink.left * region.width() / width,
+                    region.top + ink.top * region.height() / height,
+                    region.left + (ink.right * region.width() + width - 1) / width,
+                    region.top + (ink.bottom * region.height() + height - 1) / height)
+                assertTrue("Heal $bounds overlaps Adam $sprite", !Rect.intersects(bounds, sprite))
+                if (firstY == null) firstY = bounds.centerY()
+                if (!rose && firstY - bounds.centerY() > 2 * surface.resources.displayMetrics.density) {
+                    rose = true
                     File(output, "boss-recovery-plus-16-percent.png").outputStream().use {
                         check(image.compress(Bitmap.CompressFormat.PNG, 100, it))
                     }
-                    image.recycle()
-                    return
                 }
             }
             image.recycle()
             SystemClock.sleep(18)
         } while (SystemClock.elapsedRealtime() < until)
-        error("The Office HP change from 40% to 56% did not show a rising green number over the boss")
+        assertTrue("A rising 16% heal should appear clear of Adam", rose)
     }
 
     private fun publish(ability: Int = 0, reduced: Boolean = true, still: Boolean = false,

@@ -214,6 +214,14 @@ Read `AGENTS.md` first, then this file, then `docs/07-prototype-plan.md` (Phase 
   Standard Game Mode with Auto effects now shows damage and healing numbers rising over their
   targets. Own attack results and hero HP changes use points. Other observed monster HP changes,
   including recovery, use the percentages the host sends. Explicit Reduced holds the numbers still.
+- The SwiftUI, Cocos and Compose players now scale and position Adam with the Office backdrop.
+  All use the SpriteKit host's composition: a 220-unit canvas centered at (240, 190) in its
+  480×360 scene. In the 576×432 source background, the idle sprite extends from y≈77 to y≈332.
+  Both Android players place damage and healing beside or above the full set of animation poses.
+  Rotation and folding change the crop of the room as a whole. The physical iPhone 14, Pixel 6a,
+  Pixel Tablet, and Fold5 (cover, inner portrait and inner landscape) matched the iPad Pro host's
+  head and foot positions to within one source pixel. The iPad host, iPhone 14, Cocos Fold5 and
+  Compose tablet finished a mixed raid at 6,350 points.
 - On the physical iPad Pro 11 host, the Pixel Tablet cleric, Pixel 6a warrior, iPhone 14 mage and
   iPhone 11 rogue defeated Adam twice. The first run reproduced the missing card motion despite
   77 cleric casts and 83 warrior casts. In the corrected 7,175-point run the Pixel 6a recorded Cleave

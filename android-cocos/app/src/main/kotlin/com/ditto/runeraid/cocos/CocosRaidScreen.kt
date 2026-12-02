@@ -134,7 +134,7 @@ internal object CocosRaidScreen {
                     .put("armed", m.alive && selectedCard?.isAttack == true && !selectedCard.targetsAll)
                     .put("accessibility", listOfNotNull("Boss".takeIf { m.boss }, "${m.hpPercent}%",
                         status.takeIf { it.isNotEmpty() }).joinToString(", "))
-                    .put("artId", art).put("ability", if (m.alive) m.ability else 0)
+                    .put("artId", art).put("separateHitNumbers", def?.id == "adam_fish").put("ability", if (m.alive) m.ability else 0)
                     .put("left", m.abilityMs).put("windup", m.abilityWindupMs).put("frozen", m.frozen)
             })
             row("party", "party", "", 1, s.teammates.map { heroTile(it, false) })

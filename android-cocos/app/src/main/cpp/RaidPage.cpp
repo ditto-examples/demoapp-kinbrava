@@ -77,6 +77,40 @@ void scoreStat(Label* label, DrawNode* ink, const std::string& value, Size cell,
     if (starred) drawStar(ink, Vec2(right - numberWidth - gap - icon / 2, cell.height / 2), icon / 2);
 }
 
+// SpriteKit's Office stage is 480 x 360 with Adam's canvas centered at (240, 190).
+// Project the room and actor together; choose number lanes only after projecting every pose.
+Rect placeOffice(Rect field, Sprite* room, const RaidMonsterSprite* actor, float font, Rect& first, Rect& second) {
+    const float w = field.size.width, h = field.size.height;
+    const float scale = std::min({std::max(w / 480, h / 360), h / 300, w / 150});
+    const Vec2 center(field.getMidX(), field.getMidY());
+    if (room) {
+        room->setScale(480 * scale / room->getContentSize().width);
+        room->setPosition(center);
+    }
+    const float side = (actor ? actor->displayUnits : 220) * scale;
+    const Rect canvas(center.x - side / 2, center.y + 10 * scale - side / 2, side, side);
+    const Rect envelope = actor ? actor->poseBounds : Rect(0, 0, 1, 1);
+    const Rect body(canvas.origin + envelope.origin * side, envelope.size * side);
+    const float gap = std::min(6.f, h * .04f);
+    const float labelW = std::min(88 * font, w * .44f);
+    const float laneH = std::min(78 * font, h * .36f);
+    const float sideRoom = std::min(field.getMaxX() - body.getMaxX(), body.getMinX() - field.getMinX()) - gap;
+    const float headroom = field.getMaxY() - body.getMaxY() - gap;
+    if (sideRoom >= labelW || sideRoom / labelW > headroom / laneH) {
+        const float span = std::max(1.f, std::min(labelW, sideRoom));
+        const float y = field.getMidY() - laneH / 2;
+        first = Rect(body.getMaxX() + gap, y, span, laneH);
+        second = Rect(body.getMinX() - span - gap, y, span, laneH);
+    } else {
+        const float laneHeight = std::max(1.f, std::min(laneH, headroom));
+        const float y = body.getMaxY() + gap;
+        const float separation = (labelW + gap) / 2;
+        first = Rect(center.x + separation - labelW / 2, y, labelW, laneHeight);
+        second = Rect(center.x - separation - labelW / 2, y, labelW, laneHeight);
+    }
+    return canvas;
+}
+
 float rowHeight(const std::string& style, bool shortWindow, float font) {
     if (style == "connection")
         return 150 + 36 * font;
@@ -909,6 +943,10 @@ void RaidPage::apply(const rapidjson::Document& data) {
                 const Color3B artTint = c["frozen"].GetBool() ? Color3B(166, 224, 255) : Color3B::WHITE;
                 const std::string element = c["glow"].GetString();
                 const Size artSize(width - 6, std::max(1.f, row.height - strip - 5));
+                Rect artBox(3, 0, artSize.width, artSize.height);
+                t.numberLane = t.secondNumberLane = Rect::ZERO;
+                if (c.HasMember("separateHitNumbers") && c["separateHitNumbers"].GetBool())
+                    artBox = placeOffice(artBox, landscape, t.animated, font, t.numberLane, t.secondNumberLane);
                 if (t.enabled && !element.empty()) {
                     const auto color = raidElementColor(element);
                     if (!t.halo) {
@@ -917,31 +955,31 @@ void RaidPage::apply(const rapidjson::Document& data) {
                     }
                     t.halo->setStartColor(Color4B(color.r, color.g, color.b, 115));
                     t.halo->setEndColor(Color4B(color.r, color.g, color.b, 0));
-                    t.halo->setContentSize(artSize);
-                    t.halo->setRadius(std::min(artSize.width, artSize.height) / 2);
-                    t.halo->setCenter(Vec2(artSize) * .5f);
-                    t.halo->setPosition(Vec2(3, 0));
+                    t.halo->setContentSize(artBox.size);
+                    t.halo->setRadius(std::min(artBox.size.width, artBox.size.height) / 2);
+                    t.halo->setCenter(Vec2(artBox.size) * .5f);
+                    t.halo->setPosition(artBox.origin);
                     t.halo->setVisible(true);
                 } else if (t.halo) {
                     t.halo->setVisible(false);
                 }
                 if (t.animated) {
-                    t.animated->setContentSize(artSize);
+                    t.animated->setContentSize(artBox.size);
                     t.animated->setCascadeColorEnabled(true);
                     t.animated->setCascadeOpacityEnabled(true);
                     t.animated->setColor(artTint);
                     t.animated->setOpacity(t.enabled ? 255 : 77);
-                    t.animated->setPosition(Vec2(3, 0));
+                    t.animated->setPosition(artBox.origin);
                     t.animated->observe(c["ability"].GetInt(), c["left"].GetInt(), c["windup"].GetInt(),
                                         c["frozen"].GetBool(), data["observed"].GetInt64(),
                                         data.HasMember("stillMonsterArt") && data["stillMonsterArt"].GetBool());
                 }
                 if (t.image) {
                     const auto size = t.image->getContentSize();
-                    t.image->setScale(std::min(artSize.width / size.width, artSize.height / size.height));
+                    t.image->setScale(std::min(artBox.size.width / size.width, artBox.size.height / size.height));
                     t.image->setColor(artTint);
                     t.image->setOpacity(t.enabled ? 255 : 77);
-                    t.image->setPosition(Vec2(width / 2, size.height * t.image->getScale() / 2));
+                    t.image->setPosition(Vec2(artBox.getMidX(), artBox.getMinY() + size.height * t.image->getScale() / 2));
                 }
                 if (cellText != t.measuredTitle) {
                     t.measuredTitle = cellText;
@@ -1273,6 +1311,8 @@ void RaidPage::showHit(const Tile& t, const std::string& type, const std::string
         effect->addChild(flash);
     }
     Label* number = nullptr;
+    Vec2 start = center;
+    float travel = 40;
     if (!message.empty()) {
         auto numbers = t.hit->getChildByName("hit-numbers");
         if (!numbers) {
@@ -1281,8 +1321,22 @@ void RaidPage::showHit(const Tile& t, const std::string& type, const std::string
             sceneaccess::control(numbers, "numbers", "", {});
             t.hit->addChild(numbers, 7);
         }
+        const bool secondary = numbers->getChildByTag(1) && !numbers->getChildByTag(2);
         number = label(numbers, 24);
-        textAt(number, message, 0, center.y - 18 * font, size.width, 36 * font, tint);
+        number->setTag(secondary ? 2 : 1);
+        const Rect lane = secondary ? t.secondNumberLane : t.numberLane;
+        if (lane.size.width > 0) {
+            // Leave room for the outline, shadow and the spring's largest scale.
+            const float boxH = std::min(36 * font, lane.size.height * .62f);
+            const float boxW = std::max(1.f, (lane.size.width - 6) / 1.14f);
+            const float insetY = std::min(lane.size.height / 2, boxH * .57f + 3);
+            start = Vec2(lane.getMidX(), lane.getMinY() + insetY);
+            travel = std::min(40.f, (lane.size.height - 2 * insetY) / 1.05f);
+            number->enableWrap(false);
+            textAt(number, message, start.x - boxW / 2, start.y - boxH / 2, boxW, boxH, tint);
+        } else {
+            textAt(number, message, 0, center.y - 18 * font, size.width, 36 * font, tint);
+        }
         number->enableOutline(Color4B::BLACK, std::max(1, int(std::lround(density))));
         number->enableShadow(Color4B::BLACK, Size(2 * density, -2 * density), 0);
     }
@@ -1296,7 +1350,7 @@ void RaidPage::showHit(const Tile& t, const std::string& type, const std::string
             flash->setOpacity(static_cast<uint8_t>(115 * flashAlpha));
         if (number) {
             const float rise = still ? 0 : combatmotion::spring(time, .9f, .3f);
-            number->setPosition(center + Vec2(0, 40 * rise));
+            number->setPosition(start + Vec2(0, travel * rise));
             number->setScale(baseScale * (still ? 1 : .7f + .4f * rise));
             number->setOpacity(static_cast<uint8_t>(255 * combatmotion::easeOut((1.2f - time) / .4f)));
         }
