@@ -29,6 +29,7 @@ android {
 
     defaultConfig {
         applicationId = "com.ditto.runeraid.cocos"
+        manifestPlaceholders["playerAppLabel"] = "Kinbrava Mesh"
         minSdk = libs.versions.android.minSdk.get().toInt()
         targetSdk = libs.versions.android.targetSdk.get().toInt()
         versionCode = 1
@@ -80,6 +81,7 @@ android {
                 versionName = "0.1.0"
             } else {
                 applicationIdSuffix = ".kotlin"
+                manifestPlaceholders["playerAppLabel"] = "Kinbrava Cocos"
             }
             buildConfigField("boolean", "IS_CPP_DITTO", "false")
             externalNativeBuild {

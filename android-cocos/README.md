@@ -46,6 +46,11 @@ test device. From the repository root, Gradle can install and run both with
 `./gradlew :android-cocos:app:connectedKotlinDittoDebugAndroidTest`. The Raid test captures
 portrait and landscape PNGs under the app's external files directory in `raid-screen-test/`.
 
+For the lab, install the default `kotlinDitto` build alongside Compose. Its launcher is
+**Kinbrava Cocos** (`com.ditto.runeraid.cocos.kotlin`). Compose keeps its **Kinbrava Mesh**
+launcher (`com.ditto.runeraid`). The two apps have separate local heroes, settings and prize
+histories. Use the same lab signing key for subsequent updates to the Cocos app.
+
 ## Compose installation upgrade
 
 Build the Kotlin networking flavor with `-PcocosPlayerUpgrade=true` to use the Compose application

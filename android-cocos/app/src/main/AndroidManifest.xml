@@ -16,7 +16,7 @@
         android:enableOnBackInvokedCallback="true"
         android:appCategory="game"
         android:icon="@mipmap/ic_launcher"
-        android:label="Kinbrava Mesh"
+        android:label="${playerAppLabel}"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:theme="@style/Theme.Kinbrava">
         <!-- Supports the performance and battery modes; opts out of OEM downscaling and FPS override (res/xml). -->

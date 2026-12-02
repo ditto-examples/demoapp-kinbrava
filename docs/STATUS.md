@@ -5,6 +5,12 @@ Read `AGENTS.md` first, then this file, then `docs/07-prototype-plan.md` (Phase 
 
 ## Android Cocos player UI (2026-12-02, branch `android-cplusplus`)
 
+- Lab distribution uses the default side-by-side Kotlin Ditto build. **Kinbrava Cocos**
+  (`com.ditto.runeraid.cocos.kotlin`) and **Kinbrava Mesh** (`com.ditto.runeraid`) both
+  launched independently on the physical Pixel 6a and Pixel 10. Their Android UIDs and local
+  player stores are separate. Legacy signing certificates are only relevant to the optional
+  in-place upgrade. The APK and device results are in `build/parity/side-by-side/`.
+
 - Ordinary launches now show the timed, skippable branded splash and the Cocos Main screen. The
   menu uses the six entries defined by this revision of `MainMenu`. Short landscape windows split
   the brand and scrolling buttons. Resize and fold events redraw against the current surface and
