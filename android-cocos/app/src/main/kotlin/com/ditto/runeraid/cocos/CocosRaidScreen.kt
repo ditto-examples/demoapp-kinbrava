@@ -24,7 +24,7 @@ internal object CocosRaidScreen {
             .put("enabled", enabled).put("picked", picked).put("meter", meter.toDouble()).put("frame", frame)
 
     fun build(state: TableUiState, peer: HubPeer?, balance: Balance, selected: String?, now: Long,
-              reduced: Boolean, claimRow: StatsModels.CodeRow? = null): String {
+              reduced: Boolean, claimRow: StatsModels.CodeRow? = null, watching: Boolean = false): String {
         val groups = JSONArray()
         fun row(id: String, style: String, heading: String, side: Int, cells: List<JSONObject>) {
             if (cells.isNotEmpty()) groups.put(JSONObject().put("id", id).put("style", style)
@@ -95,7 +95,7 @@ internal object CocosRaidScreen {
                 is FeedbackLine.Line.Cast -> latest.feedback.text
                 null -> ""
             }
-            val held = selected?.substringAfter('/')?.toIntOrNull()
+            val held = selected?.split('/')?.getOrNull(1)?.toIntOrNull()
             val heldName = if (selected?.startsWith("card/") == true) held?.let(balance::cardByWireId)?.name else balance.loot.find { it.wireId == held }?.name
             if (raid?.telegraph == null) line("message", heldName?.let { "$it · TAP A TARGET" } ?: feedback.ifBlank { FightHint.IDLE }, side = 1)
             raid?.telegraph?.let { m ->
@@ -113,16 +113,39 @@ internal object CocosRaidScreen {
                     .put("artId", art).put("ability", if (m.alive) m.ability else 0)
                     .put("left", m.abilityMs).put("windup", m.abilityWindupMs).put("frozen", m.frozen)
             })
-            row("party", "party", "PARTY", 1, s.teammates.map { heroTile(it, false) })
-            row("hand", "cards", "CARDS", 1, raid?.hand.orEmpty().mapNotNull(balance::cardByWireId).map { c ->
-                cell(c.name, CardText.summary(c, balance.heal), "card/${c.wireId}", CocosArenaAssets.card(c.id),
-                    s.me?.down == false, selected == "card/${c.wireId}", frame = CocosArenaAssets.frame(c.element)).put("cost", c.cost)
-            })
-            row("belt", "choices", "BELT", 1, raid?.belt.orEmpty().map { wire ->
-                cell(balance.loot.find { it.wireId == wire }?.name ?: "Potion", action = "potion/$wire",
-                    enabled = s.me?.down == false, picked = selected == "potion/$wire")
-            })
-            s.me?.let { row("you", "party", "YOU · POWER ${(raid?.powerTenths ?: 0)/10}/${balance.power.max}", 1, listOf(heroTile(it, false).put("power", raid?.powerTenths ?: 0).put("powerMax", balance.power.max))) }
+            row("party", "party", "", 1, s.teammates.map { heroTile(it, false) })
+            if (s.me?.life == HeroLife.DEAD) {
+                if (!watching) {
+                    row("dead", "death", "", 1, listOf(cell("YOU DIED",
+                        "Nobody saved you in time. Watch the rest of the raid, or leave.")))
+                    row("deathActions", "button", "", 1, listOf(cell("WATCH", action = "watch"),
+                        cell("LEAVE", action = "leave")))
+                }
+            } else {
+                row("hand", "cards", "", 1, raid?.hand.orEmpty().mapNotNull(balance::cardByWireId).map { c ->
+                    cell(c.name, CardText.summary(c, balance.heal), "card/${c.wireId}", CocosArenaAssets.card(c.id),
+                        s.me?.down == false, selected == "card/${c.wireId}", frame = CocosArenaAssets.frame(c.element)).put("cost", c.cost)
+                        .put("tag", CardKind.tag(c.element?.name?.lowercase(), c.target.fightTarget))
+                })
+            }
+            if (raid != null && s.me?.life != HeroLife.DEAD) {
+                row("belt", "belt", "BELT", 1, List(balance.raid.beltSlots) { slot ->
+                    val wire = raid.belt.getOrNull(slot)
+                    if (wire == null) cell("Empty belt slot", enabled = false)
+                    else {
+                        val action = "potion/$wire/$slot"
+                        cell(balance.loot.find { it.wireId == wire }?.name ?: "Potion", action = action,
+                            enabled = s.me?.down == false, picked = selected == action).put("potion", wire)
+                    }
+                })
+            }
+            s.me?.let { hero ->
+                val power = raid?.powerTenths ?: 0
+                val resource = balance.classes.find { it.id == hero.classId }?.powerName ?: "Power"
+                row("you", "party", "", 1, listOf(heroTile(hero, false).put("power", power)
+                    .put("powerMax", balance.power.max).put("powerLabel", "${resource.uppercase()} ${power / 10}/${balance.power.max}")
+                    .put("powerColor", CocosArenaAssets.powerColor(hero.classId).toInt(16))))
+            }
         } else {
             title = result?.title ?: board?.title.orEmpty().uppercase()
             if (showBoard) {
@@ -165,7 +188,14 @@ internal object CocosRaidScreen {
                 line("summary", "${if (board.lastRoom) "RUN" else "ROOM"} TIME ${roomClockText(if (board.lastRoom) board.runMs else board.roomMs)} · COMBOS ${if (board.lastRoom) board.runCombos else board.combos}", rank.orEmpty(), 1)
                 if (!board.lastRoom) row("continue", "button", "${board.ready}/${board.needed} READY · ${board.secondsLeft(now)} s", 1,
                     listOf(cell(if (s.continueWaiting) "WAITING FOR OTHERS… ${board.ready}/${board.needed}" else "CONTINUE", action = "continue/${board.roomIndex}", enabled = s.canContinue)))
-            } else if (result != null) subtitle = "ROOMS CLEARED ${result.roomsCleared} · SCORE ${NumberText.grouped(result.score)}"
+            } else if (result != null) {
+                row("outcome", "outcome", "", 0, listOf(cell(result.title)
+                    .put("defeat", result.defeat).put("victory", result.victory)))
+                if (result.victory) line("bossDefeated", "The boss is defeated!")
+                val total = if (result.roomCount > 0) "/${result.roomCount}" else ""
+                line("roomsCleared", "Rooms cleared: ${result.roomsCleared}$total")
+                line("score", "Score: ${NumberText.grouped(result.score)}")
+            }
             if (result != null) {
                 s.runClaim?.let { claim ->
                     if (claimRow?.claim == claim && claimRow.showCode) {
@@ -182,8 +212,8 @@ internal object CocosRaidScreen {
                         line("code", "SAVING YOUR PRIZE CODE…", "It shows here once the host's record of this run reaches your phone.", 1)
                     }
                 }
-                line("next", "Waiting for the host to start the next raid…", side = 1)
-                row("leave", "button", "", 1, listOf(cell("LEAVE", action = "leave")))
+                line("next", "Waiting for the host to start the next raid…", side = if (showBoard) 1 else 0)
+                row("leave", "button", "", if (showBoard) 1 else 0, listOf(cell("LEAVE", action = "leave")))
             }
         }
         val pops = JSONArray()

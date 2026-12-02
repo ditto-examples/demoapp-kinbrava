@@ -28,6 +28,7 @@ import com.ditto.runeraid.net.TableUiState
 import com.ditto.runeraid.rules.Balance
 import com.ditto.runeraid.rules.Difficulty
 import com.ditto.runeraid.rules.Element
+import com.ditto.runeraid.rules.HeroLife
 import com.ditto.runeraid.stats.ArenaRecord
 import com.ditto.runeraid.stats.ArenaSide
 import com.ditto.runeraid.rules.ArenaResult
@@ -77,15 +78,23 @@ class RaidScreenDeviceTest {
                 val orientation = if (portrait) "portrait" else "landscape"
                 var previous = frame(activity, portrait)
                 for ((screen, state) in states()) {
-                    val phase = if (screen == "saving") "end" else screen
+                    val phase = when (screen) {
+                        "saving", "defeat" -> "end"
+                        "dead", "watching" -> "fight"
+                        else -> screen
+                    }
                     val json = CocosRaidScreen.build(state, host, Balance.default, null, state.raid!!.receivedAtMs,
-                        reduced = true, claimRow = state.runClaim?.let { prizeStatus(it, screen == "end") })
+                        reduced = true, claimRow = state.runClaim?.let { prizeStatus(it, screen == "end") },
+                        watching = screen == "watching")
                     val page = JSONObject(json)
                     assertEquals("RAID_TABLE", page.getString("page"))
                     assertEquals(phase, page.getString("phase"))
                     val rows = page.getJSONArray("groups")
                     val groups = (0 until rows.length()).map(rows::getJSONObject).associateBy { it.getString("id") }
-                    val required = when (phase) {
+                    val required = when (screen) {
+                        "dead" -> listOf("monsters", "dead", "deathActions", "you")
+                        "watching" -> listOf("monsters", "you")
+                        "defeat" -> listOf("outcome", "roomsCleared", "score", "leave")
                         "lobby" -> listOf("heroes", "difficulty", "ping")
                         "fight" -> listOf("monsters", "party", "hand", "belt", "you", "interrupt")
                         "results" -> listOf("stats", "loot", "continue")
@@ -96,7 +105,18 @@ class RaidScreenDeviceTest {
                         val values = groups.getValue(group).getJSONArray("cells")
                         return (0 until values.length()).map(values::getJSONObject)
                     }
-                    when (phase) {
+                    when (screen) {
+                        "dead", "watching" -> {
+                            assertTrue("hand" !in groups && "belt" !in groups)
+                            if (screen == "dead")
+                                assertEquals(listOf("watch", "leave"), cells("deathActions").map { it.getString("action") })
+                            else assertTrue("deathActions" !in groups && "dead" !in groups)
+                        }
+                        "defeat" -> {
+                            assertTrue(cells("outcome").single().getBoolean("defeat"))
+                            assertEquals("Rooms cleared: 0/3", cells("roomsCleared").single().getString("text"))
+                            assertEquals("Score: 1,300", cells("score").single().getString("text"))
+                        }
                         "lobby" -> {
                             assertEquals(listOf("Hazel", "Mira"), cells("heroes").map { it.getString("text") })
                             assertEquals("24 ms", cells("ping").single().getString("text"))
@@ -104,13 +124,19 @@ class RaidScreenDeviceTest {
                         "fight" -> {
                             assertEquals(listOf("Cleave", "Shatter Strike", "Flame Brand", "Shield Wall"),
                                 cells("hand").map { it.getString("text") })
+                            val belt = cells("belt")
+                            assertEquals(Balance.default.raid.beltSlots, belt.size)
+                            assertEquals("potion/601/0", belt.first().getString("action"))
+                            assertTrue(belt.drop(1).all { it.getString("text") == "Empty belt slot" &&
+                                it.getString("action").isEmpty() && !it.getBoolean("enabled") })
+                            assertEquals("STRIKE", cells("hand").first().getString("tag"))
                             assertEquals("interrupt/0", cells("interrupt").single().getString("action"))
                         }
                         "results" -> {
                             assertEquals("Health Potion", cells("loot").single().getString("text"))
                             assertEquals("continue/1", cells("continue").single().getString("action"))
                         }
-                        "end" -> {
+                        "saving", "end" -> {
                             assertEquals("VICTORY", page.getString("title").uppercase())
                             val code = state.runClaim!!.code
                             if (screen == "saving") {
@@ -466,6 +492,10 @@ class RaidScreenDeviceTest {
             runClaim = LocalClaim(code = "RR-7KQ4-2M9X-PA7", kind = "run", recordId = "fixture-run", characterName = "Hazel"),
             results = RaidResults(defeat = false, roomsCleared = 3, score = 1_200, victory = true, roomCount = 3),
         )
-        return listOf("lobby" to lobby, "fight" to battle, "results" to cleared, "saving" to victory, "end" to victory)
+        val dead = battle.copy(raid = requireNotNull(battle.raid).copy(heroes = listOf(
+            party.first().copy(hp = 0, life = HeroLife.DEAD), party.last())))
+        val defeat = dead.copy(results = RaidResults(defeat = true, roomsCleared = 0, score = 1300, roomCount = 3))
+        return listOf("lobby" to lobby, "fight" to battle, "dead" to dead, "watching" to dead, "defeat" to defeat,
+            "results" to cleared, "saving" to victory, "end" to victory)
     }
 }

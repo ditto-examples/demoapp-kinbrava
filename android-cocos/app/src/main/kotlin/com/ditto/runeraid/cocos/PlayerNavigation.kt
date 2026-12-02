@@ -470,7 +470,7 @@ internal class PlayerNavigation(
                     StatsModels.codeRow(claim, ClaimHashes.get(claim.code), service.stats?.data?.value ?: StatsRecords())
                 }
                 emit(CocosRaidScreen.build(tableState, host, table.balance, raidActions.selected,
-                    SystemClock.elapsedRealtime(), CocosReplayBridge.isReducedEffects(), claimRow))
+                    SystemClock.elapsedRealtime(), CocosReplayBridge.isReducedEffects(), claimRow, raidActions.watching))
                 return
             }
         }

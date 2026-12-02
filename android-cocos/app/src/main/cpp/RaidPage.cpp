@@ -60,6 +60,10 @@ float rowHeight(const std::string& style, bool shortWindow, float font) {
         return (shortWindow ? 68 : 87) + 32 * font;
     if (style == "heroes")
         return 78 + 46 * font;
+    if (style == "death")
+        return 46 + 34 * font;
+    if (style == "belt")
+        return shortWindow ? 32 : 36;
     if (style == "party")
         return (shortWindow ? 34 : 46) + 30 * font;
     if (style == "metrics")
@@ -104,6 +108,23 @@ void drawVictoryCrown(DrawNode* ink, Vec2 origin, float side) {
                 continue;
             const Vec2 at = origin + Vec2((x + 2) * unit, (12 - y) * unit);
             ink->drawSolidRect(at, at + Vec2(unit, unit), pixel == '#' ? Color4F(gold) : red);
+        }
+    }
+}
+
+void drawDefeatSkull(DrawNode* ink, Vec2 origin, float side) {
+    // Same occupied pixels and eye sockets as the SwiftUI PixelSkull.
+    static constexpr char rows[][13] = {"..########..", ".##########.", "############", "############",
+                                        "##XXX##XXX##", "##XXX##XXX##", "##XXX##XXX##", ".####XX####.",
+                                        ".##########.", "...#X##X#...", "...######..."};
+    const float unit = side / 16;
+    for (int y = 0; y < 11; ++y) {
+        for (int x = 0; x < 12; ++x) {
+            const char pixel = rows[y][x];
+            if (pixel == '.')
+                continue;
+            const Vec2 at = origin + Vec2((x + 2) * unit, (13 - y) * unit);
+            ink->drawSolidRect(at, at + Vec2(unit, unit), pixel == '#' ? Color4F(paper) : Color4F::BLACK);
         }
     }
 }
@@ -371,14 +392,16 @@ void RaidPage::apply(const rapidjson::Document& data) {
     if (!fighting)
         textAt(mode, "RAID · WITH A HOST", brandX, headerY - strip / 2, right - brandX, strip, gold, true);
     const bool board = data["scoreboard"].GetBool();
-    const bool split = board && shortWindow;
+    const bool outcome = stage == "end" && !board;
+    const bool resultsLayout = board || outcome;
+    const bool split = resultsLayout && shortWindow;
     const bool paneChanged = split != splitBoard;
     splitBoard = split;
     resultsSide->setVisible(split);
-    title->setVisible(!board);
-    subtitle->setVisible(!board);
+    title->setVisible(!resultsLayout);
+    subtitle->setVisible(!resultsLayout);
     const float head =
-        board ? strip : strip + (fighting ? 32 * font : 36 * font + (sub.empty() ? 0 : 18 * font));
+        resultsLayout ? strip : strip + (fighting ? 32 * font : 36 * font + (sub.empty() ? 0 : 18 * font));
     if (fighting) {
         const float available = std::max(1.f, right - left);
         textAt(title, data["title"].GetString(), left, bottom + h - head, available * .52f, head, gold, true);
@@ -390,16 +413,16 @@ void RaidPage::apply(const rapidjson::Document& data) {
     }
     const Size viewport(w, std::max(1.f, h - head - 4));
     const float sideWidth = split ? std::min(380.f, w * .34f) : 0;
-    const float mainWidth = split ? w - 12 - sideWidth : (board ? std::min(640.f, w) : w);
+    const float mainWidth = split ? w - 12 - sideWidth : (resultsLayout ? std::min(640.f, w) : w);
     const float padding = board ? (shortWindow ? 10.f : 16.f) : 0;
-    area->setPosition(Vec2(left + (board && !split ? (w - mainWidth) / 2 : 0), bottom));
+    area->setPosition(Vec2(left + (resultsLayout && !split ? (w - mainWidth) / 2 : 0), bottom));
     resultsSide->setPosition(Vec2(left + mainWidth + 12, bottom));
     const float colWidth = wide ? (w - 14) / 2 : w;
     float used[] = {padding, padding};
     float beltTop = -1;
     std::vector<Row> rows;
     for (const auto& group : data["groups"].GetArray()) {
-        int col = (board ? split : wide) ? group["side"].GetInt() : 0;
+        int col = (resultsLayout ? split : wide) ? group["side"].GetInt() : 0;
         std::string style = group["style"].GetString();
         float rh = rowHeight(style, shortWindow, font);
         if (style == "monsters" && wide)
@@ -411,6 +434,12 @@ void RaidPage::apply(const rapidjson::Document& data) {
         }
         float heading = group["heading"].GetStringLength() ? 18 * font : 0;
         const std::string id = group["id"].GetString();
+        if (id == "belt")
+            heading = 0; // Inline in portrait, hidden on short windows.
+        if (style == "outcome")
+            rh = (shortWindow ? 36 : 72) + (shortWindow ? 32 : 48) * font;
+        if (id == "message")
+            rh += 18; // Leave space inside the illustrated frame.
         if (board) {
             if (style == "scoreRow")
                 rh = id == "stats" ? 18 * font : (shortWindow ? 28 : 36) * font;
@@ -430,7 +459,7 @@ void RaidPage::apply(const rapidjson::Document& data) {
             top = beltTop;
         float width = sharedFoot ? (colWidth - 8) / 2 : colWidth;
         float x = col * (colWidth + 14) + (sharedFoot && id == "you" ? width + 8 : 0);
-        if (board) {
+        if (resultsLayout) {
             width = (col == 0 ? mainWidth : sideWidth) - 2 * padding;
             x = padding;
         }
@@ -441,7 +470,22 @@ void RaidPage::apply(const rapidjson::Document& data) {
         // Fit the portrait hand and both landscape columns together on phone-height windows.
         // Very small windows can still scroll instead of shrinking controls past readability.
         const float total = std::max(used[0], used[1]);
-        if (total > viewport.height) {
+        if (!wide && total < viewport.height) {
+            // The SwiftUI monster panel takes the remaining height above the hand and
+            // belt.
+            const float extra = viewport.height - total;
+            bool belowMonsters = false;
+            for (auto& row : rows) {
+                if (belowMonsters)
+                    row.top += extra;
+                if (std::string((*row.data)["id"].GetString()) == "monsters") {
+                    row.height += extra;
+                    belowMonsters = true;
+                }
+            }
+            if (belowMonsters)
+                used[0] += extra;
+        } else if (total > viewport.height) {
             const float scale = std::max(.77f, viewport.height / total);
             for (auto& row : rows) {
                 row.top *= scale;
@@ -484,12 +528,15 @@ void RaidPage::apply(const rapidjson::Document& data) {
         const std::string heading = group["heading"].GetString();
         auto body = (row.pane ? resultsSide : area)->getInnerContainer();
         float x = row.x, y = body->getContentSize().height - row.top;
-        if (!heading.empty()) {
+        const bool belt = style == "belt";
+        const float beltLabel = belt && !shortWindow ? std::min(38.f * font, row.width * .22f) : 0;
+        if (!heading.empty() && (!belt || beltLabel > 0)) {
             auto& lab = headings[id];
             if (!lab)
                 lab = label(body, 12);
             attachTo(lab, body);
-            textAt(lab, heading, x, y - row.heading, row.width, row.heading, muted, true);
+            const float labelHeight = belt ? row.height : row.heading;
+            textAt(lab, heading, x, y - labelHeight, belt ? beltLabel : row.width, labelHeight, muted, true);
             named.insert(id);
         }
         y -= row.heading + row.height;
@@ -524,11 +571,22 @@ void RaidPage::apply(const rapidjson::Document& data) {
         const auto& cells = group["cells"];
         const int count = static_cast<int>(cells.Size());
         int columns = id == "heroes" ? std::max(3, count) : count;
-        const float gap = style == "scoreRow" ? 0 : 5;
+        const float gap = style == "scoreRow" ? 0 : (belt ? 6 : 5);
         const float defaultWidth = std::max(1.f, (row.width - (columns - 1) * gap) / std::max(1, columns));
         for (int i = 0; i < count; ++i) {
             const auto& c = cells[i];
             float width = defaultWidth, cellX = x + i * (width + gap);
+            if (outcome && id == "leave") {
+                width = std::min(110.f, width);
+                cellX = x + (row.width - width) / 2;
+            } else if (belt) {
+                width = clampf((row.width - beltLabel - (columns - 1) * gap) / columns, 1.f,
+                               shortWindow ? 32.f : 40.f);
+                cellX = x + beltLabel + i * (width + gap);
+            } else if (style == "cards") {
+                width = std::min(132.f, width);
+                cellX = x + (row.width - columns * width - (columns - 1) * gap) / 2 + i * (width + gap);
+            }
             if (style == "scoreRow") {
                 const float stat = std::min(shortWindow ? 50.f : 56.f, row.width * .19f);
                 const float ready = count == 5 ? std::min(26.f, row.width * .09f) : 0;
@@ -553,7 +611,10 @@ void RaidPage::apply(const rapidjson::Document& data) {
                 t.ink = DrawNode::create();
                 t.hit->addChild(t.ink, 1);
                 t.name = label(
-                    t.hit, style == "victory" ? 30 : (style == "scoreRow" || style == "metrics" ? 13 : 15));
+                    t.hit,
+                    style == "outcome"
+                        ? 40
+                        : (style == "victory" ? 30 : (style == "scoreRow" || style == "metrics" ? 13 : 15)));
                 t.detail = label(t.hit, 12);
                 t.hit->addTouchEventListener(
                     [this, key](Ref*, ui::Widget::TouchEventType e) { touch(key, e); });
@@ -565,6 +626,8 @@ void RaidPage::apply(const rapidjson::Document& data) {
             std::string description = c["text"].GetString();
             if (c["detail"].GetStringLength())
                 description += std::string(", ") + c["detail"].GetString();
+            if (c.HasMember("powerLabel"))
+                description += std::string(", ") + c["powerLabel"].GetString();
             if (style == "cards")
                 description += ", cost " + std::to_string(c["cost"].GetInt());
             const auto action = t.action;
@@ -594,16 +657,22 @@ void RaidPage::apply(const rapidjson::Document& data) {
                 frame = "ui/hero_card_frame.png";
             if (style == "party")
                 frame = "ui/you_card_frame.png";
-            if (style == "button")
+            if (id == "message")
+                frame = "ui/message_frame.png";
+            if (style == "button" || belt)
                 frame = "ui/button_frame.png";
             if (frame != t.framePath) {
                 if (t.frame)
                     t.frame->removeFromParent();
                 t.frame = nullptr;
                 if (!frame.empty()) {
-                    Rect caps = style == "button"
+                    Rect caps = style == "button" || belt
                                     ? Rect(28, 24, 249, 77)
                                     : (style == "cards" ? Rect(27, 30, 140, 245) : Rect(42, 51, 108, 158));
+                    if (id == "message")
+                        caps = Rect(35, 29, 291, 105);
+                    if (style == "party")
+                        caps = Rect(26, 23, 324, 122);
                     t.frame = ui::Scale9Sprite::create(caps, frame);
                     if (t.frame)
                         t.hit->addChild(t.frame);
@@ -611,15 +680,17 @@ void RaidPage::apply(const rapidjson::Document& data) {
                 t.framePath = frame;
             }
             if (t.frame) {
-                t.frame->setScale(.36f);
-                t.frame->setContentSize(Size(width / .36f, row.height / .36f));
+                const float scale = belt || id == "message" ? .3f : .36f;
+                t.frame->setOpacity(belt && !t.enabled ? 102 : 255);
+                t.frame->setScale(scale);
+                t.frame->setContentSize(Size(width / scale, row.height / scale));
                 t.frame->setPosition(Vec2(width / 2, row.height / 2));
             }
             t.ink->clear();
             if (style == "monsters")
                 t.ink->drawSolidRect(Vec2(0, row.height - 35 * font), Vec2(width, row.height),
                                      Color4F(0, 0, 0, .72f));
-            else if (style != "line" && !board && !t.frame)
+            else if (style != "line" && !resultsLayout && !t.frame)
                 t.ink->drawSolidRect(Vec2::ZERO, Vec2(width, row.height), panel);
             if (picked && style != "metrics" && style != "scoreRow")
                 t.ink->drawRect(Vec2(1, 1), Vec2(width - 1, row.height - 1), Color4F(gold));
@@ -701,22 +772,121 @@ void RaidPage::apply(const rapidjson::Document& data) {
                 textAt(t.detail, c["detail"].GetString(), 2, row.height - strip + 2, width - 4, strip / 2,
                        gold);
             }
-            if (c.HasMember("power")) {
-                const int maxPower = c["powerMax"].GetInt();
-                const float available = c["power"].GetInt() / 10.f;
-                const float span = (width - 8) / std::max(1, maxPower);
-                for (int n = 0; n < maxPower; ++n) {
-                    const float x = 4 + n * span;
-                    t.ink->drawSolidRect(Vec2(x, 6), Vec2(x + span - 1, 10), Color4F::BLACK);
-                    const float fill = std::min(1.f, std::max(0.f, available - n));
-                    if (fill > 0)
-                        t.ink->drawSolidRect(Vec2(x, 6), Vec2(x + (span - 1) * fill, 10),
-                                             Color4F(1, .54f, .17f, 1));
+            if (style == "death") {
+                roundedPanel(t.ink, Rect(1, 1, width - 2, row.height - 2), 12, panel, red);
+                const float icon = std::min(40.f, row.height / 2);
+                drawDefeatSkull(t.ink, Vec2(width / 2 - icon - 22, row.height - icon - 3), icon);
+                textAt(t.name, cellText, width / 2 - 20, row.height - icon - 3, 84, icon, Color4B(red));
+                textAt(t.detail, c["detail"].GetString(), 12, 4, width - 24, row.height - icon - 8, paper);
+            }
+            if (style == "outcome") {
+                const float icon = shortWindow ? 36 : 72;
+                const Vec2 origin((width - icon) / 2, row.height - icon);
+                if (c["defeat"].GetBool())
+                    drawDefeatSkull(t.ink, origin, icon);
+                else if (c["victory"].GetBool())
+                    drawVictoryCrown(t.ink, origin, icon);
+                textAt(t.name, cellText, 0, 0, width, row.height - icon,
+                       c["defeat"].GetBool() ? Color4B(red) : gold);
+            } else if (outcome && style == "line") {
+                const bool highlighted = id == "score" || id == "bossDefeated";
+                textAt(t.name, cellText, 4, baseY + detailH, width - 8, top - baseY - detailH,
+                       highlighted ? gold : (id == "roomsCleared" ? paper : muted));
+            }
+            if (id == "message")
+                textAt(t.name, cellText, 12, 7, width - 24, row.height - 14, paper);
+            if (belt) {
+                t.name->setString(""); // The slot's accessible label includes the potion name.
+                if (c.HasMember("potion")) {
+                    const float u = std::min({3.f, width / 8, row.height / 8});
+                    const Vec2 origin(width / 2 - 3 * u, row.height / 2 - 3 * u);
+                    Color4F liquid = c["potion"].GetInt() == 601 ? red : Color4F(gold);
+                    liquid.a = t.enabled ? 1.f : .4f;
+                    t.ink->drawSolidRect(origin + Vec2(.5f * u, 0), origin + Vec2(5.5f * u, 3.5f * u),
+                                         liquid);
+                    t.ink->drawSolidRect(origin + Vec2(2 * u, 3.5f * u), origin + Vec2(4 * u, 5 * u), liquid);
+                    t.ink->drawSolidRect(origin + Vec2(2 * u, 5 * u), origin + Vec2(4 * u, 6 * u),
+                                         Color4F(1, 1, 1, liquid.a));
+                }
+            }
+            if (style == "party") {
+                const bool you = c.HasMember("power");
+                const float pad = std::min(10.f, width * .06f);
+                const float side = std::min(row.height - 2 * pad, width * .30f);
+                if (t.image) {
+                    const auto size = t.image->getContentSize();
+                    t.image->setScale(side / std::max(size.width, size.height));
+                    t.image->setPosition(Vec2(pad + side / 2, row.height / 2));
+                }
+                const float tx = pad + side + 5, span = std::max(1.f, width - tx - pad);
+                const float line = (row.height - 2 * pad) / (you ? 3 : 2);
+                const float hpY = pad + (you ? line : 0);
+                textAt(t.name, you ? "YOU · " + cellText : cellText, tx, row.height - pad - line, span, line,
+                       you ? gold : paper, true);
+                textAt(t.detail, c["detail"].GetString(), tx, hpY + 4, span, line - 4, paper, true);
+                if (t.hpBar) {
+                    t.hpBar->setPosition(Vec2(tx, hpY));
+                    t.hpBar->setContentSize(Size(span, 4));
+                    paintHp(t);
+                }
+                if (you) {
+                    if (!t.tag)
+                        t.tag = label(t.hit, 10);
+                    const float labelWidth = span * .36f;
+                    textAt(t.tag, c["powerLabel"].GetString(), tx, pad, labelWidth, line, gold, true);
+                    const int maxPower = c["powerMax"].GetInt();
+                    const float step = (span - labelWidth) / std::max(1, maxPower);
+                    const float available = c["power"].GetInt() / 10.f;
+                    const int rgb = c.HasMember("powerColor") ? c["powerColor"].GetInt() : 0xff8c33;
+                    const Color4F tint(Color3B((rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255));
+                    for (int n = 0; n < maxPower; ++n) {
+                        const Vec2 at(tx + labelWidth + n * step, pad + line * .25f);
+                        const float bar = std::max(0.f, step - 1);
+                        t.ink->drawSolidRect(at, at + Vec2(bar, line * .5f), Color4F::BLACK);
+                        const float fill = clampf(available - n, 0.f, 1.f);
+                        if (fill > 0)
+                            t.ink->drawSolidRect(at, at + Vec2(bar * fill, line * .5f),
+                                                 tint);
+                    }
                 }
             }
             if (style == "cards" && c.HasMember("cost")) {
+                const float inset = std::min(7.f, width * .09f);
+                const float tagH = std::min(12.f * font, row.height * .12f);
+                const float detail = row.height * .21f, name = row.height * .15f;
+                const float pictureY = tagH + detail + name + 3;
+                if (t.image) {
+                    const auto size = t.image->getContentSize();
+                    const float pictureH = std::max(1.f, row.height - pictureY - inset);
+                    t.image->setScale(std::min((width - 2 * inset) / size.width, pictureH / size.height));
+                    t.image->setPosition(Vec2(width / 2, pictureY + pictureH / 2));
+                }
+                const Color4B ink(40, 25, 17, 255);
+                t.ink->drawSolidRect(Vec2(inset, tagH), Vec2(width - inset, tagH + detail),
+                                     Color4F(.90f, .80f, .62f, 1));
+                t.ink->drawSolidRect(Vec2(inset, tagH + detail + 1), Vec2(width - inset, pictureY - 1),
+                                     Color4F(.79f, .65f, .45f, 1));
+                textAt(t.name, cellText, inset + 1, tagH + detail + 1, width - 2 * inset - 2, name, ink);
+                textAt(t.detail, c["detail"].GetString(), inset + 1, tagH, width - 2 * inset - 2, detail,
+                       ink);
+                if (c.HasMember("tag")) {
+                    if (!t.tag)
+                        t.tag = label(t.hit, 8);
+                    const float tagWidth = std::min(width - 2, c["tag"].GetStringLength() * 5.f * font + 8);
+                    const Vec2 lo((width - tagWidth) / 2, 0), hi(lo.x + tagWidth, tagH);
+                    t.ink->drawSolidRect(lo, hi, Color4F::BLACK);
+                    t.ink->drawRect(lo, hi, Color4F(gold));
+                    textAt(t.tag, c["tag"].GetString(), lo.x, 0, tagWidth, tagH, gold);
+                }
                 const float radius = std::min(11.f, width * .15f);
-                t.ink->drawSolidCircle(Vec2(radius + 2, row.height - radius - 2), radius, 0, 16,
+                if (!t.gem) {
+                    t.gem = DrawNode::create();
+                    t.hit->addChild(t.gem, 3);
+                }
+                t.gem->clear();
+                t.gem->drawSolidCircle(Vec2(radius + 2, row.height - radius - 2), radius + 1, 0, 8,
+                                       Color4F(gold));
+                t.gem->drawSolidCircle(Vec2(radius + 2, row.height - radius - 2), radius, 0, 8,
                                        Color4F(.13f, .35f, .62f, 1));
                 if (!t.cost)
                     t.cost = label(t.hit, 12);

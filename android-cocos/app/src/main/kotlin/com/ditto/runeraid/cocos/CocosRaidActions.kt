@@ -8,6 +8,8 @@ import com.ditto.runeraid.rules.*
 internal class CocosRaidActions(private val table: TableClient) {
     var selected: String? = null
         private set
+    var watching = false
+        private set
     private var context = ""
 
     fun sync(s: TableUiState) {
@@ -15,12 +17,13 @@ internal class CocosRaidActions(private val table: TableClient) {
         if (key != context) {
             if (selected != null || context.endsWith("/fight/")) table.endAim()
             selected = null
+            watching = false
             context = key
         }
+        if (s.me?.life != HeroLife.DEAD) watching = false
         val pick = selected ?: return
-        val id = pick.substringAfter('/').toIntOrNull()
-        val available = if (pick.startsWith("card/")) s.raid?.hand else s.raid?.belt
-        if (s.me?.down != false || id !in available.orEmpty()) selected = null
+        val raid = s.raid
+        if (s.me?.down != false || raid == null || !raid.hasItemOrCard(pick)) selected = null
     }
 
     fun handle(action: String) {
@@ -31,7 +34,8 @@ internal class CocosRaidActions(private val table: TableClient) {
         val verb = args[0]
         val id = args.getOrNull(1)?.toIntOrNull()
         when (verb) {
-            "leave" -> if (!s.inRaid) table.leave()
+            "leave" -> if (!s.inRaid || s.results != null || s.me?.life == HeroLife.DEAD) table.leave()
+            "watch" -> if (s.inRaid && s.me?.life == HeroLife.DEAD) watching = true
             "vote" -> if (!s.inRaid && s.results == null && !s.difficultySetByHost) {
                 Difficulty.entries.find { it.name == args.getOrNull(1) }?.let(table::voteDifficulty)
             }
@@ -59,8 +63,8 @@ internal class CocosRaidActions(private val table: TableClient) {
             }
             "interrupt" -> if (id != null && raid.interruptReady && !s.interruptPending && raid.telegraph?.index == id) table.interrupt(id)
             "card", "potion" -> {
-                if (id !in (if (verb == "card") raid.hand else raid.belt)) return
-                val key = "$verb/$id"
+                val key = args.joinToString("/")
+                if (!raid.hasItemOrCard(key)) return
                 selected = key.takeUnless { it == selected }
             }
             "hero" -> selected?.let { play(s, it, verb, id) }
@@ -70,7 +74,8 @@ internal class CocosRaidActions(private val table: TableClient) {
             }
             "drop" -> {
                 table.endAim()
-                if (args.size >= 5) play(s, args[1] + "/" + args[2], args[3], args[4].toIntOrNull())
+                if (args.size >= 5) play(s, args.subList(1, args.size - 2).joinToString("/"),
+                    args[args.lastIndex - 1], args.last().toIntOrNull())
             }
         }
     }
@@ -92,23 +97,39 @@ internal sealed interface RaidPlay {
     data object ChooseAlly : RaidPlay
 }
 
+private fun RaidView.hasItemOrCard(source: String): Boolean {
+    val parts = source.split('/')
+    val wire = parts.getOrNull(1)?.toIntOrNull() ?: return false
+    return when (parts.first()) {
+        "card" -> parts.size == 2 && wire in hand
+        "potion" -> when (parts.size) {
+            2 -> wire in belt
+            3 -> parts[2].toIntOrNull()?.let(belt::getOrNull) == wire
+            else -> false
+        }
+        else -> false
+    }
+}
+
+internal val CardTarget.fightTarget get() = when (this) {
+    CardTarget.MONSTER -> "monster"
+    CardTarget.CASTER -> "self"
+    CardTarget.ALLY -> "ally"
+    CardTarget.ALLY_OR_SELF -> "allyOrSelf"
+}
+
 /** Translate the player's tap or release into a client command. The host settles every cast. */
 internal fun resolveRaidPlay(balance: Balance, s: TableUiState, source: String, target: String, id: Int?): RaidPlay? {
     if (!s.inRaid || s.betweenRooms || s.roomResults != null || s.me?.down != false) return null
     val raid = s.raid ?: return null
-    val wire = source.substringAfter('/').toIntOrNull() ?: return null
+    if (!raid.hasItemOrCard(source)) return null
+    val wire = source.split('/')[1].toInt()
     val hero = raid.heroes.find { it.slot == id && target == "hero" }
     if (source.startsWith("potion/")) {
-        return if (wire in raid.belt && hero != null && hero.life != HeroLife.DEAD) RaidPlay.Potion(wire, hero.slot) else null
+        return if (hero != null && hero.life != HeroLife.DEAD) RaidPlay.Potion(wire, hero.slot) else null
     }
-    if (!source.startsWith("card/") || wire !in raid.hand) return null
     val card = balance.cardByWireId(wire) ?: return null
-    val balanceTarget = when (card.target) {
-        CardTarget.MONSTER -> "monster"
-        CardTarget.CASTER -> "self"
-        CardTarget.ALLY -> "ally"
-        CardTarget.ALLY_OR_SELF -> "allyOrSelf"
-    }
+    val balanceTarget = card.target.fightTarget
     fun accepts(h: HeroView) = FightDrop.heroAccepts(balanceTarget, h.slot == s.mySlot, h.life == HeroLife.UP,
         h.life == HeroLife.UNCONSCIOUS, card.revive, card.healCatch)
     if (target == "hero") return hero?.takeIf(::accepts)?.let { RaidPlay.Cast(card, hero = it.slot.takeUnless { slot -> slot == s.mySlot }) }

@@ -36,6 +36,11 @@ class CocosRaidActionsTest {
         assertEquals(RaidPlay.Cast(heal, hero = 1), resolveRaidPlay(balance, s, key, "hero", 1))
         assertEquals(RaidPlay.Cast(heal), resolveRaidPlay(balance, s, key, "monster", 2))
         assertEquals(RaidPlay.Potion(601, 1), resolveRaidPlay(balance, s, "potion/601", "hero", 1))
+        assertEquals(RaidPlay.Potion(601, 1), resolveRaidPlay(balance, s, "potion/601/0", "hero", 1))
+        val duplicates = s.copy(raid = requireNotNull(s.raid).copy(belt = listOf(601, 601)))
+        assertEquals(RaidPlay.Potion(601, 1), resolveRaidPlay(balance, duplicates, "potion/601/1", "hero", 1))
+        assertNull(resolveRaidPlay(balance, s, "potion/601/1", "hero", 1))
+        assertNull(resolveRaidPlay(balance, s, "potion/602/0", "hero", 1))
         assertNull(resolveRaidPlay(balance, s, "potion/602", "hero", 1))
     }
 

@@ -22,6 +22,8 @@ class RaidPage final : public cocos2d::Node {
         cocos2d::Label* name = nullptr;
         cocos2d::Label* detail = nullptr;
         cocos2d::Label* cost = nullptr;
+        cocos2d::Label* tag = nullptr;
+        cocos2d::DrawNode* gem = nullptr;
         cocos2d::Sprite* image = nullptr;
         RaidMonsterSprite* animated = nullptr;
         cocos2d::ui::Scale9Sprite* frame = nullptr;

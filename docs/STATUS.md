@@ -157,17 +157,32 @@ Read `AGENTS.md` first, then this file, then `docs/07-prototype-plan.md` (Phase 
   runs the 95th-percentile frame interval was 16.71–16.85 ms. Thermal status was normal at the
   beginning and end of each run. The deterministic offline replay also finished at 28.5 s on both.
   Per-device data and measurement details are in `build/parity/sustained-arena/candidate/`.
-- The physical iPhone 14 player uses protocol 11 and the PR host uses protocol 8. For the iPhone
-  13 Pro, a current team provisioning profile from the lab iPhone 14 covers the player bundle,
-  the 13 Pro's UDID and the development certificate on this Mac. With that profile installed,
-  Xcode automatic signing can reach CodeSign using its local cache. The PR device build compiled
-  with the same Ditto settings as the Cocos player. The macOS keychain requested approval to sign.
-  Evidence is under `build/parity/signed-iphone-raid/`. The physical iPhone Raid is pending.
-- Verified locally with the `kotlinDitto` flavor. Cocos debug and release builds, Cocos unit tests,
-  Android core tests, shared rules tests and all 18 Raid balance gates passed. The release APK
-  passed the 16 KB ZIP and ELF checks. The full build script passed 8 of 12 steps. Its signed iOS
-  device builds lacked provisioning and its macOS signing failed; both macOS targets subsequently
-  built with ad hoc signing.
+- The PR's signed SwiftUI player ran on the physical iPhone 13 Pro alongside the Cocos Pixel 6a
+  against the physical iPad Pro 11-inch host. Both phone bots cast attacks in the one-room
+  Ditto Office Raid. Both phones and the host reported defeat, 0/1 rooms and 1,300 points.
+  The host recorded two bot seats and zero prize codes.
+- Comparing that run's screenshots exposed missing empty belt slots, unframed cast feedback,
+  and differences in cards, hero tiles and defeat results. The Cocos combat panel now grows to
+  fill portrait height. The hand shows cost, rules text and target tags. Party and You tiles
+  lay out the portrait beside health and power. The belt follows the shared slot count,
+  supports selecting duplicate potions by slot, and validates the slot again on drop.
+  Defeat displays the pixel skull, room total, score and a compact Leave button.
+- In a second Raid, two manually controlled phones and two host bots registered 1,500 points,
+  0/1 rooms and two prize codes. On the iPhone 13 Pro, dragging Smite onto the boss dealt
+  36 damage. On the Pixel 6a, Flame Brand replaced the card and spent four power; Shield Wall
+  targeted the player. On each phone, the result QR matched that hero's new entry in My Codes.
+  `build/parity/signed-iphone-raid/combat-comparison.png` pairs combat captures from that run.
+- The final Cocos build shows each class's named resource and offers Watch and Leave when a
+  hero dies. Watch dismisses the choices while the player follows the remaining party.
+  All four Raid device tests passed on the physical Pixel Tablet, including portrait and landscape
+  captures of a fallen hero, spectating and defeat. See `build/parity/raid-tablet-death-final/`.
+- Remaining visual checks before retiring Compose include SwiftUI's compact interrupt/countdown,
+  status messages while down or spectating, boss and hero status badges, and the short-landscape
+  arrangement. Compare matching states on phone and foldable and check the transitions in motion.
+- Xcode signed the player and host with the lab team's development credentials. The full build
+  script passed all 12 steps, including iOS hardware and macOS builds. All 18 Raid balance gates
+  passed. The separate Cocos four-ABI Kotlin Ditto release passed APK and ELF 16 KB alignment
+  checks. Cross-platform captures and logs are local under `build/parity/signed-iphone-raid/`.
 - Menu captures in `build/parity/` compare a SwiftUI iPhone simulator build of the PR with physical
   Android phones in portrait and landscape. The Pixel 3a XL, Galaxy A51, Pixel 6a and Pixel 10a
   displayed the menu; the Galaxy Z Fold5 displayed it on cover and inner screens. The SM-X400 locked
