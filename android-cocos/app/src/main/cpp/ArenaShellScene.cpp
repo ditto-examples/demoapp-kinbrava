@@ -736,6 +736,7 @@ Node* ArenaShellScene::acquireContainerNode(Node* parent, int z) {
 }
 
 void ArenaShellScene::resetPools() {
+    opponentHpGauge = nullptr;
     for (auto* node : drawPool) {
         if (node == nullptr) continue;
         node->clear();
@@ -1444,19 +1445,9 @@ void ArenaShellScene::renderBase(const rapidjson::Document& document, bool& reco
             oppHpBarRect = hp;
             oppHpBarRadius = context.dp(3);
             oppMaxHp = oppMaxVal;
-            if (!fxHasState || reducedEffects) {
-                oppHpDisplay = oppTargetVal;
-                oppHpTrail = oppTargetVal;
-                oppTrailHold = 0.0f;
-            } else if (oppTargetVal < oppHpTarget) {
-                oppTrailHold = 0.14f;
-                if (oppHpTrail < oppHpDisplay) oppHpTrail = oppHpDisplay;
-            } else if (oppTargetVal > oppHpTarget) {
-                oppHpTrail = std::max(oppHpTrail, oppHpDisplay);
-            }
+            opponentHpGauge = acquireDrawNode(backdropGroup, 13);
             opponentHpMotion.target(oppTargetVal,
                                     !fxHasState || reducedEffects ? 0.f : combatmotion::healthSeconds);
-            oppHpTarget = oppTargetVal;
             oppGlowing = boolean(*opponent, "glowing");
             oppWeaknessColor = elementColor(text(*opponent, "weakness"));
             oppShielded = boolean(*opponent, "shielded");
@@ -1465,8 +1456,8 @@ void ArenaShellScene::renderBase(const rapidjson::Document& document, bool& reco
             oppIncomingColor = elementColor(text(*opponent, "incomingElement"));
             oppIncomingBadgeRect = Rect::ZERO;
         }
-        drawRoundedBar(opponentBarBatch, hp,
-                       oppTargetVal / oppMaxVal,
+        drawRoundedBar(primary ? opponentHpGauge : opponentBarBatch, hp,
+                       (primary ? opponentHpMotion.value() : oppTargetVal) / oppMaxVal,
                        color("D94040"), context.dp(3));
         ArenaSceneOps::labelInRect(*this, backdropGroup, text(*opponent, "hpText"),
                                    context.rect(rectDp(member(*opponentLayout, "hpText"))),
@@ -1980,6 +1971,7 @@ void ArenaShellScene::updateFxClipRects() {
 }
 
 void ArenaShellScene::resetFxState() {
+    opponentHpGauge = nullptr;
     lastProcessedEventSeq = 0;
     fxHasState = false;
     cards.clear();
@@ -1995,7 +1987,6 @@ void ArenaShellScene::resetFxState() {
     cardFailShakeAge = 0.0f;
     resultTransitionAge = 0.0f;
     resultTransitionDuration = 0.0f;
-    oppTrailHold = 0.0f;
     localTrailHold = 0.0f;
     powerPipFlash = 0.0f;
     if (replayRoot != nullptr) replayRoot->setPosition(Vec2::ZERO);
@@ -2016,9 +2007,7 @@ bool ArenaShellScene::hasActiveFx() const {
         for (const auto& lift : cardLifts)
             if (lift.second.running())
                 return true;
-        if (opponentHpMotion.running())
-            return true;
-        if (std::fabs(oppHpDisplay - oppHpTarget) > 0.25f || std::fabs(oppHpTrail - oppHpDisplay) > 0.25f) return true;
+        if (opponentHpGauge && opponentHpMotion.running()) return true;
         if (std::fabs(localHpDisplay - localHpTarget) > 0.25f || std::fabs(localHpTrail - localHpDisplay) > 0.25f) return true;
         if (std::fabs(localPowerDisplay - localPowerTarget) > 0.005 || powerPipFlash > 0.0f) return true;
         if (interactive && (!selectedCard.empty() || !draggingCard.empty())) return true;
@@ -2243,14 +2232,11 @@ void ArenaShellScene::update(float dt) {
 
         const float hpEase = 1.0f - std::exp(-18.0f * clampedDt);
         const float trailEase = 1.0f - std::exp(-7.0f * clampedDt);
-        opponentHpMotion.advance(dt);
-        oppHpDisplay = opponentHpMotion.value();
-        if (oppTrailHold > 0.0f) {
-            oppTrailHold = std::max(0.0f, oppTrailHold - clampedDt);
-        } else if (oppHpTrail > oppHpDisplay + 0.25f) {
-            oppHpTrail += (oppHpDisplay - oppHpTrail) * trailEase;
-        } else {
-            oppHpTrail = oppHpDisplay;
+        if (opponentHpGauge && opponentHpMotion.running()) {
+            opponentHpMotion.advance(dt);
+            opponentHpGauge->clear();
+            drawRoundedBar(opponentHpGauge, oppHpBarRect, opponentHpMotion.value() / oppMaxHp,
+                           color("D94040"), oppHpBarRadius);
         }
 
         if (std::fabs(localHpDisplay - localHpTarget) > 0.25f) {
@@ -2342,30 +2328,6 @@ void ArenaShellScene::renderFxFrame() {
     if (fxHasState) {
         // 1. Stage-clipped opponent animations: HP easing + damage trail, weakness pulse, shield rim,
         // incoming pulse, valid target ring, and hit/block/heal/shield/KO portrait bursts.
-        if (oppHpBarRect.size.width > 0 && oppMaxHp > 0 && !reducedEffects) {
-            const bool animatingOppHp = std::fabs(oppHpDisplay - oppHpTarget) > 0.25f ||
-                std::fabs(oppHpTrail - oppHpDisplay) > 0.25f;
-            if (animatingOppHp) {
-                drawRoundedRectangle(fxStageDraw, oppHpBarRect, Color4B(24, 18, 34, 220), oppHpBarRadius);
-                const float trailFrac = clamp01(oppHpTrail / oppMaxHp);
-                if (trailFrac > 0.0f) {
-                    drawRoundedRectangle(
-                        fxStageDraw,
-                        Rect(oppHpBarRect.origin, Size(oppHpBarRect.size.width * trailFrac, oppHpBarRect.size.height)),
-                        color("FFD75E"),
-                        oppHpBarRadius);
-                }
-                const float dispFrac = clamp01(oppHpDisplay / oppMaxHp);
-                if (dispFrac > 0.0f) {
-                    drawRoundedRectangle(
-                        fxStageDraw,
-                        Rect(oppHpBarRect.origin, Size(oppHpBarRect.size.width * dispFrac, oppHpBarRect.size.height)),
-                        color("D94040"),
-                        oppHpBarRadius);
-                }
-            }
-        }
-
         if (!reducedEffects && oppGlowing && oppPortraitRadius > 0.0f) {
             const float pulse = 0.5f + 0.5f * std::sin(fxClock * 5.2f);
             Color4B halo = oppWeaknessColor;

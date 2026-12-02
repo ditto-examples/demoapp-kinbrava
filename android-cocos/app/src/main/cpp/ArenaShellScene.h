@@ -141,11 +141,8 @@ private:
     float oppPortraitRadius = 0.0f;
     cocos2d::Rect oppHpBarRect;
     float oppHpBarRadius = 0.0f;
-    float oppHpDisplay = 0.0f;
-    float oppHpTrail = 0.0f;
-    float oppHpTarget = 0.0f;
+    cocos2d::DrawNode* opponentHpGauge = nullptr;
     float oppMaxHp = 1.0f;
-    float oppTrailHold = 0.0f;
     bool oppGlowing = false;
     cocos2d::Color4B oppWeaknessColor = cocos2d::Color4B::WHITE;
     bool oppShielded = false;

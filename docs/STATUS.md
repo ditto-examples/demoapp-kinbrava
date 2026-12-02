@@ -372,6 +372,19 @@ Read `AGENTS.md` first, then this file, then `docs/07-prototype-plan.md` (Phase 
   retained both heroes, selection, identity, Android UID, saved settings and the same visible
   prize. This used matching debug signatures and the rehearsal package ID. The checker now
   compares optional event, effects, bot and last-join settings for older installs as well.
+- The primary Arena opponent's red HP gauge now animates on its own Cocos draw node. Its
+  previous gold damage trail remained visible after the red fill settled. In a physical
+  Pixel Tablet versus iPhone 14 match, the updated gauge showed just the moving red fill.
+  Sampling the middle 80% of the visible width change gave 134 ms on the tablet and 125 ms
+  in the SwiftUI iPhone simulator recording. These are single hits with different damage
+  amounts. The recordings and sampled frames are in `build/parity/production-motion/`.
+- Checked release APK updates under the real `com.ditto.runeraid` ID on a disposable emulator.
+  The Mac-signed Compose and Cocos releases retained the UID, two heroes and Reduced effects
+  offline. APKs copied from the lab show two earlier signing certificates. The Pixel 6, 6a,
+  10, 10a and Fold5 share one, and the Pixel Tablet and S20+ share the other. Android rejected
+  the Mac-signed update over a copy from each group. Preserving the installed player data
+  during a rollout requires signing for the corresponding group. The SM-X400 and A51 had no
+  installation under that ID at inspection. All tests used copies of the distributed APKs.
 - Xcode signed the player and host with the lab team's development credentials. The full build
   script passed all 12 steps, including iOS hardware and macOS builds. All 18 Raid balance gates
   passed. The separate Cocos four-ABI Kotlin Ditto release passed APK and ELF 16 KB alignment
