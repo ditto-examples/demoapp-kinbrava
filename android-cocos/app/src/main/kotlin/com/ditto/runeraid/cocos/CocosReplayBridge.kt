@@ -48,6 +48,7 @@ object CocosReplayBridge {
     private var liveRevision = 0L
     private var attached: MainActivity? = null
     private var latestJson: String? = null
+    private var matchOverlayJson: String? = null
     private var viewport = CocosReplayViewport.fromPixels(360, 640, 1f, 1f)
     private var inRaidRoom = false
     private var selected = false
@@ -72,6 +73,7 @@ object CocosReplayBridge {
         navigation = pages
         backHandler = {
             when {
+                matchOverlayJson != null -> pages.back()
                 liveDriver != null || controller != null -> { leave(); true }
                 else -> pages.back()
             }
@@ -91,6 +93,7 @@ object CocosReplayBridge {
     fun closeNavigation() {
         navigation?.close()
         navigation = null
+        matchOverlayJson = null
         inRaidRoom = false
         backHandler = null
         textInputListener = null
@@ -106,11 +109,26 @@ object CocosReplayBridge {
     }
 
     @Synchronized
-    internal fun publishPage(json: String) {
-        if (liveDriver == null && controller == null) {
-            latestJson = json
-            pushLatest()
-        }
+    internal fun publishPage(json: String, overMatch: Boolean = false) {
+        if (liveDriver != null && overMatch) matchOverlayJson = json
+        else if (liveDriver == null && controller == null) latestJson = json
+        else return
+        pushLatest()
+    }
+
+    @Synchronized
+    internal fun hasNavigableMatch() = liveDriver != null && navigation != null
+
+    @Synchronized
+    internal fun closeMatchSettings() {
+        matchOverlayJson = null
+        pushLatest()
+    }
+
+    internal fun leaveMatchFromSettings() {
+        val driver = liveDriver ?: return
+        stopLive(driver)
+        driver.leave()
     }
 
     @Volatile
@@ -265,6 +283,7 @@ object CocosReplayBridge {
     internal fun startLive(driver: CocosArenaDriver) {
         controller?.stop()
         controller = null
+        matchOverlayJson = null
         liveDriver = driver
         liveState = null
         liveRevision = 0L
@@ -286,17 +305,18 @@ object CocosReplayBridge {
             balance = Balance.default,
             reducedEffects = isReducedEffects(),
         )
-        latestJson = CocosReplayJson.encode(snapshot)
+        latestJson = CocosReplayJson.encode(snapshot.copy(settingsShortcut = navigation != null))
         if (snapshot.phase != loggedPhase) {
             Log.i(TAG, "arena live ${state.matchId ?: snapshot.id}: ${snapshot.phase} elapsed=${snapshot.elapsedMs} result=${snapshot.result}")
             loggedPhase = snapshot.phase
         }
-        pushLatest()
+        if (matchOverlayJson == null) pushLatest()
     }
 
     @Synchronized
     internal fun stopLive(driver: CocosArenaDriver) {
         if (liveDriver !== driver) return
+        matchOverlayJson = null
         liveDriver = null
         liveState = null
         liveRevision = 0L
@@ -335,6 +355,7 @@ object CocosReplayBridge {
             val driver: CocosArenaDriver?
             val activity: MainActivity?
             synchronized(this) {
+                matchOverlayJson = null
                 driver = liveDriver
                 activity = attached
                 if (driver != null) {
@@ -478,7 +499,7 @@ object CocosReplayBridge {
 
     private fun pushLatest() {
         val activity = attached ?: return
-        val text = latestJson ?: return
+        val text = matchOverlayJson ?: latestJson ?: return
         activity.nativeRenderReplay(text)
     }
 }

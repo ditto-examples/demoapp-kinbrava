@@ -55,6 +55,8 @@ internal class PlayerNavigation(
     private val raidActions = CocosRaidActions(table)
     private var page = "MENU"
     private var overlayReturn = "MENU"
+    private val titleTaps = ArrayDeque<Long>()
+    private var settingsOverMatch = false
     private val codesHero = MutableStateFlow<String?>(null)
     private var history: List<LocalClaim>? = null
     private var expandedHash: String? = null
@@ -212,6 +214,7 @@ internal class PlayerNavigation(
     }
 
     fun returnToArena() {
+        settingsOverMatch = false
         lobby = "ARENA"
         page = lobby
         last = ""
@@ -233,8 +236,37 @@ internal class PlayerNavigation(
             "PRESENCE" -> presenceReturn
             else -> "MENU"
         }
+        if (settingsOverMatch && page == "ARENA") {
+            settingsOverMatch = false
+            CocosReplayBridge.closeMatchSettings()
+        }
         publish()
         return true
+    }
+
+    private fun openSettings(from: String) {
+        overlayReturn = from
+        page = "SETTINGS"
+        readSettings()
+    }
+
+    private fun titleTapped(match: Boolean = false) {
+        val now = SystemClock.elapsedRealtime()
+        while (titleTaps.isNotEmpty() && now - titleTaps.first() > 3_000) titleTaps.removeFirst()
+        titleTaps.addLast(now)
+        if (titleTaps.size == 5) {
+            titleTaps.clear()
+            settingsOverMatch = match
+            openSettings(if (match) "ARENA" else page)
+            publish()
+        }
+    }
+
+    private fun leaveMatchFromSettings() {
+        if (settingsOverMatch) {
+            settingsOverMatch = false
+            CocosReplayBridge.leaveMatchFromSettings()
+        }
     }
 
     private fun saveSettings() {
@@ -271,15 +303,18 @@ internal class PlayerNavigation(
 
     fun action(id: String) {
         when {
+            id == "titleTap" && (page == "RAID" || page == "ARENA") -> return titleTapped()
+            id == "matchTitleTap" && !settingsOverMatch && CocosReplayBridge.hasNavigableMatch() ->
+                return titleTapped(match = true)
             id.startsWith("raid/") && page == "RAID" -> {
                 val state = table.state.value
                 val command = id.removePrefix(CocosRaidScreen.context(state))
-                if (command == "settings" || command == "presence") {
-                    overlayReturn = page
-                    if (command == "presence") presenceReturn = page
-                    page = if (command == "settings") "SETTINGS" else "PRESENCE"
-                    if (page == "SETTINGS") readSettings()
-                } else raidActions.handle(id)
+                when (command) {
+                    "titleTap" -> return titleTapped()
+                    "settings" -> openSettings(page)
+                    "presence" -> { presenceReturn = page; page = "PRESENCE" }
+                    else -> raidActions.handle(id)
+                }
                 if (id.contains("/aim/") || id.endsWith("/endAim")) return
             }
             page == "PRESENCE" && id == "mesh/close" -> page = presenceReturn
@@ -297,6 +332,7 @@ internal class PlayerNavigation(
             page == "SETTINGS" && id == "clearPlayers" -> CocosReplayBridge.confirmClearPlayers {
                 if (page == "SETTINGS" && subscription?.isActive == true) {
                     saveSettings()
+                    leaveMatchFromSettings()
                     table.stopBot()
                     if (table.state.value.phase != TablePhase.Idle) table.leave()
                     if (arena.state.value.phase != ArenaPhase.Lobby) arena.leave()
@@ -397,6 +433,7 @@ internal class PlayerNavigation(
             }
             page == "SETTINGS" && id == "startBot" && botPanel && (nearest || botCode.length == 4) -> {
                 saveSettings()
+                leaveMatchFromSettings()
                 startBot(botSkill, botClass, botCode.takeUnless { nearest })
                 page = "RAID"
             }
@@ -635,7 +672,7 @@ internal class PlayerNavigation(
     private fun emit(snapshot: String) {
         if (last != snapshot) {
             last = snapshot
-            CocosReplayBridge.publishPage(snapshot)
+            CocosReplayBridge.publishPage(snapshot, overMatch = settingsOverMatch)
         }
     }
 }

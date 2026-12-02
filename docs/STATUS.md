@@ -323,6 +323,22 @@ Read `AGENTS.md` first, then this file, then `docs/07-prototype-plan.md` (Phase 
   Both devices reported Rhea at 208/300 HP and Briar at 0/250. The Fold5 and iPhone also completed
   a four-seat Office raid on the physical iPad Pro. Adam defeated the party at 5,425 points.
   Screenshots and recordings are in `build/parity/arena-shelf/`.
+- Five taps within a rolling three seconds now open System Configuration from the Kinbrava
+  Mesh logo in either lobby, the seated Raid header, and the active Arena match header. The Raid
+  fight room title uses the same timing. On the physical SwiftUI iPhone 14, taps one through five
+  spanning 3.201 seconds kept the seated lobby open. Tap six opened settings when taps two
+  through six spanned 2.249 seconds. Android exposes the logo as one TalkBack target.
+- Close and Android Back return to the originating lobby or current match phase. The Pixel 10
+  and 10a passed all four accessibility tests and eleven Raid tests. The Arena test opens settings
+  from a waiting match, advances the match while settings is open, then returns and casts a card.
+  The Pixel 10 also passed the mesh screen test. On the Pixel 6a, Back restored the partly entered
+  host code and the exact horizontal bounds of three browsed hero cards. During a four-player
+  Office raid, the physical Fold5 and SwiftUI iPhone 14 each opened settings from the boss room
+  title, returned to combat and defeated Adam on the iPad Pro host for 6,775 points.
+  The Pixel Tablet kept Arena invitation HHHN open through Close and Back. The Pixel 6a joined
+  while Settings was open, and the tablet showed the opponent’s live connection there.
+  Device captures are in `build/parity/lobby-shortcut/`. The Cocos settings page still opens
+  full-screen. The SwiftUI sheet’s slide animation and drag-to-dismiss gesture remain to port.
 - Xcode signed the player and host with the lab team's development credentials. The full build
   script passed all 12 steps, including iOS hardware and macOS builds. All 18 Raid balance gates
   passed. The separate Cocos four-ABI Kotlin Ditto release passed APK and ELF 16 KB alignment

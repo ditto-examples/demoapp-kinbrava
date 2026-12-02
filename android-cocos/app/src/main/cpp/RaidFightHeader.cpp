@@ -2,14 +2,14 @@
 #include "RoundedPanel.h"
 #include "SceneAccessibility.h"
 #include <algorithm>
-#include <ctime>
 
 USING_NS_CC;
 namespace {
 const Color4B gold(255, 214, 94, 255), muted(186, 173, 209, 255), warn(255, 122, 69, 255);
 }
 
-void RaidFightHeader::configure(float density, float font, std::function<void()> openSettings) {
+void RaidFightHeader::configure(float density, float font, std::function<void()> titleTap, std::function<void()> openSettings) {
+    tapRoom = std::move(titleTap);
     settings = std::move(openSettings);
     auto button = [this] {
         auto b = ui::Button::create();
@@ -30,18 +30,6 @@ void RaidFightHeader::configure(float density, float font, std::function<void()>
     roomText = label(room, 12, muted);
     roomText->setAlignment(TextHAlignment::LEFT, TextVAlignment::CENTER);
     roomText->setOverflow(Label::Overflow::SHRINK);
-    tapRoom = [this] {
-        timespec ts{};
-        clock_gettime(CLOCK_BOOTTIME, &ts);
-        const auto now = ts.tv_sec * 1000LL + ts.tv_nsec / 1000000;
-        taps.erase(std::remove_if(taps.begin(), taps.end(), [now](long long t) { return now - t > 3000; }),
-                   taps.end());
-        taps.push_back(now);
-        if (taps.size() >= 5) {
-            resetTaps();
-            settings();
-        }
-    };
     room->addClickEventListener([this](Ref*) { tapRoom(); });
     clock = label(this, 12, muted);
     score = label(this, 12, gold);

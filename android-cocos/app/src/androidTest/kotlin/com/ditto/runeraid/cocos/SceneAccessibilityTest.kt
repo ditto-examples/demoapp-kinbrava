@@ -77,6 +77,36 @@ class SceneAccessibilityTest {
     }
 
     @Test
+    fun fiveBrandTapsOpenSettingsAndBackReturnsToEachLobby() {
+        val context = instrumentation.targetContext
+        val activity = instrumentation.startActivitySync(Intent(context, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+            .putExtra("splash", false)) as MainActivity
+        fun click(title: String) {
+            assertTrue(waitFor(title) { it.contentDescription == title }
+                .performAction(AccessibilityNodeInfo.ACTION_CLICK))
+        }
+        try {
+            for (mode in listOf("RAID W/HOST", "ARENA PVP")) {
+                click(mode)
+                repeat(4) { click("Kinbrava Mesh") }
+                SystemClock.sleep(3_100)
+                // Expired touches do not count. One new tap still leaves the lobby visible.
+                click("Kinbrava Mesh")
+                repeat(4) { click("Kinbrava Mesh") }
+                waitFor("settings") { it.contentDescription == "SYSTEM CONFIGURATION" }
+                instrumentation.runOnMainSync { assertTrue(CocosReplayBridge.handleBackPressed()) }
+                val header = if (mode == "ARENA PVP") "ARENA PVP · NO HOST" else "RAID · WITH A HOST"
+                waitFor("restored lobby") { it.contentDescription == header }
+                click("Back")
+                waitFor("main menu") { it.contentDescription == "RAID W/HOST" }
+            }
+        } finally {
+            instrumentation.runOnMainSync { activity.finish() }
+        }
+    }
+
+    @Test
     fun heroShelfKeepsItsScrollWhenMatchesChange() {
         val context = instrumentation.targetContext
         val activity = instrumentation.startActivitySync(Intent(context, MainActivity::class.java)
@@ -99,12 +129,13 @@ class SceneAccessibilityTest {
             }
             waitFor("selected hero") { it.contentDescription == "Hero 1, Mage" && it.isSelected }
             val strip = waitFor("scrollable hero shelf") { it.contentDescription == "Scroll horizontally" }
-            assertTrue(strip.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD))
-            val visible = waitFor("a hero beyond the first tile") {
-                it.contentDescription?.startsWith("Hero ") == true && !it.isSelected && it.isLongClickable
-                    && find(automation.rootInActiveWindow) { node -> node.contentDescription == "Hero 1, Mage" } == null
+            val beforeScroll = requireNotNull(automation.rootInActiveWindow)
+            val name = (1..20).map { "Hero $it, Mage" }.first { hero ->
+                find(beforeScroll) { it.contentDescription == hero } == null
             }
-            val name = visible.contentDescription.toString()
+            assertTrue(strip.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD))
+            // A newly exposed card cannot carry bounds cached before the scroll.
+            val visible = waitFor("a newly visible hero") { it.contentDescription == name && it.isLongClickable }
             val savedBounds = Rect().also(visible::getBoundsInScreen)
             for (i in 1..20) matches.put(JSONObject().put("id", "match-$i").put("name", "Rook").put("detail", "Rogue · match $i")
                 .put("face", "portraits/portrait_02.png").put("joinable", false))
@@ -181,10 +212,20 @@ class SceneAccessibilityTest {
             val fight = CocosReplayState(CocosReplayPhase.LIVE, 0, 0,
                 frame.local.copy(powerMilli = 10_000), frame.opponent, interactive = true)
             instrumentation.runOnMainSync {
-                CocosReplayBridge.closeNavigation()
                 CocosReplayBridge.startLive(driver)
-                CocosReplayBridge.publishLiveState(fight)
+                CocosReplayBridge.publishLiveState(fight.copy(phase = CocosReplayPhase.WAITING))
             }
+            waitFor("waiting match") { it.contentDescription == "Cancel" }
+            repeat(5) {
+                assertTrue(waitFor("match logo") { it.contentDescription == "Kinbrava Mesh" }
+                    .performAction(AccessibilityNodeInfo.ACTION_CLICK))
+            }
+            waitFor("match settings") { it.contentDescription == "SYSTEM CONFIGURATION" }
+            instrumentation.runOnMainSync {
+                CocosReplayBridge.publishLiveState(fight)
+                assertTrue(CocosReplayBridge.handleBackPressed())
+            }
+            // The opponent joined under the overlay. Back must reveal the live hand and keep the driver.
             fun backstab(node: AccessibilityNodeInfo) =
                 node.isClickable && node.contentDescription?.startsWith("Backstab, cost ") == true
             fun bounds(node: AccessibilityNodeInfo) = Rect().also(node::getBoundsInScreen)

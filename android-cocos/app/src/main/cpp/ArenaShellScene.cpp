@@ -1000,6 +1000,8 @@ float ArenaShellScene::cachedSteppedFontSize(const std::string& value, const cha
 }
 
 void ArenaShellScene::renderFallback() {
+    lobbyUnderSettings = nullptr;
+    if (matchBrand) matchBrand->setVisible(false);
     resetFxState();
     resetPools();
     if (replayRoot == nullptr) {
@@ -1050,6 +1052,7 @@ void ArenaShellScene::applyReplayJson(const std::string& json,
         __android_log_print(ANDROID_LOG_ERROR, kLogTag, "invalid replay render snapshot");
         return;
     }
+    if (matchBrand && document.HasMember("page")) matchBrand->setVisible(false);
     if (document.HasMember("page") && text(document, "page") == "PRESENCE") {
         auto mesh = dynamic_cast<MeshPage*>(playerPage);
         if (!mesh) {
@@ -1066,6 +1069,7 @@ void ArenaShellScene::applyReplayJson(const std::string& json,
         return;
     }
     if (document.HasMember("page") && text(document, "page") == "RAID_TABLE") {
+        lobbyUnderSettings = nullptr;
         auto raid = dynamic_cast<RaidPage*>(playerPage);
         if (!raid) {
             if (playerPage) playerPage->removeFromParent();
@@ -1082,8 +1086,13 @@ void ArenaShellScene::applyReplayJson(const std::string& json,
     }
     if (document.HasMember("page")) {
         auto previous = playerPage;
-        const bool samePage = previous && previous->getName() == document["page"].GetString();
-        playerPage = player::makePage(document, samePage ? previous : nullptr);
+        const std::string route = document["page"].GetString();
+        if (route == "SETTINGS" && previous && (previous->getName() == "RAID" || previous->getName() == "ARENA"))
+            lobbyUnderSettings = previous;
+        Node* priorLayout = previous && previous->getName() == route ? previous : nullptr;
+        if (lobbyUnderSettings && lobbyUnderSettings->getName() == route) priorLayout = lobbyUnderSettings.get();
+        playerPage = player::makePage(document, priorLayout);
+        if (route != "SETTINGS" && route != "CODES" && route != "LEADERBOARDS") lobbyUnderSettings = nullptr;
         if (previous) previous->removeFromParent();
         if (replayRoot) replayRoot->setVisible(false);
         resetFxState();
@@ -1096,6 +1105,7 @@ void ArenaShellScene::applyReplayJson(const std::string& json,
         playerPage->removeFromParent();
         playerPage = nullptr;
     }
+    lobbyUnderSettings = nullptr;
     if (replayRoot) replayRoot->setVisible(true);
     std::string revision = text(document, "revision");
     if (revision.empty() && member(document, "revision") != nullptr && member(document, "revision")->IsNumber()) {
@@ -1209,10 +1219,26 @@ void ArenaShellScene::applyReplayJson(const std::string& json,
     const auto accent = color(text(document, "messageAccent", "E0A13B"));
 
     // Every rectangle comes from Kotlin's production-layout twin. C++ only draws and measures content-sized labels.
-    ArenaSceneOps::fittedSprite(*this, replayRoot, "branding/emblem.png",
-                                context.rect(rectDp(member(*layout, "brandEmblem"))), 2);
-    ArenaSceneOps::fittedSprite(*this, replayRoot, "branding/wordmark-stacked.png",
-                                context.rect(rectDp(member(*layout, "brandWordmark"))), 2);
+    const Rect emblem = context.rect(rectDp(member(*layout, "brandEmblem")));
+    const Rect wordmark = context.rect(rectDp(member(*layout, "brandWordmark")));
+    ArenaSceneOps::fittedSprite(*this, replayRoot, "branding/emblem.png", emblem, 2);
+    ArenaSceneOps::fittedSprite(*this, replayRoot, "branding/wordmark-stacked.png", wordmark, 2);
+    if (boolean(document, "settingsShortcut", false)) {
+        // Keep the touch listener alive when a match snapshot rebuilds the artwork between down and up.
+        if (!matchBrand) {
+            matchBrand = player::brandTarget([] {
+                JniHelper::callStaticVoidMethod("com/ditto/runeraid/cocos/CocosReplayBridge", "pick",
+                                                std::string("matchTitleTap"));
+            });
+            addChild(matchBrand, 2);
+        }
+        Rect bounds = emblem;
+        bounds.merge(wordmark);
+        matchBrand->setScale(density);
+        matchBrand->setContentSize(bounds.size / density);
+        matchBrand->setPosition(Vec2(bounds.getMidX(), bounds.getMidY()));
+        matchBrand->setVisible(true);
+    } else if (matchBrand) matchBrand->setVisible(false);
     ArenaSceneOps::labelInRect(*this, replayRoot, text(document, "header", "ARENA PVP · NO HOST"),
                                context.rect(rectDp(member(*layout, "header"))),
                                context.shellSp(14), color("FFD75E"), true, TextHAlignment::LEFT,
@@ -2596,6 +2622,7 @@ void ArenaShellScene::accessibilityItems(std::vector<sceneaccess::Item>& items) 
         auto mesh = dynamic_cast<MeshPage*>(playerPage);
         sceneaccess::collect(mesh ? mesh->accessibleRoot() : playerPage, playerPage->getName(), items);
     } else {
+        sceneaccess::collect(matchBrand, "arena", items);
         sceneaccess::collect(replayRoot, "arena", items);
         const std::string prefix = "match/" + activeMatchId + "/";
         if (backRect.size.width > 0) {

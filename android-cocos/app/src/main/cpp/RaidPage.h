@@ -57,7 +57,7 @@ class RaidPage final : public cocos2d::Node {
     bool splitBoard = false;
     cocos2d::LayerColor* background = nullptr;
     cocos2d::Label *title = nullptr, *subtitle = nullptr, *waiting = nullptr;
-    cocos2d::ui::Button *leave = nullptr, *settings = nullptr, *presence = nullptr;
+    cocos2d::ui::Button *leave = nullptr, *brandHit = nullptr, *settings = nullptr, *presence = nullptr;
     cocos2d::Sprite *emblem = nullptr, *wordmark = nullptr;
     cocos2d::Label* mode = nullptr;
     cocos2d::DrawNode *history = nullptr, *catchBar = nullptr;

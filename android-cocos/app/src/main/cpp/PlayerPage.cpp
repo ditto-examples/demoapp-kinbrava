@@ -210,6 +210,10 @@ void joinHeader(Node* parent, float width, float top, float font, const std::str
     arrow->drawLine(Vec2(23, 28), Vec2(15, 20), Color4F(gold));
     arrow->drawLine(Vec2(15, 20), Vec2(23, 12), Color4F(gold));
     back->addChild(arrow);
+    auto brand = player::brandTarget(playerAction("titleTap"));
+    brand->setContentSize(Size(134, 36));
+    brand->setPosition(Vec2(115, top - 20));
+    parent->addChild(brand, 1);
     if (auto emblem = picture(parent, "branding/emblem.png", 30, 36))
         emblem->setPosition(Vec2(63, top - 20));
     if (auto word = picture(parent, "branding/wordmark-stacked.png", 100, 36))
@@ -988,6 +992,26 @@ void leaderboard(Node* page, const rapidjson::Document& data, float x, float y, 
 } // namespace
 
 namespace player {
+Button* brandTarget(std::function<void()> tap) {
+    auto hit = Button::create();
+    hit->ignoreContentAdaptWithSize(false);
+    hit->setPropagateTouchEvents(true);
+    sceneaccess::control(hit, "brand", "Kinbrava Mesh", tap);
+    // A swipe can start and end on the wide wordmark. Count only completed taps.
+    bool moved = false;
+    hit->addTouchEventListener([tap, moved](Ref* sender, ui::Widget::TouchEventType type) mutable {
+        auto button = static_cast<Button*>(sender);
+        if (type == ui::Widget::TouchEventType::BEGAN) moved = false;
+        if (type == ui::Widget::TouchEventType::MOVED) {
+            const auto start = button->convertToNodeSpace(button->getTouchBeganPosition());
+            const auto now = button->convertToNodeSpace(button->getTouchMovePosition());
+            if (start.distance(now) > 10) moved = true;
+        }
+        if (type == ui::Widget::TouchEventType::ENDED && !moved) tap();
+    });
+    return hit;
+}
+
 float scrollOffset(Node* page) {
     if (!page)
         return 0;

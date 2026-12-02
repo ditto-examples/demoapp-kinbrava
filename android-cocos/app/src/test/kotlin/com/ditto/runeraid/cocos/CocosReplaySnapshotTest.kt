@@ -28,7 +28,7 @@ class CocosReplaySnapshotTest {
         assertEquals(
             setOf(
                 "id", "phase", "elapsedMs", "countdownSeconds", "clock", "stageName", "stageTitle", "stageAsset",
-                "header", "buttonText", "interactive",
+                "header", "buttonText", "interactive", "settingsShortcut",
                 "message", "messageAccent", "messageFirstColor", "messageFirst", "result", "resultDetail", "revision", "viewport", "layout",
                 "opponent", "local", "hand", "reducedEffects", "prize", "otherOpponents", "teammates", "events",
             ),
@@ -36,6 +36,8 @@ class CocosReplaySnapshotTest {
         )
         assertFalse(objectRoot["reducedEffects"]?.jsonPrimitive?.boolean ?: true)
         assertIs<JsonNull>(objectRoot["buttonText"])
+        assertFalse(snapshot.settingsShortcut)
+        assertTrue(CocosReplayJson.decode(CocosReplayJson.encode(snapshot.copy(settingsShortcut = true))).settingsShortcut)
         assertFalse(objectRoot["interactive"]?.jsonPrimitive?.boolean ?: true)
         assertIs<JsonNull>(objectRoot["result"])
         assertIs<JsonNull>(objectRoot["resultDetail"])

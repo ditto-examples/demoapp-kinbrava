@@ -102,6 +102,8 @@ private:
     std::unordered_map<std::string, cocos2d::Size> textSizeCache;
     cocos2d::Rect opponentRect;
     cocos2d::Rect backRect;
+    cocos2d::Node* matchBrand = nullptr;
+    cocos2d::RefPtr<cocos2d::Node> lobbyUnderSettings;
     std::string backLabel, opponentLabel;
     void castTappedCard(const std::string& id, cocos2d::Vec2 origin);
     std::vector<CardHit> cards;

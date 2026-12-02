@@ -1,5 +1,6 @@
 #include "SceneAccessibility.h"
 #include "RaidPage.h"
+#include "PlayerPage.h"
 #include "PlayingCard.h"
 #include "RaidFightHeader.h"
 #include "RaidBadges.h"
@@ -258,12 +259,14 @@ bool RaidPage::init() {
         }
         return sprite;
     };
+    brandHit = player::brandTarget([this] { send("titleTap"); });
+    addChild(brandHit, 2);
     emblem = brand("branding/emblem.png");
     wordmark = brand("branding/wordmark-stacked.png");
     mode = label(this, 13);
     fightHeader = RaidFightHeader::create();
     area->getInnerContainer()->addChild(fightHeader, 3);
-    fightHeader->configure(density, font, [this] { send("settings"); });
+    fightHeader->configure(density, font, [this] { send("titleTap"); }, [this] { send("settings"); });
     finger = DrawNode::create();
     finger->setVisible(false);
     addChild(finger, 10);
@@ -403,7 +406,6 @@ void RaidPage::apply(const rapidjson::Document& data) {
     if (changed || resized) {
         cancelGesture();
         resetBotTile();
-        fightHeader->resetTaps();
         fingerStart = -1;
         for (auto pane : {area, resultsSide}) {
             auto body = pane->getInnerContainer();
@@ -463,6 +465,10 @@ void RaidPage::apply(const rapidjson::Document& data) {
     };
     placeBrand(emblem, 22);
     placeBrand(wordmark, 94);
+    brandHit->setVisible(!fighting);
+    brandHit->setAnchorPoint(Vec2(0, .5f));
+    brandHit->setContentSize(Size(std::max(0.f, brandX - left - 4), strip));
+    brandHit->setPosition(Vec2(left, headerY));
     mode->setVisible(!fighting);
     if (!fighting)
         textAt(mode, "RAID · WITH A HOST", brandX, headerY - strip / 2, right - brandX, strip, gold, true);

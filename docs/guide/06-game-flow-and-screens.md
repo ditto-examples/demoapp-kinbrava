@@ -17,6 +17,11 @@ the shelf. A vertical drag on a card or match button scrolls the page to the inv
 Match rows show the host’s hero, class and match ID. A rules-version mismatch displays
 “needs update” and disables joining.
 
+Five taps on the Kinbrava Mesh emblem or wordmark within a rolling three seconds open System
+Configuration. This works from either lobby, a seated Raid, and a running Arena match. During
+a Raid fight the room title accepts the same gesture. In Cocos, Close or Android Back returns to
+the lobby or the current match phase. The match keeps running while settings is open.
+
 ## Who decides what
 
 | Thing | Authority | Where |

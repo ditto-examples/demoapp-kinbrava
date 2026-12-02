@@ -268,6 +268,7 @@ data class CocosReplaySnapshot(
     val stageAsset: String,
     val header: String = "ARENA PVP · NO HOST",
     val buttonText: String? = null,
+    val settingsShortcut: Boolean = false,
     val interactive: Boolean = false,
     val message: List<String>,
     /** Hex RRGGBB, without '#'. */
