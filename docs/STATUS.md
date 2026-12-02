@@ -337,8 +337,19 @@ Read `AGENTS.md` first, then this file, then `docs/07-prototype-plan.md` (Phase 
   title, returned to combat and defeated Adam on the iPad Pro host for 6,775 points.
   The Pixel Tablet kept Arena invitation HHHN open through Close and Back. The Pixel 6a joined
   while Settings was open, and the tablet showed the opponent’s live connection there.
-  Device captures are in `build/parity/lobby-shortcut/`. The Cocos settings page still opens
-  full-screen. The SwiftUI sheet’s slide animation and drag-to-dismiss gesture remain to port.
+  Device captures are in `build/parity/lobby-shortcut/`.
+- The Cocos System Configuration sheet slides over the current lobby or match. Compact portrait
+  places the grabber below Android’s mandatory gesture inset. Compact landscape fills the window.
+  A large window shows a centered form up to 580 × 660 dp, measured on the SwiftUI iPad Pro.
+  The list scrolls independently. A short pull restores the form. Releasing a long pull saves
+  the settings through the same path as Close and Android Back. TalkBack focus stays in the sheet.
+  The Fold5 cover recorded a 480 ms opening slide at 120 Hz. The SwiftUI iPad recording measured
+  483 ms. A physical Fold5 and Pixel 6a both exposed a conflict between the original grabber
+  position and Android's mandatory system gestures. The Galaxy S20+ also passed the regression
+  that swipes through the OS input dispatcher. A release launch with system animations disabled
+  returned from the sheet to Main. The Pixel 6a and Pixel Tablet retained the selected hero and edited event
+  name after swipe dismissal in both orientations. The Pixel 10 and 10a each passed the five
+  accessibility tests and eleven Raid tests. Captures are in `build/parity/settings-sheet/`.
 - Xcode signed the player and host with the lab team's development credentials. The full build
   script passed all 12 steps, including iOS hardware and macOS builds. All 18 Raid balance gates
   passed. The separate Cocos four-ABI Kotlin Ditto release passed APK and ELF 16 KB alignment

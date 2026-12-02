@@ -765,14 +765,14 @@ void prizeHistory(Node* page, const rapidjson::Document& data, float x, float y,
     }
 }
 
-void settingsPage(Node* page, const rapidjson::Document& data, float x, float y, float w, float h,
-                  float font, float density, float offset) {
+ui::Layout* buildSettingsContent(const rapidjson::Document& data, float width, float font, float density) {
     const Color4B bright(255, 214, 94, 255), paper(242, 235, 217, 255), dark(20, 15, 28, 255);
-    const float width = std::min(688.f, w), pad = std::min(14.f, width * .05f);
+    const float pad = std::min(14.f, width * .05f);
     const float inner = width - 2 * pad;
-    auto content = Node::create();
+    auto content = ui::Layout::create();
+    content->setAnchorPoint(Vec2::ZERO);
     const StatsText text{content, font, density};
-    const float headerH = 35 * font;
+    const float headerH = 25 * font;
     const float versionW = std::min(width * .27f, 100 * font);
     text("SYSTEM CONFIGURATION", 0, -headerH, width - versionW, headerH, 22, bright);
     text(std::string("Ditto ") + data["sdk"].GetString(), width - versionW, -headerH, versionW,
@@ -893,12 +893,10 @@ void settingsPage(Node* page, const rapidjson::Document& data, float x, float y,
         top -= 14;
     }
     const float closeH = std::max(48.f, 42 * font);
-    button(content, "CLOSE", "back", "", true, width / 2, top - closeH / 2, width,
+    button(content, "CLOSE", "dismissSettings", "", true, width / 2, top - closeH / 2, width,
            18 * font, closeH, ButtonContent::Center);
-    auto area = scroll(page, x + (w - width) / 2, y, Size(width, h), closeH - top, offset);
-    auto container = area->getInnerContainer();
-    container->addChild(content);
-    content->setPositionY(container->getContentSize().height);
+    content->setContentSize(Size(width, closeH - top));
+    return content;
 }
 
 void leaderboard(Node* page, const rapidjson::Document& data, float x, float y, float w, float h,
@@ -992,6 +990,10 @@ void leaderboard(Node* page, const rapidjson::Document& data, float x, float y, 
 } // namespace
 
 namespace player {
+ui::Layout* settingsContent(const rapidjson::Document& data, float width, float font, float density) {
+    return buildSettingsContent(data, width, font, density);
+}
+
 Button* brandTarget(std::function<void()> tap) {
     auto hit = Button::create();
     hit->ignoreContentAdaptWithSize(false);
@@ -1097,7 +1099,7 @@ Node* makePage(const rapidjson::Document& data, Node* previous) {
     w = std::max(1.f, w - 32);
     h = std::max(1.f, h - (shortWindow ? 16 : 32));
     auto bg = LayerColor::create(
-        (data.HasMember("join") || route == "LEADERBOARDS" || route == "CODES" || route == "SETTINGS") ? Color4B(20, 15, 28, 255) : menu ? Color4B::BLACK : (route == "ARENA" ? Color4B(22, 22, 26, 255) : Color4B(26, 21, 36, 255)),
+        (data.HasMember("join") || route == "LEADERBOARDS" || route == "CODES") ? Color4B(20, 15, 28, 255) : menu ? Color4B::BLACK : (route == "ARENA" ? Color4B(22, 22, 26, 255) : Color4B(26, 21, 36, 255)),
         screenW, screenH);
     page->addChild(bg);
     if (menu) {
@@ -1116,10 +1118,6 @@ Node* makePage(const rapidjson::Document& data, Node* previous) {
     }
     if (data.HasMember("arenaLobby")) {
         arenaLobby(page, data["arenaLobby"], data["title"].GetString(), x, y, w, h, font, offset, previousStrip);
-        return page;
-    }
-    if (route == "SETTINGS") {
-        settingsPage(page, data, x, y, w, h, font, d, offset);
         return page;
     }
     if (route == "CODES") {

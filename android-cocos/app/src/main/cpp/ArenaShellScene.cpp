@@ -1,6 +1,7 @@
 #include "ArenaShellScene.h"
 #include "LaunchSplash.h"
 #include "PlayerPage.h"
+#include "SettingsSheet.h"
 #include "RaidPage.h"
 #include "MeshPage.h"
 #include "AppDelegate.h"
@@ -1000,6 +1001,7 @@ float ArenaShellScene::cachedSteppedFontSize(const std::string& value, const cha
 }
 
 void ArenaShellScene::renderFallback() {
+    removeChildByName("settings-sheet");
     lobbyUnderSettings = nullptr;
     if (matchBrand) matchBrand->setVisible(false);
     resetFxState();
@@ -1052,6 +1054,36 @@ void ArenaShellScene::applyReplayJson(const std::string& json,
         __android_log_print(ANDROID_LOG_ERROR, kLogTag, "invalid replay render snapshot");
         return;
     }
+    auto sheet = getChildByName<SettingsSheet*>("settings-sheet");
+    if (document.HasMember("page") && text(document, "page") == "SETTINGS") {
+        const bool resized = sheet && sheet->needsLayout();
+        if (!sheet || resized || sheet->isClosing()) {
+            const auto origin = JniHelper::callStaticStringMethod(
+                "com/ditto/runeraid/cocos/CocosReplayBridge", "settingsBackdrop");
+            rapidjson::Document backdrop;
+            backdrop.Parse(origin.c_str());
+            if (backdrop.IsObject()) {
+                const auto route = text(backdrop, "page");
+                const bool mounted = route.empty() ? !playerPage && replayRoot :
+                    playerPage && (playerPage->getName() == route ||
+                        (route == "RAID_TABLE" && dynamic_cast<RaidPage*>(playerPage)));
+                if (resized || !mounted) renderBase(backdrop, sampleGuard.record);
+            }
+            if (playerPage && (playerPage->getName() == "RAID" || playerPage->getName() == "ARENA"))
+                lobbyUnderSettings = playerPage;
+        }
+        if (!sheet) {
+            sheet = SettingsSheet::create();
+            addChild(sheet, 30, "settings-sheet");
+        }
+        sheet->present(document);
+        return;
+    }
+    if (sheet) sheet->dismiss();
+    renderBase(document, sampleGuard.record);
+}
+
+void ArenaShellScene::renderBase(const rapidjson::Document& document, bool& record) {
     if (matchBrand && document.HasMember("page")) matchBrand->setVisible(false);
     if (document.HasMember("page") && text(document, "page") == "PRESENCE") {
         auto mesh = dynamic_cast<MeshPage*>(playerPage);
@@ -1087,12 +1119,10 @@ void ArenaShellScene::applyReplayJson(const std::string& json,
     if (document.HasMember("page")) {
         auto previous = playerPage;
         const std::string route = document["page"].GetString();
-        if (route == "SETTINGS" && previous && (previous->getName() == "RAID" || previous->getName() == "ARENA"))
-            lobbyUnderSettings = previous;
         Node* priorLayout = previous && previous->getName() == route ? previous : nullptr;
         if (lobbyUnderSettings && lobbyUnderSettings->getName() == route) priorLayout = lobbyUnderSettings.get();
         playerPage = player::makePage(document, priorLayout);
-        if (route != "SETTINGS" && route != "CODES" && route != "LEADERBOARDS") lobbyUnderSettings = nullptr;
+        if (route != "CODES" && route != "LEADERBOARDS") lobbyUnderSettings = nullptr;
         if (previous) previous->removeFromParent();
         if (replayRoot) replayRoot->setVisible(false);
         resetFxState();
@@ -1113,7 +1143,7 @@ void ArenaShellScene::applyReplayJson(const std::string& json,
     }
     if (!revision.empty() && revision == appliedRevision) return;
     appliedRevision = revision;
-    sampleGuard.record = true;
+    record = true;
     const float prizeOffset = replayRoot && activeMatchId == text(document, "id")
         ? player::scrollOffset(replayRoot->getChildByName("arena-prize")) : 0.f;
     resetPools();
@@ -1700,7 +1730,7 @@ void ArenaShellScene::refreshSelection() {
 }
 
 bool ArenaShellScene::onTouchBegan(Touch* touch, Event*) {
-    if (playerPage) return false;
+    if (playerPage || getChildByName("settings-sheet")) return false;
     if (replayRoot == nullptr) return false;
     const auto point = touch->getLocation();
     if (backRect.containsPoint(point)) {
@@ -2618,6 +2648,8 @@ void ArenaShellScene::castTappedCard(const std::string& id, Vec2 origin) {
 void ArenaShellScene::accessibilityItems(std::vector<sceneaccess::Item>& items) {
     if (auto intro = getChildByName("launch-splash")) {
         sceneaccess::collect(intro, "splash", items);
+    } else if (auto sheet = getChildByName<SettingsSheet*>("settings-sheet")) {
+        if (!sheet->isClosing()) sceneaccess::collect(sheet, "SETTINGS", items);
     } else if (playerPage) {
         auto mesh = dynamic_cast<MeshPage*>(playerPage);
         sceneaccess::collect(mesh ? mesh->accessibleRoot() : playerPage, playerPage->getName(), items);

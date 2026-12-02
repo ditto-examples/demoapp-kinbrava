@@ -85,6 +85,8 @@ internal class PlayerNavigation(
     private var draft = HeroCharacter(name = "", classId = "warrior", portraitId = 1)
     private var triedSave = false
     private var subscription: Job? = null
+    @Volatile var settingsBackdrop = ""
+        private set
     private var last = ""
 
     fun open(scope: CoroutineScope, extras: LaunchExtras) {
@@ -277,6 +279,7 @@ internal class PlayerNavigation(
     }
 
     private fun readSettings() {
+        settingsBackdrop = last.ifEmpty { menuPage() }
         openedRadios = if (service.status.value.started) service.status.value.transportSet else service.savedTransports()
         radios = openedRadios
         radioHint = ""
@@ -303,6 +306,7 @@ internal class PlayerNavigation(
 
     fun action(id: String) {
         when {
+            id == "dismissSettings" -> { if (page == "SETTINGS") back(); return }
             id == "titleTap" && (page == "RAID" || page == "ARENA") -> return titleTapped()
             id == "matchTitleTap" && !settingsOverMatch && CocosReplayBridge.hasNavigableMatch() ->
                 return titleTapped(match = true)
@@ -542,8 +546,8 @@ internal class PlayerNavigation(
         }
         val title = when (page) {
             "MENU" -> {
-                MainMenu.Item.entries.forEach { row(it.title, it.name, "icons/${it.icon}.png") }
-                ""
+                emit(menuPage())
+                return
             }
             "RAID" -> {
                 if (tableState.phase is TablePhase.Connected) {
@@ -667,6 +671,16 @@ internal class PlayerNavigation(
         controls("buttons", cell("MESH GRAPH", "mesh"))
         controls("buttons", cell("NETWORK PERMISSIONS", "permissions"))
         return JSONObject().put("page", "SETTINGS").put("sdk", status.sdkVersion).put("sections", sections).toString()
+    }
+
+    private fun menuPage(): String {
+        val rows = JSONArray()
+        MainMenu.Item.entries.forEach {
+            rows.put(JSONObject().put("text", it.title).put("action", it.name)
+                .put("asset", "icons/${it.icon}.png").put("enabled", true))
+        }
+        return JSONObject().put("page", "MENU").put("title", "").put("rows", rows)
+            .put("device", service.deviceCode).toString()
     }
 
     private fun emit(snapshot: String) {

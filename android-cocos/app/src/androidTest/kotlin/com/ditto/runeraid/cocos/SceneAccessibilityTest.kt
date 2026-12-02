@@ -107,6 +107,60 @@ class SceneAccessibilityTest {
     }
 
     @Test
+    fun settingsPanTracksTheFingerCancelsAndDismissesToMenu() {
+        val context = instrumentation.targetContext
+        val activity = instrumentation.startActivitySync(Intent(context, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+            .putExtra("config", true).putExtra("splash", false)) as MainActivity
+        fun header() = waitFor("settings header") { it.contentDescription == "SYSTEM CONFIGURATION" }
+        fun bounds(node: AccessibilityNodeInfo) = Rect().also(node::getBoundsInScreen)
+        try {
+            header()
+            SystemClock.sleep(550)
+            val rest = bounds(header())
+            assertNull(find(requireNotNull(automation.rootInActiveWindow)) { it.contentDescription == "RAID W/HOST" })
+            val origin = IntArray(2)
+            instrumentation.runOnMainSync { activity.window.decorView.getLocationOnScreen(origin) }
+            fun pan(distance: Float, cancel: Boolean, fromScreen: Rect? = null) {
+                val x = (fromScreen?.centerX() ?: (rest.centerX() - origin[0])).toFloat()
+                val y = (fromScreen?.centerY() ?: (rest.centerY() - origin[1])).toFloat()
+                val down = SystemClock.uptimeMillis()
+                fun send(action: Int, dy: Float) {
+                    val event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, x, y + dy, 0)
+                    event.source = InputDevice.SOURCE_TOUCHSCREEN
+                    try {
+                        if (fromScreen != null) assertTrue(automation.injectInputEvent(event, true))
+                        else instrumentation.runOnMainSync { activity.dispatchTouchEvent(event) }
+                    } finally { event.recycle() }
+                }
+                send(MotionEvent.ACTION_DOWN, 0f)
+                for (step in 1..12) {
+                    SystemClock.sleep(20)
+                    send(MotionEvent.ACTION_MOVE, distance * step / 12)
+                }
+                waitFor("sheet following the held finger") {
+                    it.contentDescription == "SYSTEM CONFIGURATION" && bounds(it).top > rest.top + distance * .7f
+                }
+                send(if (cancel) MotionEvent.ACTION_CANCEL else MotionEvent.ACTION_UP, distance)
+            }
+            val short = 30 * activity.resources.displayMetrics.density
+            pan(short, cancel = false)
+            waitFor("short pull restored header") { it.contentDescription == "SYSTEM CONFIGURATION" && bounds(it) == rest }
+            val long = bounds(waitFor("settings viewport") { it.contentDescription == "Scroll vertically" }).height() * .55f
+            pan(long, cancel = true)
+            waitFor("cancel restored header") { it.contentDescription == "SYSTEM CONFIGURATION" && bounds(it) == rest }
+            // Route the last drag through the OS. A grabber in the system gesture inset loses the swipe.
+            val handle = find(requireNotNull(automation.rootInActiveWindow)) {
+                it.contentDescription == "Dismiss System Configuration"
+            }
+            pan(long, cancel = false, fromScreen = handle?.let(::bounds) ?: rest)
+            waitFor("menu after sheet dismissal") { it.contentDescription == "RAID W/HOST" }
+        } finally {
+            instrumentation.runOnMainSync { activity.finish() }
+        }
+    }
+
+    @Test
     fun heroShelfKeepsItsScrollWhenMatchesChange() {
         val context = instrumentation.targetContext
         val activity = instrumentation.startActivitySync(Intent(context, MainActivity::class.java)

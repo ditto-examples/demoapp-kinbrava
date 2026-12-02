@@ -23,6 +23,7 @@ set(RUNERAID_COCOS_SOURCES
     SceneAccessibility.cpp
     MeshPage.cpp
     PlayerPage.cpp
+    SettingsSheet.cpp
     RaidPage.cpp
     PlayingCard.cpp
     RaidFightHeader.cpp

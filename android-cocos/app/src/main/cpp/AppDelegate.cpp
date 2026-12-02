@@ -31,15 +31,16 @@ SafeAreaInsets currentSafeAreaInsets() {
 
 extern "C" JNIEXPORT void JNICALL
 Java_com_ditto_runeraid_cocos_MainActivity_nativeSetSafeArea(
-    JNIEnv*, jobject, jint left, jint top, jint right, jint bottom) {
+    JNIEnv*, jobject, jint left, jint top, jint right, jint bottom, jint gestureTop) {
     {
         std::lock_guard<std::mutex> lock(safeAreaMutex);
         if (safeArea.left == left && safeArea.top == top &&
-            safeArea.right == right && safeArea.bottom == bottom) return;
+            safeArea.right == right && safeArea.bottom == bottom && safeArea.gestureTop == gestureTop) return;
         safeArea.left = left;
         safeArea.top = top;
         safeArea.right = right;
         safeArea.bottom = bottom;
+        safeArea.gestureTop = gestureTop;
     }
     __android_log_print(ANDROID_LOG_INFO, "RuneRaid",
                         "safe area px left=%d top=%d right=%d bottom=%d", left, top, right, bottom);

@@ -19,8 +19,15 @@ Match rows show the host’s hero, class and match ID. A rules-version mismatch 
 
 Five taps on the Kinbrava Mesh emblem or wordmark within a rolling three seconds open System
 Configuration. This works from either lobby, a seated Raid, and a running Arena match. During
-a Raid fight the room title accepts the same gesture. In Cocos, Close or Android Back returns to
-the lobby or the current match phase. The match keeps running while settings is open.
+a Raid fight the room title accepts the same gesture. The match keeps running while settings is open.
+
+On Android, System Configuration slides up over the originating screen. A phone in portrait shows
+a grabber below the system gesture area. A compact landscape window uses the full screen. Tablets
+and larger unfolded windows center the form at up to 580 × 660 dp. Pull the grabber or drag down
+from the top of the list to dismiss. A short pull springs back. Starting a downward drag while
+scrolled moves the list toward the top. Tapping outside a floating form, tapping Close, swiping
+to dismiss and pressing Android Back all save the settings and return to the current lobby or
+match. TalkBack exposes the sheet controls while the form is open.
 
 ## Who decides what
 

@@ -7,6 +7,7 @@ struct SafeAreaInsets {
     int top = 0;
     int right = 0;
     int bottom = 0;
+    int gestureTop = 0;
 };
 
 SafeAreaInsets currentSafeAreaInsets();

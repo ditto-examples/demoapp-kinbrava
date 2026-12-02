@@ -40,7 +40,7 @@ public final class MainActivity extends Cocos2dxActivity {
     private int safeBottom;
     private AlertDialog activeInputDialog;
 
-    private native void nativeSetSafeArea(int left, int top, int right, int bottom);
+    private native void nativeSetSafeArea(int left, int top, int right, int bottom, int gestureTop);
 
     /** Called by the Kotlin bridge on the main thread; C++ consumes it at a frame boundary. */
     public native void nativeRenderReplay(String json);
@@ -398,13 +398,16 @@ public final class MainActivity extends Cocos2dxActivity {
                 safeTop = insets.top;
                 safeRight = insets.right;
                 safeBottom = insets.bottom;
-                nativeSetSafeArea(insets.left, insets.top, insets.right, insets.bottom);
+                nativeSetSafeArea(safeLeft, safeTop, safeRight, safeBottom,
+                        windowInsets.getInsets(WindowInsets.Type.mandatorySystemGestures()).top);
             } else {
                 safeLeft = windowInsets.getSystemWindowInsetLeft();
                 safeTop = windowInsets.getSystemWindowInsetTop();
                 safeRight = windowInsets.getSystemWindowInsetRight();
                 safeBottom = windowInsets.getSystemWindowInsetBottom();
-                nativeSetSafeArea(safeLeft, safeTop, safeRight, safeBottom);
+                int gestureTop = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+                        ? windowInsets.getMandatorySystemGestureInsets().top : safeTop;
+                nativeSetSafeArea(safeLeft, safeTop, safeRight, safeBottom, gestureTop);
             }
             updateReplayViewport();
             return windowInsets;

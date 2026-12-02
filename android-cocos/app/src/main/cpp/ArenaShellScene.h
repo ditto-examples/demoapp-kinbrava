@@ -225,6 +225,7 @@ private:
     void applyReplayJson(const std::string& json,
                          std::chrono::steady_clock::time_point enqueuedAt = {});
     void flushRenderLatencyLog(const char* reason);
+    void renderBase(const rapidjson::Document& document, bool& record);
     void renderFallback();
     bool onTouchBegan(cocos2d::Touch* touch, cocos2d::Event* event);
     void onTouchMoved(cocos2d::Touch* touch, cocos2d::Event* event);

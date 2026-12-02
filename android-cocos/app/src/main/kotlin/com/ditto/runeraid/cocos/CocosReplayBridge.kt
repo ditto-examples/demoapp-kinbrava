@@ -117,6 +117,11 @@ object CocosReplayBridge {
     }
 
     @Synchronized
+    @JvmStatic
+    fun settingsBackdrop(): String =
+        (if (matchOverlayJson != null) latestJson else null) ?: navigation?.settingsBackdrop.orEmpty()
+
+    @Synchronized
     internal fun hasNavigableMatch() = liveDriver != null && navigation != null
 
     @Synchronized
@@ -151,6 +156,11 @@ object CocosReplayBridge {
 
     @JvmStatic
     fun displayDensity() = appContext?.resources?.displayMetrics?.density ?: 1f
+
+    @JvmStatic
+    fun animationDurationScale() = appContext?.let {
+        android.provider.Settings.Global.getFloat(it.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
+    } ?: 1f
 
     @JvmStatic
     fun displayFontScale() = appContext?.resources?.configuration?.fontScale ?: 1f
