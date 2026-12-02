@@ -52,7 +52,11 @@ def main():
         xml = device("exec-out", "run-as", package, "cat", "shared_prefs/runeraid.xml")
         keys = ("characters", "selectedCharacter", "claimCodes", "playerId", "deviceCode", "classId", "portraitId")
         values = {n.get("name"): n.get("value", n.text) for n in ET.fromstring(xml)}
-        return {key: values[key] for key in keys}
+        saved = {key: values[key] for key in keys}
+        # Older installs can lack any of these until the user first changes the setting.
+        for key in ("eventEnabled", "eventName", "effects", "botSkill", "botClass", "botJoin", "lastJoinCode"):
+            saved[key] = values.get(key)
+        return saved
 
     def visible_codes(activity, cocos=False):
         device("shell", "am", "start", "-S", "-W", "-n", activity, "--es", "stats", "codes", "--ez", "splash", "false")
@@ -104,7 +108,7 @@ def main():
         after = prefs()
         if after != before:
             raise RuntimeError("Changed preference fields: " + ", ".join(k for k in before if before[k] != after[k]))
-        print(f"PASS {package} v{old_version} -> v{candidate_version}, UID {uid}, {len(roster)} heroes, selection, device identity, "
+        print(f"PASS {package} v{old_version} -> v{candidate_version}, UID {uid}, {len(roster)} heroes, selection, device identity, saved settings, "
               f"{len(json.loads(after['claimCodes']))} saved claims, {len(registered)} visible registered prize(s) offline")
     finally:
         device("shell", "rm", "-f", "/data/local/tmp/rr-upgrade-ui.xml")

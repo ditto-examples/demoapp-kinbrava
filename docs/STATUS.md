@@ -360,6 +360,18 @@ Read `AGENTS.md` first, then this file, then `docs/07-prototype-plan.md` (Phase 
   joins. It failed against the previous APK and passed against the fix. Closing the sheet then
   exposed the live hand and the test cast Backstab through the same match driver. Results are
   in `build/parity/arena-backdrop/`.
+- A physical SwiftUI iPhone 14 joined separate Arena matches advertised by a Fold5 and a Pixel
+  Tablet while each Android player had System Configuration open. The board redrew behind the
+  sheet on both. The Fold5 kept the sheet on its cover and rotated inner display, and the tablet
+  kept it through rotation. After Back, each Android player cast Backstab on Rhea. Both peers
+  showed 14 damage and 286/300 HP. Each Android player reached Defeat and the iPhone reached
+  Victory. Screenshots and the tablet recording are in `build/parity/arena-peer-sheet/`.
+- Rehearsed the Compose v1 → Cocos v2 upgrade again on a disposable arm64 emulator. A human
+  Compose hero played a raid against an iPad simulator, received a registered prize, and selected
+  Reduced effects in Settings. With networking disabled, installing the candidate over Compose
+  retained both heroes, selection, identity, Android UID, saved settings and the same visible
+  prize. This used matching debug signatures and the rehearsal package ID. The checker now
+  compares optional event, effects, bot and last-join settings for older installs as well.
 - Xcode signed the player and host with the lab team's development credentials. The full build
   script passed all 12 steps, including iOS hardware and macOS builds. All 18 Raid balance gates
   passed. The separate Cocos four-ABI Kotlin Ditto release passed APK and ELF 16 KB alignment
