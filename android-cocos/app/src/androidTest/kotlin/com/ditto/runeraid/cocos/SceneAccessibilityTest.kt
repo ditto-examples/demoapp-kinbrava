@@ -107,6 +107,52 @@ class SceneAccessibilityTest {
     }
 
     @Test
+    fun settingsHeaderFitsBothLabelsOnTheSwiftUIBaseline() {
+        val context = instrumentation.targetContext
+        val activity = instrumentation.startActivitySync(Intent(context, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+            .putExtra("config", true).putExtra("splash", false)) as MainActivity
+        try {
+            val heading = "SYSTEM CONFIGURATION"
+            waitFor("settings title") { it.contentDescription == heading }
+            SystemClock.sleep(550)
+            fun bounds(node: AccessibilityNodeInfo) = Rect().also(node::getBoundsInScreen)
+            val title = bounds(waitFor(heading) { it.contentDescription == heading })
+            val version = bounds(waitFor("SDK version") { it.contentDescription?.startsWith("Ditto ") == true })
+            val image = requireNotNull(automation.takeScreenshot())
+            fun ink(rect: Rect, matches: (Int) -> Boolean): Rect {
+                val found = Rect()
+                for (y in rect.top until rect.bottom) for (x in rect.left until rect.right) {
+                    if (matches(image.getPixel(x, y))) found.union(x, y, x + 1, y + 1)
+                }
+                return found
+            }
+            try {
+                val titleInk = ink(title) { Color.red(it) > 190 && Color.green(it) > 145 && Color.blue(it) < 135 }
+                val versionInk = ink(version) { Color.red(it) > 130 && Color.blue(it) > Color.red(it) }
+                assertFalse("Title has no gold lettering", titleInk.isEmpty)
+                assertFalse("SDK version has no visible lettering", versionInk.isEmpty)
+                val dp = activity.resources.displayMetrics.density
+                val scale = activity.resources.configuration.fontScale
+                val stacked = version.top >= title.bottom
+                val available = if (stacked) title.width().toFloat() else versionInk.right - title.left - versionInk.width() - 8 * dp
+                // The physical SwiftUI title has 245.7 pt of ink in a roughly 248 pt line at default size.
+                val expected = 245.7f * minOf(scale * dp, available / 248f)
+                assertEquals("Title ink width", expected, titleInk.width().toFloat(), 2.5f * dp)
+                if (!stacked) {
+                    assertTrue("Title overlaps version", titleInk.right <= versionInk.left)
+                    assertTrue("Both labels share the first baseline",
+                        kotlin.math.abs(titleInk.bottom - versionInk.bottom) <= 1.5f * dp * scale)
+                }
+            } finally {
+                image.recycle()
+            }
+        } finally {
+            instrumentation.runOnMainSync { activity.finish() }
+        }
+    }
+
+    @Test
     fun settingsPanTracksTheFingerCancelsAndDismissesToMenu() {
         val context = instrumentation.targetContext
         val activity = instrumentation.startActivitySync(Intent(context, MainActivity::class.java)

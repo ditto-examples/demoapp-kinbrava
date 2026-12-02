@@ -772,12 +772,7 @@ ui::Layout* buildSettingsContent(const rapidjson::Document& data, float width, f
     auto content = ui::Layout::create();
     content->setAnchorPoint(Vec2::ZERO);
     const StatsText text{content, font, density};
-    const float headerH = 25 * font;
-    const float versionW = std::min(width * .27f, 100 * font);
-    text("SYSTEM CONFIGURATION", 0, -headerH, width - versionW, headerH, 22, bright);
-    text(std::string("Ditto ") + data["sdk"].GetString(), width - versionW, -headerH, versionW,
-         headerH, 11, muted, TextHAlignment::RIGHT);
-    float top = -headerH - 14;
+    float top = -14;
     for (const auto& section : data["sections"].GetArray()) {
         const float sectionTop = top;
         top -= pad;

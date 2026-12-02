@@ -60,6 +60,15 @@ bool SettingsSheet::init() {
     scroll->setDirection(ui::ScrollView::Direction::VERTICAL);
     scroll->setScrollBarEnabled(false);
     panel->addChild(scroll);
+    header = Node::create();
+    scroll->getInnerContainer()->addChild(header);
+    // Android's text shaper reads the Pixelify font's OpenType pair adjustments.
+    title = Label::createWithSystemFont("SYSTEM CONFIGURATION", "pixelify_sans_bold.ttf", 22);
+    version = Label::createWithSystemFont("", "pixelify_sans_regular.ttf", 11);
+    title->setTextColor(Color4B(255, 214, 94, 255));
+    version->setTextColor(Color4B(185, 179, 195, 255));
+    header->addChild(title);
+    header->addChild(version);
     grabber = DrawNode::create();
     panel->addChild(grabber);
     sceneaccess::control(grabber, "dismiss", "Dismiss System Configuration", [this] { requestDismiss(); });
@@ -137,8 +146,9 @@ void SettingsSheet::present(const rapidjson::Document& snapshot) {
     }
     const float width = std::max(1.f, std::min(688.f, scroll->getContentSize().width - 40));
     contentX = (scroll->getContentSize().width - width) / 2;
-    pending = player::settingsContent(snapshot, width,
-                                      JniHelper::callStaticFloatMethod(bridge, "displayFontScale"), density);
+    const float font = JniHelper::callStaticFloatMethod(bridge, "displayFontScale");
+    layoutHeader(snapshot["sdk"].GetString(), width, font);
+    pending = player::settingsContent(snapshot, width, font, density);
     if (finger < 0) installContent();
     if (entering) {
         getEventDispatcher()->resumeEventListenersForTarget(panel, true);
@@ -147,18 +157,49 @@ void SettingsSheet::present(const rapidjson::Document& snapshot) {
     }
 }
 
+void SettingsSheet::layoutHeader(const std::string& sdk, float width, float fontScale) {
+    version->setString("Ditto " + sdk);
+    // Keep subpixel glyph spacing across display densities. Reuse the two shaped textures
+    // when live connection statistics replace the settings body.
+    const float rasterScale = std::max(4.f, std::ceil(density * fontScale));
+    title->setSystemFontSize(22 * rasterScale);
+    version->setSystemFontSize(11 * rasterScale);
+    const float scale = fontScale / rasterScale;
+    const auto titleSize = title->getContentSize();
+    const auto versionSize = version->getContentSize();
+    const float versionScale = std::min(scale, width / versionSize.width);
+    const float space = width - versionSize.width * versionScale - 8;
+    // SwiftUI permits the title to shrink to 60% on a single line. Give the version
+    // its own row if the two labels no longer fit at that size.
+    const bool stacked = space < titleSize.width * scale * .6f;
+    const float titleScale = std::min(scale, (stacked ? width : space) / titleSize.width);
+    title->setScale(titleScale);
+    version->setScale(versionScale);
+    const float titleH = titleSize.height * titleScale, versionH = versionSize.height * versionScale;
+    title->setAnchorPoint(Vec2(0, 1));
+    title->setPosition(Vec2::ZERO);
+    version->setAnchorPoint(Vec2(1, 1));
+    // Both Pixelify faces have a 920-unit ascent and a 280-unit descent.
+    const float versionTop = stacked ? titleH + 4 : (titleH - versionH) * (920.f / 1200.f);
+    version->setPosition(Vec2(width, -versionTop));
+    header->setContentSize(Size(width, std::max(titleH, versionTop + versionH)));
+}
+
 void SettingsSheet::installContent() {
     if (!pending || finger >= 0) return;
     const auto view = scroll->getContentSize();
     const float offset =
         scroll->getInnerContainerPosition().y + scroll->getInnerContainerSize().height - view.height;
-    const float innerH = std::max(view.height, pending->getContentSize().height + contentTop + 20);
+    const float headerH = header->getContentSize().height;
+    const float innerH = std::max(view.height, headerH + pending->getContentSize().height + contentTop + 20);
     auto inner = scroll->getInnerContainer();
-    inner->removeAllChildren();
+    if (body) body->removeFromParent();
     scroll->setInnerContainerSize(Size(view.width, innerH));
     scroll->setInnerContainerPosition(Vec2(0, std::min(0.f, view.height - innerH + std::max(0.f, offset))));
-    pending->setPosition(Vec2(contentX, innerH - contentTop));
-    inner->addChild(pending.get());
+    header->setPosition(Vec2(contentX, innerH - contentTop));
+    body = pending.get();
+    body->setPosition(header->getPosition() - Vec2(0, headerH));
+    inner->addChild(body);
     pending = nullptr;
 }
 

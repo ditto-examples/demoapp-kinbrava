@@ -350,6 +350,11 @@ Read `AGENTS.md` first, then this file, then `docs/07-prototype-plan.md` (Phase 
   returned from the sheet to Main. The Pixel 6a and Pixel Tablet retained the selected hero and edited event
   name after swipe dismissal in both orientations. The Pixel 10 and 10a each passed the five
   accessibility tests and eleven Raid tests. Captures are in `build/parity/settings-sheet/`.
+- System Configuration now uses the shaped Pixelify Sans Bold title and Regular SDK version on
+  the same baseline. The portrait title measured 245.3 dp on Pixel 6a and 245.0 dp on Pixel Tablet,
+  compared with 245.7 pt on the SwiftUI iPhone. On the Fold5 cover the two labels fit with a
+  9.9 dp gap. At large text sizes a narrow window can place the version on a second row.
+  Screenshots and typography regression results are in `build/parity/settings-title/`.
 - Xcode signed the player and host with the lab team's development credentials. The full build
   script passed all 12 steps, including iOS hardware and macOS builds. All 18 Raid balance gates
   passed. The separate Cocos four-ABI Kotlin Ditto release passed APK and ELF 16 KB alignment

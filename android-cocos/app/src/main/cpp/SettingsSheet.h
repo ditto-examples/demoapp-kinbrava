@@ -23,11 +23,16 @@ private:
     bool move(cocos2d::Touch* touch);
     void finish(cocos2d::Touch* touch, bool cancelled);
     void installContent();
+    void layoutHeader(const std::string& sdk, float width, float fontScale);
     cocos2d::LayerColor* shade = nullptr;
     cocos2d::Node* panel = nullptr;
     cocos2d::DrawNode* paper = nullptr;
     cocos2d::DrawNode* grabber = nullptr;
     Scroll* scroll = nullptr;
+    cocos2d::Node* header = nullptr;
+    cocos2d::Label* title = nullptr;
+    cocos2d::Label* version = nullptr;
+    cocos2d::ui::Layout* body = nullptr;
     cocos2d::RefPtr<cocos2d::ui::Layout> pending;
     cocos2d::Rect frame;
     SafeAreaInsets safe;
