@@ -216,6 +216,34 @@ class RaidScreenDeviceTest {
     }
 
     @Test
+    fun combatBadgesTrackTheChargedHeroAndMonsterState() {
+        val fight = states().first { it.first == "fight" }.second
+        val raid = requireNotNull(fight.raid)
+        val boss = raid.monsters.single().copy(boss = true, frozen = true, poisoned = true, marked = true,
+            glow = Element.HOLY, ability = 701, abilityTarget = fight.mySlot)
+        val me = requireNotNull(fight.me).copy(shielded = true, guarded = true, taunting = true, bot = true)
+        fun cells(alive: Boolean): Map<String, JSONObject> {
+            val hero = if (alive) me else me.copy(life = HeroLife.UNCONSCIOUS)
+            val heroes = raid.heroes.map { if (it.slot == hero.slot) hero else it }
+            val state = fight.copy(raid = raid.copy(heroes = heroes, monsters = listOf(boss)))
+            val groups = JSONObject(CocosRaidScreen.build(state, host, Balance.default, null,
+                raid.receivedAtMs, reduced = false)).getJSONArray("groups")
+            return (0 until groups.length()).map(groups::getJSONObject).associate {
+                it.getString("id") to it.getJSONArray("cells").getJSONObject(0)
+            }
+        }
+        val active = cells(true)
+        val monster = active.getValue("monsters")
+        assertTrue(monster.getBoolean("boss"))
+        assertEquals("ICE", monster.getString("statusElement"))
+        assertEquals("WEAK: HOLY · FROZEN · SHATTER IT · POISON · FIRE = FLARE · MARKED +50%", monster.getString("detail"))
+        val you = active.getValue("you")
+        for (key in listOf("bot", "shield", "guarded", "taunt", "targeted")) assertTrue(key, you.getBoolean(key))
+        assertTrue(!active.getValue("party").getBoolean("targeted"))
+        assertTrue(!cells(false).getValue("you").getBoolean("targeted"))
+    }
+
+    @Test
     fun officeRecoveryRaisesAGreenPercentageAboveTheBoss() {
         val context = instrumentation.targetContext
         val activity = instrumentation.startActivitySync(Intent(context, MainActivity::class.java)

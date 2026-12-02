@@ -1,5 +1,6 @@
 #include "SceneAccessibility.h"
 #include "RaidPage.h"
+#include "RaidBadges.h"
 #include "RaidButton.h"
 #include "RaidMessagePanel.h"
 #include "RoundedPanel.h"
@@ -83,23 +84,6 @@ void attachTo(Node* child, Node* parent) {
     child->removeFromParentAndCleanup(false);
     parent->addChild(child);
     child->release();
-}
-
-void drawVictoryCrown(DrawNode* ink, Vec2 origin, float side) {
-    // Occupied rows of SwiftUI's 16 x 16 PixelCrown, starting at pixel (2, 3).
-    static constexpr char rows[][13] = {"#....##....#", "##..####..##", "###.####.###",
-                                        "############", "############", "##XX####XX##",
-                                        "##XX####XX##", "############", "############"};
-    const float unit = side / 16;
-    for (int y = 0; y < 9; ++y) {
-        for (int x = 0; x < 12; ++x) {
-            const char pixel = rows[y][x];
-            if (pixel == '.')
-                continue;
-            const Vec2 at = origin + Vec2((x + 2) * unit, (12 - y) * unit);
-            ink->drawSolidRect(at, at + Vec2(unit, unit), pixel == '#' ? Color4F(gold) : red);
-        }
-    }
 }
 
 void drawDefeatSkull(DrawNode* ink, Vec2 origin, float side) {
@@ -602,11 +586,23 @@ void RaidPage::apply(const rapidjson::Document& data) {
         const auto& cells = group["cells"];
         const int count = static_cast<int>(cells.Size());
         int columns = id == "heroes" ? std::max(3, count) : count;
-        const float gap = style == "scoreRow" ? 0 : (belt ? 6 : 5);
-        const float defaultWidth = std::max(1.f, (row.width - (columns - 1) * gap) / std::max(1, columns));
+        const bool monsterRow = style == "monsters";
+        const float gap = style == "scoreRow" ? 0 : (monsterRow ? 8 : (belt ? 6 : 5));
+        float weights = std::max(1, columns);
+        if (monsterRow && count > 1) {
+            for (const auto& monster : cells.GetArray())
+                if (monster["boss"].GetBool()) weights += .4f;
+        }
+        const float defaultWidth = std::max(1.f, (row.width - (columns - 1) * gap) / weights);
+        float monsterX = x;
         for (int i = 0; i < count; ++i) {
             const auto& c = cells[i];
             float width = defaultWidth, cellX = x + i * (width + gap);
+            if (monsterRow) {
+                if (count > 1 && c["boss"].GetBool()) width *= 1.4f;
+                cellX = monsterX;
+                monsterX += width + gap;
+            }
             if (outcome && id == "leave") {
                 width = std::min(110.f, width);
                 cellX = x + (row.width - width) / 2;
@@ -641,12 +637,18 @@ void RaidPage::apply(const rapidjson::Document& data) {
                 body->addChild(t.hit);
                 t.ink = DrawNode::create();
                 t.hit->addChild(t.ink, 1);
+                if (style == "party" || style == "monsters") {
+                    t.badges = RaidBadges::create();
+                    t.hit->addChild(t.badges, 4);
+                }
                 t.name = label(
                     t.hit,
-                    style == "outcome"
+                    style == "monsters" || style == "party" ? 11 : style == "outcome"
                         ? 40
                         : (style == "victory" ? 30 : (style == "scoreRow" || style == "metrics" ? 13 : 15)));
-                t.detail = label(t.hit, 12);
+                if (t.badges)
+                    t.name->enableWrap(false);
+                t.detail = label(t.hit, style == "monsters" ? 10 : (style == "party" ? 9 : 12));
                 t.hit->addTouchEventListener(
                     [this, key](Ref*, ui::Widget::TouchEventType e) { touch(key, e); });
             }
@@ -655,8 +657,9 @@ void RaidPage::apply(const rapidjson::Document& data) {
             t.enabled = c["enabled"].GetBool();
             const bool picked = c["picked"].GetBool();
             std::string description = c["text"].GetString();
-            if (c["detail"].GetStringLength())
-                description += std::string(", ") + c["detail"].GetString();
+            const auto& spoken = c.HasMember("accessibility") ? c["accessibility"] : c["detail"];
+            if (spoken.GetStringLength())
+                description += std::string(", ") + spoken.GetString();
             if (c.HasMember("powerLabel"))
                 description += std::string(", ") + c["powerLabel"].GetString();
             if (style == "cards")
@@ -714,12 +717,11 @@ void RaidPage::apply(const rapidjson::Document& data) {
                 t.frame->setPosition(Vec2(width / 2, row.height / 2));
             }
             t.ink->clear();
-            if (style == "monsters")
-                t.ink->drawSolidRect(Vec2(0, row.height - 35 * font), Vec2(width, row.height),
-                                     Color4F(0, 0, 0, .72f));
-            else if (style != "line" && !resultsLayout && !t.frame)
+            if (t.badges)
+                t.badges->prepare(density, font);
+            if (style != "monsters" && style != "line" && !resultsLayout && !t.frame)
                 t.ink->drawSolidRect(Vec2::ZERO, Vec2(width, row.height), panel);
-            if (picked && style != "metrics" && style != "scoreRow")
+            if (picked && style != "metrics" && style != "scoreRow" && style != "party")
                 t.ink->drawRect(Vec2(1, 1), Vec2(width - 1, row.height - 1), Color4F(gold));
             const std::string art = c["image"].GetString();
             if (t.art != art) {
@@ -763,10 +765,11 @@ void RaidPage::apply(const rapidjson::Document& data) {
                 waiting = t.name;
                 cellText += std::string(reduced ? 3 : int(elapsed * 2) % 4, '.');
             }
-            textAt(t.name, cellText, 4, baseY + detailH, width - 8, std::max(8.f, top - baseY - detailH),
-                   color, line);
-            textAt(t.detail, c["detail"].GetString(), 4, baseY, width - 8, std::max(1.f, detailH), muted,
-                   line);
+            if (!t.badges) {
+                textAt(t.name, cellText, 4, baseY + detailH, width - 8, std::max(8.f, top - baseY - detailH),
+                       color, line);
+                textAt(t.detail, c["detail"].GetString(), 4, baseY, width - 8, std::max(1.f, detailH), muted, line);
+            }
             const float fraction = static_cast<float>(c["meter"].GetDouble());
             if (style == "monsters") {
                 const int percent = std::lround(fraction * 100.f);
@@ -789,9 +792,41 @@ void RaidPage::apply(const rapidjson::Document& data) {
             } else if (t.hpBar)
                 t.hpBar->setVisible(false);
             if (style == "monsters") {
-                const float strip = std::min(36 * font, row.height * .38f);
+                const bool boss = c["boss"].GetBool();
+                const int statusRows = count > 1 && !wide ? 2 : 1;
+                const float unit = std::min(font, (row.height - 22) / (30 + 13 * statusRows));
+                const float strip = (30 + 13 * statusRows) * unit;
+                roundedPanel(t.ink, Rect(3, row.height - strip - 2, width - 6, strip), 4,
+                             Color4F(0, 0, 0, .4f), Color4F(0, 0, 0, 0), 0);
+                const bool armed = c["armed"].GetBool();
+                if (t.enabled && (armed || c["ability"].GetInt() != 0))
+                    roundedPanel(t.ink, Rect(1.5f, 1.5f, width - 3, row.height - 3), 10,
+                                 Color4F(0, 0, 0, 0), armed ? Color4F(gold) : Color4F(1, .48f, .27f, 1), 1.5f);
+                const Color3B artTint = c["frozen"].GetBool() ? Color3B(166, 224, 255) : Color3B::WHITE;
+                const std::string element = c["glow"].GetString();
+                const Size artSize(width - 6, std::max(1.f, row.height - strip - 5));
+                if (t.enabled && !element.empty()) {
+                    const auto color = raidElementColor(element);
+                    if (!t.halo) {
+                        t.halo = LayerRadialGradient::create();
+                        t.hit->addChild(t.halo, 1);
+                    }
+                    t.halo->setStartColor(Color4B(color.r, color.g, color.b, 115));
+                    t.halo->setEndColor(Color4B(color.r, color.g, color.b, 0));
+                    t.halo->setContentSize(artSize);
+                    t.halo->setRadius(std::min(artSize.width, artSize.height) / 2);
+                    t.halo->setCenter(Vec2(artSize) * .5f);
+                    t.halo->setPosition(Vec2(3, 0));
+                    t.halo->setVisible(true);
+                } else if (t.halo) {
+                    t.halo->setVisible(false);
+                }
                 if (t.animated) {
-                    t.animated->setContentSize(Size(width - 6, row.height - strip));
+                    t.animated->setContentSize(artSize);
+                    t.animated->setCascadeColorEnabled(true);
+                    t.animated->setCascadeOpacityEnabled(true);
+                    t.animated->setColor(artTint);
+                    t.animated->setOpacity(t.enabled ? 255 : 77);
                     t.animated->setPosition(Vec2(3, 0));
                     t.animated->observe(c["ability"].GetInt(), c["left"].GetInt(), c["windup"].GetInt(),
                                         c["frozen"].GetBool(), data["observed"].GetInt64(),
@@ -799,12 +834,31 @@ void RaidPage::apply(const rapidjson::Document& data) {
                 }
                 if (t.image) {
                     const auto size = t.image->getContentSize();
-                    t.image->setScale(std::min((width - 6) / size.width, (row.height - strip) / size.height));
+                    t.image->setScale(std::min(artSize.width / size.width, artSize.height / size.height));
+                    t.image->setColor(artTint);
+                    t.image->setOpacity(t.enabled ? 255 : 77);
                     t.image->setPosition(Vec2(width / 2, size.height * t.image->getScale() / 2));
                 }
-                textAt(t.name, cellText, 2, row.height - strip / 2, width - 4, strip / 2, paper);
-                textAt(t.detail, c["detail"].GetString(), 2, row.height - strip + 2, width - 4, strip / 2,
-                       gold);
+                if (cellText != t.measuredTitle) {
+                    t.measuredTitle = cellText;
+                    t.name->setDimensions(0, 0);
+                    t.name->setString(cellText);
+                    t.titleWidth = t.name->getContentSize().width / density;
+                }
+                const Rect topLine(7, row.height - 2 - 18 * unit, width - 14, 16 * unit);
+                const auto nameLine = t.badges->monsterTitle(topLine, t.titleWidth, boss);
+                // A long boss name shares a fixed header with its crown on a compact cover.
+                t.name->enableWrap(nameLine.size.width < .64f * t.titleWidth);
+                textAt(t.name, cellText, nameLine.origin.x, nameLine.origin.y, nameLine.size.width,
+                       nameLine.size.height, !t.enabled ? muted : (boss ? gold : paper));
+                const float barY = topLine.getMinY() - 8 * unit;
+                t.hpBar->setPosition(Vec2(7, barY));
+                t.hpBar->setContentSize(Size(std::max(1.f, width - 14), 6 * unit));
+                t.barEdge = raidMonsterColor(c["index"].GetInt());
+                paintHp(t);
+                const auto& status = t.badges->monsterStatus(t.detail, c["detail"].GetString(), width - 10, statusRows);
+                textAt(t.detail, status, 5, row.height - strip, width - 10,
+                       13 * statusRows * unit, raidElementColor(c["statusElement"].GetString()));
             }
             if (style == "death") {
                 roundedPanel(t.ink, Rect(1, 1, width - 2, row.height - 2), 12, panel, red);
@@ -819,7 +873,7 @@ void RaidPage::apply(const rapidjson::Document& data) {
                 if (c["defeat"].GetBool())
                     drawDefeatSkull(t.ink, origin, icon);
                 else if (c["victory"].GetBool())
-                    drawVictoryCrown(t.ink, origin, icon);
+                    drawRaidCrown(t.ink, origin, icon);
                 textAt(t.name, cellText, 0, 0, width, row.height - icon,
                        c["defeat"].GetBool() ? Color4B(red) : gold);
             } else if (outcome && style == "line") {
@@ -844,18 +898,57 @@ void RaidPage::apply(const rapidjson::Document& data) {
             if (style == "party") {
                 const bool you = c.HasMember("power");
                 const float pad = std::min(10.f, width * .06f);
-                const float side = std::min(row.height - 2 * pad, width * .30f);
+                const bool full = !you && (wide ? !shortWindow && count <= 2 : h + 16 >= 770);
+                const float side = full ? std::min({42.f * font, width - 2 * pad, row.height * .43f})
+                                        : std::min({(you ? 38.f : 26.f) * font, row.height - 2 * pad, width * .30f});
+                const Rect portrait(full ? (width - side) / 2 : pad,
+                                    full ? row.height - side - 5 : (row.height - side) / 2, side, side);
                 if (t.image) {
                     const auto size = t.image->getContentSize();
                     t.image->setScale(side / std::max(size.width, size.height));
-                    t.image->setPosition(Vec2(pad + side / 2, row.height / 2));
+                    t.image->setPosition(Vec2(portrait.getMidX(), portrait.getMidY()));
                 }
-                const float tx = pad + side + 5, span = std::max(1.f, width - tx - pad);
-                const float line = (row.height - 2 * pad) / (you ? 3 : 2);
+                const float tx = full ? pad : pad + side + 5;
+                const float span = std::max(1.f, width - tx - pad);
+                const float line = full ? std::max(5.f, (portrait.getMinY() - pad) / 3)
+                                        : (row.height - 2 * pad) / (you ? 3 : 2);
                 const float hpY = pad + (you ? line : 0);
-                textAt(t.name, you ? "YOU · " + cellText : cellText, tx, row.height - pad - line, span, line,
-                       you ? gold : paper, true);
-                textAt(t.detail, c["detail"].GetString(), tx, hpY + 4, span, line - 4, paper, true);
+                const Rect header(tx, full ? portrait.getMinY() - line : row.height - pad - line, span, line);
+                const std::string heroTitle = you ? c["youTitle"].GetString() : cellText;
+                if (t.measuredTitle != heroTitle) {
+                    t.measuredTitle = heroTitle;
+                    t.name->setDimensions(0, 0);
+                    t.name->setString(heroTitle);
+                    t.titleWidth = t.name->getContentSize().width / density;
+                }
+                const auto titleLine = t.badges->heroTitle(c, header, portrait, Size(width, row.height),
+                                                           t.titleWidth, full, stillFeedback);
+                textAt(t.name, heroTitle, titleLine.origin.x, titleLine.origin.y,
+                       titleLine.size.width, titleLine.size.height, seatColors[c["slot"].GetInt() % 4], !full);
+                textAt(t.detail, c["detail"].GetString(), tx, hpY + 4, span, std::max(4.f, line - 3),
+                       c["down"].GetBool() ? Color4B(255, 122, 69, 255) : paper, !full);
+                if (!you && full) {
+                    if (!t.tag) t.tag = label(t.hit, 8);
+                    textAt(t.tag, c["className"].GetString(), tx, portrait.getMinY() - 2 * line, span, line, muted);
+                    t.tag->setVisible(true);
+                } else if (!you && t.tag) {
+                    t.tag->setVisible(false);
+                }
+                if (c["armed"].GetBool()) {
+                    const Rect border(1, 1, width - 2, row.height - 2);
+                    if (you) {
+                        for (float x = 1; x < width - 1; x += 8) {
+                            for (float y : {1.f, row.height - 1})
+                                t.ink->drawSegment(Vec2(x, y), Vec2(std::min(x + 5, width - 1), y), 1, green);
+                        }
+                        for (float y = 1; y < row.height - 1; y += 8) {
+                            for (float x : {1.f, width - 1})
+                                t.ink->drawSegment(Vec2(x, y), Vec2(x, std::min(y + 5, row.height - 1)), 1, green);
+                        }
+                    } else {
+                        roundedPanel(t.ink, border, 10, Color4F(0, 0, 0, 0), Color4F(gold), 1.5f);
+                    }
+                }
                 if (t.hpBar) {
                     t.hpBar->setPosition(Vec2(tx, hpY));
                     t.hpBar->setContentSize(Size(span, 4));
@@ -968,7 +1061,7 @@ void RaidPage::apply(const rapidjson::Document& data) {
                 t.name->setScale(scale);
                 const float textWidth = natural * scale;
                 const float left = (width - textWidth - side - gap) / 2;
-                drawVictoryCrown(t.ink, Vec2(left, (row.height - side) / 2), side);
+                drawRaidCrown(t.ink, Vec2(left, (row.height - side) / 2), side);
                 t.name->setPosition(Vec2(left + side + gap + textWidth / 2, row.height / 2));
             }
             if (style == "boardTitle" || (board && style == "line")) {
@@ -1099,11 +1192,9 @@ void RaidPage::showHit(const Tile& t, const std::string& type, const std::string
     const float age = std::max(0.f, (uptimeMs() - at) / 1000.f);
     if (age >= 1)
         return;
-    const Color4B monsters[] = {
-        {176, 124, 255, 255}, {54, 214, 195, 255}, {255, 95, 162, 255}, {255, 177, 59, 255}};
     Color4B tint = type == "HEAL" ? Color4B(green) : gold;
     if (type == "DAMAGE") {
-        tint = source >= 0 ? monsters[source % 4] : Color4B(255, 122, 69, 255);
+        tint = source >= 0 ? raidMonsterColor(source) : Color4B(255, 122, 69, 255);
     }
     if (reduced && message.empty())
         return;
@@ -1185,6 +1276,15 @@ void RaidPage::placeCard(Tile& t) {
 void RaidPage::paintHp(Tile& t) {
     const auto size = t.hpBar->getContentSize();
     t.hpBar->clear();
+    const bool monster = t.monsterPercent >= 0;
+    if (monster) {
+        t.hpBar->drawSolidRect(Vec2::ZERO, Vec2(size), Color4F(t.barEdge));
+        const Vec2 lo(1, 1), hi(std::max(1.f, size.width - 1), std::max(1.f, size.height - 1));
+        t.hpBar->drawSolidRect(lo, hi, Color4F::BLACK);
+        const float end = clampf(size.width * t.hp.value() - 1, 1, hi.x);
+        if (end > 1) t.hpBar->drawSolidRect(lo, Vec2(end, hi.y), red);
+        return;
+    }
     t.hpBar->drawSolidRect(Vec2::ZERO, Vec2(size.width, size.height), Color4F::BLACK);
     t.hpBar->drawSolidRect(Vec2::ZERO, Vec2(size.width * t.hp.value(), size.height),
                            Color4F(t.hpBar->getColor()));

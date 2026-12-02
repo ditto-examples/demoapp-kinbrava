@@ -40,6 +40,9 @@ internal object CocosRaidScreen {
         val heroes = raid?.heroes.orEmpty().sortedBy { it.slot }
         fun name(h: HeroView?) = PlayerLabel.name(h?.name, h?.let { TableProtocol.className(balance, it.classId) })
         fun seat(slot: Int) = heroes.find { it.slot == slot }
+        val selectedCard = selected?.removePrefix("card/")?.toIntOrNull()?.let(balance::cardByWireId)
+        val potionHeld = selected?.startsWith("potion/") == true
+        val chargeTarget = raid?.telegraph?.takeIf { balance.ability(it.ability)?.kind == AbilityKind.CHARGE }?.abilityTarget
         fun heroTile(h: HeroView, seated: Boolean): JSONObject {
             val health = if (h.away) "AWAY" else when (h.life) {
                 HeroLife.UP -> "${h.hp}/${h.maxHp} HP"
@@ -50,7 +53,20 @@ internal object CocosRaidScreen {
             val note = if (seated) listOf(TableProtocol.className(balance, h.classId),
                 if (h.bot) "BOT" else h.vote?.name ?: "NO VOTE").joinToString(" · ") else health
             return cell(name(h), note, if (seated) "" else "hero/${h.slot}", CocosArenaAssets.portrait(h.portraitId),
-                picked = you, meter = if (seated) -1f else h.hpFraction)
+                picked = you, meter = if (seated) -1f else h.hpFraction).apply {
+                if (!seated) {
+                    val targeted = !h.down && h.slot == chargeTarget
+                    if (you) put("youTitle", if (h.name.isBlank()) "YOU" else "YOU · ${h.name.uppercase()}")
+                    put("className", TableProtocol.className(balance, h.classId)).put("down", h.down)
+                    put("slot", h.slot).put("bot", h.bot).put("shield", h.shielded)
+                    put("guarded", h.guarded).put("taunt", h.taunting).put("targeted", targeted)
+                    put("armed", if (you) FightArm.you(potionHeld, selectedCard?.target?.fightTarget)
+                        else FightArm.party(potionHeld, selectedCard?.target?.fightTarget))
+                    put("accessibility", listOfNotNull(note, "Bot".takeIf { h.bot }, "Shield".takeIf { h.shielded },
+                        "Guarded".takeIf { h.guarded }, "Taunt".takeIf { h.taunting }, "Targeted".takeIf { targeted })
+                        .joinToString(", "))
+                }
+            }
         }
         val title: String
         var subtitle = ""
@@ -96,9 +112,24 @@ internal object CocosRaidScreen {
             row("monsters", "monsters", "", 0, monsters.map { m ->
                 val def = balance.monsters.find { it.wireId == m.wireId }
                 val art = def?.art?.let { id -> balance.monsters.find { it.id == id }?.wireId } ?: m.wireId
-                val effects = listOfNotNull(m.glow?.name, "FROZEN".takeIf { m.frozen }, "MARKED".takeIf { m.marked }, "POISON".takeIf { m.poisoned })
-                cell((def?.name ?: "Monster").uppercase(), (listOf("${m.hpPercent}%") + effects).joinToString(" · "), "monster/${m.index}",
+                val status = if (!m.alive) "DEFEATED" else listOfNotNull(
+                    m.glow?.let { "WEAK: ${it.name}" },
+                    if (m.frozen) (if (s.me?.classId == "warrior") "FROZEN · SHATTER IT" else "FROZEN") else null,
+                    "POISON · FIRE = FLARE".takeIf { m.poisoned }, "MARKED +50%".takeIf { m.marked }
+                ).joinToString(" · ")
+                val statusElement = when {
+                    !m.alive -> null
+                    m.frozen -> Element.ICE
+                    m.marked -> Element.HOLY
+                    m.poisoned -> Element.POISON
+                    else -> m.glow
+                }
+                cell((def?.name ?: "Monster").uppercase(), status, "monster/${m.index}",
                     "monsters/monster_$art.png", m.alive, meter = m.hpPercent / 100f)
+                    .put("boss", m.boss).put("glow", m.glow?.name.orEmpty()).put("index", m.index).put("statusElement", statusElement?.name.orEmpty())
+                    .put("armed", m.alive && selectedCard?.isAttack == true && !selectedCard.targetsAll)
+                    .put("accessibility", listOfNotNull("Boss".takeIf { m.boss }, "${m.hpPercent}%",
+                        status.takeIf { it.isNotEmpty() }).joinToString(", "))
                     .put("artId", art).put("ability", if (m.alive) m.ability else 0)
                     .put("left", m.abilityMs).put("windup", m.abilityWindupMs).put("frozen", m.frozen)
             })

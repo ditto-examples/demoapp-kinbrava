@@ -8,6 +8,7 @@
 
 class RaidMonsterSprite;
 class RaidMessagePanel;
+class RaidBadges;
 
 // Keeps controls alive across rr_live snapshots, including while a finger is holding a card.
 class RaidPage final : public cocos2d::Node {
@@ -26,6 +27,11 @@ class RaidPage final : public cocos2d::Node {
         cocos2d::Label* tag = nullptr;
         cocos2d::DrawNode* gem = nullptr;
         cocos2d::Sprite* image = nullptr;
+        RaidBadges* badges = nullptr;
+        cocos2d::LayerRadialGradient* halo = nullptr;
+        cocos2d::Color4B barEdge;
+        float titleWidth = 0;
+        std::string measuredTitle;
         RaidMonsterSprite* animated = nullptr;
         cocos2d::ui::Scale9Sprite* frame = nullptr;
         cocos2d::DrawNode* ink = nullptr;

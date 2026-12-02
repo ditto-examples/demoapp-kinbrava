@@ -222,8 +222,18 @@ Read `AGENTS.md` first, then this file, then `docs/07-prototype-plan.md` (Phase 
   their original colors above the midpoint and shade the floor to 55% black like SwiftUI.
   All 299 sampled shoulder pixels on the Pixel 6a retained their RGB values across the lighting
   change. The fixed-pose comparison is in `build/parity/adam-line/shoulder-comparison.png`.
-- Remaining visual checks before retiring Compose include boss and hero status badges and the
-  short-landscape arrangement. Compare matching states and transitions across both foldable displays.
+- The Cocos Raid HUD shows the pixel crown and BOSS tag, the monster-colored HP border, weakness,
+  freeze, poison, mark and defeat. The 1.4× boss width in mixed monster rows follows SwiftUI.
+  Shields sit on hero portraits. The local hero has protection chips, teammates have guard/taunt
+  icons, and the charge target carries TARGET! until the target changes or goes down. The bot tag
+  stays next to the hero's name. Semantic descriptions include the same states.
+- Verified on the physical Pixel 6a and Pixel Tablet in both orientations; all eight Raid screen
+  instrumentation tests passed on the Pixel 10a. Six Pixel Fold emulator layouts covered both
+  displays and narrow covers. At 320dp a long boss name can use two lines to remain legible.
+  Fold5 hardware remains unverified because its lock screen was active. Visual evidence is in
+  `build/parity/combat-badges/` and `build/parity/badges-fold/boss-fold-four-layouts.jpg`.
+- Next visual check before retiring Compose is the short-landscape fight layout. Compare matching
+  SwiftUI and Cocos states as the fight moves between portrait, short landscape and the inner display.
 - Xcode signed the player and host with the lab team's development credentials. The full build
   script passed all 12 steps, including iOS hardware and macOS builds. All 18 Raid balance gates
   passed. The separate Cocos four-ABI Kotlin Ditto release passed APK and ELF 16 KB alignment
