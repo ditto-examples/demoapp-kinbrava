@@ -7,6 +7,7 @@
 #include <map>
 
 class RaidMonsterSprite;
+class RaidMessagePanel;
 
 // Keeps controls alive across rr_live snapshots, including while a finger is holding a card.
 class RaidPage final : public cocos2d::Node {
@@ -44,6 +45,7 @@ class RaidPage final : public cocos2d::Node {
     cocos2d::Sprite *emblem = nullptr, *wordmark = nullptr;
     cocos2d::Label* mode = nullptr;
     cocos2d::DrawNode *history = nullptr, *catchBar = nullptr;
+    RaidMessagePanel* messagePanel = nullptr;
     cocos2d::ui::Layout* monsterScene = nullptr;
     cocos2d::Sprite* landscape = nullptr;
     std::string landscapePath;

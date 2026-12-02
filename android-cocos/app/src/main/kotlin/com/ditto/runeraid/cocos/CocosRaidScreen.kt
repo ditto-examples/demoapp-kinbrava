@@ -24,7 +24,7 @@ internal object CocosRaidScreen {
             .put("enabled", enabled).put("picked", picked).put("meter", meter.toDouble()).put("frame", frame)
 
     fun build(state: TableUiState, peer: HubPeer?, balance: Balance, selected: String?, now: Long,
-              reduced: Boolean, claimRow: StatsModels.CodeRow? = null, watching: Boolean = false): String {
+              reduced: Boolean, claimRow: StatsModels.CodeRow? = null, watching: Boolean = false, dropHint: String? = null): String {
         val groups = JSONArray()
         fun row(id: String, style: String, heading: String, side: Int, cells: List<JSONObject>) {
             if (cells.isNotEmpty()) groups.put(JSONObject().put("id", id).put("style", style)
@@ -90,20 +90,7 @@ internal object CocosRaidScreen {
             subtitle = listOfNotNull(raid?.let { if (it.enraged) "ENRAGED" else roomClockText(it.roomMsLeftAt(now)) },
                 raid?.let { "SCORE ${NumberText.grouped(it.score)}" }, peer?.rttMs?.let { "$it ms" }).joinToString(" · ")
             val monsters = raid?.monsters.orEmpty()
-            val feedback = when (val latest = FeedbackLine.latest(s.lastHurt, s.lastResult)) {
-                is FeedbackLine.Line.Hurt -> latest.feedback.text
-                is FeedbackLine.Line.Cast -> latest.feedback.text
-                null -> ""
-            }
-            val held = selected?.split('/')?.getOrNull(1)?.toIntOrNull()
-            val heldName = if (selected?.startsWith("card/") == true) held?.let(balance::cardByWireId)?.name else balance.loot.find { it.wireId == held }?.name
-            if (raid?.telegraph == null) line("message", heldName?.let { "$it · TAP A TARGET" } ?: feedback.ifBlank { FightHint.IDLE }, side = 1)
-            raid?.telegraph?.let { m ->
-                val target = m.abilityTarget?.let { if (it == s.mySlot) "YOU" else name(seat(it)) } ?: "EVERYONE"
-                row("interrupt", "button", balance.ability(m.ability)?.name.orEmpty().uppercase() + " · " + target, 1,
-                    listOf(cell("INTERRUPT", "${roomClockSeconds(raid.abilityMsLeft(m, now))} s", "interrupt/${m.index}",
-                        enabled = raid.interruptReady && !s.interruptPending && s.me?.down == false)))
-            }
+            row("message", "message", "", 1, CocosRaidMessage.rows(s, balance, selected, dropHint) { name(seat(it)) })
             row("monsters", "monsters", "", 0, monsters.map { m ->
                 val def = balance.monsters.find { it.wireId == m.wireId }
                 val art = def?.art?.let { id -> balance.monsters.find { it.id == id }?.wireId } ?: m.wireId
@@ -227,7 +214,7 @@ internal object CocosRaidScreen {
                 .put("kind", pop.kind.name).put("at", pop.atMs).put("source", pop.source))
         }
         val pending = s.pendingCatch
-        if (pending != null && s.results == null) row("catch", "button", "HEAL FROM ${name(seat(pending.fromSlot)).uppercase()}", 1,
+        if (pending != null && stage != "fight" && s.results == null) row("catch", "button", "HEAL FROM ${name(seat(pending.fromSlot)).uppercase()}", 1,
             listOf(cell("TAP OR SWIPE UP", action = "catch/${pending.catchId}")))
         return JSONObject().put("page", "RAID_TABLE").put("phase", stage).put("context", context(s))
             .put("title", title).put("subtitle", subtitle).put("reduced", reduced)

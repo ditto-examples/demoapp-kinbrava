@@ -51,6 +51,8 @@ class CocosRaidActionsTest {
         assertEquals(RaidPlay.Cast(revive, hero = 1), resolveRaidPlay(balance, s, key, "release", 2))
         assertEquals(RaidPlay.Cast(revive, hero = 1), resolveRaidPlay(balance, s, key, "monster", 2))
         assertNull(resolveRaidPlay(balance, s, key, "hero", 0))
+        assertEquals(RaidPlay.NoAlly("Revive: nobody is knocked down"),
+            resolveRaidPlay(balance, table(revive, listOf(hero)), key, "release", 2))
         assertNull(resolveRaidPlay(balance, table(revive, listOf(hero, fallen.copy(life = HeroLife.DEAD))), key, "hero", 1))
     }
 }

@@ -11,6 +11,7 @@ import android.provider.Settings
 import android.view.PixelCopy
 import android.view.Surface
 import androidx.test.platform.app.InstrumentationRegistry
+import com.ditto.runeraid.net.PendingCatch
 import com.ditto.runeraid.net.ClaimHashes
 import com.ditto.runeraid.net.HeroView
 import com.ditto.runeraid.net.HubPeer
@@ -55,6 +56,32 @@ class RaidScreenDeviceTest {
     private val mainHandler = Handler(Looper.getMainLooper())
 
     @Test
+    fun messagePriorityPreservesTheCatchAndReportsADeadOrDownedPlayer() {
+        val fight = states().first { it.first == "fight" }.second
+        val raid = requireNotNull(fight.raid)
+        val dead = states().first { it.first == "dead" }.second
+        val heal = PendingCatch(24, 1, 1600, raid.receivedAtMs)
+        fun messages(s: TableUiState) = CocosRaidMessage.rows(s, Balance.default, null) { "Mira" }
+        fun kinds(s: TableUiState) = messages(s).map { it.getString("kind") }
+
+        val simultaneous = dead.copy(pendingCatch = heal)
+        assertEquals(listOf("warning", "catch"), kinds(simultaneous))
+        assertEquals("", messages(simultaneous).first().getString("action"))
+        assertEquals("catch/24", messages(simultaneous).last().getString("action"))
+        assertEquals(listOf("warning", "other"), kinds(dead))
+        assertEquals("YOU DIED · YOUR PARTY FIGHTS ON", messages(dead).last().getString("text"))
+
+        val quiet = raid.copy(monsters = raid.monsters.map { it.copy(ability = 0) })
+        val down = fight.copy(raid = quiet.copy(heroes = quiet.heroes.map {
+            if (it.slot == fight.mySlot) it.copy(life = HeroLife.UNCONSCIOUS, downMs = 1100) else it
+        }))
+        assertEquals(listOf("catch", "other"), kinds(down.copy(pendingCatch = heal)))
+        assertTrue(messages(down).single().getString("text").contains("2 S FOR A TEAMMATE"))
+        assertEquals(listOf("idle"), kinds(fight.copy(raid = quiet)))
+        assertTrue(messages(fight.copy(interruptPending = true)).first().getBoolean("used"))
+    }
+
+    @Test
     fun rendersRaidPhasesInBothOrientations() {
         val context = instrumentation.targetContext
         val intent = Intent(context, MainActivity::class.java)
@@ -96,7 +123,7 @@ class RaidScreenDeviceTest {
                         "watching" -> listOf("monsters", "you")
                         "defeat" -> listOf("outcome", "roomsCleared", "score", "leave")
                         "lobby" -> listOf("heroes", "difficulty", "ping")
-                        "fight" -> listOf("monsters", "party", "hand", "belt", "you", "interrupt")
+                        "fight" -> listOf("monsters", "party", "hand", "belt", "you", "message")
                         "results" -> listOf("stats", "loot", "continue")
                         else -> listOf("whole", "stats", "code")
                     }
@@ -130,7 +157,7 @@ class RaidScreenDeviceTest {
                             assertTrue(belt.drop(1).all { it.getString("text") == "Empty belt slot" &&
                                 it.getString("action").isEmpty() && !it.getBoolean("enabled") })
                             assertEquals("STRIKE", cells("hand").first().getString("tag"))
-                            assertEquals("interrupt/0", cells("interrupt").single().getString("action"))
+                            assertEquals("interrupt/0", cells("message").single { it.getString("kind") == "warning" }.getString("action"))
                         }
                         "results" -> {
                             assertEquals("Health Potion", cells("loot").single().getString("text"))

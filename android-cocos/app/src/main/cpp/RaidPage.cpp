@@ -1,5 +1,7 @@
 #include "SceneAccessibility.h"
 #include "RaidPage.h"
+#include "RaidButton.h"
+#include "RaidMessagePanel.h"
 #include "RoundedPanel.h"
 #include "PrizeQr.h"
 #include "RttGraph.h"
@@ -19,18 +21,6 @@ using Scroll = ui::ScrollView;
 constexpr auto bridge = "com/ditto/runeraid/cocos/CocosReplayBridge";
 const Color4B gold(255, 214, 94, 255), muted(186, 173, 209, 255), paper(242, 235, 217, 255);
 const Color4F panel(.13f, .10f, .18f, 1), green(.45f, .85f, .55f, 1), red(.85f, .25f, .25f, 1);
-
-// UIWidget normally reports a release outside its bounds as CANCELED. A dragged card
-// still needs the release coordinates. An OS cancellation continues through onTouchCancelled.
-class RaidButton final : public Button {
-  public:
-    CREATE_FUNC(RaidButton);
-    void onTouchEnded(Touch* touch, Event* event) override {
-        if (!isPropagateTouchEvents())
-            setHighlighted(true);
-        Button::onTouchEnded(touch, event);
-    }
-};
 
 long long uptimeMs() {
     timespec ts{};
@@ -438,8 +428,8 @@ void RaidPage::apply(const rapidjson::Document& data) {
             heading = 0; // Inline in portrait, hidden on short windows.
         if (style == "outcome")
             rh = (shortWindow ? 36 : 72) + (shortWindow ? 32 : 48) * font;
-        if (id == "message")
-            rh += 18; // Leave space inside the illustrated frame.
+        if (style == "message")
+            rh = RaidMessagePanel::heightFor(font);
         if (board) {
             if (style == "scoreRow")
                 rh = id == "stats" ? 18 * font : (shortWindow ? 28 : 36) * font;
@@ -518,6 +508,10 @@ void RaidPage::apply(const rapidjson::Document& data) {
         lastPop = -1;
     if (monsterScene)
         monsterScene->setVisible(false);
+    if (messagePanel && (changed || resized))
+        messagePanel->cancelPress();
+    if (messagePanel)
+        messagePanel->setVisible(false);
     if (history)
         history->setVisible(false);
     if (catchBar)
@@ -540,6 +534,18 @@ void RaidPage::apply(const rapidjson::Document& data) {
             named.insert(id);
         }
         y -= row.heading + row.height;
+        if (style == "message") {
+            if (!messagePanel) {
+                messagePanel = RaidMessagePanel::create();
+                body->addChild(messagePanel);
+            }
+            messagePanel->setPosition(Vec2(x, y));
+            messagePanel->setVisible(true);
+            messagePanel->apply(group["cells"], Size(row.width, row.height), density, font,
+                                data["observed"].GetInt64(), context, reduced,
+                                [this](const std::string& action) { send(action); });
+            continue;
+        }
         if (id == "monsters") {
             if (!monsterScene) {
                 monsterScene = ui::Layout::create();
@@ -657,8 +663,6 @@ void RaidPage::apply(const rapidjson::Document& data) {
                 frame = "ui/hero_card_frame.png";
             if (style == "party")
                 frame = "ui/you_card_frame.png";
-            if (id == "message")
-                frame = "ui/message_frame.png";
             if (style == "button" || belt)
                 frame = "ui/button_frame.png";
             if (frame != t.framePath) {
@@ -669,8 +673,6 @@ void RaidPage::apply(const rapidjson::Document& data) {
                     Rect caps = style == "button" || belt
                                     ? Rect(28, 24, 249, 77)
                                     : (style == "cards" ? Rect(27, 30, 140, 245) : Rect(42, 51, 108, 158));
-                    if (id == "message")
-                        caps = Rect(35, 29, 291, 105);
                     if (style == "party")
                         caps = Rect(26, 23, 324, 122);
                     t.frame = ui::Scale9Sprite::create(caps, frame);
@@ -680,7 +682,7 @@ void RaidPage::apply(const rapidjson::Document& data) {
                 t.framePath = frame;
             }
             if (t.frame) {
-                const float scale = belt || id == "message" ? .3f : .36f;
+                const float scale = belt ? .3f : .36f;
                 t.frame->setOpacity(belt && !t.enabled ? 102 : 255);
                 t.frame->setScale(scale);
                 t.frame->setContentSize(Size(width / scale, row.height / scale));
@@ -793,8 +795,6 @@ void RaidPage::apply(const rapidjson::Document& data) {
                 textAt(t.name, cellText, 4, baseY + detailH, width - 8, top - baseY - detailH,
                        highlighted ? gold : (id == "roomsCleared" ? paper : muted));
             }
-            if (id == "message")
-                textAt(t.name, cellText, 12, 7, width - 24, row.height - 14, paper);
             if (belt) {
                 t.name->setString(""); // The slot's accessible label includes the potion name.
                 if (c.HasMember("potion")) {

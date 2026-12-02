@@ -24,6 +24,7 @@ set(RUNERAID_COCOS_SOURCES
     MeshPage.cpp
     PlayerPage.cpp
     RaidPage.cpp
+    RaidMessagePanel.cpp
     RaidMonsterSprite.cpp
     LaunchSplash.cpp
     AppDelegate.cpp

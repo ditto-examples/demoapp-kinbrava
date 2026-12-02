@@ -8,6 +8,8 @@ import com.ditto.runeraid.rules.*
 internal class CocosRaidActions(private val table: TableClient) {
     var selected: String? = null
         private set
+    var dropHint: String? = null
+        private set
     var watching = false
         private set
     private var context = ""
@@ -18,6 +20,7 @@ internal class CocosRaidActions(private val table: TableClient) {
             if (selected != null || context.endsWith("/fight/")) table.endAim()
             selected = null
             watching = false
+            dropHint = null
             context = key
         }
         if (s.me?.life != HeroLife.DEAD) watching = false
@@ -44,7 +47,9 @@ internal class CocosRaidActions(private val table: TableClient) {
                 s.raid?.loot?.any { it.lootId == id && !it.claimed } == true &&
                 (s.raid?.belt?.size ?: 0) < table.balance.raid.beltSlots) table.claimLoot(id)
             "catch" -> s.pendingCatch?.takeIf { it.catchId == id }?.let { p ->
-                val (success, accuracy) = HealCatchGrade.answer(HealCatchGrade.progress(p, SystemClock.elapsedRealtime()))
+                val current = HealCatchGrade.progress(p, SystemClock.elapsedRealtime())
+                val progress = if (args.getOrNull(2) == "accessible" && current < 1f) HealCatchGrade.SWEET else current
+                val (success, accuracy) = HealCatchGrade.answer(progress)
                 table.answerCatch(success, accuracy)
             }
             "endAim" -> table.endAim()
@@ -59,13 +64,19 @@ internal class CocosRaidActions(private val table: TableClient) {
             "aim" -> if (id in raid.hand && id != null) {
                 val x = args.getOrNull(2)?.toFloatOrNull() ?: return
                 val y = args.getOrNull(3)?.toFloatOrNull() ?: return
+                dropHint = null
                 table.aim(x, y, id)
             }
             "interrupt" -> if (id != null && raid.interruptReady && !s.interruptPending && raid.telegraph?.index == id) table.interrupt(id)
             "card", "potion" -> {
                 val key = args.joinToString("/")
                 if (!raid.hasItemOrCard(key)) return
-                selected = key.takeUnless { it == selected }
+                dropHint = null
+                val card = if (verb == "card" && id != null) table.balance.cardByWireId(id) else null
+                if (card?.revive == true && s.teammates.none { it.life == HeroLife.UNCONSCIOUS }) {
+                    selected = null
+                    dropHint = "${card.name}: nobody is knocked down right now"
+                } else selected = key.takeUnless { it == selected }
             }
             "hero" -> selected?.let { play(s, it, verb, id) }
             "monster" -> selected?.let { pick ->
@@ -84,16 +95,19 @@ internal class CocosRaidActions(private val table: TableClient) {
         when (val play = resolveRaidPlay(table.balance, s, source, target, id)) {
             is RaidPlay.Cast -> table.cast(play.card, monster = play.monster, heroSlot = play.hero)
             is RaidPlay.Potion -> table.useItem(play.wire, play.hero)
+            is RaidPlay.NoAlly -> { selected = null; dropHint = play.reason; return }
             RaidPlay.ChooseAlly -> { selected = source; return }
             null -> return
         }
         selected = null
+        dropHint = null
     }
 }
 
 internal sealed interface RaidPlay {
     data class Cast(val card: CardDef, val monster: Int? = null, val hero: Int? = null) : RaidPlay
     data class Potion(val wire: Int, val hero: Int) : RaidPlay
+    data class NoAlly(val reason: String) : RaidPlay
     data object ChooseAlly : RaidPlay
 }
 
@@ -144,7 +158,7 @@ internal fun resolveRaidPlay(balance: Balance, s: TableUiState, source: String, 
     if (FightDrop.selfLegal(balanceTarget)) return RaidPlay.Cast(card)
     val mates = s.teammates.filter(::accepts)
     return when (mates.size) {
-        0 -> null
+        0 -> RaidPlay.NoAlly(if (card.revive) "${card.name}: nobody is knocked down" else "${card.name}: no teammate to help")
         1 -> RaidPlay.Cast(card, hero = mates.single().slot)
         else -> RaidPlay.ChooseAlly
     }
