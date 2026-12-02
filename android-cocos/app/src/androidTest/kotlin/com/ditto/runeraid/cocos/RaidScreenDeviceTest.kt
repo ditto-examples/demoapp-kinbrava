@@ -236,6 +236,65 @@ class RaidScreenDeviceTest {
     }
 
     @Test
+    fun victoryStarsStayBesideOneDigitAndGroupedScores() {
+        val context = instrumentation.targetContext
+        val activity = instrumentation.startActivitySync(Intent(context, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+            .putExtra("splash", false)) as MainActivity
+        try {
+            val victory = states().first { it.first == "end" }.second
+            val page = JSONObject(CocosRaidScreen.build(victory, host, Balance.default, null,
+                requireNotNull(victory.raid).receivedAtMs, reduced = true))
+            val groups = page.getJSONArray("groups")
+            val row = (0 until groups.length()).map(groups::getJSONObject).single { it.getString("id") == "seat0" }
+            val values = listOf("1,633", "1,234,567", "2")
+            values.forEachIndexed { index, value ->
+                row.getJSONArray("cells").getJSONObject(index + 1).put("text", value).put("picked", true)
+            }
+            page.put("groups", org.json.JSONArray().put(row))
+            instrumentation.runOnMainSync {
+                CocosReplayBridge.closeNavigation()
+                CocosReplayBridge.publishPage(page.toString())
+            }
+            val surface = activity.glSurfaceView
+            val origin = IntArray(2)
+            val density = activity.resources.displayMetrics.density
+            for (value in values) {
+                val cell = instrumentation.raidControlBounds(value) { it == value }
+                surface.getLocationOnScreen(origin)
+                cell.offset(-origin[0], -origin[1])
+                val bitmap = Bitmap.createBitmap(cell.width(), cell.height(), Bitmap.Config.ARGB_8888)
+                try {
+                    val ready = CountDownLatch(1)
+                    var status = PixelCopy.ERROR_UNKNOWN
+                    PixelCopy.request(surface, cell, bitmap, { status = it; ready.countDown() }, mainHandler)
+                    check(ready.await(2, TimeUnit.SECONDS) && status == PixelCopy.SUCCESS)
+                    // Project the gold ink onto the x axis. The first run is the star silhouette.
+                    val ink = BooleanArray(bitmap.width) { x ->
+                        (bitmap.height / 6 until bitmap.height * 5 / 6).any { y ->
+                            val color = bitmap.getPixel(x, y)
+                            android.graphics.Color.red(color) > 180 && android.graphics.Color.green(color) > 125 &&
+                                android.graphics.Color.blue(color) < 140
+                        }
+                    }
+                    val star = ink.indexOfFirst { it }
+                    assertTrue("Missing star beside $value", star >= 0)
+                    val end = (star until ink.size).first { !ink[it] }
+                    val digit = (end until ink.size).first { ink[it] }
+                    val gap = (digit - end) / density
+                    assertTrue("Star and $value have a ${gap}dp gap", gap in 2f..7f)
+                    assertTrue("Star overlaps the first digit of $value", (end - star) / density <= 13f *
+                        activity.resources.configuration.fontScale)
+                } finally {
+                    bitmap.recycle()
+                }
+            }
+        } finally {
+            instrumentation.runOnMainSync { activity.finish() }
+        }
+    }
+
+    @Test
     fun combatBadgesTrackTheChargedHeroAndMonsterState() {
         val fight = states().first { it.first == "fight" }.second
         val raid = requireNotNull(fight.raid)

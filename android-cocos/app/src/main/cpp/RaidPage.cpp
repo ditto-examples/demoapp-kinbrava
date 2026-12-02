@@ -42,6 +42,41 @@ void textAt(Label* label, const std::string& value, float x, float y, float widt
     label->setPosition(Vec2(x + width / 2, y + height / 2));
 }
 
+void drawStar(DrawNode* ink, Vec2 center, float radius) {
+    for (int point = 0; point < 10; ++point) {
+        auto vertex = [&](int i) {
+            const float a = (.5f + i * .2f) * 3.14159265f;
+            const float r = (i % 2 == 0 ? radius : radius * .43f);
+            return center + Vec2(std::cos(a) * r, std::sin(a) * r);
+        };
+        ink->drawTriangle(center, vertex(point), vertex(point + 1), Color4F(gold));
+    }
+}
+
+// SwiftUI lays the star and number out as a single trailing-aligned group. Reserve
+// the icon and gap before fitting the number, including its thousands separators.
+void scoreStat(Label* label, DrawNode* ink, const std::string& value, Size cell, bool starred,
+               bool compact, float density, float font) {
+    const float inset = 2;
+    const float icon = starred ? std::min((compact ? 9.f : 11.f) * font, cell.width * .3f) : 0;
+    const float gap = starred ? 2.f : 0.f;
+    label->setDimensions(0, 0);
+    label->setOverflow(Label::Overflow::NONE);
+    label->enableWrap(false);
+    label->setString(value);
+    label->setTextColor(starred ? gold : paper);
+    const Size natural = label->getContentSize();
+    const float available = std::max(1.f, cell.width - 2 * inset - icon - gap);
+    const float scale = std::min({(compact ? 12.f : 14.f) / (13 * density),
+                                  available / std::max(1.f, natural.width),
+                                  cell.height / std::max(1.f, natural.height)});
+    const float numberWidth = natural.width * scale;
+    const float right = cell.width - inset;
+    label->setScale(scale);
+    label->setPosition(Vec2(right - numberWidth / 2, cell.height / 2));
+    if (starred) drawStar(ink, Vec2(right - numberWidth - gap - icon / 2, cell.height / 2), icon / 2);
+}
+
 float rowHeight(const std::string& style, bool shortWindow, float font) {
     if (style == "connection")
         return 150 + 36 * font;
@@ -829,7 +864,7 @@ void RaidPage::apply(const rapidjson::Document& data) {
                 waiting = t.name;
                 cellText += std::string(reduced ? 3 : int(elapsed * 2) % 4, '.');
             }
-            if (!t.badges) {
+            if (!t.badges && style != "scoreRow") {
                 textAt(t.name, cellText, 4, baseY + detailH, width - 8, std::max(8.f, top - baseY - detailH),
                        color, line);
                 textAt(t.detail, c["detail"].GetString(), 4, baseY, width - 8, std::max(1.f, detailH), muted, line);
@@ -1053,7 +1088,9 @@ void RaidPage::apply(const rapidjson::Document& data) {
                     tx += side + 4;
                 }
                 const bool ready = count == 5 && i == 4;
-                if (player && ready && c.HasMember("continued") && c["continued"].GetBool()) {
+                if (player && i >= 1 && i <= 3) {
+                    scoreStat(t.name, t.ink, cellText, Size(width, row.height), picked, shortWindow, density, font);
+                } else if (player && ready && c.HasMember("continued") && c["continued"].GetBool()) {
                     // Pixelify Sans has no checkmark glyph. Draw it at the score row's scale.
                     t.name->setString("");
                     const Vec2 center(width / 2, row.height / 2);
@@ -1063,7 +1100,9 @@ void RaidPage::apply(const rapidjson::Document& data) {
                     t.ink->drawSegment(elbow, center + Vec2(6 * k, 5 * k), k, green);
                 } else {
                     textAt(t.name, cellText, tx, 0, width - tx - 2, row.height,
-                           !player ? muted : (i == 0 ? tint : (picked ? gold : paper)), i == 0);
+                           !player ? muted : (i == 0 ? tint : paper), i == 0);
+                    if (!player && i >= 1 && i <= 3)
+                        t.name->setAlignment(TextHAlignment::RIGHT, TextVAlignment::CENTER);
                 }
             }
             if (style == "victory") {
@@ -1096,18 +1135,8 @@ void RaidPage::apply(const rapidjson::Document& data) {
                 textAt(t.detail, c["detail"].GetString(), size + 5, 0, width - size - 7, row.height * .43f,
                        muted, true);
             }
-            if ((style == "metrics" || style == "scoreRow") && picked) {
-                const float radius = std::min(7.f, width * .11f);
-                const Vec2 center(width * .19f, row.height / 2);
-                for (int point = 0; point < 10; ++point) {
-                    auto vertex = [&](int i) {
-                        const float a = (.5f + i * .2f) * 3.14159265f;
-                        const float r = (i % 2 == 0 ? radius : radius * .43f);
-                        return center + Vec2(std::cos(a) * r, std::sin(a) * r);
-                    };
-                    t.ink->drawTriangle(center, vertex(point), vertex(point + 1), Color4F(gold));
-                }
-            }
+            if (style == "metrics" && picked)
+                drawStar(t.ink, Vec2(width * .19f, row.height / 2), std::min(7.f, width * .11f));
             if (c.HasMember("qr")) {
                 const float available = std::min({shortWindow ? 132.f : 176.f, width - 10,
                                                   row.height - 40 * font});

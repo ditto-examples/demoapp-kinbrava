@@ -54,6 +54,12 @@ Read `AGENTS.md` first, then this file, then `docs/07-prototype-plan.md` (Phase 
   On the S20+, scrolling the prize panel left the ranking rows stationary. Confirmed fixture prize
   codes scanned in both orientations, and pending codes stayed hidden. The ready check and
   victory crown were verified on the S20+ in both orientations.
+- On the Android victory and room scoreboards, each numeric column now aligns to its right edge.
+  A leader's star sits beside the measured number, including thousands separators. The physical
+  Pixel 6a and Pixel Tablet verified single-digit leaders, ties and long scores in both orientations.
+  On the Fold5 cover, the star left 9 pixels before `1,689` and 8 pixels before `1,234,567`.
+  All eleven Raid screen tests passed on the Pixel 10a, including a pixel check for the gap.
+  See `build/parity/victory-stars/phone/portrait-victory-stars.jpg` for the before-and-after.
 - The Cocos leaderboard opens from Main, Settings, or the launch switch. It shows up to ten
   entries per board with score, rank, portrait and details. On the S20+, the event filter showed
   the correct empty state, All Time showed synced damage, healing and Arena wins, and both routes
