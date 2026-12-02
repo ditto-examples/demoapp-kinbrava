@@ -9,7 +9,13 @@ When adding a Cocos control, bind its action, name, disabled state and selection
 `sceneaccess::control`. The shared button helpers in `PlayerPage.cpp` do this for standard buttons.
 Use a stable action key for each target so TalkBack can retain focus across live updates. The
 mesh detail card and splash take over focus while open. `SceneAccessibilityTest` exercises
-navigation, native text entry and Arena card targeting through Android accessibility actions.
+navigation, native text entry and Arena card targeting through Android accessibility actions. The
+Cocos Raid and Arena lobbies share a horizontal hero shelf. It opens with the selected hero in
+view. Tapping a card selects it, and holding a card edits that hero. The shelf keeps its horizontal
+position when a nearby Arena match appears or disappears. A horizontal drag on a card moves
+the shelf. A vertical drag on a card or match button scrolls the page to the invitations below.
+Match rows show the host’s hero, class and match ID. A rules-version mismatch displays
+“needs update” and disables joining.
 
 ## Who decides what
 

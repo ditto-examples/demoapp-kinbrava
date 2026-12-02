@@ -3,11 +3,11 @@
 #include "cocos2d.h"
 #include <algorithm>
 #include <cmath>
+#include <array>
 
-inline void roundedPanel(cocos2d::DrawNode* ink, const cocos2d::Rect& rect, float radius, cocos2d::Color4F fill,
-                         cocos2d::Color4F border, float borderWidth = 1) {
+inline std::array<cocos2d::Vec2, 20> roundedOutline(const cocos2d::Rect& rect, float radius) {
     using cocos2d::Vec2;
-    Vec2 outline[20];
+    std::array<Vec2, 20> outline;
     radius = std::min(radius, std::min(rect.size.width, rect.size.height) / 2);
     const Vec2 centers[] = {{rect.getMaxX() - radius, rect.getMaxY() - radius},
                             {rect.getMinX() + radius, rect.getMaxY() - radius},
@@ -19,5 +19,11 @@ inline void roundedPanel(cocos2d::DrawNode* ink, const cocos2d::Rect& rect, floa
             outline[corner * 5 + i] =
                 centers[corner] + Vec2(std::cos(angle) * radius, std::sin(angle) * radius);
         }
-    ink->drawPolygon(outline, 20, fill, borderWidth, border);
+    return outline;
+}
+
+inline void roundedPanel(cocos2d::DrawNode* ink, const cocos2d::Rect& rect, float radius, cocos2d::Color4F fill,
+                         cocos2d::Color4F border, float borderWidth = 1) {
+    auto outline = roundedOutline(rect, radius);
+    ink->drawPolygon(outline.data(), outline.size(), fill, borderWidth, border);
 }

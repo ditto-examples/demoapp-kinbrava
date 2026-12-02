@@ -1,6 +1,7 @@
 #include "SceneAccessibility.h"
 #include "PlayerPage.h"
 #include "RoundedPanel.h"
+#include "DashedStroke.h"
 #include "PrizeQr.h"
 #include "RttGraph.h"
 #include <chrono>
@@ -45,7 +46,7 @@ Label* label(Node* parent, const std::string& text, float size, const Color4B& c
     return item;
 }
 
-enum class ButtonContent { Leading, Center, Sparkles };
+enum class ButtonContent { Leading, Center, Sparkles, Plus };
 
 void sparkle(DrawNode* draw, float x, float y, float radius) {
     const Vec2 points[] = {{x, y + radius}, {x + radius * .28f, y + radius * .28f},
@@ -61,7 +62,7 @@ sceneaccess::Action playerAction(const std::string& id) {
 
 void button(Node* parent, const std::string& text, const std::string& action, const std::string& icon,
             bool enabled, float x, float y, float w, float font, float height = 56,
-            ButtonContent alignment = ButtonContent::Leading) {
+            ButtonContent alignment = ButtonContent::Leading, const std::string& accessibility = "") {
     const Size size(w, height);
     auto hit = Button::create();
     hit->ignoreContentAdaptWithSize(false);
@@ -95,8 +96,11 @@ void button(Node* parent, const std::string& text, const std::string& action, co
     if (alignment != ButtonContent::Leading) {
         const bool sparkles = alignment == ButtonContent::Sparkles;
         const float width = title->getBoundingBox().size.width;
-        const float start = (w - width - (sparkles ? 25 : 0)) / 2;
-        title->setPositionX(start + (sparkles ? 25 : 0));
+        const bool plus = alignment == ButtonContent::Plus;
+        const float iconSpace = sparkles || plus ? 25 : 0;
+        const float start = (w - width - iconSpace) / 2;
+        title->setPositionX(start + iconSpace);
+        if (plus) label(hit, "+", font, enabled ? gold : muted)->setPosition(Vec2(start + 9, height / 2));
         if (sparkles) {
             auto stars = DrawNode::create();
             sparkle(stars, start + 10, height / 2 - 2, 8);
@@ -110,7 +114,7 @@ void button(Node* parent, const std::string& text, const std::string& action, co
         }
     }
     hit->setTouchEnabled(enabled);
-    sceneaccess::control(hit, action, text, playerAction(action), enabled);
+    sceneaccess::control(hit, action, accessibility.empty() ? text : accessibility, playerAction(action), enabled);
     hit->addTouchEventListener([](Ref* sender, ui::Widget::TouchEventType type) {
         auto node = static_cast<Node*>(sender);
         float scale = type == ui::Widget::TouchEventType::BEGAN ? .97f : 1.f;
@@ -200,7 +204,7 @@ Label* leftText(Node* parent, const std::string& value, float size, const Color4
     return line;
 }
 
-void joinHeader(Node* parent, float width, float top, float font) {
+void joinHeader(Node* parent, float width, float top, float font, const std::string& title) {
     auto back = textHit(parent, "back", 20, top - 20, 40, 40, "Back");
     auto arrow = DrawNode::create(3);
     arrow->drawLine(Vec2(23, 28), Vec2(15, 20), Color4F(gold));
@@ -210,7 +214,7 @@ void joinHeader(Node* parent, float width, float top, float font) {
         emblem->setPosition(Vec2(63, top - 20));
     if (auto word = picture(parent, "branding/wordmark-stacked.png", 100, 36))
         word->setPosition(Vec2(132, top - 20));
-    auto mode = label(parent, "RAID · WITH A HOST", 15 * font, gold);
+    auto mode = label(parent, title, 15 * font, gold);
     mode->setAnchorPoint(Vec2(0, .5f));
     mode->setPosition(Vec2(190, top - 20));
     fit(mode, std::max(1.f, width - 190));
@@ -262,8 +266,23 @@ Node* hostCard(const rapidjson::Value& join, float w, float font) {
     return card;
 }
 
-Node* heroShelf(const rapidjson::Value& heroes, float w, float font) {
-    auto shelf = Node::create();
+// Cocos ScrollView consumes touches from its child buttons. Let vertical drags on a
+// hero card reach the enclosing page while the shelf handles horizontal drags.
+class HeroScrollView final : public ScrollView {
+public:
+    CREATE_FUNC(HeroScrollView);
+protected:
+    void interceptTouchEvent(Widget::TouchEventType event, Widget* sender, Touch* touch) override {
+        const Vec2 delta = touch->getLocation() - sender->getTouchBeganPosition();
+        if (event != Widget::TouchEventType::MOVED || std::abs(delta.x) >= std::abs(delta.y))
+            ScrollView::interceptTouchEvent(event, sender, touch);
+        if (event != Widget::TouchEventType::MOVED || std::abs(delta.y) > std::abs(delta.x))
+            Layout::interceptTouchEvent(event, sender, touch);
+    }
+};
+
+Node* heroShelf(const rapidjson::Value& heroes, float w, float font, ScrollView* previous) {
+    auto shelf = ui::Layout::create();
     if (heroes.Empty()) {
         auto line = leftText(shelf, "Every adventure starts with a hero.", 15 * font, muted, 0, 0, w, false);
         float y = line->getBoundingBox().size.height + 8;
@@ -273,7 +292,8 @@ Node* heroShelf(const rapidjson::Value& heroes, float w, float font) {
     }
     const float header = std::max(28.f, 22 * font);
     leftText(shelf, "YOUR HEROES", 12 * font, muted, 0, -6, w / 2, true);
-    auto strip = ScrollView::create();
+    auto strip = HeroScrollView::create();
+    strip->setName("hero-strip");
     strip->setDirection(ScrollView::Direction::HORIZONTAL);
     strip->setScrollBarEnabled(false);
     strip->setSwallowTouches(false);
@@ -291,6 +311,14 @@ Node* heroShelf(const rapidjson::Value& heroes, float w, float font) {
         auto tile =
             textHit(strip->getInnerContainer(), "select/" + id, x + 68, (height + 12) / 2, 136, height,
                     name + ", " + hero["class"].GetString(), selected, true, playerAction("edit/" + id));
+        tile->setName(id);
+        tile->setCascadeOpacityEnabled(true);
+        const auto oldTile = previous ? previous->getInnerContainer()->getChildByName(id) : nullptr;
+        const bool wasSelected = oldTile && oldTile->getChildByName("playing");
+        const bool changed = oldTile && wasSelected != selected;
+        const GLubyte opacity = selected ? 255 : 204;
+        tile->setOpacity(changed ? oldTile->getOpacity() : opacity);
+        if (changed) tile->runAction(EaseSineOut::create(FadeTo::create(.15f, opacity)));
         auto frame = ui::Scale9Sprite::create(Rect(42, 51, 108, 158), "ui/hero_card_frame.png");
         if (frame) {
             frame->setScale(.5f);
@@ -306,7 +334,17 @@ Node* heroShelf(const rapidjson::Value& heroes, float w, float font) {
         clip->setPosition(Vec2(68, height - 56));
         tile->addChild(clip);
         picture(clip, hero["face"].GetString(), 64);
+        const int rgb = hero["rim"].GetInt();
+        auto rim = DrawNode::create(2);
+        rim->drawCircle(Vec2(68, height - 56), 31, 0, 64, false,
+                        Color4F(Color4B((rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255, 204)));
+        tile->addChild(rim);
         auto title = label(tile, name, 15 * font, selected ? gold : Color4B::WHITE);
+        if (changed) {
+            title->setTextColor(Color4B::WHITE);
+            title->setColor(wasSelected ? Color3B(gold) : Color3B::WHITE);
+            title->runAction(EaseSineOut::create(TintTo::create(.15f, selected ? Color3B(gold) : Color3B::WHITE)));
+        }
         title->setPosition(Vec2(68, height - 103));
         fit(title, 99);
         auto cls = label(tile, hero["class"].GetString(), 11 * font, muted);
@@ -333,42 +371,147 @@ Node* heroShelf(const rapidjson::Value& heroes, float w, float font) {
             editTitle->setAnchorPoint(Vec2(1, .5f));
             editTitle->setPosition(Vec2(w * .5f, header / 2));
             fit(editTitle, w * .5f);
-            auto playing = LayerColor::create(gold, 62, 16);
-            playing->setPosition(37, height - 9);
+            strip->setInnerContainerPosition(Vec2(-clampf(x + 68 - w / 2, 0, inner - w), 0));
+        }
+        if (selected || changed) {
+            auto decoration = Node::create();
+            decoration->setCascadeOpacityEnabled(true);
+            if (selected) decoration->setName("playing");
+            tile->addChild(decoration, -1);
+            auto glow = DrawNode::create();
+            decoration->addChild(glow);
+            for (int inset = 8; inset >= 1; --inset) {
+                // The nine-slice frame has 7 dp of clear art on the sides and 9.5 dp at its ends.
+                roundedPanel(glow, Rect(7 - inset, 9.5f - inset, 122 + 2 * inset, height - 19 + 2 * inset),
+                             5 + inset, Color4F(1, .8f, .36f, .012f * (9 - inset)), Color4F(0,0,0,0), 0);
+            }
+            auto playing = DrawNode::create();
             tile->addChild(playing);
-            label(playing, "PLAYING", 10, Color4B::BLACK)->setPosition(Vec2(31, 8));
-            strip->setInnerContainerPosition(Vec2(-std::max(0.f, std::min(inner - w, x + 68 - w / 2)), 0));
+            roundedPanel(playing, Rect(37, height - 9, 62, 16), 8, Color4F(gold), Color4F(0,0,0,0), 0);
+            playing->setCascadeOpacityEnabled(true);
+            label(playing, "PLAYING", 10, Color4B::BLACK)->setPosition(Vec2(68, height - 1));
+            if (changed) {
+                for (auto item : {decoration, static_cast<Node*>(playing)}) {
+                    item->setOpacity(selected ? 0 : 255);
+                    item->runAction(EaseSineOut::create(FadeTo::create(.15f, selected ? 255 : 0)));
+                }
+            }
         }
         x += 146;
     }
     auto add = textHit(strip->getInnerContainer(), "new", x + 52, (height + 12) / 2, 104, 150, "New hero");
-    auto border = DrawNode::create(2);
-    for (int side = 0; side < 2; ++side) {
-        for (int i = 0; i < 104; i += 11)
-            border->drawLine(Vec2(i, side * 150), Vec2(std::min(i + 6, 104), side * 150), Color4F(gold));
-        for (int i = 0; i < 150; i += 11)
-            border->drawLine(Vec2(side * 104, i), Vec2(side * 104, std::min(i + 6, 150)), Color4F(gold));
-    }
+    auto border = DrawNode::create();
+    auto outline = roundedOutline(Rect(1, 1, 102, 148), 9);
+    const std::vector<float> dash{6, 5};
+    DashedStroke stroke(border, dash, Color4F(1, .8f, .36f, .6f), 1);
+    for (size_t i = 0; i < outline.size(); ++i)
+        stroke.segment(outline[i], outline[(i + 1) % outline.size()]);
     add->addChild(border);
     label(add, "+", 28 * font, gold)->setPosition(Vec2(52, 91));
     auto newHero = label(add, "NEW\nHERO", 14 * font, gold);
     newHero->setAlignment(TextHAlignment::CENTER);
     newHero->setPosition(Vec2(52, 56));
+    if (previous && previous->getContentSize().width == w) {
+        strip->setInnerContainerPosition(Vec2(clampf(previous->getInnerContainerPosition().x, w - inner, 0), 0));
+    }
     shelf->setContentSize(Size(w, header + height + 12));
     return shelf;
 }
 
+void arenaLobby(Node* page, const rapidjson::Value& lobby, const std::string& title,
+                float x, float y, float w, float h, float font, float offset, ScrollView* previousStrip) {
+    auto header = Node::create();
+    page->addChild(header);
+    header->setPosition(Vec2(x, y + h));
+    joinHeader(header, w, 0, font, title);
+
+    auto body = ui::Layout::create();
+    float top = 0;
+    auto shelf = heroShelf(lobby["heroes"], w, font, previousStrip);
+    body->addChild(shelf);
+    top -= shelf->getContentSize().height + 12;
+    const bool hasHero = lobby["hasHero"].GetBool();
+    const float buttonHeight = 40 + 22 * font;
+    button(body, "CREATE A 1V1 MATCH", "create", "", hasHero && lobby["online"].GetBool(),
+           w / 2, top - buttonHeight / 2, w, 19 * font, buttonHeight, ButtonContent::Plus);
+    top -= buttonHeight + 12;
+    // SwiftUI presents the 2v2 placeholder as a pixel button with an accessibility hint.
+    button(body, "CREATE A 2V2 MATCH", "unavailable-2v2", "", true, w / 2, top - buttonHeight / 2,
+           w, 19 * font, buttonHeight, ButtonContent::Plus, "CREATE A 2V2 MATCH, Not available yet");
+    top -= buttonHeight + 12;
+    auto notice = [&](const std::string& text) {
+        if (!text.empty()) {
+            auto warning = leftText(body, text, 13 * font, Color4B(255,122,69,255), 0, top, w, false);
+            top -= warning->getBoundingBox().size.height + 12;
+        }
+    };
+    notice(lobby["offline"].GetString());
+    const float rowScale = clampf(font, 1.f, 1.3f);
+    const float boxHeight = 18 + 44 * rowScale;
+    auto frame = ui::Scale9Sprite::create(Rect(35, 29, 291, 105), "ui/message_frame.png");
+    if (frame) {
+        frame->setScale(.3f);
+        frame->setContentSize(Size((w - 3) / .3f, boxHeight / .3f));
+        frame->setPosition(Vec2((w - 3) / 2, top - boxHeight / 2));
+        frame->getSprite()->getTexture()->setAliasTexParameters();
+        body->addChild(frame);
+    }
+    const auto& lines = lobby["message"];
+    for (unsigned i = 0; i < lines.Size(); ++i) {
+        auto line = label(body, lines[i].GetString(), (i == 0 ? 16 : 14) * rowScale, i == 0 ? gold : muted, i == 0);
+        line->setAnchorPoint(Vec2(0, .5f));
+        line->setPosition(Vec2(14, top - 8 - (i == 0 ? 12 : 36) * rowScale));
+        fit(line, w - 31);
+    }
+    top -= boxHeight + 15;
+    for (const auto& match : lobby["matches"].GetArray()) {
+        const bool joinable = match["joinable"].GetBool();
+        const std::string name = match["name"].GetString(), detail = match["detail"].GetString();
+        const std::string action = joinable ? "Join" : "needs update";
+        const float height = std::max(56.f, 20 + 34 * font);
+        auto tile = textHit(body, "match/" + std::string(match["id"].GetString()), w / 2, top - height / 2, w, height,
+                            name + ", " + detail + ", " + action, false, joinable && hasHero);
+        auto panel = DrawNode::create();
+        roundedPanel(panel, Rect(0, 0, w, height), 10, Color4F(.13f,.10f,.18f,1), Color4F(0,0,0,0), 0);
+        tile->addChild(panel, -1);
+        if (auto portrait = picture(tile, match["face"].GetString(), 36))
+            portrait->setPosition(Vec2(28, height / 2));
+        auto hint = label(tile, action, 15 * font, joinable ? gold : muted);
+        hint->setAnchorPoint(Vec2(1, .5f));
+        hint->setPosition(Vec2(w - 10, height / 2));
+        fit(hint, w * .3f);
+        const float available = std::max(1.f, w - 72 - hint->getBoundingBox().size.width);
+        auto hero = label(tile, name, 15 * font, Color4B::WHITE);
+        auto description = label(tile, detail, 12 * font, muted, false);
+        hero->setAnchorPoint(Vec2(0, 0));
+        description->setAnchorPoint(Vec2(0, 1));
+        hero->setPosition(Vec2(55, height / 2));
+        description->setPosition(Vec2(55, height / 2));
+        fit(hero, available);
+        fit(description, available);
+        if (!joinable) {
+            tile->setCascadeOpacityEnabled(true);
+            tile->setOpacity(128);
+        }
+        top -= height + 12;
+    }
+    notice(lobby["error"].GetString());
+    auto area = scroll(page, x, y, Size(w, std::max(1.f, h - 50)), -top, offset);
+    area->getInnerContainer()->addChild(body);
+    body->setPositionY(area->getInnerContainerSize().height);
+}
+
 void raidJoin(Node* page, const rapidjson::Value& join, float x, float y, float w, float h, float font,
-              bool shortWindow, float offset) {
+              bool shortWindow, float offset, ScrollView* previousStrip) {
     const float col = shortWindow ? (w - 16) / 2 : w;
     auto card = hostCard(join, col, font);
-    auto shelf = heroShelf(join["heroes"], col, font);
+    auto shelf = heroShelf(join["heroes"], col, font, previousStrip);
     const float cardBottom = 52 + card->getContentSize().height;
     const float shelfHeight = shelf->getContentSize().height;
     auto left = scroll(page, x, y, Size(col, h), cardBottom + (shortWindow ? 12 : shelfHeight + 24), offset);
     float top = left->getInnerContainerSize().height;
     auto content = left->getInnerContainer();
-    joinHeader(content, col, top, font);
+    joinHeader(content, col, top, font, "RAID · WITH A HOST");
     content->addChild(card);
     card->setPosition(Vec2(0, top - 52));
     if (shortWindow) {
@@ -907,7 +1050,9 @@ Node* arenaPrize(const rapidjson::Value& prize, Size viewport, float density, fl
     return page;
 }
 
-Node* makePage(const rapidjson::Document& data, float offset) {
+Node* makePage(const rapidjson::Document& data, Node* previous) {
+    const float offset = scrollOffset(previous);
+    auto previousStrip = previous ? utils::findChild<ScrollView*>(previous, "hero-strip") : nullptr;
     auto page = Node::create();
     const std::string route = data["page"].GetString();
     page->setName(route);
@@ -942,7 +1087,11 @@ Node* makePage(const rapidjson::Document& data, float offset) {
         bg->addChild(scrim);
     }
     if (data.HasMember("join")) {
-        raidJoin(page, data["join"], x, y, w, h, font, shortWindow, offset);
+        raidJoin(page, data["join"], x, y, w, h, font, shortWindow, offset, previousStrip);
+        return page;
+    }
+    if (data.HasMember("arenaLobby")) {
+        arenaLobby(page, data["arenaLobby"], data["title"].GetString(), x, y, w, h, font, offset, previousStrip);
         return page;
     }
     if (route == "SETTINGS") {

@@ -307,6 +307,22 @@ Read `AGENTS.md` first, then this file, then `docs/07-prototype-plan.md` (Phase 
   14 showed Poison Dagger resting, selected, low on power and dragged. Captures are in
   `build/parity/arena-hand/`. Both accessibility tests and all eleven Raid screen tests passed
   on the Pixel 10a.
+- The Arena lobby now shares the Raid hero shelf. Saved heroes show their portrait, class, name
+  and selection marker. Tapping a hero animates the selection in place over 150 ms. Holding a hero
+  opens their spellbook. The shelf centers the selected hero on entry and retains its position
+  when nearby matches change. Match invitations show the creator, class, portrait, match ID and
+  compatibility below the create buttons. As in SwiftUI, creating a live 2v2 match is unavailable.
+- The Galaxy Z Fold5 kept the selected hero across both displays in portrait and landscape. A
+  120 fps recording of a tap showed the selection fade reaching 98% in about 142 ms. From the
+  nearby match list, the Fold5 joined a physical SwiftUI iPhone 14. Both devices showed Rhea
+  winning the Sky Bridge duel at 300/300 HP with Briar at 0/250. All three accessibility tests
+  and eleven Raid screen tests passed on the Pixel 10 and 10a. The Pixel 10 also passed the mesh
+  screen test. The Pixel 6a exposed a short-landscape touch bug. Vertical drags starting on
+  a hero or a create button now reach the nearby matches. On the fixed build the Fold5 scrolled to
+  a second iPhone invitation in cover landscape and cast attacks in the Mushroom Grove duel.
+  Both devices reported Rhea at 208/300 HP and Briar at 0/250. The Fold5 and iPhone also completed
+  a four-seat Office raid on the physical iPad Pro. Adam defeated the party at 5,425 points.
+  Screenshots and recordings are in `build/parity/arena-shelf/`.
 - Xcode signed the player and host with the lab team's development credentials. The full build
   script passed all 12 steps, including iOS hardware and macOS builds. All 18 Raid balance gates
   passed. The separate Cocos four-ABI Kotlin Ditto release passed APK and ELF 16 KB alignment

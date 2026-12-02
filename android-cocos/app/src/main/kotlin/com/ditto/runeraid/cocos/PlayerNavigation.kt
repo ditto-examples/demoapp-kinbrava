@@ -5,6 +5,9 @@ import android.os.SystemClock
 import com.ditto.runeraid.bot.BotSkill
 import com.ditto.runeraid.net.EventSettings
 import com.ditto.runeraid.net.ArenaClient
+import com.ditto.runeraid.net.ArenaMessage
+import com.ditto.runeraid.net.ArenaMessagePhase
+import com.ditto.runeraid.net.ArenaStage
 import com.ditto.runeraid.net.ArenaOffline
 import com.ditto.runeraid.net.ArenaPhase
 import com.ditto.runeraid.net.ClaimHashes
@@ -437,16 +440,37 @@ internal class PlayerNavigation(
             is TablePhase.Connected -> if (connected)
                 "Connected · ${host.rttMs?.let { "$it ms" } ?: "—"} · ${describeLinks(host.transports)}" else "Reconnecting…"
         }
+        return JSONObject().put("code", state.code).put("canJoin", canJoin()).put("phase", phaseText)
+            .put("connected", connected).put("error", state.error ?: status.error.orEmpty()).put("heroes", heroShelf())
+    }
+
+    private fun heroShelf(): JSONArray {
         val shelf = roster.state.value
         val heroes = JSONArray()
         shelf.characters.forEach { hero ->
             heroes.put(JSONObject().put("id", hero.id).put("name", hero.name)
                 .put("face", CocosArenaAssets.portrait(hero.portraitId))
+                .put("rim", CocosArenaAssets.portraitColor(hero.portraitId).toInt(16))
                 .put("class", table.balance.classes.find { it.id == hero.classId }?.name ?: hero.classId)
                 .put("icon", "icons/class_${hero.classId}.png").put("selected", hero.id == shelf.selected?.id))
         }
-        return JSONObject().put("code", state.code).put("canJoin", canJoin()).put("phase", phaseText)
-            .put("connected", connected).put("error", state.error ?: status.error.orEmpty()).put("heroes", heroes)
+        return heroes
+    }
+
+    private fun arenaLobby(): JSONObject {
+        val state = arena.state.value
+        val matches = JSONArray()
+        for (match in state.openMatches) {
+            matches.put(JSONObject().put("id", match.matchId).put("name", match.creatorName)
+                .put("detail", "${match.creatorClass.replaceFirstChar { it.uppercase() }} · match ${match.matchId}")
+                .put("face", CocosArenaAssets.portrait(match.creatorPortrait)).put("joinable", match.joinable))
+        }
+        val online = arena.online.value
+        val lines = ArenaMessage.lines(ArenaMessagePhase.LOBBY, ArenaStage.pick(state.seed, arena.stageOverride), 0, null, null,
+            openCount = matches.length())
+        return JSONObject().put("heroes", heroShelf()).put("hasHero", roster.state.value.selected != null)
+            .put("online", online).put("offline", if (online) "" else ArenaOffline.line(service.status.value.error))
+            .put("message", JSONArray(lines)).put("matches", matches).put("error", state.error.orEmpty())
     }
 
     private fun publish() {
@@ -479,8 +503,6 @@ internal class PlayerNavigation(
         fun row(text: String, id: String = "", asset: String = "", enabled: Boolean = true) {
             rows.put(JSONObject().put("text", text).put("action", id).put("asset", asset).put("enabled", enabled))
         }
-        val selected = roster.state.value.selected
-        val status = service.status.value
         val title = when (page) {
             "MENU" -> {
                 MainMenu.Item.entries.forEach { row(it.title, it.name, "icons/${it.icon}.png") }
@@ -493,25 +515,7 @@ internal class PlayerNavigation(
                 }
                 MainMenu.Screen.RAID.header!!
             }
-            "ARENA" -> {
-                if (roster.state.value.characters.isEmpty()) row("Every adventure starts with a hero.")
-                else row("YOUR HEROES")
-                for (hero in roster.state.value.characters) {
-                    row(hero.name, "select/${hero.id}", CocosArenaAssets.portrait(hero.portraitId))
-                    if (hero.id == selected?.id) row("Edit ${hero.name}", "edit/${hero.id}")
-                }
-                row(if (selected == null) "CREATE YOUR HERO" else "NEW HERO", "new")
-                row("CREATE A 1V1 MATCH", "create", enabled = selected != null && arena.online.value)
-                row("CREATE A 2V2 MATCH")
-                if (!arena.online.value && status.error != null) row(ArenaOffline.line(status.error))
-                row("OPEN MATCHES NEARBY")
-                if (arena.state.value.openMatches.isEmpty()) row("None yet…")
-                arena.state.value.openMatches.forEach { match ->
-                    row(if (match.joinable) match.creatorName else "${match.creatorName} · needs update",
-                        "match/${match.matchId}", CocosArenaAssets.portrait(match.creatorPortrait), match.joinable && selected != null)
-                }
-                MainMenu.Screen.ARENA.header!!
-            }
+            "ARENA" -> MainMenu.Screen.ARENA.header!!
             "HERO" -> {
                 arena.balance.classes.forEach { row(it.name, "class/${it.id}", "icons/class_${it.id}.png", it.id != draft.classId) }
                 Portraits.ids.forEach { row(Portraits.name(it), "portrait/$it", CocosArenaAssets.portrait(it), it != draft.portraitId) }
@@ -535,6 +539,7 @@ internal class PlayerNavigation(
         val snapshot = JSONObject().put("page", page).put("title", title).put("rows", rows).put("device", service.deviceCode)
             .apply {
                 if (page == "RAID" && tableState.phase !is TablePhase.Connected) put("join", joinPanel())
+                if (page == "ARENA") put("arenaLobby", arenaLobby())
                 if (page == "HERO") {
                     put("heroName", draft.name)
                     put("nameHint", (if (triedSave) PlayerNames.problem(draft.name) else null) ?: "Up to ${PlayerNames.MAX_LENGTH} letters. Everyone at the table sees it.")

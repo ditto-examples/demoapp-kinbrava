@@ -1081,16 +1081,14 @@ void ArenaShellScene::applyReplayJson(const std::string& json,
         return;
     }
     if (document.HasMember("page")) {
-        float offset = 0;
-        if (playerPage) {
-            if (playerPage->getName() == document["page"].GetString()) offset = player::scrollOffset(playerPage);
-            playerPage->removeFromParent();
-        }
+        auto previous = playerPage;
+        const bool samePage = previous && previous->getName() == document["page"].GetString();
+        playerPage = player::makePage(document, samePage ? previous : nullptr);
+        if (previous) previous->removeFromParent();
         if (replayRoot) replayRoot->setVisible(false);
         resetFxState();
         interactive = false;
         appliedRevision.clear();
-        playerPage = player::makePage(document,offset);
         addChild(playerPage, 5);
         return;
     }

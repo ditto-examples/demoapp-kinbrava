@@ -1,3 +1,4 @@
+#include "DashedStroke.h"
 #include "SceneAccessibility.h"
 #include "MeshPage.h"
 #include "AppDelegate.h"
@@ -556,40 +557,6 @@ void MeshPage::installGestures() {
     getEventDispatcher()->addEventListenerWithSceneGraphPriority(mouse, canvas);
 }
 
-namespace {
-// Carry the dash phase over each segment so the pattern follows the curved link.
-class DashedStroke {
-  public:
-    DashedStroke(DrawNode* ink, const std::vector<float>& pattern, Color4F color, float radius)
-        : ink(ink), pattern(pattern), color(color), radius(radius), remaining(pattern.front()) {}
-    void segment(Vec2 a, Vec2 b) {
-        const float length = a.distance(b);
-        if (length < .001f)
-            return;
-        const Vec2 dir = (b - a) / length;
-        float travelled = 0;
-        while (travelled < length) {
-            const float step = std::min(remaining, length - travelled);
-            const Vec2 start = a + dir * travelled;
-            travelled += step;
-            if (index % 2 == 0)
-                ink->drawSegment(start, a + dir * travelled, radius, color);
-            remaining -= step;
-            if (remaining < .001f) {
-                index = (index + 1) % pattern.size();
-                remaining = pattern[index];
-            }
-        }
-    }
-
-  private:
-    DrawNode* ink;
-    const std::vector<float>& pattern;
-    Color4F color;
-    float radius, remaining;
-    size_t index = 0;
-};
-} // namespace
 void MeshPage::drawEdges() {
     lines->clear();
     for (const auto& link : links) {

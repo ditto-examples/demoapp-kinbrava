@@ -5,6 +5,8 @@ import android.content.Intent
 import android.graphics.Color
 import android.graphics.Rect
 import android.os.SystemClock
+import android.view.InputDevice
+import android.view.MotionEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.test.platform.app.InstrumentationRegistry
 import com.ditto.runeraid.replay.ArenaReplayEngine
@@ -14,6 +16,8 @@ import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import org.junit.Assert.*
 import org.junit.Test
+import org.json.JSONArray
+import org.json.JSONObject
 
 class SceneAccessibilityTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
@@ -69,6 +73,88 @@ class SceneAccessibilityTest {
         } finally {
             instrumentation.runOnMainSync { activity?.finish() }
             automation.serviceInfo = automation.serviceInfo.apply { flags = initialFlags }
+        }
+    }
+
+    @Test
+    fun heroShelfKeepsItsScrollWhenMatchesChange() {
+        val context = instrumentation.targetContext
+        val activity = instrumentation.startActivitySync(Intent(context, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+            .putExtra("splash", false)) as MainActivity
+        try {
+            waitFor("native menu") { it.contentDescription == "RAID W/HOST" }
+            val heroes = JSONArray()
+            for (i in 1..20) heroes.put(JSONObject().put("id", "hero-$i").put("name", "Hero $i")
+                .put("class", "Mage").put("selected", i == 1).put("face", "portraits/portrait_01.png")
+                .put("icon", "icons/class_mage.png").put("rim", 0x66A6F2))
+            val matches = JSONArray()
+            val lobby = JSONObject().put("heroes", heroes).put("matches", matches)
+                .put("message", JSONArray().put("OPEN MATCHES NEARBY")).put("offline", "").put("error", "")
+                .put("hasHero", true).put("online", true)
+            val page = JSONObject().put("page", "ARENA").put("title", "ARENA PVP · NO HOST").put("arenaLobby", lobby)
+            instrumentation.runOnMainSync {
+                CocosReplayBridge.closeNavigation()
+                CocosReplayBridge.publishPage(page.toString())
+            }
+            waitFor("selected hero") { it.contentDescription == "Hero 1, Mage" && it.isSelected }
+            val strip = waitFor("scrollable hero shelf") { it.contentDescription == "Scroll horizontally" }
+            assertTrue(strip.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD))
+            val visible = waitFor("a hero beyond the first tile") {
+                it.contentDescription?.startsWith("Hero ") == true && !it.isSelected && it.isLongClickable
+                    && find(automation.rootInActiveWindow) { node -> node.contentDescription == "Hero 1, Mage" } == null
+            }
+            val name = visible.contentDescription.toString()
+            val savedBounds = Rect().also(visible::getBoundsInScreen)
+            for (i in 1..20) matches.put(JSONObject().put("id", "match-$i").put("name", "Rook").put("detail", "Rogue · match $i")
+                .put("face", "portraits/portrait_02.png").put("joinable", false))
+            // A visible title change lets the test distinguish the new scene from the previous AX snapshot.
+            page.put("title", "REFRESHED ARENA")
+            instrumentation.runOnMainSync { CocosReplayBridge.publishPage(page.toString()) }
+            waitFor("refreshed scene") { it.contentDescription == "REFRESHED ARENA" }
+            val stillVisible = waitFor("browsed hero") { it.contentDescription == name }
+            assertEquals(savedBounds, Rect().also(stillVisible::getBoundsInScreen))
+
+            // A drag starting on either kind of button must move the page and cancel the tap.
+            val density = activity.resources.displayMetrics.density
+            val distance = (120 * density).toInt()
+            val create = "CREATE A 1V1 MATCH"
+            fun bounds(node: AccessibilityNodeInfo) = Rect().also(node::getBoundsInScreen)
+            val createTop = bounds(waitFor("create match button") { it.contentDescription == create }).top
+            val card = waitFor("fully visible hero") {
+                it.isLongClickable && it.contentDescription?.startsWith("Hero ") == true && bounds(it).width() > 125 * density
+            }.contentDescription.toString()
+            for (target in listOf(card, create)) {
+                val box = bounds(waitFor("swipe start on $target") { it.contentDescription == target })
+                val x = box.centerX()
+                val y = box.centerY()
+                val origin = IntArray(2)
+                instrumentation.runOnMainSync { activity.window.decorView.getLocationOnScreen(origin) }
+                val start = SystemClock.uptimeMillis()
+                fun touch(action: Int, atY: Float) {
+                    val event = MotionEvent.obtain(start, SystemClock.uptimeMillis(), action, (x - origin[0]).toFloat(), atY - origin[1], 0)
+                    event.source = InputDevice.SOURCE_TOUCHSCREEN
+                    try {
+                        instrumentation.runOnMainSync { activity.dispatchTouchEvent(event) }
+                    } finally {
+                        event.recycle()
+                    }
+                }
+                touch(MotionEvent.ACTION_DOWN, y.toFloat())
+                for (step in 1..12) {
+                    SystemClock.sleep(24)
+                    touch(MotionEvent.ACTION_MOVE, y - distance * step / 12f)
+                }
+                touch(MotionEvent.ACTION_UP, (y - distance).toFloat())
+                val scrolled = waitFor("page moved from $target") {
+                    it.contentDescription == "Scroll vertically" &&
+                        AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_BACKWARD in it.actionList
+                }
+                assertTrue(scrolled.performAction(AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD))
+                waitFor("page restored to top") { it.contentDescription == create && bounds(it).top == createTop }
+            }
+        } finally {
+            instrumentation.runOnMainSync { activity.finish() }
         }
     }
 
