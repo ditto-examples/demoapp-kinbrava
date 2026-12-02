@@ -139,12 +139,8 @@ Color4B color(const std::string& hex, const Color4B& fallback = Color4B::WHITE) 
                    static_cast<unsigned char>(value & 0xff), 255);
 }
 
-Color4B desaturated(const Color4B& source) {
-    const float luminance = 0.3f * source.r + 0.59f * source.g + 0.11f * source.b;
-    auto channel = [luminance](unsigned char value) {
-        return static_cast<unsigned char>(std::max(0.0f, std::min(255.0f, luminance + (value - luminance) * 0.25f)));
-    };
-    return Color4B(channel(source.r), channel(source.g), channel(source.b), source.a);
+int packedRgb(const Color4B& c) {
+    return (c.r << 16) | (c.g << 8) | c.b;
 }
 
 Color4B elementColor(const std::string& element) {
@@ -886,33 +882,7 @@ struct ArenaSceneOps {
         return clip;
     }
 
-    static void drawCostGem(ArenaShellScene& scene, Node* labelParent, DrawNode* batch, const Rect& rect,
-                            int cost, float fontSize) {
-        if (batch != nullptr) {
-            const float w = rect.size.width;
-            const float h = rect.size.height;
-            auto polygon = [&](float inset, const Color4B& ink) {
-                const float left = rect.getMinX() + inset;
-                const float bottom = rect.getMinY() + inset;
-                const float width = w - 2 * inset;
-                const float height = h - 2 * inset;
-                const float x = width * 0.3f;
-                const float y = height * 0.3f;
-                const Vec2 points[] = {
-                    Vec2(left + x, bottom), Vec2(left + width - x, bottom),
-                    Vec2(left + width, bottom + y), Vec2(left + width, bottom + height - y),
-                    Vec2(left + width - x, bottom + height), Vec2(left + x, bottom + height),
-                    Vec2(left, bottom + height - y), Vec2(left, bottom + y),
-                };
-                batch->drawPolygon(points, 8, Color4F(ink), 0, Color4F(ink));
-            };
-            polygon(0, color("E8C46B"));
-            polygon(w * 0.06f, Color4B::BLACK);
-            polygon(w * 0.12f, color("2E80D9"));
-        }
-        labelInRect(scene, labelParent, std::to_string(cost), rect, fontSize, Color4B::WHITE, true,
-                    TextHAlignment::CENTER, TextVAlignment::CENTER, true);
-    }
+
 };
 
 void drawRoundedBar(DrawNode* batch, const Rect& rect, float fraction, const Color4B& fill, float radius) {
@@ -1215,7 +1185,15 @@ void ArenaShellScene::applyReplayJson(const std::string& json,
     currentPhase = phase;
     currentResult = resultStr;
     messageRectPx = context.rect(messageRect);
-    handCenterRect = context.rect(handRect);
+    const Rect nextHand = context.rect(handRect);
+    // A fold or rotation may rebuild the hand before Android delivers a touch end.
+    if (!draggingCard.empty() && !handCenterRect.equals(nextHand)) {
+        if (aimActive) endAimReplay();
+        aimActive = false;
+        dragMoved = false;
+        draggingCard.clear();
+    }
+    handCenterRect = nextHand;
 
     interactive = boolean(document, "interactive", false);
     if (!interactive) {
@@ -1275,6 +1253,7 @@ void ArenaShellScene::applyReplayJson(const std::string& json,
 
     const auto buttonText = text(document, "buttonText");
     if (!buttonText.empty()) {
+        handFaces.clear();
         const auto available = context.rect(rectDp(member(*layout, "resultButton")));
         const auto prize = member(document, "prize");
         if (phase == "FINISHED" && prize && prize->IsObject()) {
@@ -1469,7 +1448,9 @@ void ArenaShellScene::applyReplayJson(const std::string& json,
         oppIncomingBadgeRect = Rect::ZERO;
     }
 
-    // The hand's slots and every child rectangle are already constrained by Kotlin's Compose layout twin.
+    // Arena revisions rebuild the scene graph. Keep only the current hand's rendered faces,
+    // keyed by card ID, so power and weakness snapshots do not allocate new textures.
+    auto previousFaces = std::move(handFaces);
     const auto hand = member(document, "hand");
     if (hand != nullptr && hand->IsArray()) {
         for (rapidjson::SizeType i = 0; i < hand->Size(); ++i) {
@@ -1480,95 +1461,28 @@ void ArenaShellScene::applyReplayJson(const std::string& json,
             auto root = acquireContainerNode(replayRoot, 10);
             const Vec2 home(cr.getMidX(), cr.getMidY());
             root->setPosition(home);
-            auto localRect = [&](const char* name) {
-                const auto global = context.rect(rectDp(member(*geometry, name)));
-                return Rect(global.origin - home, global.size);
-            };
-            const std::string id = text(value, "id");
-            const bool selected = id == selectedCard;
-            if (selected || boolean(value, "glowMatch")) {
-                const auto glow = selected ? color("FFD75E") : elementColor(text(value, "element"));
-                const float spread = context.dp(selected ? 7 : 4);
-                auto cardGlowBatch = acquireDrawNode(root, -4);
-                for (int ring = 3; ring >= 1; --ring) {
-                    const float g = spread * ring / 3.0f;
-                    auto glowInk = glow;
-                    glowInk.a = static_cast<unsigned char>(255 * (selected ? 0.28f : 0.20f) * (4 - ring) / 3.0f);
-                    drawRoundedRectangle(cardGlowBatch, Rect(-cr.size.width * 0.5f - g, -cr.size.height * 0.5f - g,
-                                                             cr.size.width + 2 * g, cr.size.height + 2 * g),
-                                         glowInk, g + context.dp(4));
-                }
-            }
-            const auto local = Rect(-cr.size.width * 0.5f, -cr.size.height * 0.5f, cr.size.width, cr.size.height);
-            const float left = static_cast<float>(number(value, "frameLeft", 27));
-            const float top = static_cast<float>(number(value, "frameTop", 26));
-            const float right = static_cast<float>(number(value, "frameRight", 27));
-            const float bottom = static_cast<float>(number(value, "frameBottom", 25));
-            auto cardFrame = ArenaSceneOps::frame(*this, text(value, "frame", "ui/card_frame_support.png"), local,
-                                                  Rect(left, top, 195 - left - right, 300 - top - bottom),
-                                                  context.dp(static_cast<float>(number(value, "frameScale", 0.4))));
-            if (cardFrame != nullptr) root->addChild(cardFrame, 0);
-
-            const auto art = localRect("art");
-            auto cardArtBgBatch = acquireDrawNode(root, 2);
-            drawRectangle(cardArtBgBatch, art, Color4B::BLACK);
-            ArenaSceneOps::croppedBackdrop(*this, root, cardArtBgBatch, text(value, "art"),
-                                           localRect("picture"), 1.0f, false, 0.0f, 4);
-
-            auto cardBoxBatch = acquireDrawNode(root, 6);
-            drawOutline(cardBoxBatch, art, Color4B::BLACK, context.dp(1.5f));
-            drawOutline(cardBoxBatch, Rect(art.origin + Vec2(context.dp(1.5f), context.dp(1.5f)),
-                                           art.size - Size(context.dp(3), context.dp(3))),
-                        color("C7A161"), context.dp(0.75f));
-
-            const bool affordable = boolean(value, "affordable", true);
-            const auto name = localRect("name");
-            auto banner = color(text(value, "banner", "CCB8FF"));
-            if (!affordable) banner = desaturated(banner);
-            drawRectangle(cardBoxBatch, name, banner);
-            drawOutline(cardBoxBatch, name, Color4B::BLACK, context.dp(1.5f));
-            const Rect nameText(name.origin + Vec2(context.dp(2), context.dp(1.5f)),
-                                name.size - Size(context.dp(4), context.dp(3)));
-            const auto cardName = text(value, "name");
-            ArenaSceneOps::sizedLabelInRect(*this, root, cardName, nameText,
-                                            cachedSteppedFontSize(cardName, kBoldFont, context.sp(5), context.sp(10),
-                                                                  context.sp(0.5f), nameText.size.width, nameText.size.height,
-                                                                  context.sp(11), 1),
-                                            1, context.sp(11), color("1A0F21"), kBoldFont, TextHAlignment::CENTER);
-            const auto summary = localRect("summary");
-            drawRectangle(cardBoxBatch, summary, color("F2E3BF"));
-            drawOutline(cardBoxBatch, summary, Color4B::BLACK, context.dp(1.5f));
-            const Rect summaryText(summary.origin + Vec2(context.dp(2), context.dp(2)),
-                                   summary.size - Size(context.dp(4), context.dp(4)));
-            const int rulesLines = number(*layout, "cardMaxHeight", 140) < 110 ? 2 : 3;
-            const auto cardSummary = text(value, "summary");
-            ArenaSceneOps::sizedLabelInRect(*this, root, cardSummary, summaryText,
-                                            cachedSteppedFontSize(cardSummary, kMediumFont, context.sp(5), context.sp(9),
-                                                                  context.sp(0.5f), summaryText.size.width, summaryText.size.height,
-                                                                  context.sp(10), rulesLines),
-                                            rulesLines, context.sp(10), color("2B1A0F"), kMediumFont, TextHAlignment::CENTER);
-
-            auto cardOverlayBatch = acquireDrawNode(root, 18);
-            ArenaSceneOps::drawCostGem(*this, root, cardOverlayBatch, localRect("cost"),
-                                       static_cast<int>(number(value, "cost")), context.sp(13));
-
-            const auto tag = localRect("tag");
-            const auto tagText = text(value, "tag");
-            const float tagWidth = measureText(tagText, kBoldFont, context.sp(7)).width + context.dp(10);
-            const Rect pill(tag.getMidX() - tagWidth * 0.5f, tag.getMinY(), tagWidth, tag.size.height);
-            drawRectangle(cardOverlayBatch, pill, Color4B::BLACK);
-            drawOutline(cardOverlayBatch, pill, color("FFD75E"), context.dp(1));
-            ArenaSceneOps::labelInRect(*this, root, tagText, pill, context.sp(7), color("FFD75E"), true,
-                                       TextHAlignment::CENTER, TextVAlignment::CENTER, true);
-            if (!affordable) root->setOpacity(140);
+            const auto id = text(value, "id");
+            auto face = previousFaces.at(id);
+            if (!face) face = PlayingCard::create();
+            handFaces.insert(id, face);
+            root->addChild(face);
+            face->setPosition(-cr.size.width / 2, -cr.size.height / 2);
+            face->setScale(density);
+            const PlayingCardContent content{text(value, "name"), text(value, "summary"), text(value, "art"),
+                text(value, "frame", "ui/card_frame_support.png"), text(value, "tag"), int(number(value, "cost")),
+                packedRgb(color(text(value, "banner", "CCB8FF"))), int(number(value, "frameLeft", 27)),
+                int(number(value, "frameRight", 27)), int(number(value, "frameTop", 26)), int(number(value, "frameBottom", 25))};
+            const int hint = boolean(value, "glowMatch") ? packedRgb(elementColor(text(value, "element"))) : -1;
+            face->layout(content, hint, cr.size / density, density, fontScale, number(*layout, "cardMaxHeight", 140) < 110);
             CardHit hit;
             hit.rect = cr;
             hit.id = id;
             hit.node = root;
             hit.home = home;
-            hit.accessibilityLabel = cardName + ", cost " +
-                                     std::to_string(static_cast<int>(number(value, "cost"))) + ", " +
-                                     cardSummary + (affordable ? "" : ", not enough power");
+            hit.face = face;
+            hit.affordable = boolean(value, "affordable", true);
+            hit.accessibilityLabel = content.name + ", cost " + std::to_string(content.cost) + ", " +
+                                     content.rules + (hit.affordable ? "" : ", not enough power");
             hit.attack = boolean(value, "attack", true);
             cards.push_back(hit);
             placeCard(hit);
@@ -1799,6 +1713,7 @@ void ArenaShellScene::placeCard(const CardHit& hit) {
     lift.target(hit.id == selectedCard || dragging ? 1.f : 0.f,
                 reducedEffects ? 0.f : combatmotion::liftSeconds);
     const float progress = lift.value();
+    hit.face->appearance(hit.affordable, false, progress);
     const float scale = 1 + combatmotion::liftScale * progress;
     Vec2 position = hit.home + Vec2(0, density * combatmotion::liftPoints * progress +
                                            hit.rect.size.height * (scale - 1) / 2);
@@ -1934,8 +1849,7 @@ void ArenaShellScene::onTouchEnded(Touch* touch, Event*) {
             lastCastCardId = id;
             lastCastOrigin = draggedPos;
             lastCastOriginAt = std::chrono::steady_clock::now();
-            selectedCard.clear();
-            selectReplay(false);
+            // An independent drag does not disarm the card selected by a tap.
             castReplay(id);
         } else if (!reducedEffects) {
             returnDraggedCard(id);
@@ -2009,6 +1923,8 @@ void ArenaShellScene::updateFxClipRects() {
 void ArenaShellScene::resetFxState() {
     lastProcessedEventSeq = 0;
     fxHasState = false;
+    cards.clear();
+    handFaces.clear();
     cardLifts.clear();
     cardSnapAnims.clear();
     fxProjectiles.clear();

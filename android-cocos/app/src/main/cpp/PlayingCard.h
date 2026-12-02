@@ -1,14 +1,19 @@
 #pragma once
 
 #include "cocos2d.h"
-#include "json/document.h"
+
+struct PlayingCardContent {
+    std::string name, rules, art, frame, tag;
+    int cost, banner;
+    int left, right, top, bottom;
+};
 
 // Each hand tile represents one card ID. Its static face can be composited once at display
 // resolution, so power and selection affect the artwork, text, gem and tag together.
-class RaidPlayingCard final : public cocos2d::Node {
+class PlayingCard final : public cocos2d::Node {
   public:
-    CREATE_FUNC(RaidPlayingCard);
-    void layout(const rapidjson::Value& card, cocos2d::Size size, float density, float font, bool shortCard);
+    CREATE_FUNC(PlayingCard);
+    void layout(const PlayingCardContent& card, int hint, cocos2d::Size size, float density, float font, bool shortCard);
     void appearance(bool affordable, bool down, float lift);
 
   private:
@@ -20,5 +25,6 @@ class RaidPlayingCard final : public cocos2d::Node {
     bool lastDown = false;
     cocos2d::backend::UniformLocation toneLocation;
     float lastSaturation = -1, lastLift = -1;
+    float faceDensity = 0, faceFont = 0;
     bool shortLayout = false;
 };

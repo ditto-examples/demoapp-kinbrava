@@ -81,6 +81,11 @@ void visit(Node* node, const std::string& route, const std::string& path, Rect c
             out.push_back(std::move(item));
         }
     }
+    // A cached texture displays one sprite. Its source labels are in offscreen pixel
+    // coordinates; the owning card publishes the combined description and hit target.
+    auto texture = dynamic_cast<RenderTexture*>(node);
+    if (texture && !texture->isAutoDraw())
+        return;
     unsigned index = 0;
     for (auto child : node->getChildren())
         visit(child, route, path + "." + std::to_string(index++), clip, out);

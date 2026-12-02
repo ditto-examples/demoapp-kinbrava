@@ -387,10 +387,7 @@ object CocosReplayBridge {
 
     @JvmStatic
     fun cast(cardId: String) {
-        val driver = synchronized(this) {
-            selected = false
-            liveDriver
-        } ?: return
+        val driver = synchronized(this) { liveDriver } ?: return
         driver.cast(cardId)
     }
 

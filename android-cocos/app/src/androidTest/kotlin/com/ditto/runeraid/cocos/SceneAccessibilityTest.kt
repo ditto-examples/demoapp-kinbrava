@@ -2,12 +2,14 @@ package com.ditto.runeraid.cocos
 
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.Intent
+import android.graphics.Color
 import android.graphics.Rect
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.test.platform.app.InstrumentationRegistry
 import com.ditto.runeraid.replay.ArenaReplayEngine
 import com.ditto.runeraid.rules.Balance
+import com.ditto.runeraid.rules.Element
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import org.junit.Assert.*
@@ -17,17 +19,18 @@ class SceneAccessibilityTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val automation = instrumentation.uiAutomation
 
-    private fun waitFor(description: String, predicate: (AccessibilityNodeInfo) -> Boolean): AccessibilityNodeInfo {
-        fun find(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {
-            if (predicate(node) && node.isVisibleToUser) return node
-            for (i in 0 until node.childCount) {
-                node.getChild(i)?.let { find(it) }?.let { return it }
-            }
-            return null
+    private fun find(node: AccessibilityNodeInfo, predicate: (AccessibilityNodeInfo) -> Boolean): AccessibilityNodeInfo? {
+        if (predicate(node) && node.isVisibleToUser) return node
+        for (i in 0 until node.childCount) {
+            node.getChild(i)?.let { find(it, predicate) }?.let { return it }
         }
+        return null
+    }
+
+    private fun waitFor(description: String, predicate: (AccessibilityNodeInfo) -> Boolean): AccessibilityNodeInfo {
         val start = SystemClock.elapsedRealtime()
         while (SystemClock.elapsedRealtime() - start < 10_000) {
-            automation.rootInActiveWindow?.let(::find)?.let { return it }
+            automation.rootInActiveWindow?.let { find(it, predicate) }?.let { return it }
             SystemClock.sleep(100)
         }
         throw AssertionError("Timed out waiting for $description")
@@ -136,6 +139,55 @@ class SceneAccessibilityTest {
                 it.contentDescription?.startsWith("Cast on ") == true
             }.performAction(AccessibilityNodeInfo.ACTION_CLICK))
             assertEquals("shadowstep", casts.poll(5, TimeUnit.SECONDS))
+
+            // Compare the same physical card across live states. A banner-only tint cannot
+            // desaturate pixels in the artwork, and changing power must not erase its hint.
+            val fireball = Balance.default.card("fireball")
+            fun publish(power: Int, weakness: Boolean) {
+                val shown = fight.copy(local = fight.local.copy(hand = listOf(fireball.wireId), powerMilli = power),
+                    opponent = fight.opponent.copy(weakness = Element.FIRE, glowing = weakness))
+                instrumentation.runOnMainSync { CocosReplayBridge.publishLiveState(shown) }
+            }
+            fun sample(): Pair<Double, Int> {
+                val rect = bounds(waitFor("Fireball artwork") { it.contentDescription?.startsWith("Fireball,") == true })
+                val image = requireNotNull(automation.takeScreenshot())
+                try {
+                    val chroma = ArrayList<Int>()
+                    for (y in 2..4) for (x in 2..8) {
+                        val c = image.getPixel(rect.left + x * rect.width() / 10, rect.top + y * rect.height() / 10)
+                        val r = Color.red(c)
+                        val g = Color.green(c)
+                        val b = Color.blue(c)
+                        chroma.add(maxOf(r, g, b) - minOf(r, g, b))
+                    }
+                    val edge = image.getPixel(rect.right + (2 * density).toInt(), rect.centerY())
+                    return chroma.average() to Color.red(edge)
+                } finally {
+                    image.recycle()
+                }
+            }
+            fun awaitSample(label: String, check: (Pair<Double, Int>) -> Boolean): Pair<Double, Int> {
+                val end = SystemClock.elapsedRealtime() + 3_000
+                do {
+                    val sample = sample()
+                    if (check(sample)) return sample
+                    SystemClock.sleep(50)
+                } while (SystemClock.elapsedRealtime() < end)
+                error("Unexpected Arena artwork or shadow for $label: ${sample()}")
+            }
+            val cost = fireball.cost * 1000
+            publish(cost, false)
+            val (fullChroma, restRed) = awaitSample("affordable") { it.first > 20 }
+            assertNull("Cached artwork exposed a separate card title to TalkBack",
+                find(requireNotNull(automation.rootInActiveWindow)) { it.contentDescription == fireball.name })
+            publish(cost - 2, true)
+            awaitSample("below cost with matching weakness") { (chroma, edgeRed) ->
+                chroma < fullChroma * .5 && edgeRed > restRed + 8
+            }
+            publish(cost, false)
+            awaitSample("refilled with weakness gone") { (chroma, edgeRed) ->
+                kotlin.math.abs(chroma - fullChroma) < 3 && kotlin.math.abs(edgeRed - restRed) < 3
+            }
         } finally {
             instrumentation.runOnMainSync {
                 CocosReplayBridge.stopLive(driver)

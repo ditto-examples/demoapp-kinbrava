@@ -288,8 +288,17 @@ Read `AGENTS.md` first, then this file, then `docs/07-prototype-plan.md` (Phase 
   host at 6,900 points. During 25.9 seconds of combat the Fold5 inner display presented 120.01 fps
   (p95 interval 8.33 ms). The Pixel 6a and Pixel Tablet each averaged about 60 fps in 19-second
   combat samples. Results and recordings are under `build/parity/raid-hand-glow/`.
-- Arena's hand still uses its earlier renderer for the weakness and selection outlines and
-  low-power appearance. Compare those states with SwiftUI before retiring Compose.
+- Arena and Raid now share the Cocos card face. Arena caches the visible faces across duel updates.
+  The primary opponent's active weakness colors matching cards. Tapping or dragging overrides that
+  hint with gold. Low power desaturates and dims the entire face, including the gem and artwork.
+  A tap selection stays armed when a different card is dragged to cast. Resizing during a drag ends aim.
+  Each card exposes a single TalkBack target with its name, cost, rules and low-power status.
+- The physical Pixel 6a and Pixel Tablet verified power thresholds, weakness changes and casts in
+  portrait and landscape. The Galaxy Z Fold5 verified them on its cover and inner displays and
+  canceled active aims without casting during Android posture changes. The physical SwiftUI iPhone
+  14 showed Poison Dagger resting, selected, low on power and dragged. Captures are in
+  `build/parity/arena-hand/`. Both accessibility tests and all eleven Raid screen tests passed
+  on the Pixel 10a.
 - Xcode signed the player and host with the lab team's development credentials. The full build
   script passed all 12 steps, including iOS hardware and macOS builds. All 18 Raid balance gates
   passed. The separate Cocos four-ABI Kotlin Ditto release passed APK and ELF 16 KB alignment

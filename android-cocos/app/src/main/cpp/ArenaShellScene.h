@@ -2,6 +2,7 @@
 
 #include "cocos2d.h"
 #include "SceneAccessibility.h"
+#include "PlayingCard.h"
 #include "CombatMotion.h"
 #include "json/document.h"
 #include "ui/UIScale9Sprite.h"
@@ -33,6 +34,8 @@ private:
         std::string accessibilityLabel;
         cocos2d::Node* node = nullptr;
         cocos2d::Vec2 home;
+        PlayingCard* face = nullptr;
+        bool affordable = true;
         bool attack = true;
     };
 
@@ -102,6 +105,7 @@ private:
     std::string backLabel, opponentLabel;
     void castTappedCard(const std::string& id, cocos2d::Vec2 origin);
     std::vector<CardHit> cards;
+    cocos2d::Map<std::string, PlayingCard*> handFaces;
     std::string selectedCard;
     std::string draggingCard;
     bool draggingAttack = true;

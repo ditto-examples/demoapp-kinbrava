@@ -1,6 +1,6 @@
 #include "SceneAccessibility.h"
 #include "RaidPage.h"
-#include "RaidPlayingCard.h"
+#include "PlayingCard.h"
 #include "RaidFightHeader.h"
 #include "RaidBadges.h"
 #include "RaidButton.h"
@@ -729,7 +729,7 @@ void RaidPage::apply(const rapidjson::Document& data) {
                     t.hit->addChild(t.badges, 4);
                 }
                 if (card) {
-                    t.face = RaidPlayingCard::create();
+                    t.face = PlayingCard::create();
                     t.hit->addChild(t.face);
                     t.hit->setCascadeOpacityEnabled(true);
                 } else {
@@ -782,7 +782,12 @@ void RaidPage::apply(const rapidjson::Document& data) {
             t.hit->setTouchEnabled(!t.action.empty() && t.enabled);
             if (card) {
                 t.cost = c["cost"].GetInt();
-                t.face->layout(c, Size(width, row.height), density, font, shortWindow);
+                const auto& border = c["borders"];
+                const PlayingCardContent content{c["text"].GetString(), c["detail"].GetString(), c["image"].GetString(),
+                    c["frame"].GetString(), c["tag"].GetString(), t.cost, c["banner"].GetInt(),
+                    border[0].GetInt(), border[1].GetInt(), border[2].GetInt(), border[3].GetInt()};
+                t.face->layout(content, c.HasMember("hintColor") ? c["hintColor"].GetInt() : -1,
+                               Size(width, row.height), density, font, shortWindow);
                 continue;
             }
             std::string frame = c["frame"].GetString();

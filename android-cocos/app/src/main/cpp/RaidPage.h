@@ -10,7 +10,7 @@ class RaidMonsterSprite;
 class RaidMessagePanel;
 class RaidBadges;
 class RaidFightHeader;
-class RaidPlayingCard;
+class PlayingCard;
 
 // Keeps controls alive across rr_live snapshots, including while a finger is holding a card.
 class RaidPage final : public cocos2d::Node {
@@ -25,7 +25,7 @@ class RaidPage final : public cocos2d::Node {
         cocos2d::ui::Button* hit = nullptr;
         cocos2d::Label* name = nullptr;
         cocos2d::Label* detail = nullptr;
-        RaidPlayingCard* face = nullptr;
+        PlayingCard* face = nullptr;
         int cost = 0;
         bool affordable = true;
         std::string description;
