@@ -572,6 +572,9 @@ void RaidPage::apply(const rapidjson::Document& data) {
                 monsterScene = ui::Layout::create();
                 monsterScene->setClippingEnabled(true);
                 monsterScene->setTouchEnabled(false);
+                // SwiftUI's RoomBackdropView shades the floor from mid-height down to 55% black.
+                floorShade = LayerGradient::create(Color4B(0, 0, 0, 0), Color4B(0, 0, 0, 140), Vec2(0, -1));
+                monsterScene->addChild(floorShade, 1);
                 body->addChild(monsterScene, -1);
             }
             monsterScene->setContentSize(Size(row.width, row.height));
@@ -584,11 +587,12 @@ void RaidPage::apply(const rapidjson::Document& data) {
                 landscape = path.empty() ? nullptr : Sprite::create(path);
                 if (landscape) {
                     landscape->getTexture()->setAliasTexParameters();
-                    landscape->setColor(Color3B(185, 185, 185));
                     monsterScene->addChild(landscape);
                 }
                 landscapePath = path;
             }
+            floorShade->setVisible(landscape != nullptr);
+            floorShade->setContentSize(Size(row.width, row.height / 2));
             if (landscape) {
                 const auto size = landscape->getContentSize();
                 landscape->setScale(std::max(row.width / size.width, row.height / size.height));

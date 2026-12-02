@@ -52,6 +52,7 @@ class RaidPage final : public cocos2d::Node {
     RaidMessagePanel* messagePanel = nullptr;
     cocos2d::ui::Layout* monsterScene = nullptr;
     cocos2d::Sprite* landscape = nullptr;
+    cocos2d::LayerGradient* floorShade = nullptr;
     std::string landscapePath;
     struct BotMove {
         std::string source, target;

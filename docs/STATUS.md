@@ -216,6 +216,12 @@ Read `AGENTS.md` first, then this file, then `docs/07-prototype-plan.md` (Phase 
   The warrior interrupted Executive Recovery. A separate physical Pixel 10a fixture changed Adam's
   HP from 40% to 56% and captured the green +16% rising over his sprite.
   Recordings and the paired number crops are in `build/parity/adam-casts/`.
+- Compared Adam's crossed-arm pose on the Pixel 6a, Pixel Tablet and SwiftUI iPhone 14. The thin
+  peach highlight along his left shirt shoulder is present in the shared idle sheet and on both
+  platforms. Cocos had uniformly darkened the Office wall and floor. Raid backdrops now retain
+  their original colors above the midpoint and shade the floor to 55% black like SwiftUI.
+  All 299 sampled shoulder pixels on the Pixel 6a retained their RGB values across the lighting
+  change. The fixed-pose comparison is in `build/parity/adam-line/shoulder-comparison.png`.
 - Remaining visual checks before retiring Compose include boss and hero status badges and the
   short-landscape arrangement. Compare matching states and transitions across both foldable displays.
 - Xcode signed the player and host with the lab team's development credentials. The full build
