@@ -293,7 +293,12 @@ struct HitCard: View {
 struct QRScanner: UIViewControllerRepresentable {
     let onCode: (String) -> Void
 
-    static var available: Bool { AVCaptureDevice.default(for: .video) != nil }
+    private static var camera: AVCaptureDevice? {
+        AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back)
+            ?? AVCaptureDevice.default(for: .video)
+    }
+
+    static var available: Bool { camera != nil }
 
     func makeUIViewController(context: Context) -> ScannerController {
         let c = ScannerController()
@@ -306,55 +311,121 @@ struct QRScanner: UIViewControllerRepresentable {
     final class ScannerController: UIViewController, AVCaptureMetadataOutputObjectsDelegate {
         var onCode: ((String) -> Void)?
         private let session = AVCaptureSession()
-        private var preview: AVCaptureVideoPreviewLayer?
+        // Controllers can overlap while SwiftUI replaces the scan view. Order camera ownership
+        // changes across instances as well as across appearances of one controller.
+        private static let captureQueue = DispatchQueue(label: "Kinbrava.prize-camera")
+        private var visible = false
+        private var configured = false
         private var last: (String, Date)?
         private let label = UILabel()
+
+        private final class CameraView: UIView {
+            override class var layerClass: AnyClass { AVCaptureVideoPreviewLayer.self }
+            var preview: AVCaptureVideoPreviewLayer { layer as! AVCaptureVideoPreviewLayer }
+        }
+        private let cameraView = CameraView()
+
+        override func loadView() { view = cameraView }
 
         override func viewDidLoad() {
             super.viewDidLoad()
             view.backgroundColor = .black
+            cameraView.preview.videoGravity = .resizeAspectFill
             label.textColor = .white
             label.numberOfLines = 0
             label.textAlignment = .center
             label.frame = view.bounds.insetBy(dx: 20, dy: 20)
             label.autoresizingMask = [.flexibleWidth, .flexibleHeight]
             view.addSubview(label)
+            let center = NotificationCenter.default
+            center.addObserver(self, selector: #selector(activate), name: UIApplication.didBecomeActiveNotification, object: nil)
+            center.addObserver(self, selector: #selector(interrupted), name: AVCaptureSession.wasInterruptedNotification, object: session)
+            center.addObserver(self, selector: #selector(activate), name: AVCaptureSession.interruptionEndedNotification, object: session)
+            center.addObserver(self, selector: #selector(failed(_:)), name: AVCaptureSession.runtimeErrorNotification, object: session)
+        }
+
+        override func viewDidAppear(_ animated: Bool) {
+            super.viewDidAppear(animated)
+            visible = true
+            activate()
+        }
+
+        @objc private func activate() {
+            if !Thread.isMainThread { DispatchQueue.main.async { [weak self] in self?.activate() }; return }
+            guard visible else { return }
             switch AVCaptureDevice.authorizationStatus(for: .video) {
-            case .authorized: configure()
+            case .authorized: startCamera()
             case .notDetermined:
-                AVCaptureDevice.requestAccess(for: .video) { ok in
-                    DispatchQueue.main.async { ok ? self.configure() : self.denied() }
+                label.text = "Waiting for camera access…"
+                AVCaptureDevice.requestAccess(for: .video) { [weak self] _ in
+                    DispatchQueue.main.async { self?.activate() }
                 }
-            default: denied()
+            default:
+                label.text = "Allow camera access for Kinbrava Mesh Host in Settings, or use ENTER CODE."
             }
         }
 
-        private func denied() {
-            label.text = "No camera access. Allow the camera for Rune Raid Host in Settings, or use ENTER CODE."
+        private func startCamera() {
+            if !configured {
+                guard let camera = QRScanner.camera, let input = try? AVCaptureDeviceInput(device: camera),
+                      session.canAddInput(input) else { label.text = "Camera unavailable. Use ENTER CODE."; return }
+                session.beginConfiguration()
+                session.addInput(input)
+                let output = AVCaptureMetadataOutput()
+                guard session.canAddOutput(output) else {
+                    session.removeInput(input)
+                    session.commitConfiguration()
+                    label.text = "QR scanning unavailable. Use ENTER CODE."
+                    return
+                }
+                session.addOutput(output)
+                guard output.availableMetadataObjectTypes.contains(.qr) else {
+                    session.removeOutput(output)
+                    session.removeInput(input)
+                    session.commitConfiguration()
+                    label.text = "QR scanning unavailable. Use ENTER CODE."
+                    return
+                }
+                output.setMetadataObjectsDelegate(self, queue: .main)
+                output.metadataObjectTypes = [.qr]
+                if session.isMultitaskingCameraAccessSupported { session.isMultitaskingCameraAccessEnabled = true }
+                session.commitConfiguration()
+                cameraView.preview.session = session
+                view.setNeedsLayout()
+                configured = true
+            }
+            let session = session
+            Self.captureQueue.async { [weak self] in
+                if !session.isRunning { session.startRunning() }
+                DispatchQueue.main.async {
+                    guard let self, self.visible else { return }
+                    if session.isInterrupted { self.interrupted(); return }
+                    self.label.text = session.isRunning ? nil : "Camera could not start. Reopen SCAN or use ENTER CODE."
+                    AppLog.log("prize camera: running=\(session.isRunning) previewing=\(self.cameraView.preview.isPreviewing)")
+                }
+            }
         }
 
-        private func configure() {
-            guard let device = AVCaptureDevice.default(for: .video), let input = try? AVCaptureDeviceInput(device: device),
-                  session.canAddInput(input) else { label.text = "No camera. Use ENTER CODE."; return }
-            session.addInput(input)
-            let output = AVCaptureMetadataOutput()
-            guard session.canAddOutput(output) else { return }
-            session.addOutput(output)
-            output.setMetadataObjectsDelegate(self, queue: .main)
-            output.metadataObjectTypes = [.qr]
-            let layer = AVCaptureVideoPreviewLayer(session: session)
-            layer.videoGravity = .resizeAspectFill
-            layer.frame = view.bounds
-            view.layer.addSublayer(layer)
-            preview = layer
-            let session = session
-            DispatchQueue.global(qos: .userInitiated).async { session.startRunning() }
+        @objc private func interrupted() {
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.session.isInterrupted else { return }
+                self.label.text = "Camera paused. Return to the host in full screen or use ENTER CODE."
+            }
+        }
+
+        @objc private func failed(_ notification: Notification) {
+            let error = notification.userInfo?[AVCaptureSessionErrorKey] as? NSError
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.visible else { return }
+                if error?.code == AVError.mediaServicesWereReset.rawValue { self.activate(); return }
+                self.label.text = "Camera stopped. Reopen SCAN or use ENTER CODE."
+                AppLog.log("prize camera: capture error \(error?.code ?? 0)", level: .error)
+            }
         }
 
         override func viewDidLayoutSubviews() {
             super.viewDidLayoutSubviews()
-            preview?.frame = view.bounds
-            if let connection = preview?.connection, connection.isVideoRotationAngleSupported(rotationAngle) {
+            if let connection = cameraView.preview.connection, connection.isVideoRotationAngleSupported(rotationAngle) {
                 connection.videoRotationAngle = rotationAngle
             }
         }
@@ -372,7 +443,8 @@ struct QRScanner: UIViewControllerRepresentable {
         override func viewWillDisappear(_ animated: Bool) {
             super.viewWillDisappear(animated)
             let session = session
-            DispatchQueue.global(qos: .userInitiated).async { session.stopRunning() }
+            visible = false
+            Self.captureQueue.async { if session.isRunning { session.stopRunning() } }
         }
 
         func metadataOutput(_ output: AVCaptureMetadataOutput, didOutput objects: [AVMetadataObject], from connection: AVCaptureConnection) {

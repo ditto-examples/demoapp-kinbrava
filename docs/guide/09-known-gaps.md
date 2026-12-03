@@ -36,8 +36,7 @@ Things the code does differently from the design docs, or leftovers found while 
 
 Guide: [10-records-leaderboard-claims.md](10-records-leaderboard-claims.md).
 
-**Still to check by a person**
-- **A camera SCAN on the physical iPad** has never run. The physical iPad opened its scan screen; the QR content was checked by decoding screenshots, and the lookup is the same one ENTER CODE uses (checked on the iPad and the Mac host). The first use needs someone to tap Allow on the camera prompt.
+The physical iPad Pro scanned Briar’s prize QR from the Fold5 display and showed the matching unclaimed Ditto Office raid. The device capture is in `build/parity/cutover/camera/scan-result.png`.
 
 On physical hardware the iPad host and Cocos player both showed Fern · Rhea (3,764) on TOP TEAMS after Pixel 10 and Pixel 6a won all three Easy rooms with scripted touch input and bot mode off.
 

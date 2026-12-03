@@ -17,6 +17,9 @@ Read `AGENTS.md` first, then this file, then `docs/07-prototype-plan.md` (Phase 
 - Pixel 10 and Pixel 6a completed all three Easy rooms against the physical iPad host using scripted
   card drags with bot mode off. Both the Android and iPad Top Teams screens showed Fern · Rhea
   with 3,764 points.
+- On December 3, the physical iPad Pro scanned the Fold5’s prize QR and opened Briar’s unclaimed
+  Ditto Office raid. The host now starts camera capture on appearance, resumes after interruptions,
+  and displays camera failures in the scan view.
 - The physical iPad and an isolated macOS host independently claimed the same prize from the
   three-player Easy raid. The iPad still showed it as unclaimed after the isolated Mac had
   written its claim. Reconnecting the two hosts over LAN displayed CLAIMED TWICE with both
