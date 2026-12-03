@@ -62,7 +62,9 @@ trap capture EXIT
   echo "tablet=$TABLET"
   echo "kotlin=$KOTLIN_DEVICE"
   echo "tabletIp=$TABLET_IP"
-  shasum -a 256 android-cocos/app/build/outputs/apk/cppDitto/debug/app-cppDitto-debug.apk android/app/build/outputs/apk/debug/app-debug.apk
+  shasum -a 256 android-cocos/app/build/outputs/apk/cppDitto/debug/app-cppDitto-debug.apk
+  # Hash the Compose reference installed on the comparison device.
+  adb -s "$KOTLIN_DEVICE" shell "pm path '$KT_PKG' | sed 's/^package://' | xargs sha256sum"
   adb -s "$TABLET" shell getprop ro.build.version.release
   adb -s "$TABLET" shell getprop ro.build.version.sdk
   adb -s "$KOTLIN_DEVICE" shell getprop ro.build.version.release

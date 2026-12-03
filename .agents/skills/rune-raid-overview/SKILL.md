@@ -20,7 +20,7 @@ Read `AGENTS.md` (rules), then `docs/STATUS.md` (what's done, what's next), then
 | --- | --- | --- |
 | RuneRaidHost | iPad, Mac (`apple/RuneRaidHost`) | Split view: main view (left: join code, network, players) and detail view (right: the dungeon); inspector with app info, Ditto/app logs and support bundle. Runs the Raid rules, table-wide transports |
 | RuneRaidPlayer | iPhone, Mac (`apple/RuneRaidPlayer`) | Heroes, join by code, cast cards; Arena 1v1 with no host |
-| Android player | `android-cocos/app` | Cocos2d-x/C++ presentation, Kotlin networking and shared rules. Legacy Compose reference in `android/app`. |
+| Android player | `android-cocos/app` | Cocos2d-x/C++ presentation, Kotlin networking and shared rules. The Compose reference is archived at `2158818`. |
 
 Shared Apple code is the SwiftPM package `apple/Packages/RRNet` (Ditto, streams, every screen).
 Android splits into `android/net` (Ditto, streams) and `android/app` (Compose screens).
@@ -37,7 +37,7 @@ Android splits into `android/net` (Ditto, streams) and `android/app` (Compose sc
 | The player's Main screen (buttons, which top screen shows) | Rules: `RRFormat/MainMenu.swift` + `android/net/.../MainMenu.kt` (twins, `MainMenuTests` / `MainMenuTest`). Screens: `MainMenuView.swift` + `MainMenuScreen.kt`. Art: `art/icons` (`menu_*`), `art/menu` | [06 §Main screen](../../../docs/guide/06-game-flow-and-screens.md) |
 | A device setting (System Configuration: SETTINGS on the Main screen) | `RRFormat/DeviceSettings.swift` + `android/net/.../DeviceSettings.kt` (model, saved, `RR_*` switches win for one launch), `SystemConfigView.swift` + `SystemConfig.kt` (screen) | Tests: `DeviceSettingsTests` (`swift test --package-path apple/Packages/RRNet --filter RRFormatTests`), `DeviceSettingsTest` (`:android:net:testDebugUnitTest`) |
 | Run/Arena records, prize codes, rankings, claims | Rules (code format and hash, document shapes, `Leaderboard`, `Claims`, `PhoneCodes`): `shared/.../stats/` only, with Swift twins in `RRFormat` (`Stats.*`). Sync: `StatsSync` in RRNet + `android/net`. Screens: `StatsViews.swift` / `ClaimViews.swift` + `StatsScreens.kt` | `./gradlew :shared:jvmTest`, `swift test --package-path apple/Packages/RRNet --filter RRFormatTests`; [docs/guide/10-records-leaderboard-claims.md](../../../docs/guide/10-records-leaderboard-claims.md) |
-| The mesh graph | `RRNet/MeshGraph/` + `android/app/.../presence/` | → `rune-raid-mesh-graph` |
+| The mesh graph | `RRNet/MeshGraph/` + `android-cocos/app/src/main/cpp/MeshPage.cpp` | → `rune-raid-mesh-graph` |
 | Art | `art/<set>/<set>.json` + `tools/art/*.py`, never hand-copied | → `rune-raid-build-and-test` |
 | An animated monster (Adam Fish is the prototype) | its art set's approved frames + `native_playback` block, `ANIMATED_SETS` in `tools/art/install_art.py`; players are the twins `MonsterAnimation` (RRFormat / `android/net`) | Reinstall art, rebuild → [02 §Animated monsters](../../../docs/guide/02-tools-testing-and-art.md) |
 | Versions | `gradle/libs.versions.toml` and `apple/project.yml`/xcodeproj (same Ditto version) | |

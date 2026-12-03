@@ -1,4 +1,4 @@
-// Root build. Module builds live in shared/ and android/app/.
+// Root build. Module builds live in shared/, android/ and android-cocos/.
 //
 // AGP 9 uses built-in Kotlin and embeds an older Kotlin Gradle plugin. Following the Ditto
 // kotlin-sdk skill (references/setup.md, "Security pins"), select the patched KGP through the
@@ -22,7 +22,6 @@ plugins {
     alias(libs.plugins.android.application) apply false
     alias(libs.plugins.android.library) apply false
     alias(libs.plugins.android.kmp.library) apply false
-    alias(libs.plugins.kotlin.compose) apply false
     alias(libs.plugins.wire) apply false
     alias(libs.plugins.kotlin.serialization) apply false
 }

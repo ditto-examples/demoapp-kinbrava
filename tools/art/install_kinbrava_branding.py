@@ -25,10 +25,9 @@ def main():
     shutil.copytree(art/'apple/KinbravaMesh.icon', ROOT/'apple/Branding/KinbravaMesh.icon', dirs_exist_ok=True)
     for src in (art/'android/res').rglob('*'):
         if src.is_file():
-            for app in ('android/app', 'android-cocos/app'):
-                dest = ROOT/app/'src/main/res'/src.relative_to(art/'android/res')
-                dest.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(src, dest)
+            dest = ROOT/'android-cocos/app/src/main/res'/src.relative_to(art/'android/res')
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(src, dest)
     print('Installed Kinbrava menu artwork, Apple layered icon, and Android adaptive/themed icons.')
 
 if __name__ == '__main__':

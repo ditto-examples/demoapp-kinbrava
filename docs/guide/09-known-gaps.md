@@ -37,8 +37,9 @@ Things the code does differently from the design docs, or leftovers found while 
 Guide: [10-records-leaderboard-claims.md](10-records-leaderboard-claims.md).
 
 **Still to check by a person**
-- **A camera SCAN on the physical iPad** has never run. SCAN is compiled only; the QR content was checked by decoding screenshots, and the lookup is the same one ENTER CODE uses (checked on the iPad and the Mac host). The first use needs someone to tap Allow on the camera prompt.
-- **A won human run with no bots, so TOP TEAMS shows on hardware.** Only a won run makes a team board. Three scripted, bot-free Easy runs all lost (rooms 2 and 3), and bot runs never rank. The rule is in `LeaderboardTest`, and TOP TEAMS uses the same board code as TOP DAMAGE, TOP HEALING and ARENA, which were seen on hardware. One person playing one Easy run with two phones closes this.
+- **A camera SCAN on the physical iPad** has never run. The physical iPad opened its scan screen; the QR content was checked by decoding screenshots, and the lookup is the same one ENTER CODE uses (checked on the iPad and the Mac host). The first use needs someone to tap Allow on the camera prompt.
+
+On physical hardware the iPad host and Cocos player both showed Fern · Rhea (3,764) on TOP TEAMS after Pixel 10 and Pixel 6a won all three Easy rooms with scripted touch input and bot mode off.
 
 A physical Mac host and physical iPad host each marked the same test prize in isolation. On
 reconnection the iPad displayed CLAIMED TWICE with both host entries. Evidence is in

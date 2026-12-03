@@ -13,7 +13,6 @@ How the repo is laid out and how to build and install every app, as of 2026-11-1
 | `balance/balance.json` | Every game number | Source |
 | `shared/` | Kotlin Multiplatform rules engine (`commonMain`, `commonTest`). No Ditto, no UI. Targets: Android, JVM (tests), `iosArm64`, `iosSimulatorArm64`, `macosArm64` (static `RRShared` framework) | Source; `shared/build/` is generated (balance constant in `build/generated/balance`, frameworks in `build/xcode-frameworks`) |
 | `android-cocos/app/` | Default Cocos Android player, application ID `com.ditto.runeraid.player` | Source |
-| `android/app/` | Legacy Compose player. Package `com.ditto.runeraid.android`, application id `com.ditto.runeraid` | Source |
 | `android/net/` | Android library: `DittoService`, `StreamHub`, `TableClient`, `ArenaClient`, `MeshPresence`, `RttLog`, `TransportMode`, `Characters` | Source |
 | `shared/proto/` | `:shared:proto`, Kotlin Multiplatform. Wire generates Kotlin from `proto/` into `shared/proto/build/generated/source/wire` for every Kotlin target (used by the shared bot and simulator) | Generated |
 | `android/proto/` | Plain Kotlin/JVM module: re-exports `:shared:proto` to Android; its tests check the messages against `proto/fixtures` | Source |
@@ -44,7 +43,6 @@ How the repo is laid out and how to build and install every app, as of 2026-11-1
 | Gradle | 9.8.2 (wrapper) | `gradle/wrapper/gradle-wrapper.properties` |
 | Wire | 7.2.2 | `libs.versions.toml` |
 | kotlinx-serialization | 1.12.0 | `libs.versions.toml` |
-| Compose BOM | 2026.09.00 | `libs.versions.toml` |
 | Android SDK | compileSdk 37, targetSdk 36, minSdk 29 | `libs.versions.toml` |
 | JDK | 17 (JVM target 17 in every module; Homebrew OpenJDK 17 on this Mac) | module `build.gradle.kts` files |
 

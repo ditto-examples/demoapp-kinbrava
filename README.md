@@ -15,7 +15,6 @@ Status: playable prototype (Raid with an iPad/Mac host, Arena 1v1, heroes, lobby
 | `shared/` | Kotlin Multiplatform rules engine (no Ditto, no UI); Android dependency + `RRShared` framework for Apple |
 | `android-cocos/app/` | Kinbrava Cocos Android player (Cocos2d-x/C++ UI, Kotlin networking and shared game rules) |
 | `android/player-resources/` | Installed Android game art and fonts |
-| `android/app/` | Legacy Compose player for parity and upgrade checks |
 | `android/net/` | Android Ditto setup, StreamHub, Raid/Arena clients, mesh presence |
 | `android/proto/` | Generated Kotlin messages (Wire) |
 | `apple/` | `RuneRaid.xcodeproj`: `RuneRaidHost` (iPad + Mac), `RuneRaidPlayer` (iPhone + iPad + Mac); `Packages/RRNet` (Ditto, streams and every screen), `Packages/RRProto` (generated Swift messages) |

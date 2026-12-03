@@ -24,12 +24,6 @@ include(":android:proto")
 include(":android:core")
 include(":android:net")
 
-// Keep the Compose reference available for comparisons and upgrade rehearsals.
-if (providers.gradleProperty("includeComposePlayer").orNull == "true" ||
-    gradle.startParameter.taskNames.any { it.removePrefix(":").startsWith("android:app:") }) {
-    include(":android:app")
-}
-
 // Apple and shared-only builds can run without downloading the Android renderer.
 val cocosBootstrapped =
     file("android-cocos/build/deps/cocos2d-x/cocos/platform/android/java/AndroidManifest.xml").isFile

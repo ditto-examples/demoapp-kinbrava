@@ -60,7 +60,7 @@ opens the Cocos activity. Android retains the package's UID, the `runeraid` Shar
 store. The upgrade package also inherits Compose’s platform-default backup configuration.
 Both apps use minSdk 29 and targetSdk 36.
 
-For a rehearsal, install the debug Compose APK on a disposable arm64 emulator, select a hero, and
+For the Compose baseline, run `git worktree add --detach ../kinbrava-compose 2158818` and build `:android:app:assembleDebug` in that checkout with the lab configuration. For a rehearsal, install its debug Compose APK on a disposable arm64 emulator, select a hero, and
 finish a human Raid or Arena match. Wait until My Codes shows its registered prize. Disable Wi-Fi
 and mobile data on that emulator so the candidate must reopen the previously synced record.
 From the repository root, run the following commands with `ANDROID_HOME` set.

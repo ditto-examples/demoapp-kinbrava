@@ -30,7 +30,7 @@ lab for full performance and final device checks. The normal-launch menu and spe
 | Message tests | `swift test --package-path apple/Packages/RRProto` · `./gradlew :android:proto:test` |
 | Ditto-free Swift tests (number text, gates, settings) | `swift test --package-path apple/Packages/RRNet --filter RRFormatTests` |
 | Android net unit tests (gates, settings) | `./gradlew :android:net:testDebugUnitTest` |
-| Fight-screen layout regressions (not in build-all) | `tools/rrnet-view-tests.sh` (iOS: a hand of 4 cards fits 390 pt, `apple/Packages/RRNetViewTests`) · `./gradlew :android:app:testDebugUnitTest` (Android: a new card in a hand slot shows its own picture, headless Compose) |
+| Fight-screen layout regressions (not in build-all) | `tools/rrnet-view-tests.sh` (iOS: a hand of 4 cards fits 390 pt, `apple/Packages/RRNetViewTests`) · `./gradlew :android-cocos:app:testKotlinDittoDebugUnitTest` (Android Cocos snapshot tests) |
 | Android | `./gradlew :android-cocos:app:assembleKotlinDittoDebug` · `:android-cocos:app:installKotlinDittoDebug` · `:android-cocos:app:assembleKotlinDittoRelease` |
 | Apple (any) | `xcodebuild -project apple/RuneRaid.xcodeproj -scheme RuneRaidHost\|RuneRaidPlayer -destination '<dest>' -skipPackagePluginValidation -derivedDataPath build/DerivedData ARCHS=arm64 CODE_SIGN_IDENTITY=- build` |
 
@@ -166,7 +166,6 @@ Apps load art via `Portraits`, `MonsterArt`, `BackgroundArt`, `CardArt`, `UIArt.
 | `unsupported Swift architecture` / x86_64 errors on generic Simulator or macOS | Pass `ARCHS=arm64` on the `xcodebuild` line; the project setting doesn't reach SwiftPM packages (SF-009) |
 | xcodebuild stops on plugin trust | Add `-skipPackagePluginValidation` (swift-protobuf plugin) |
 | Gradle pre-build phase fails in Xcode | Xcode can't see a JDK: set `JAVA_HOME` (JDK 17) |
-| R8 `Missing class` in `assembleRelease` | Keep the `-dontwarn` rules in `android/app/proguard-rules.pro` (SF-006) |
 | AndroidX needs a newer compileSdk | compileSdk stays 37 (SF-007) |
 | Streams never connect: `MissingIdentity`, `Rejected(PeerNotFound\|HandshakeFailed)` | Server mode. Set an offline license on every device; don't use `RR_USE_SERVER` / `dittoUseServer` (SF-011) |
 | Mac apps don't sync | Check the target's `ENABLE_*` sandbox settings (network in/out, Bluetooth) match the entitlements |

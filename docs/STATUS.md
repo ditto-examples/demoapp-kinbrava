@@ -11,9 +11,12 @@ Read `AGENTS.md` first, then this file, then `docs/07-prototype-plan.md` (Phase 
   The new ID installed alongside existing apps. The default APK covers ARM64, ARMv7, x86 and
   x86_64. All 16 shared libraries passed the 16 KB alignment check. All 164 packaged assets
   matched the prior APK byte for byte after moving Android art and fonts to
-  `android/player-resources/`. The legacy Compose reference remains available via its explicit
-  Gradle tasks or `-PincludeComposePlayer=true`. All 18 instrumentation tests passed separately
+  `android/player-resources/`. The Compose UI module has been retired. Revision
+  `2158818` retains the buildable reference player. All 18 instrumentation tests passed separately
   on Pixel 6a and Pixel 10a. Lab artifacts are in `build/parity/cutover/`.
+- Pixel 10 and Pixel 6a completed all three Easy rooms against the physical iPad host using scripted
+  card drags with bot mode off. Both the Android and iPad Top Teams screens showed Fern · Rhea
+  with 3,764 points.
 - The physical iPad and an isolated macOS host independently claimed the same prize from the
   three-player Easy raid. The iPad still showed it as unclaimed after the isolated Mac had
   written its claim. Reconnecting the two hosts over LAN displayed CLAIMED TWICE with both
