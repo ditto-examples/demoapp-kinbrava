@@ -12,8 +12,8 @@ val dittoCppExtraJni = rootProject.file("android-cocos/build/deps/ditto-cpp/extr
 val dittoCppSupport = rootProject.file("android-cocos/build/deps/ditto-cpp/support")
 val useComposeIdentity = providers.gradleProperty("cocosPlayerUpgrade")
     .map { it.toBooleanStrict() }.orElse(false)
-val canonicalAssets = rootProject.file("android/app/src/main/assets")
-val canonicalFonts = rootProject.file("android/app/src/main/res/font")
+val canonicalAssets = rootProject.file("android/player-resources/assets")
+val canonicalFonts = rootProject.file("android/player-resources/res/font")
 val dittoProps = Properties().apply {
     val file = rootProject.file("ditto.properties")
     if (file.exists()) file.inputStream().use { load(it) }
@@ -74,26 +74,23 @@ android {
         }
         create("kotlinDitto") {
             dimension = "networking"
+            ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86", "x86_64") }
             if (useComposeIdentity.get()) {
                 applicationId = "com.ditto.runeraid"
-                ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86", "x86_64") }
                 versionCode = 2
                 versionName = "0.1.0"
             } else {
-                applicationIdSuffix = ".kotlin"
+                applicationId = "com.ditto.runeraid.player"
+                versionName = "0.1.0"
                 manifestPlaceholders["playerAppLabel"] = "Kinbrava Cocos"
             }
             buildConfigField("boolean", "IS_CPP_DITTO", "false")
             externalNativeBuild {
                 cmake {
                     arguments += "-DENABLE_DITTO_CPP=OFF"
-                    if (useComposeIdentity.get()) {
-                        // The NDK's 32-bit shared libc++ has 4 KB segments. This flavor has one C++ library.
-                        arguments += listOf("-DANDROID_STL=c++_static",
-                            "-DCMAKE_SHARED_LINKER_FLAGS=-Wl,-z,max-page-size=16384")
-                    } else {
-                        arguments += "-DANDROID_STL=c++_shared"
-                    }
+                    // This flavor has one native renderer. Static libc++ keeps its 32-bit ABIs 16 KB aligned.
+                    arguments += listOf("-DANDROID_STL=c++_static",
+                        "-DCMAKE_SHARED_LINKER_FLAGS=-Wl,-z,max-page-size=16384")
                 }
             }
         }
@@ -137,6 +134,12 @@ android {
             isShrinkResources = false
         }
     }
+}
+
+// The native Ditto SDK is an opt-in experiment; Kotlin networking is the player default.
+androidComponents.beforeVariants(androidComponents.selector().withFlavor("networking" to "cppDitto")) { variant ->
+    variant.enable = dittoCppAar.isFile || providers.gradleProperty("includeCppDitto").orNull == "true" ||
+        gradle.startParameter.taskNames.any { it.contains("cppDitto", ignoreCase = true) }
 }
 
 dependencies {

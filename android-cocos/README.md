@@ -7,7 +7,7 @@ for the separate renderer and SDK benchmarks.
 
 ## Current scope
 
-- Both flavors package the installed Android art and Pixelify Sans from the canonical source sets.
+- The player reads its installed art and Pixelify Sans fonts from `android/player-resources/`.
 - The `cppDitto` flavor uses the pinned native Ditto SDK for networking and persistence. The
   `kotlinDitto` flavor uses the Kotlin SDK. Both install on arm64 devices alongside the Compose player.
 - The deterministic `rogue_mage_v1` Arena replay exercises the renderer offline. See [REPLAY.md](REPLAY.md).
@@ -35,7 +35,7 @@ effects. See [the current parity checklist](../docs/STATUS.md) for outstanding s
 To build and exercise the shared renderer using the Kotlin Ditto SDK from Maven:
 
 ```sh
-python3 android-cocos/tools/bootstrap.py --kotlin-only
+python3 android-cocos/tools/bootstrap.py --kotlin-only --android-x86-64
 ./gradlew :android-cocos:app:assembleKotlinDittoDebug :android-cocos:app:testKotlinDittoDebugUnitTest
 ```
 
@@ -47,9 +47,9 @@ test device. From the repository root, Gradle can install and run both with
 portrait and landscape PNGs under the app's external files directory in `raid-screen-test/`.
 
 For the lab, install the default `kotlinDitto` build alongside Compose. Its launcher is
-**Kinbrava Cocos** (`com.ditto.runeraid.cocos.kotlin`). Compose keeps its **Kinbrava Mesh**
+**Kinbrava Cocos** (`com.ditto.runeraid.player`). Compose keeps its **Kinbrava Mesh**
 launcher (`com.ditto.runeraid`). The two apps have separate local heroes, settings and prize
-histories. Use the same lab signing key for subsequent updates to the Cocos app.
+histories. Use the same lab signing key for subsequent updates to the Cocos app. Older prototype IDs, including `com.ditto.runeraid.cocos.kotlin`, keep their own local data.
 
 ## Compose installation upgrade
 

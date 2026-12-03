@@ -20,7 +20,7 @@ Read `AGENTS.md` (rules), then `docs/STATUS.md` (what's done, what's next), then
 | --- | --- | --- |
 | RuneRaidHost | iPad, Mac (`apple/RuneRaidHost`) | Split view: main view (left: join code, network, players) and detail view (right: the dungeon); inspector with app info, Ditto/app logs and support bundle. Runs the Raid rules, table-wide transports |
 | RuneRaidPlayer | iPhone, Mac (`apple/RuneRaidPlayer`) | Heroes, join by code, cast cards; Arena 1v1 with no host |
-| Android player | `android/app` | Same as RuneRaidPlayer |
+| Android player | `android-cocos/app` | Cocos2d-x/C++ presentation, Kotlin networking and shared rules. Legacy Compose reference in `android/app`. |
 
 Shared Apple code is the SwiftPM package `apple/Packages/RRNet` (Ditto, streams, every screen).
 Android splits into `android/net` (Ditto, streams) and `android/app` (Compose screens).

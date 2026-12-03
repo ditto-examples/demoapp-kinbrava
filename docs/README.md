@@ -36,7 +36,7 @@ Status: **pre-prototype**. These docs are the agreed concept to prototype agains
 
 ## Decisions locked so far
 
-- Native apps only: SwiftUI (+ SpriteKit) on iOS/iPadOS/macOS, Jetpack Compose on Android. No cross-platform game engine.
+- SwiftUI and SpriteKit on iOS/iPadOS/macOS, Cocos2d-x on Android, shared Kotlin rules.
 - One SwiftUI host app for iPad and Mac with two modes: **Host a table** and **Leaderboard**.
 - Game rules live in one **Kotlin Multiplatform** module used by every app; Ditto calls and UI stay native.
 - Every stream message is a **Protocol Buffers** `Envelope`, one per send.

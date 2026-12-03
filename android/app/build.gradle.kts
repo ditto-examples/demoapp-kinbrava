@@ -47,6 +47,11 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
+    sourceSets.getByName("main") {
+        assets.srcDir(rootProject.file("android/player-resources/assets"))
+        res.srcDir(rootProject.file("android/player-resources/res"))
+    }
+
     buildFeatures {
         buildConfig = true
         compose = true

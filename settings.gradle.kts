@@ -24,14 +24,15 @@ include(":android:proto")
 include(":android:core")
 include(":android:net")
 
-// Android player client.
-include(":android:app")
+// Keep the Compose reference available for comparisons and upgrade rehearsals.
+if (providers.gradleProperty("includeComposePlayer").orNull == "true" ||
+    gradle.startParameter.taskNames.any { it.removePrefix(":").startsWith("android:app:") }) {
+    include(":android:app")
+}
 
-// Separate Cocos2d-x/C++ Stage 1 POC. Included when bootstrapped (android-cocos/tools/bootstrap.py)
-// or explicitly requested on the Gradle command line; never packages with the existing player app.
+// Apple and shared-only builds can run without downloading the Android renderer.
 val cocosBootstrapped =
-    file("android-cocos/build/deps/cocos2d-x/cocos/platform/android/java/AndroidManifest.xml").isFile &&
-        file("android-cocos/build/deps/ditto-cpp/ditto-cpp-release.aar").isFile
+    file("android-cocos/build/deps/cocos2d-x/cocos/platform/android/java/AndroidManifest.xml").isFile
 val cocosRequested = gradle.startParameter.taskNames.any { it.contains("android-cocos") }
 if (cocosBootstrapped || cocosRequested) {
     include(":android-cocos:libcocos2dx")

@@ -32,7 +32,7 @@ ARENA_SETS = ['arenas']
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 APPLE = os.path.join(ROOT, 'apple', 'Packages', 'RRNet', 'Sources', 'RRNet', 'Resources')
-ANDROID = os.path.join(ROOT, 'android', 'app', 'src', 'main', 'assets')
+ANDROID = os.path.join(ROOT, 'android', 'player-resources', 'assets')
 
 
 def approved_items(set_name):
@@ -219,7 +219,7 @@ install('icons', {f"{i['id']}.png": os.path.join(src, f"{i['id']}.png") for i in
 src = os.path.join(ROOT, 'art', 'fonts')
 ttfs = sorted(f for f in os.listdir(src) if f.endswith('.ttf'))
 apple_fonts = os.path.join(APPLE, 'Fonts')
-android_fonts = os.path.join(ROOT, 'android', 'app', 'src', 'main', 'res', 'font')
+android_fonts = os.path.join(ROOT, 'android', 'player-resources', 'res', 'font')
 for d in (apple_fonts, android_fonts, os.path.join(ANDROID, 'fonts')):
     os.makedirs(d, exist_ok=True)
 for f in ttfs:

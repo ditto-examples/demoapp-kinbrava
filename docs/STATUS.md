@@ -5,7 +5,21 @@ Read `AGENTS.md` first, then this file, then `docs/07-prototype-plan.md` (Phase 
 
 ## Android Cocos player UI (2026-12-02, branch `android-cplusplus`)
 
-- Lab distribution uses the default side-by-side Kotlin Ditto build. **Kinbrava Cocos**
+- The Android CI job, build-all script and setup guide now build the Kotlin-networked Cocos
+  player. Its side-by-side ID is `com.ditto.runeraid.player`. The earlier
+  `com.ditto.runeraid.cocos.kotlin` experiment on two lab devices had incompatible signatures.
+  The new ID installed alongside existing apps. The default APK covers ARM64, ARMv7, x86 and
+  x86_64. All 16 shared libraries passed the 16 KB alignment check. All 164 packaged assets
+  matched the prior APK byte for byte after moving Android art and fonts to
+  `android/player-resources/`. The legacy Compose reference remains available via its explicit
+  Gradle tasks or `-PincludeComposePlayer=true`. All 18 instrumentation tests passed separately
+  on Pixel 6a and Pixel 10a. Lab artifacts are in `build/parity/cutover/`.
+- The physical iPad and an isolated macOS host independently claimed the same prize from the
+  three-player Easy raid. The iPad still showed it as unclaimed after the isolated Mac had
+  written its claim. Reconnecting the two hosts over LAN displayed CLAIMED TWICE with both
+  entries on the iPad.
+
+- The preceding side-by-side Kotlin Ditto build used **Kinbrava Cocos**
   (`com.ditto.runeraid.cocos.kotlin`) and **Kinbrava Mesh** (`com.ditto.runeraid`) both
   launched independently on the physical Pixel 6a and Pixel 10. Their Android UIDs and local
   player stores are separate. Legacy signing certificates are only relevant to the optional

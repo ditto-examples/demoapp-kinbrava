@@ -22,7 +22,7 @@ data_sources {
       atrace_categories: "wm"
       atrace_categories: "am"
       atrace_categories: "input"
-      atrace_apps: "com.ditto.runeraid"
+      atrace_apps: "com.ditto.runeraid.player"
     }
   }
 }
