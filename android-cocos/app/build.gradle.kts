@@ -41,7 +41,6 @@ android {
         buildConfigField("String", "DITTO_DEVELOPMENT_TOKEN", "\"${dittoSetting("dittoDevelopmentToken", "DITTO_DEVELOPMENT_TOKEN")}\"")
         buildConfigField("String", "DITTO_OFFLINE_LICENSE", "\"${dittoSetting("dittoOfflineLicense", "DITTO_OFFLINE_LICENSE")}\"")
         buildConfigField("boolean", "DITTO_USE_SERVER", dittoSetting("dittoUseServer", "DITTO_USE_SERVER").ifEmpty { "false" })
-        ndk { abiFilters += "arm64-v8a" }
         externalNativeBuild {
             cmake {
                 targets += "runeraid_cocos"
@@ -60,6 +59,7 @@ android {
     flavorDimensions += "networking"
     productFlavors {
         create("cppDitto") {
+            ndk { abiFilters += "arm64-v8a" }
             dimension = "networking"
             buildConfigField("boolean", "IS_CPP_DITTO", "true")
             externalNativeBuild {
@@ -74,7 +74,10 @@ android {
         }
         create("kotlinDitto") {
             dimension = "networking"
-            ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86", "x86_64") }
+            val supportedAbis = listOf("arm64-v8a", "armeabi-v7a", "x86", "x86_64")
+            val targetAbi = providers.gradleProperty("cocosPlayerAbi").orNull
+            require(targetAbi == null || targetAbi in supportedAbis) { "Unsupported player ABI: $targetAbi" }
+            ndk { abiFilters += targetAbi?.let { listOf(it) } ?: supportedAbis }
             if (useComposeIdentity.get()) {
                 applicationId = "com.ditto.runeraid"
                 versionCode = 2

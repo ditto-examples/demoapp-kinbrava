@@ -7,7 +7,11 @@ on:
 
 jobs:
   kotlin:
-    name: Shared rules + Android
+    name: Android (${{ matrix.abi }})
+    strategy:
+      fail-fast: false
+      matrix:
+        abi: [arm64-v8a, armeabi-v7a, x86, x86_64]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -23,13 +27,18 @@ jobs:
         run: sdkmanager "platforms;android-37.0" "ndk;27.3.13750724" "cmake;3.22.1"
       - uses: gradle/actions/setup-gradle@v4
       - name: Test shared rules
+        if: matrix.abi == 'arm64-v8a'
         run: ./gradlew :shared:jvmTest
       - name: Test Kotlin messages against proto/fixtures
+        if: matrix.abi == 'arm64-v8a'
         run: ./gradlew :android:proto:test
       - name: Prepare Android renderer dependencies
-        run: python3 android-cocos/tools/bootstrap.py --kotlin-only --android-x86-64
+        run: |
+          args=(--kotlin-only)
+          if [[ "${{ matrix.abi }}" == x86_64 ]]; then args+=(--android-x86-64); fi
+          python3 android-cocos/tools/bootstrap.py "${args[@]}"
       - name: Test and build the Cocos Android player
-        run: ./gradlew :android-cocos:app:testKotlinDittoDebugUnitTest :android-cocos:app:assembleKotlinDittoDebug :android-cocos:app:assembleKotlinDittoRelease
+        run: ./gradlew --max-workers=2 -PcocosPlayerAbi=${{ matrix.abi }} :android-cocos:app:testKotlinDittoDebugUnitTest :android-cocos:app:assembleKotlinDittoDebug :android-cocos:app:assembleKotlinDittoRelease
 
   apple:
     name: Apple apps
