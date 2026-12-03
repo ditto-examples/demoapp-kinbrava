@@ -31,11 +31,13 @@ run proto-fixtures-check  swift run --package-path tools/fixturegen fixturegen -
 run proto-swift-test      swift test --package-path apple/Packages/RRProto
 run proto-kotlin-test     ./gradlew :android:proto:test
 android_player() {
+  local variant=$1
+  shift
   python3 android-cocos/tools/bootstrap.py --kotlin-only --android-x86-64 &&
-    ./gradlew ":android-cocos:app:assembleKotlinDitto$1"
+    ./gradlew "$@" ":android-cocos:app:assembleKotlinDitto${variant}"
 }
 
-run android-debug         android_player Debug
+run android-debug         android_player Debug :android:core:test :android-cocos:app:testKotlinDittoDebugUnitTest
 run android-release       android_player Release
 
 # --- Apple: both apps × iOS simulator, iOS device, macOS ---
