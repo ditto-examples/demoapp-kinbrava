@@ -115,6 +115,8 @@ def compile_libraries(work: Path, sdk: Path, config: dict[str, str]) -> None:
     run("openssl", "make", "-j" + jobs, "build_libs")
     run("openssl", "make", f"DESTDIR={prefix}", "install_dev")
     ssl = prefix / "usr"
+    # OpenSSL installs its .pc files with prefix=/usr under the Android staging root.
+    env["PKG_CONFIG_SYSROOT_DIR"] = str(prefix)
     configure("curl", f"--with-ssl={ssl}", "--without-libidn", "--without-librtmp", "--disable-ldap",
               "--disable-ldaps", "--without-ca-bundle", "--with-ca-path=/system/etc/security/cacerts")
     run("curl", "make", "-C", "lib", "-j" + jobs)
