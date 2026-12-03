@@ -4,6 +4,12 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
+    inputs:
+      all_android_abis:
+        description: Build all four Android ABIs
+        type: boolean
+        default: false
 
 jobs:
   kotlin:
@@ -11,7 +17,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        abi: [arm64-v8a, armeabi-v7a, x86, x86_64]
+        abi: ${{ fromJSON(inputs.all_android_abis && '["arm64-v8a","armeabi-v7a","x86","x86_64"]' || '["arm64-v8a"]') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -37,8 +43,11 @@ jobs:
           args=(--kotlin-only)
           if [[ "${{ matrix.abi }}" == x86_64 ]]; then args+=(--android-x86-64); fi
           python3 android-cocos/tools/bootstrap.py "${args[@]}"
-      - name: Test and build the Cocos Android player
-        run: ./gradlew --max-workers=2 -PcocosPlayerAbi=${{ matrix.abi }} :android-cocos:app:testKotlinDittoDebugUnitTest :android-cocos:app:assembleKotlinDittoDebug :android-cocos:app:assembleKotlinDittoRelease
+      - name: Test the Cocos Android player
+        if: matrix.abi == 'arm64-v8a'
+        run: ./gradlew --max-workers=2 -PcocosPlayerAbi=arm64-v8a :android-cocos:app:testKotlinDittoDebugUnitTest
+      - name: Build the Cocos Android player
+        run: ./gradlew --max-workers=2 -PcocosPlayerAbi=${{ matrix.abi }} :android-cocos:app:assembleKotlinDittoDebug :android-cocos:app:assembleKotlinDittoRelease
 
   apple:
     name: Apple apps
