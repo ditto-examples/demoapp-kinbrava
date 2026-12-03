@@ -33,14 +33,12 @@
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_http-alt._tcp.</string>
-		<!-- SKILL-FINDING SF-010: NGN (Data Streams) also registers and browses _http-alt over UDP. -->
 		<string>_http-alt._udp.</string>
 	</array>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Kinbrava Mesh uses your local network to play with nearby players.</string>
 	<key>UILaunchScreen</key>
 	<dict>
-		<!-- Black (Branding/Launch.xcassets): leads into the in-app launch splash with no light flash. -->
 		<key>UIColorName</key>
 		<string>LaunchBackground</string>
 	</dict>
