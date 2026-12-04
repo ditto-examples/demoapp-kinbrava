@@ -5,7 +5,7 @@ import com.ditto.runeraid.rules.SeededRng
 
 /**
  * The frozen bracket START writes: who plays (by player id), the teams (1v1: one per player), the matches, the champion
- * once known. [format] and [seed] are the tournament's (phase 4: [Match] plays only 1v1 and derives each match's stage
+ * once known. [format] and [seed] are the tournament's ([Match] plays both formats, phase 7, and derives each match's stage
  * from the seed).
  */
 data class TourneyBracket(
@@ -137,7 +137,7 @@ object Ladder {
                 val ordered = if (prebuilt) members.map { byId.getValue(it) }.sortedWith(compareBy(Teams.takeOrder) {
                     TourneyEntry(it.playerId, it.heroClass, it.teamCode, it.registeredAtMs, it.teamCreator)
                 }) else members.map { byId.getValue(it) }.sortedWith(compareBy({ it.registeredAtMs }, { it.playerId }))
-                return FrozenTeam(id, ordered.map { it.playerId }, ordered.joinToString(" & ") { entrants.getValue(it.playerId).name })
+                return FrozenTeam(id, ordered.map { it.playerId }, TeamName.of(ordered.map { entrants.getValue(it.playerId).name }))
             }
             val teams: List<FrozenTeam> = if (t.format == TourneyFormat.ONE_V_ONE) {
                 v.accepted.map { FrozenTeam(it.playerId, listOf(it.playerId), entrants.getValue(it.playerId).name) }

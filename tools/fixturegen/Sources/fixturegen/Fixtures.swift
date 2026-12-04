@@ -217,6 +217,54 @@ enum Fixtures {
             $0.aims = [.with { $0.slot = 0; $0.cardID = 208; $0.targetSlot = 1; $0.progress = 450 }]
         })))
 
+        // Protocol 12 (phase 7, 2v2): every new field non-default. A 2v2 outcome fills winner_team, not winner_slot
+        // (which stays 0); the 1v1 fixtures above keep every new field at its default.
+        add("TourneySeat_Team", envelope(seq: 216, .tourneyMatch(.with {
+            $0.matchID = "r1m0"; $0.phase = .called; $0.stageID = "lava_bridge"
+            $0.seats = [
+                .with { $0.slot = 0; $0.playerID = playerA; $0.heroClass = "mage"; $0.ready = true; $0.bot = false; $0.team = 0 },
+                .with { $0.slot = 1; $0.playerID = playerB; $0.heroClass = "cleric"; $0.ready = true; $0.bot = true; $0.team = 0 },
+                .with { $0.slot = 2; $0.playerID = playerA; $0.heroClass = "warrior"; $0.ready = true; $0.bot = true; $0.team = 1 },
+                .with { $0.slot = 3; $0.playerID = playerB; $0.heroClass = "rogue"; $0.ready = true; $0.bot = false; $0.team = 1 },
+            ]
+            $0.msLeft = 45_000
+        })))
+        add("TourneyWelcome_Team", envelope(seq: 217, slot: 3, .tourneyWelcome(.with {
+            $0.role = .fighter; $0.slot = 3; $0.matchID = "r1m0"; $0.team = 1
+        })))
+        add("TourneyOutcome_WinnerTeam", envelope(seq: 218, .tourneyMatch(.with {
+            $0.matchID = "r2m0"; $0.phase = .finished; $0.stageID = "crypt"
+            $0.seats = [
+                .with { $0.slot = 0; $0.playerID = playerA; $0.heroClass = "mage"; $0.ready = true; $0.team = 0 },
+                .with { $0.slot = 1; $0.playerID = playerB; $0.heroClass = "cleric"; $0.ready = true; $0.team = 0 },
+                .with { $0.slot = 2; $0.playerID = playerA; $0.heroClass = "warrior"; $0.ready = true; $0.team = 1 },
+                .with { $0.slot = 3; $0.playerID = playerB; $0.heroClass = "rogue"; $0.ready = true; $0.team = 1 },
+            ]
+            $0.msLeft = 2_000
+            $0.outcome = .with {
+                $0.winnerTeam = 1; $0.end = .knockout; $0.hpPerMille = [0, 0, 410, 870]; $0.damageDealt = [300, 120, 900, 640]
+            }
+        })))
+        add("TourneyHeroState_Guarded", envelope(seq: 219, .tourneyState(.with {
+            $0.matchID = "r1m0"; $0.msLeft = 70_000
+            $0.heroes = [
+                .with { $0.slot = 0; $0.hp = 140; $0.maxHp = 180; $0.weakness = "fire" },
+                .with { $0.slot = 1; $0.hp = 90; $0.maxHp = 160; $0.weakness = "ice"; $0.guarded = true },
+                .with { $0.slot = 2; $0.hp = 200; $0.maxHp = 220; $0.weakness = "holy" },
+                .with { $0.slot = 3; $0.hp = 120; $0.maxHp = 150; $0.weakness = "poison"; $0.knockedOut = true },
+            ]
+            $0.hand = [101, 104, 208]; $0.powerMilli = 4_000
+            $0.aims = [.with { $0.slot = 2; $0.cardID = 104; $0.targetSlot = 1; $0.progress = 500 }]
+        })))
+        add("TourneyAssist", envelope(seq: 220, .tourneyAssist(.with {
+            $0.casterSlot = 2; $0.targetSlot = 3; $0.cardID = 316; $0.healed = 14; $0.power = 3
+            $0.revived = true; $0.shielded = true; $0.guarded = true
+        })))
+        add("TourneyHit_Guarded", envelope(seq: 221, .tourneyHit(.with {
+            $0.casterSlot = 0; $0.targetSlot = 2; $0.aimedSlot = 3; $0.cardID = 104; $0.damage = 18
+            $0.weakness = true; $0.blocked = true; $0.reflected = true; $0.knockedOut = true; $0.poison = false
+        })))
+
         // ---------- Items ----------
         add("ItemClaim", envelope(seq: 90, .itemClaim(.with { $0.itemID = 6; $0.tapTimeMs = 1_731_800_000_123 })))  // > 2^32
         add("ItemClaim_Negative", envelope(seq: 91, .itemClaim(.with { $0.itemID = 7; $0.tapTimeMs = -2_500 })))  // negative sint64

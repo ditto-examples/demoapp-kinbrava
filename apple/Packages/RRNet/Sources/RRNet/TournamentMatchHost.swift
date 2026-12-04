@@ -2,7 +2,7 @@ import Foundation
 import Observation
 import RRProto
 
-/// The host's PvP Tournament match engine on the Raid table's hub (phase 4, 1v1; plan Decision 1: a topic is bound once
+/// The host's PvP Tournament match engine on the Raid table's hub (phase 4, 1v1; phase 7, 2v2; plan Decision 1: a topic is bound once
 /// per process, so the match shares TableHost's `StreamHub`). A thin shell: every decision is RRFormat's
 /// `TourneyMatchCore` (tested without Ditto, `TourneyMatchCoreTests`); this class wires it to `TableHost.tourneyInbox`,
 /// the hub's sends and open streams, the host clock (`TableHost.nowMs`), AppLog, the 20 Hz loop and `TournamentHost`'s
@@ -102,15 +102,15 @@ public final class TournamentMatchHost {
 
     // Phase 6: the staff actions (each confirmed on the screen first) and the lab switches.
 
-    /// FORFEIT seat `slot` of the called or live match (or the one just played); `expected` (Task 6): what the
-    /// confirmation's question was asked about, refused (logged) once the match or its seats changed.
-    public func forfeit(slot: Int, expected: TourneyStaffTarget? = nil) { ensureLoop(); core.forfeit(slot: slot, expected: expected) }
+    /// FORFEIT `team` (0 = side A, 1 = side B; in 2v2 the whole team) of the called or live match (or the one just played);
+    /// `expected` (Task 6): what the confirmation's question was asked about, refused (logged) once the match or its seats changed.
+    public func forfeit(team: Int, expected: TourneyStaffTarget? = nil) { ensureLoop(); core.forfeit(team: team, expected: expected) }
     /// RESTART MATCH; `expected` as for `forfeit`.
     public func restartMatch(expected: TourneyStaffTarget? = nil) { ensureLoop(); core.restartMatch(expected: expected) }
     /// The match FORFEIT and RESTART MATCH act on now, and its seats (a question captures it).
     public var staffTarget: TourneyStaffTarget? { core.staffTarget }
-    /// CHANGE RESULT of `matchID`; `winnerSlot` nil = PLAY AGAIN.
-    public func correct(matchID: String, winnerSlot: Int?) { ensureLoop(); core.correct(matchID: matchID, winnerSlot: winnerSlot) }
+    /// CHANGE RESULT of `matchID`: `team` the winning side, nil = PLAY AGAIN.
+    public func correct(matchID: String, team: Int?) { ensureLoop(); core.correct(matchID: matchID, team: team) }
     /// A staff write is landing (`stillSaving` after 15 s).
     public var saving: TourneySavingState? { core.saving }
     /// `RR_TOURNEY_NOSHOW`: the no-show hint clock.
@@ -165,16 +165,16 @@ private struct HostRulesBracket: TourneyMatchBracket {
     func call() -> Tourney.Result? { rules.call(data, tournamentID: tournamentID) }
     func goLive(matchID: String) -> Tourney.Result? { rules.goLive(data, tournamentID: tournamentID, matchID: matchID) }
     func replay(matchID: String) -> Tourney.Result? { rules.replay(data, tournamentID: tournamentID, matchID: matchID) }
-    func played(matchID: String, winnerSlot: Int) -> Tourney.Result? {
-        rules.played(data, tournamentID: tournamentID, matchID: matchID, winnerSlot: winnerSlot)
+    func played(matchID: String, winnerTeam: Int) -> Tourney.Result? {
+        rules.played(data, tournamentID: tournamentID, matchID: matchID, winnerTeam: winnerTeam)
     }
-    func forfeit(matchID: String, loserSlot: Int) -> Tourney.Result? {
-        rules.forfeit(data, tournamentID: tournamentID, matchID: matchID, loserSlot: loserSlot)
+    func forfeit(matchID: String, loserTeam: Int) -> Tourney.Result? {
+        rules.forfeit(data, tournamentID: tournamentID, matchID: matchID, loserTeam: loserTeam)
     }
     func match(id: String) -> Tourney.Match? { rules.bracketMatch(data, tournamentID: tournamentID, matchID: id) }
     func restart(matchID: String) -> Tourney.Result? { rules.restart(data, tournamentID: tournamentID, matchID: matchID) }
-    func correct(matchID: String, winnerSlot: Int?, how: Tourney.MatchEnd) -> Tourney.Result? {
-        rules.correct(data, tournamentID: tournamentID, matchID: matchID, winnerSlot: winnerSlot, how: how)
+    func correct(matchID: String, team: Int?, how: Tourney.MatchEnd) -> Tourney.Result? {
+        rules.correct(data, tournamentID: tournamentID, matchID: matchID, team: team, how: how)
     }
     func panel(seats: [TourneySeatState], live: TourneyMatchLive?, lastMatchID: String?, restarted: Bool,
                saving: TourneySavingState?) -> TourneyHostMatchPanel? {

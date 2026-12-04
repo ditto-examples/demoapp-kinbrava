@@ -3,8 +3,15 @@ package com.ditto.runeraid.android
 import android.os.SystemClock
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.snapshots.Snapshot
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 
 // The clocks of the screens around the fight (Task 7 of docs/superpowers/specs/2026-11-22-android-fight-performance-design.md):
 // the room results' "n s", the Arena's countdown and match clock, the lobby's dots. Each lives in the leaf that shows
@@ -39,6 +46,42 @@ fun rememberWholeSecondsLeft(deadlineMs: Long): State<Int> =
             delay(msToNextWholeSecond(left) ?: break)
         }
     }
+
+/**
+ * [rememberWholeSecondsLeft] for a deadline that is re-sent with every update: a tournament match's end is worked out
+ * again from each host State's `ms_left` (`TourneyMatchClientCore.liveEndsAtMs`), so it moves by a few ms ten times a
+ * second. [deadlineMs] is read only inside the producer (a snapshot read), never in composition: a new deadline restarts
+ * the wait for the next second, not the caller's composition or the producer's effect (Task 6b: keyed on the deadline,
+ * the match clock recomposed and relaunched its effect on every State). The number is the same as the keyed form's.
+ */
+@Composable
+fun rememberWholeSecondsLeft(deadlineMs: () -> Long): State<Int> {
+    val latest = rememberUpdatedState(deadlineMs)
+    val initial = Snapshot.withoutReadObservation { wholeSecondsLeft(deadlineMs() - SystemClock.elapsedRealtime()) }
+    return produceState(initial) {
+        snapshotFlow { latest.value() }.collectLatest { deadline ->
+            while (true) {
+                val left = deadline - SystemClock.elapsedRealtime()
+                value = wholeSecondsLeft(left)
+                delay(msToNextWholeSecond(left) ?: break)
+            }
+        }
+    }
+}
+
+/**
+ * The duel's match clock (`ArenaMatchClock`): the whole seconds left to [com.ditto.runeraid.net.DuelUi.liveEndsAtMs], or
+ * null when there is no end (the clock shows "0:00"). Only whether there is an end is read in composition; the end itself
+ * only inside the producer ([rememberWholeSecondsLeft]'s provider form), so a tournament match's end, worked out again
+ * from every host State, recomposes nothing until the shown second changes (Task 6b).
+ */
+@Composable
+fun rememberMatchClockSeconds(state: State<com.ditto.runeraid.net.DuelUi>): Int? {
+    val hasEnd by remember(state) { derivedStateOf { state.value.liveEndsAtMs != null } }
+    if (!hasEnd) return null
+    val s by rememberWholeSecondsLeft { state.value.liveEndsAtMs ?: 0L }
+    return s
+}
 
 /** elapsedRealtime, refreshed on every multiple of [stepMs] (the lobby dots' 500 ms); never runs when [running] is false. */
 @Composable

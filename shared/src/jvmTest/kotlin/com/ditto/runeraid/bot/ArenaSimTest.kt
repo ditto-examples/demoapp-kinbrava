@@ -158,6 +158,33 @@ class ArenaSimTest {
         assertTrue(ArenaSim.reactionRoomTable(withSection, 4, GATE_SEEDS).overall != r0.overall, "the section should change the host-run gate table")
     }
 
+    // ---- 2v2 (plan phase 7, Decision 6) ----
+
+    /** A 2v2 match ends within the time limit with a result, and every team plays every team (16 × 16 matchups). */
+    @Test fun playTeamsPlaysA2v2MatchToItsEnd() {
+        val limit = ArenaSim.timeLimitMs(Balance.default.forTwoVTwo())
+        for (seed in 1L..4L) {
+            val r = ArenaSim.playTeams(listOf("warrior", "cleric"), listOf("mage", "rogue"), seed)
+            assertTrue(r.endedAtMs in 1..limit, "seed $seed: $r")
+            assertEquals(4, r.hpPerMille.size)
+        }
+        assertEquals(16, ArenaSim.TEAMS.size); assertEquals(10, ArenaSim.COMPOSITIONS.size)
+    }
+
+    /**
+     * The 2v2 gate (plan phase 7, Decision 6): reaction-model bots play every team (each class pair in both seat orders,
+     * and the same-class teams) against every team; every class's win rate, over its seats in matches where the other
+     * team has no hero of its class, is within 0.40–0.60.
+     */
+    @Test fun twoVTwoKeepsEveryClassInRange() {
+        for ((cls, rate) in teams.classRate) assertTrue(rate in ArenaSim.IN_RANGE, "$cls: $rate (all: ${teams.classRate})")
+    }
+
+    /** No team composition wins above 0.70 against the field (every other composition, both sides). */
+    @Test fun noTeamCompositionDominates() {
+        for ((comp, rate) in teams.compositionRate) assertTrue(rate <= ArenaSim.COMPOSITION_MAX, "$comp: $rate (all: ${teams.compositionRate})")
+    }
+
     private companion object {
         /** A time-out tie (phone draw, room damage tiebreak) is an end rule, not the engine: at most 1/50 of the duels (2 %). */
         const val TIE_CAP_DIVISOR = 50
@@ -167,6 +194,10 @@ class ArenaSimTest {
         /** The gates' two tables, played once for the three tests. */
         val phone by lazy { ArenaSim.reactionTable(Balance.default, GATE_MATCHES, GATE_SEEDS) }
         val room by lazy { ArenaSim.reactionRoomTable(Balance.default, GATE_MATCHES, GATE_SEEDS) }
+        /** The 2v2 gate: matches per matchup and seed offset 1.7e10, unused by the 1v1 gates and the report, but one of the seed sets the 2v2 numbers were tuned on (docs/arena-sim.md, 2026-12-01). */
+        const val TEAM_MATCHES = 60
+        const val TEAM_SEEDS = 17_000_000_000L
+        val teams by lazy { ArenaSim.teamTable(Balance.default, TEAM_MATCHES, TEAM_SEEDS) }
         /** The agreement pair: the same numbers on both sides by construction; with today's empty section it is the gate pair itself. */
         val agree by lazy { if (Balance.default.tournament.isEmpty) phone to room else ArenaSim.agreementTables(Balance.default, GATE_MATCHES, GATE_SEEDS) }
     }

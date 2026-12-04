@@ -3,7 +3,10 @@ package com.ditto.runeraid.tournament
 import com.ditto.runeraid.rules.ArenaRoomEnd
 import com.ditto.runeraid.rules.ArenaRoomEvent
 import com.ditto.runeraid.rules.Balance
+import com.ditto.runeraid.rules.CardOverride
 import com.ditto.runeraid.rules.CastStatus
+import com.ditto.runeraid.rules.TournamentBalance
+import com.ditto.runeraid.rules.TwoVTwoBalance
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -73,5 +76,58 @@ class MatchRunTest {
         assertTrue(run.drainEvents().any { it is ArenaRoomEvent.Finished })
         val card = run.view(0, 2_200).heroes[0].hand.first()
         assertEquals(CastStatus.INVALID, run.cast(0, card, 1, 2_200))      // play has stopped
+    }
+
+    /** Phase 7 Task 4: a staff FORFEIT of a 2v2 team ends the room for the whole team, and the team share is the room's. */
+    @Test fun forfeitTeamIn2v2EndsTheMatchForTheWholeTeam() {
+        val run = MatchRun(balance, listOf("warrior", "cleric", "mage", "rogue"), botSlots = emptySet(), startMs = 0)
+        assertEquals(listOf(1000, 1000), listOf(run.teamShare(0), run.teamShare(1)))
+        run.forfeitTeam(1, 500)
+        assertEquals(0, run.result?.winnerTeam)
+        assertEquals(ArenaRoomEnd.FORFEIT, run.result?.how)
+        val again = MatchRun(balance, listOf("warrior", "cleric", "mage", "rogue"), botSlots = emptySet(), startMs = 0)
+        again.forfeitTeam(0, 500)
+        assertEquals(1, again.result?.winnerTeam)
+        val bad = MatchRun(balance, listOf("warrior", "mage"), botSlots = emptySet(), startMs = 0)
+        bad.forfeitTeam(2, 500)
+        assertNull(bad.result)                                          // no such team: nothing changes
+    }
+
+    /** Phase 7: four bots finish a 2v2 match; every hit lands on the other team, every assist on the caster's partner. */
+    @Test fun matchRunPlaysA2v2BotMatchToAnEnd() {
+        val run = MatchRun(balance, listOf("warrior", "cleric", "mage", "rogue"), botSlots = setOf(0, 1, 2, 3), startMs = 0)
+        val end = balance.forTwoVTwo().arena.matchMs + 1
+        val events = mutableListOf<ArenaRoomEvent>()
+        var now = 0L
+        while (now < end && run.result == null) { now = minOf(now + 100, end); run.tick(now); events += run.drainEvents() }
+        assertNotNull(run.result)
+        assertEquals(4, run.result!!.hpPerMille.size)
+        val team = { slot: Int -> if (slot < 2) 0 else 1 }
+        val hits = events.filterIsInstance<ArenaRoomEvent.Hit>()
+        assertTrue(hits.isNotEmpty())
+        assertTrue(hits.all { team(it.casterSlot) != team(it.targetSlot) }, "a hit on the caster's own team")
+        assertTrue(events.filterIsInstance<ArenaRoomEvent.Assist>().all { it.targetSlot == (it.casterSlot xor 1) })
+        assertTrue(events.any { it is ArenaRoomEvent.Finished })
+    }
+
+    /**
+     * A 2v2 bot reads the numbers the room plays (`forTwoVTwo()`), not the file's 1v1 ones: with Divine Shield at cost 4
+     * in 2v2, a bot Cleric at 3 power doesn't pick it (the room would refuse it and the bot would lose its turn); at 4
+     * power, a second later, it shields its glowing partner.
+     */
+    @Test fun a2v2BotPicksWithTheRoomsNumbers() {
+        val b = balance.copy(
+            power = balance.power.copy(start = 3),
+            tournament = TournamentBalance(),
+            twoVTwo = TwoVTwoBalance(cards = mapOf("divine_shield" to CardOverride(cost = 4)), arenaReviveHpPct = 25),
+            classes = balance.classes.map { c -> if (c.id == "cleric") c.copy(arena2v2Deck = listOf("divine_shield") + (c.arena2v2Deck - "divine_shield")) else c },
+        )
+        val run = MatchRun(b, listOf("cleric", "rogue", "warrior", "mage"), botSlots = setOf(0), startMs = 0)
+        run.tick(0)                                                  // 3 power: Divine Shield costs 4 here, so no pick
+        assertTrue(run.drainEvents().isEmpty())
+        assertEquals(3_000, run.view(0, 0).heroes[0].powerMilli)
+        run.tick(1_000)                                              // 4 power: the turn wasn't burnt, the shield goes on the Rogue
+        assertEquals(listOf(ArenaRoomEvent.Assist(0, 1, b.card("divine_shield").wireId, healed = 0, power = 0, revived = false, shielded = true, guarded = false)),
+            run.drainEvents())
     }
 }

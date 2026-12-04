@@ -137,7 +137,8 @@ public final class StreamHub: @unchecked Sendable {
     /// send or understand it. Arena phones also write `protocol` in their `arenaMatches` players entry.
     /// 10: PvP Tournament matches (Tourney* messages 50–58).
     /// 11: PvP Tournament watching (TOURNEY_ROLE_SPECTATOR, TourneyHello.watch, TourneyWelcome.full).
-    public static let protocolVersion: UInt32 = 11
+    /// 12: PvP Tournament 2v2 (TourneySeat.team, TourneyWelcome.team, TourneyOutcome.winner_team, TourneyHeroState.guarded, TourneyAssist, TourneyHit.aimed_slot).
+    public static let protocolVersion: UInt32 = 12
     static let silenceLimit: TimeInterval = 3
     /// One stream quiet while its peer still talks on the other topic (StreamLiveness). 5 s = 4 lost Pings in a
     /// row; the longest gap measured on any stream in a Bluetooth-only Normal raid was 1.1 s (2026-11-20).

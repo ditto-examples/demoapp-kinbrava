@@ -163,13 +163,9 @@ struct HostTournamentControls: View {
                 left: .init(title: x.oneVOne, icon: "tourney_1v1", selected: tournament.format == .oneVOne, enabled: true) {
                     tournament.format = .oneVOne
                 },
-                right: .init(title: x.twoVTwo, icon: "tourney_2v2", selected: tournament.format == .twoVTwo,
-                             enabled: tournament.twoVTwoUnlocked) {
+                right: .init(title: x.twoVTwo, icon: "tourney_2v2", selected: tournament.format == .twoVTwo, enabled: true) {
                     tournament.format = .twoVTwo
                 })
-            if !tournament.twoVTwoUnlocked {
-                Text(x.twoVTwoLocked).font(.px(.caption2)).foregroundStyle(Palette.muted)
-            }
             PixelButton(x.open, icon: nil) { tournament.openRegistration() }
                 .disabled(!tournament.canOpen)
             // The Raid table is in use (a phone seated before PVP TOURNAMENT): the mode switch's line; or Ditto isn't
@@ -263,8 +259,8 @@ struct HostTournamentControls: View {
 
     /// The match panel (phase 4, every word from the shared `Match.host`): "NOW: a against b", a line per seat, NEXT MATCH
     /// or START MATCH (greyed while a person is not here yet; the seat lines say who), and the status line (countdown,
-    /// live line, "{name} wins", the replay line). A 2v2 tournament gets its "later build" line and no button.
-    /// Phase 6: FORFEIT {name} per seat (warn-tinted and outlined once that seat's no-show clock ran out), RESTART MATCH,
+    /// live line, "{name} wins", the replay line). 2v2 (phase 7): four seat lines, team names, the team words.
+    /// Phase 6: FORFEIT {name} per side (phase 7: "FORFEIT Vex & Mara" per team in 2v2) (warn-tinted and outlined once that seat's no-show clock ran out), RESTART MATCH,
     /// CHANGE RESULT (the correction sheet), each asking first; while a staff change saves (`locked`) every match button is
     /// greyed and the status line says so. CANCEL TOURNAMENT (below the panel) stays live.
     @ViewBuilder
@@ -279,7 +275,7 @@ struct HostTournamentControls: View {
             // Task 6 (ruling g): alerts, not confirmation dialogs, so KEEP WAITING / KEEP PLAYING shows on the iPad too
             // (an iPad confirmation dialog is a popover with no cancel button).
             .alert(forfeitAsk?.offer.title ?? "", isPresented: forfeitAsking, presenting: forfeitAsk) { q in
-                Button(x.forfeitConfirm, role: .destructive) { tournament.forfeit(slot: q.offer.slot, expected: q.target) }
+                Button(x.forfeitConfirm, role: .destructive) { tournament.forfeit(team: q.offer.team, expected: q.target) }
                 Button(x.forfeitKeep, role: .cancel) {}
             } message: { q in
                 Text(q.offer.message)
@@ -350,7 +346,7 @@ struct HostTournamentControls: View {
     private func staffButtons(_ p: TourneyHostMatchPanel, _ x: TourneyHostText, locked: Bool) -> some View {
         if !p.forfeit.isEmpty || p.restart || p.changeResult != nil {
             FlowRow(spacing: 8) {
-                ForEach(p.forfeit, id: \.slot) { offer in
+                ForEach(p.forfeit, id: \.team) { offer in
                     ForfeitButton(offer: offer) { forfeitAsk = TourneyForfeitQuestion(offer: offer, target: tournament.staffTarget) }
                         .disabled(locked)
                 }
@@ -520,7 +516,7 @@ struct HostCorrectionSheet: View {
         // Task 6 (ruling g): an alert, so KEEP RESULT shows on the iPad too.
         .alert(asking?.confirmTitle ?? "", isPresented: askingBinding, presenting: asking) { option in
             Button(x.changeConfirm, role: .destructive) {
-                tournament.correctResult(matchID: matchID, winnerSlot: option.winnerSlot)
+                tournament.correctResult(matchID: matchID, team: option.team)
                 dismiss()
             }
             Button(x.changeKeep, role: .cancel) {}
@@ -742,7 +738,8 @@ struct HostTournamentBoardView: View {
             // result (the final's too) can be changed from it.
             VStack(alignment: .leading, spacing: 18 * s) {
                 HostDuelView(feed: booth.feed, seats: booth.seats, stage: booth.stage, catalog: tournament.catalog,
-                             line: { tournament.watchLine($0, seats: booth.seats) }, text: x, scale: s)
+                             line: { tournament.watchLine($0, seats: booth.seats) }, text: x,
+                             teamName: { tournament.teamName($0, seats: booth.seats) }, scale: s)
                 if booth.feed.phase.isOver, let ladder = tournament.ladder {
                     bracket(ladder, x, scale: s)
                 }

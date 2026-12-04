@@ -101,7 +101,7 @@ message Envelope {
     ArenaNote arena_note = 42;                 // rr_ctrl, Arena, phone <-> phone: a log entry with no message of its own
     ArenaStart arena_start = 43;               // rr_ctrl, Arena, the phone with the smaller peer key (the clock owner, who connects and says hello first) -> the other phone: the agreed start
 
-    // PvP Tournament match (phase 4, 1v1): the host runs the match, both fighters are phones (50-58)
+    // PvP Tournament match (phase 4, 1v1; phase 7, 2v2): the host runs the match, the fighters are phones (50-59)
     TourneyHello tourney_hello = 50;           // both topics, phone -> host, sent first
     TourneyWelcome tourney_welcome = 51;       // rr_ctrl, host -> phone: the seat in the match (or none)
     TourneyMatch tourney_match = 52;           // rr_ctrl, host -> both fighters: the match's phase, seats, stage and outcome
@@ -111,6 +111,7 @@ message Envelope {
     TourneyCastResult tourney_cast_result = 56; // rr_ctrl, host -> the casting phone
     TourneyHit tourney_hit = 57;               // rr_ctrl, host -> both fighters
     TourneyState tourney_state = 58;           // rr_live, host -> both fighters, tailored per phone
+    TourneyAssist tourney_assist = 59;         // rr_ctrl, host -> the match's fighters and spectators (phase 7, 2v2)
   }
 }
 
@@ -281,7 +282,9 @@ message ArenaKo { bytes knocked_out_by = 1; HlcStamp hlc = 2; uint32 cast_id = 3
 message ArenaStun { uint32 stun_id = 1; HeroClass from_class = 2; uint32 duration_ms = 3; }
 message ArenaStunResult { uint32 stun_id = 1; bool landed = 2; bool blocked = 3; bool immune = 4; }
 
-// ---------- PvP Tournament match (host-run 1v1) ----------
+// ---------- PvP Tournament match (host-run 1v1 and 2v2) ----------
+// 2v2 (phase 7, protocol 12): slots 0-1 are team 0 (side A, its members in TourneyTeam order), slots 2-3 team 1. In
+// 1v1 the 2v2 fields stay at their defaults, so a 1v1 match is byte-identical to protocol 11.
 
 // SPECTATOR: a phone watching the match (TourneyHello.watch). It gets the fighters' rr_live State at 5 Hz (every other one), without hand / power_milli.
 enum TourneyRole { TOURNEY_ROLE_NONE = 0; TOURNEY_ROLE_FIGHTER = 1; TOURNEY_ROLE_SPECTATOR = 2; }
@@ -294,19 +297,29 @@ enum TourneyCastStatus { TOURNEY_CAST_UNSPECIFIED = 0; TOURNEY_CAST_OK = 1; TOUR
 // watch: true when this phone asks to watch (not fight) the called or live match.
 message TourneyHello { bytes player_id = 1; string tournament_id = 2; uint32 protocol_version = 3; bytes code_hash = 4; string hero_id = 5; bool bot_mode = 6; bool watch = 7; }
 // Spectator: role SPECTATOR, match_id = the called / live match ("" when none). full: with role NONE, the spectator cap is full.
-message TourneyWelcome { TourneyRole role = 1; uint32 slot = 2; string match_id = 3; bool full = 4; }
-message TourneySeat { uint32 slot = 1; bytes player_id = 2; string hero_class = 3; bool ready = 4; bool bot = 5; }
-// winner_slot -1 on a replay. hp_per_mille / damage_dealt: one entry per seat, in seat order.
-message TourneyOutcome { int32 winner_slot = 1; TourneyEnd end = 2; repeated uint32 hp_per_mille = 3; repeated uint32 damage_dealt = 4; }
+// team: the fighter's team (2v2; 0 in 1v1).
+message TourneyWelcome { TourneyRole role = 1; uint32 slot = 2; string match_id = 3; bool full = 4; uint32 team = 5; }
+// team: the seat's team (2v2: slot / 2; 0 in 1v1).
+message TourneySeat { uint32 slot = 1; bytes player_id = 2; string hero_class = 3; bool ready = 4; bool bot = 5; uint32 team = 6; }
+// 1v1: winner_slot, -1 on a replay (winner_team stays 0). 2v2: winner_team, -1 on a replay (winner_slot stays 0).
+// hp_per_mille / damage_dealt: one entry per seat, in seat order.
+message TourneyOutcome { int32 winner_slot = 1; TourneyEnd end = 2; repeated uint32 hp_per_mille = 3; repeated uint32 damage_dealt = 4; int32 winner_team = 5; }
 message TourneyMatch { string match_id = 1; TourneyPhase phase = 2; string stage_id = 3; repeated TourneySeat seats = 4; uint32 ms_left = 5; TourneyOutcome outcome = 6; }
 message TourneyReady { string match_id = 1; }
 message TourneyCast { uint64 cast_id = 1; uint32 card_id = 2; uint32 target_slot = 3; }
 message TourneyAim { uint32 card_id = 1; uint32 target_slot = 2; uint32 progress = 3; }
 message TourneyCastResult { uint64 cast_id = 1; TourneyCastStatus status = 2; }
 // A poison tick: poison = true, caster_slot = the hero who applied it, card_id = 0.
-message TourneyHit { uint32 caster_slot = 1; uint32 target_slot = 2; uint32 card_id = 3; uint32 damage = 4; bool weakness = 5; bool blocked = 6; bool reflected = 7; bool knocked_out = 8; bool poison = 9; }
-message TourneyHeroState { uint32 slot = 1; uint32 hp = 2; uint32 max_hp = 3; string weakness = 4; bool glowing = 5; bool knocked_out = 6; bool shielded = 7; bool reflecting = 8; bool poisoned = 9; bool marked = 10; }
+// aimed_slot (2v2): set only when a Guard Ally took the hit: the hero the caster aimed at; target_slot is then the guard,
+// who lost the HP. Unset for every other hit (and always in 1v1).
+message TourneyHit { uint32 caster_slot = 1; uint32 target_slot = 2; uint32 card_id = 3; uint32 damage = 4; bool weakness = 5; bool blocked = 6; bool reflected = 7; bool knocked_out = 8; bool poison = 9; optional uint32 aimed_slot = 10; }
+// guarded (2v2): a partner's Guard Ally is up for this hero.
+message TourneyHeroState { uint32 slot = 1; uint32 hp = 2; uint32 max_hp = 3; string weakness = 4; bool glowing = 5; bool knocked_out = 6; bool shielded = 7; bool reflecting = 8; bool poisoned = 9; bool marked = 10; bool guarded = 11; }
 message TourneyAimLine { uint32 slot = 1; uint32 card_id = 2; uint32 target_slot = 3; uint32 progress = 4; }
+// A partner card that landed on the caster's partner (2v2; the shared ArenaRoomEvent.Assist). healed: HP gained (a heal,
+// a revive, Holy Nova's party heal); power: whole power points gained after the cap (Mana Gift); revived / shielded
+// (Divine Shield) / guarded (Guard Ally): what the card did.
+message TourneyAssist { uint32 caster_slot = 1; uint32 target_slot = 2; uint32 card_id = 3; uint32 healed = 4; uint32 power = 5; bool revived = 6; bool shielded = 7; bool guarded = 8; }
 // hand / power_milli: only in a fighter's own copy (empty for a spectator).
 message TourneyState { string match_id = 1; uint32 ms_left = 2; repeated TourneyHeroState heroes = 3; repeated uint32 hand = 4 [packed = true]; uint32 power_milli = 5; repeated TourneyAimLine aims = 6; }
 

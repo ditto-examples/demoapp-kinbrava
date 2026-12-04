@@ -3,7 +3,7 @@ import Foundation
 /// The PvP Tournament test switches, parsed. Switches win for one launch and are never saved (AGENTS.md).
 ///
 /// - `RR_TOURNEY=1v1|2v2` (host, `host(_:)`): PVP TOURNAMENT mode and OPEN REGISTRATION in that format at launch (the
-///   host re-adopts an open registration instead); `2v2` also unlocks the 2V2 choice for this launch. `cancel`: once the
+///   host re-adopts an open registration instead; phase 7: the 2V2 choice is open to everyone, this only opens one). `cancel`: once the
 ///   saved registration is resolved, CANCEL the open one (as the button) and stay in RAID, so a lab host nobody can tap
 ///   is left with nothing open. Exact words only.
 /// - `RR_TOURNEY_REMOVE=<playerId>[,<playerId>…]` (host, `removals(_:)`): REMOVE those entries from the open
@@ -138,8 +138,9 @@ public enum TourneySwitch {
     /// `RR_TOURNEY_CORRECT=<matchId>:a|b|again` (phase 6): which match, and side A (0), side B (1) or PLAY AGAIN (nil).
     public struct Correct: Equatable, Sendable {
         public var matchID: String
-        public var winnerSlot: Int?
-        public init(matchID: String, winnerSlot: Int?) { self.matchID = matchID; self.winnerSlot = winnerSlot }
+        /// The winning side (a team in both formats); nil = PLAY AGAIN.
+        public var team: Int?
+        public init(matchID: String, team: Int?) { self.matchID = matchID; self.team = team }
     }
 
     /// nil unless exactly `<matchId>:a|b|again`, the match id non-empty with no spaces or colons.
@@ -153,7 +154,7 @@ public enum TourneySwitch {
         case "again": slot = nil
         default: return nil
         }
-        return Correct(matchID: String(parts[0]), winnerSlot: slot)
+        return Correct(matchID: String(parts[0]), team: slot)
     }
 
     /// The switches in `env` that press RESUME once the card shows (phase 6, Decision 9), named for the log line in a

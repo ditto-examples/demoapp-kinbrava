@@ -1,5 +1,5 @@
 {
-  "version": 7,
+  "version": 8,
   "power": {
     "max": 10,
     "start": 5,
@@ -56,6 +56,17 @@
     "darkMs": 2000
   },
   "tournament": {},
+  "twoVTwo": {
+    "classes": {
+      "warrior": { "arenaHp": 540 },
+      "mage": { "arenaHp": 270 }
+    },
+    "cards": {
+      "divine_shield": { "cost": 4 },
+      "heal": { "soloHealPct": 20 }
+    },
+    "arenaReviveHpPct": 25
+  },
   "scaling": {
     "hpBase": 0.1,
     "hpPerPlayer": 0.65,
@@ -104,7 +115,8 @@
       "powerName": "Action",
       "arenaWeaknesses": ["ice", "fire"],
       "deck": ["cleave", "shatter_strike", "shield_wall", "flame_brand", "guard_ally", "taunt"],
-      "arenaDeck": ["cleave", "shatter_strike", "flame_brand", "shield_bash", "shield_wall", "second_wind"]
+      "arenaDeck": ["cleave", "shatter_strike", "flame_brand", "shield_bash", "shield_wall", "second_wind"],
+      "arena2v2Deck": ["cleave", "shatter_strike", "flame_brand", "shield_bash", "shield_wall", "guard_ally"]
     },
     {
       "id": "mage",
@@ -115,7 +127,8 @@
       "powerName": "Mana",
       "arenaWeaknesses": ["poison", "ice"],
       "deck": ["firebolt", "frost_lance", "fireball", "blizzard", "arcane_spark", "mana_gift"],
-      "arenaDeck": ["firebolt", "frost_lance", "scorch", "siphon", "mana_shield"]
+      "arenaDeck": ["firebolt", "frost_lance", "scorch", "siphon", "mana_shield"],
+      "arena2v2Deck": ["firebolt", "frost_lance", "scorch", "siphon", "mana_gift"]
     },
     {
       "id": "cleric",
@@ -126,7 +139,8 @@
       "powerName": "Holy Light",
       "arenaWeaknesses": ["poison", "fire"],
       "deck": ["smite", "heal", "radiant_mark", "divine_shield", "holy_nova", "revive"],
-      "arenaDeck": ["smite", "radiant_mark", "holy_nova", "judgment", "heal", "divine_shield"]
+      "arenaDeck": ["smite", "radiant_mark", "holy_nova", "judgment", "heal", "divine_shield"],
+      "arena2v2Deck": ["smite", "radiant_mark", "holy_nova", "judgment", "heal", "divine_shield", "revive"]
     },
     {
       "id": "rogue",
@@ -137,7 +151,8 @@
       "powerName": "Action",
       "arenaWeaknesses": ["fire", "ice"],
       "deck": ["backstab", "poison_dagger", "shadowstep", "exploit", "fan_of_knives", "venom_cloud"],
-      "arenaDeck": ["backstab", "poison_dagger", "exploit", "venom_cloud", "shadowstep", "bandage"]
+      "arenaDeck": ["backstab", "poison_dagger", "exploit", "venom_cloud", "shadowstep", "bandage"],
+      "arena2v2Deck": ["backstab", "poison_dagger", "exploit", "venom_cloud", "shadowstep", "bandage"]
     }
   ],
   "cards": [

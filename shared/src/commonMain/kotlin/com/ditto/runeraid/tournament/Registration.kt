@@ -71,7 +71,7 @@ enum class HostLaunchState { READY, WAITING_FOR_DOCUMENTS, CANCELLING_SAVED, HEL
 /** The fixed words of the host's tournament screens (staff-facing; buttons, dialogs, the booth display before OPEN). */
 data class HostText(
     val modeRaid: String, val modeTournament: String,
-    val format: String, val oneVOne: String, val twoVTwo: String, val twoVTwoLocked: String,
+    val format: String, val oneVOne: String, val twoVTwo: String,
     val open: String, val opening: String, val entrants: String, val bot: String,
     val remove: String, val removeMessage: String, val removeConfirm: String, val removeKeep: String,
     val cancel: String, val cancelTitle: String, val cancelMessage: String, val cancelConfirm: String, val cancelKeep: String,
@@ -94,8 +94,6 @@ data class HostText(
     /** After START was pressed and the bracket was no longer full (the count changed under the host's finger). */
     val notFullAnyMore: String,
     val ladder: String, val champion: String, val championTbd: String,
-    /** Under the 2v2 ladder: 1v1 plays its matches (phase 4), 2v2 doesn't yet. */
-    val twoVTwoLater: String,
     val cancelRunningMessage: String, val newTournament: String,
     // Matches (phase 4), filled in by [Match.host]: {a} / {b} / {name} are hero names, {n} seconds, {pa} / {pb} HP
     // percent, {m}:{ss} the match time left.
@@ -124,6 +122,11 @@ data class HostText(
     // RESUME (Decision 6).
     val resumeTitle: String, val resumeLine: String, val resumeNext: String, val resumeInterrupted: String,
     val resume: String, val resuming: String,
+    // 2v2 (phase 7, Decision 10), filled in by [Match.host] and [Match.correctionSheet]: {team} / {other} are team names
+    // ("Vex & Mara"), so the verbs are plural. FORFEIT is per team.
+    val forfeitTeamButton: String, val forfeitTeamTitle: String, val forfeitTeamMessage: String,
+    val forfeitTeamFinalMessage: String, val teamWins: String, val teamWinsByForfeit: String,
+    val changeTeamWins: String, val changeConfirmTeamWins: String, val changeConfirmTeamFinalWins: String,
 )
 
 /** The fixed words of a phone's tournament lobby (player-facing; RRNet `TourneyPhoneText`, android/app twin in Task 8). */
@@ -153,6 +156,8 @@ data class PhoneText(
     // for a forfeit ([LadderMatch.line]) and the line for my last match changed by the booth ([PhoneLadder.correctionLine]).
     val youWonForfeit: String, val youLostForfeit: String, val beatByForfeit: String,
     val resultChanged: String, val resultReplay: String,
+    /** A 2v2 result line (phase 7): "{team} win" with the winning team's name ("Vex & Mara win"); my own team's is [youWon] / [youLost]. */
+    val teamWins: String,
 )
 
 /** What a phone writes about its hero. */
@@ -515,6 +520,7 @@ object Registration {
         beatByForfeit = "{a} beat {b} by forfeit",
         resultChanged = "The booth changed your last result: {a} beat {b}.",
         resultReplay = "The booth will replay your last match.",
+        teamWins = "{team} win",
     )
 
     /**
@@ -536,7 +542,7 @@ object Registration {
 
     val hostText = HostText(
         modeRaid = "RAID", modeTournament = "PVP TOURNAMENT",
-        format = "FORMAT", oneVOne = "1V1", twoVTwo = "2V2", twoVTwoLocked = "2v2 matches aren't playable yet",
+        format = "FORMAT", oneVOne = "1V1", twoVTwo = "2V2",
         open = "OPEN REGISTRATION", opening = "Opening the registration…", entrants = "ENTRANTS", bot = "BOT",
         // The removal is keyed by player id (fix5 N5): CLEAR PLAYERS FROM DEVICE gives the phone a new id, so the words
         // promise only that this entry is out.
@@ -558,7 +564,6 @@ object Registration {
         startFailed = "Could not start the tournament. Press START TOURNAMENT again.",
         startLocked = "Fill the bracket to start", notFullAnyMore = "The bracket is no longer full.",
         ladder = "LADDER", champion = "CHAMPION", championTbd = "To be decided",
-        twoVTwoLater = "2v2 matches come in a later build",
         cancelRunningMessage = "Every phone sees it was cancelled. The bracket is kept for 24 hours, then removed.",
         newTournament = "NEW TOURNAMENT",
         now = "NOW: {a} against {b}",
@@ -587,6 +592,11 @@ object Registration {
         resumeTitle = "A TOURNAMENT IS RUNNING", resumeLine = "{format} · {n} players · round {r} of {rounds}",
         resumeNext = "Next: {a} against {b}", resumeInterrupted = "{a} against {b} was playing and will start again.",
         resume = "RESUME", resuming = "Resuming…",
+        forfeitTeamButton = "FORFEIT {team}", forfeitTeamTitle = "{team} forfeit?",
+        forfeitTeamMessage = "{other} go through to the next round.", forfeitTeamFinalMessage = "{other} win the tournament.",
+        teamWins = "{team} win", teamWinsByForfeit = "{team} win by forfeit",
+        changeTeamWins = "{team} WIN", changeConfirmTeamWins = "{team} go through instead.",
+        changeConfirmTeamFinalWins = "{team} win the tournament instead.",
     )
 
     /** What the host shows while its saved registration is unresolved; null when READY. */
@@ -709,7 +719,7 @@ object Registration {
     private fun teamName(v: RegistrationView, team: TourneyTeam, balance: Balance): String =
         (v.accepted + v.overLimit).filter { it.playerId in team.members }
             .sortedWith(compareBy(Teams.takeOrder, ::takerOf))
-            .joinToString(" & ") { heroName(it, balance) }
+            .let { ordered -> TeamName.of(ordered.map { heroName(it, balance) }) }
 
     /** A taker's place for a code: the creator flag, then the place in line ((registeredAtMs, playerId), as counted). */
     private fun takerOf(e: TourneyEntryDoc) = TourneyEntry(e.playerId, e.heroClass, e.teamCode, e.registeredAtMs, e.teamCreator)

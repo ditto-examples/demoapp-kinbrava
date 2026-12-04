@@ -55,4 +55,58 @@ class WatchTest {
         assertEquals("a card", x.aCard)
         assertEquals("Stop watching", x.stopWatchingLabel)
     }
+
+    // ---- phase 7: 2v2 ----
+
+    private fun assist(
+        healed: Int = 0, power: Int = 0, revived: Boolean = false, shielded: Boolean = false, guarded: Boolean = false,
+    ) = WatchAssist(1, 0, 316, healed, power, revived, shielded, guarded)
+
+    private fun assistLine(a: WatchAssist, caster: String = "Mara", target: String = "Vex", card: String = "Heal") =
+        Watch.assistLine(a, caster, target, card, Watch.text)
+
+    /** A partner card's line (`TourneyAssist`), names by hero name; a revive says so whatever else it carries. */
+    @Test fun watchAssistLines() {
+        assertEquals("Mara heals Vex", assistLine(assist(healed = 14)))
+        assertEquals("Mara shields Vex", assistLine(assist(shielded = true)))
+        assertEquals("Gorin guards Mara", assistLine(assist(guarded = true), caster = "Gorin", target = "Mara"))
+        assertEquals("Vex gives Mara power", assistLine(assist(power = 3), caster = "Vex", target = "Mara"))
+        assertEquals("Mara revives Vex", assistLine(assist(revived = true, healed = 40)))
+        // nothing gained (a heal at full HP, a gift onto a full bar): the plain cast line
+        assertEquals("Mara casts Mana Gift", assistLine(assist(), card = "Mana Gift"))
+        val x = Watch.text
+        assertEquals("{caster} heals {target}", x.heals); assertEquals("{caster} shields {target}", x.shields)
+        assertEquals("{caster} guards {target}", x.guards); assertEquals("{caster} gives {target} power", x.givesPower)
+        assertEquals("{caster} revives {target}", x.revives)
+    }
+
+    /** 2v2 result lines name the team: "Vex & Mara win" (the phone's own team reads "You won!" / "You lost."). */
+    @Test fun teamWinLines() {
+        assertEquals("{team} win", Watch.text.teamWins)
+        assertEquals("{team} win by forfeit", Watch.text.teamWinsByForfeit)
+        assertEquals("{team} win", Registration.phoneText.teamWins)
+        assertEquals("You won!", Registration.phoneText.youWon); assertEquals("You lost.", Registration.phoneText.youLost)
+        val team = TeamName.of(listOf("Vex", "Mara"))
+        assertEquals("Vex & Mara win", Watch.teamResultLine(ArenaRoomEnd.KNOCKOUT, team))
+        assertEquals("Vex & Mara win", Watch.teamResultLine(ArenaRoomEnd.TIME_HP, team))
+        assertEquals("Vex & Mara win by forfeit", Watch.teamResultLine(ArenaRoomEnd.FORFEIT, team))
+        assertNull(Watch.teamResultLine(ArenaRoomEnd.REPLAY, team))
+        assertNull(Watch.teamResultLine(ArenaRoomEnd.KNOCKOUT, null))
+    }
+
+    /**
+     * Phase 7 (2v2): a hit a Guard Ally took. [WatchHit.aimed] is the hero the caster aimed at; the target is the guard who
+     * lost the HP: "Mara takes Vex's Fireball for Tess: 12". Only with the aimed hero's name; a knockout still wins.
+     */
+    @Test fun guardedHitLine() {
+        assertEquals("{target} takes {caster}'s {card} for {aimed}: {n}", Watch.text.guardedHit)
+        val guarded = hit().copy(aimed = 3)
+        assertEquals("Mara takes Vex's Fireball for Tess: 12", Watch.hitLine(guarded, "Vex", "Mara", "Fireball", Watch.text, aimedName = "Tess"))
+        assertEquals("Mara takes Vex's Fireball for Tess: 12 Weak spot!",
+            Watch.hitLine(guarded.copy(weakness = true), "Vex", "Mara", "Fireball", Watch.text, aimedName = "Tess"))
+        assertEquals("Mara is knocked out!", Watch.hitLine(guarded.copy(knockedOut = true), "Vex", "Mara", "Fireball", Watch.text, aimedName = "Tess"))
+        // No aimed hero (every 1v1 hit, and a 2v2 hit nobody guarded): the plain line.
+        assertEquals("Vex hits Mara with Fireball: 12", Watch.hitLine(hit(), "Vex", "Mara", "Fireball", Watch.text, aimedName = "Tess"))
+        assertEquals("Vex hits Mara with Fireball: 12", Watch.hitLine(guarded, "Vex", "Mara", "Fireball", Watch.text))
+    }
 }

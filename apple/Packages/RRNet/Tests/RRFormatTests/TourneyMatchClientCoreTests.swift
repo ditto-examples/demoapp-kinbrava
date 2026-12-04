@@ -721,10 +721,10 @@ extension TourneyMatchClientCoreTests {
         core.receive(watchedState(), live: true)
         core.receive(hitOf(caster: 0, target: 1, card: 7, damage: 12), live: false)
         core.receive(watched(.finished, winner: 1), live: false)
-        #expect(core.feed?.phase == .finished(winnerSlot: 1))
+        #expect(core.feed?.phase == .finished(winnerTeam: 1))
         #expect(core.step == .watching)
         wire.nowMs += 3_900; core.tick()
-        #expect(core.feed?.phase == .finished(winnerSlot: 1))
+        #expect(core.feed?.phase == .finished(winnerTeam: 1))
         wire.nowMs += 200; core.tick()
         #expect(core.feed?.phase == .waiting)
         #expect(core.step == .watching)
@@ -834,7 +834,7 @@ extension TourneyMatchClientCoreTests {
         core.receive(watched(.called, id: "r1m1"), live: false)
         core.receive(watched(.live, msLeft: 180_000, id: "r1m1"), live: false)
         core.receive(watched(.finished, winner: 0, id: "r1m1"), live: false)
-        #expect(core.feed?.phase == .finished(winnerSlot: 0))
+        #expect(core.feed?.phase == .finished(winnerTeam: 0))
         // REPLAY: shown once, then called; a repeat stays called; after a new countdown it shows again.
         let w2 = Wire()
         let rp = watching(w2)
@@ -862,7 +862,7 @@ extension TourneyMatchClientCoreTests {
         #expect(G.keep(running: false, cancelled: false, phase: .live, hostQuietMs: 9_999))
         #expect(!G.keep(running: false, cancelled: false, phase: .live, hostQuietMs: 10_000))
         #expect(G.keep(running: false, cancelled: false, phase: .countdown, hostQuietMs: 5_000))
-        #expect(G.keep(running: false, cancelled: false, phase: .finished(winnerSlot: 1), hostQuietMs: 60_000))
+        #expect(G.keep(running: false, cancelled: false, phase: .finished(winnerTeam: 1), hostQuietMs: 60_000))
         #expect(G.keep(running: false, cancelled: false, phase: .replay, hostQuietMs: 60_000))
         #expect(!G.keep(running: false, cancelled: false, phase: .waiting, hostQuietMs: 0))
         #expect(!G.keep(running: false, cancelled: false, phase: .called, hostQuietMs: 0))
@@ -895,7 +895,7 @@ extension TourneyMatchClientCoreTests {
         #expect(core.feed?.phase == .called)
         core.receive(watched(.live, msLeft: 180_000), live: false)
         core.receive(watched(.finished, winner: 0), live: false)
-        #expect(core.feed?.phase == .finished(winnerSlot: 0))
+        #expect(core.feed?.phase == .finished(winnerTeam: 0))
         // LIVE alone (the host resumes the match): the same winner shows again.
         let w2 = Wire()
         let lv = watching(w2)
@@ -906,7 +906,7 @@ extension TourneyMatchClientCoreTests {
         lv.receive(watched(.live, msLeft: 60_000), live: false)
         #expect(lv.feed?.phase == .live)
         lv.receive(watched(.finished, winner: 1), live: false)
-        #expect(lv.feed?.phase == .finished(winnerSlot: 1))
+        #expect(lv.feed?.phase == .finished(winnerTeam: 1))
         // A REPLAY shown, then the match called again: its next REPLAY shows.
         let w3 = Wire()
         let rp = watching(w3)
@@ -966,7 +966,7 @@ extension TourneyMatchClientCoreTests {
         let running = G.Match(tournamentID: "t1", matchID: "r1m0")
         // Before: no match up any more, no result on screen → the gate stops it (the hardware bug).
         #expect(G.decide(screenActive: true, target: nil, running: running, showingResult: core.showingResult, shown: nil) == .stop)
-        core.documentResult(matchID: "r1m0", winnerSlot: 1)
+        core.documentResult(matchID: "r1m0", winnerTeam: 1)
         #expect(core.step == .finished(won: true))
         #expect(core.showingResult)
         #expect(G.decide(screenActive: true, target: nil, running: running, showingResult: core.showingResult, shown: nil) == .keep)
@@ -985,7 +985,7 @@ extension TourneyMatchClientCoreTests {
         lost.receive(match(.live, msLeft: 180_000), live: false)
         w2.nowMs += 10_000; lost.tick()
         #expect(lost.step == .connecting)
-        lost.documentResult(matchID: "r1m0", winnerSlot: 1)
+        lost.documentResult(matchID: "r1m0", winnerTeam: 1)
         #expect(lost.step == .finished(won: false))
         #expect(lost.showingResult)
     }
@@ -997,24 +997,24 @@ extension TourneyMatchClientCoreTests {
         let core = started(wire, slot: 0)
         core.receive(match(.live, msLeft: 180_000), live: false)
         core.receive(match(.finished, winner: 0), live: false)
-        core.documentResult(matchID: "r1m0", winnerSlot: 0)
+        core.documentResult(matchID: "r1m0", winnerTeam: 0)
         #expect(core.step == .finished(won: true))
         wire.nowMs += 4_100; core.tick()
         #expect(core.resultDone)
-        core.documentResult(matchID: "r1m0", winnerSlot: 0)
+        core.documentResult(matchID: "r1m0", winnerTeam: 0)
         #expect(core.resultDone)
         #expect(!core.showingResult)
         let other = started(Wire(), slot: 0)
         other.receive(match(.live, msLeft: 180_000), live: false)
-        other.documentResult(matchID: "r1m9", winnerSlot: 0)
+        other.documentResult(matchID: "r1m9", winnerTeam: 0)
         #expect(other.step == .live)
         let unseated = makeCore(Wire())
         unseated.start(tournamentID: "t1", matchID: "r1m0", playerID: me, heroID: "h", codeHash: Data(), botMode: false)
-        unseated.documentResult(matchID: "r1m0", winnerSlot: 0)
+        unseated.documentResult(matchID: "r1m0", winnerTeam: 0)
         #expect(unseated.step == .connecting)
         let w = watching(Wire())
         w.receive(watched(.live, msLeft: 180_000), live: false)
-        w.documentResult(matchID: "r1m0", winnerSlot: 0)
+        w.documentResult(matchID: "r1m0", winnerTeam: 0)
         #expect(w.step == .watching)
         #expect(w.feed?.phase == .live)
     }
@@ -1034,10 +1034,10 @@ extension TourneyMatchClientCoreTests {
         core.receive(watched(.called, id: "r1m1", seats: [them, me]), live: false)
         core.receive(spectatorWelcome(match: "r1m1"), live: false)
         #expect(core.feed?.matchID == "r1m0")
-        #expect(core.feed?.phase == .finished(winnerSlot: 1))
+        #expect(core.feed?.phase == .finished(winnerTeam: 1))
         #expect(core.seats.map(\.playerID) == [sideA, sideB])
         wire.nowMs += 2_400; core.tick()
-        #expect(core.feed?.phase == .finished(winnerSlot: 1))
+        #expect(core.feed?.phase == .finished(winnerTeam: 1))
         wire.nowMs += 200; core.tick()
         #expect(core.feed?.matchID == "r1m1")
         #expect(core.feed?.phase == .called)
@@ -1052,7 +1052,7 @@ extension TourneyMatchClientCoreTests {
         cd.receive(watched(.finished, winner: 0), live: false)
         w2.nowMs += 1_000; cd.tick()
         cd.receive(watched(.called, id: "r1m1"), live: false)
-        #expect(cd.feed?.phase == .finished(winnerSlot: 0))
+        #expect(cd.feed?.phase == .finished(winnerTeam: 0))
         cd.receive(watched(.countdown, msLeft: 3_000, id: "r1m1"), live: false)
         #expect(cd.feed?.matchID == "r1m1")
         #expect(cd.feed?.phase == .countdown)
@@ -1082,7 +1082,7 @@ extension TourneyMatchClientCoreTests {
         w4.nowMs += 1_000; dup.tick()
         dup.receive(watched(.called, id: "r1m1"), live: false)
         #expect(dup.feed?.matchID == "r1m0")
-        #expect(dup.feed?.phase == .finished(winnerSlot: 1))
+        #expect(dup.feed?.phase == .finished(winnerTeam: 1))
         w4.nowMs += 2_050 // 4.05 s: the result's time is over, the next tick hasn't run
         dup.receive(watched(.called, id: "r1m1"), live: false)
         #expect(dup.feed?.matchID == "r1m1")
@@ -1092,7 +1092,7 @@ extension TourneyMatchClientCoreTests {
         dup.receive(watched(.countdown, msLeft: 3_000, id: "r1m1"), live: false)
         dup.receive(watched(.live, msLeft: 180_000, id: "r1m1"), live: false)
         dup.receive(watched(.finished, winner: 0, id: "r1m1"), live: false)
-        #expect(dup.feed?.phase == .finished(winnerSlot: 0))
+        #expect(dup.feed?.phase == .finished(winnerTeam: 0))
         w4.nowMs += 4_100; dup.tick()
         #expect(dup.feed?.matchID == "r1m1")
         #expect(dup.feed?.phase == .waiting)
@@ -1106,11 +1106,11 @@ extension TourneyMatchClientCoreTests {
         typealias G = TourneyWatchGate
         #expect(!G.keep(running: false, cancelled: true, phase: .live, hostQuietMs: 0))
         #expect(!G.keep(running: false, cancelled: true, phase: .countdown, hostQuietMs: 0))
-        #expect(!G.keep(running: false, cancelled: true, phase: .finished(winnerSlot: 0), hostQuietMs: 0))
+        #expect(!G.keep(running: false, cancelled: true, phase: .finished(winnerTeam: 0), hostQuietMs: 0))
         #expect(!G.keep(running: false, cancelled: true, phase: .replay, hostQuietMs: 0))
         #expect(!G.keep(running: false, cancelled: true, phase: nil, hostQuietMs: 0))
         #expect(G.keep(running: false, cancelled: false, phase: .live, hostQuietMs: 0))
-        #expect(G.keep(running: false, cancelled: false, phase: .finished(winnerSlot: 0), hostQuietMs: 0))
+        #expect(G.keep(running: false, cancelled: false, phase: .finished(winnerTeam: 0), hostQuietMs: 0))
     }
 
     /// M5: a phone under auto-play (a bot) sends no claim-code hash in its hello, fighting or watching; a person's phone
@@ -1134,7 +1134,7 @@ extension TourneyMatchClientCoreTests {
         winner.receive(match(.finished, winner: 0, forfeit: true), live: false)
         #expect(winner.step == .finished(won: true, forfeit: true))
         #expect(winner.showingResult)
-        #expect(winner.results.shown == TourneyResult(winnerSlot: 0, forfeit: true))
+        #expect(winner.results.shown == TourneyResult(winnerTeam: 0, forfeit: true))
         let loser = started(Wire(), slot: 1)
         loser.receive(match(.live, msLeft: 180_000, meSecond: true), live: false)
         loser.receive(match(.finished, winner: 0, meSecond: true, forfeit: true), live: false)
@@ -1154,7 +1154,7 @@ extension TourneyMatchClientCoreTests {
         let wire = Wire()
         let core = started(wire, slot: 0)
         core.receive(match(.live, msLeft: 180_000), live: false)
-        core.documentResult(matchID: "r1m0", winnerSlot: 1, forfeit: true)
+        core.documentResult(matchID: "r1m0", winnerTeam: 1, forfeit: true)
         #expect(core.step == .finished(won: false, forfeit: true))
         #expect(core.showingResult)
         core.receive(match(.finished, winner: 1, forfeit: true), live: false)
@@ -1171,7 +1171,7 @@ extension TourneyMatchClientCoreTests {
         let core = watching(wire)
         core.receive(watched(.live, msLeft: 180_000), live: false)
         core.receive(watched(.finished, winner: 1, forfeit: true), live: false)
-        #expect(core.feed?.phase == .finished(winnerSlot: 1))
+        #expect(core.feed?.phase == .finished(winnerTeam: 1))
         #expect(core.feed?.forfeit == true)
         wire.nowMs += 4_100; core.tick()
         #expect(core.feed?.phase == .waiting)
@@ -1186,7 +1186,7 @@ extension TourneyMatchClientCoreTests {
         w2.nowMs += 4_100; late.tick()
         #expect(late.feed?.phase == .waiting)
         late.receive(watched(.finished, winner: 1, forfeit: true), live: false)
-        #expect(late.feed?.phase == .finished(winnerSlot: 1))
+        #expect(late.feed?.phase == .finished(winnerTeam: 1))
         #expect(late.feed?.forfeit == true)
         // The same result again (a re-welcome) is not shown twice.
         w2.nowMs += 4_100; late.tick()
@@ -1208,26 +1208,26 @@ extension TourneyMatchClientCoreTests {
         core.receive(match(.finished, winner: 0), live: false)
         wire.nowMs += 4_100; core.tick()
         #expect(core.resultDone)
-        core.documentResult(matchID: "r1m0", winnerSlot: 1)
+        core.documentResult(matchID: "r1m0", winnerTeam: 1)
         #expect(core.step == .finished(won: false, forfeit: false))
         #expect(!core.resultDone)
         #expect(core.showingResult)
         #expect(wire.logs.contains { $0.contains("corrected") && $0.contains("lost") })
         // The same document again: nothing more.
         let logged = wire.logs.count
-        core.documentResult(matchID: "r1m0", winnerSlot: 1)
+        core.documentResult(matchID: "r1m0", winnerTeam: 1)
         #expect(wire.logs.count == logged)
         // After the client stopped: the gate sees the change, once.
         let m1 = G.Match(tournamentID: "t1", matchID: "r1m0")
-        let shown = G.Shown(match: m1, mySlot: 0, results: TourneyResultMemory(shown: TourneyResult(winnerSlot: 0, forfeit: false)))
-        #expect(G.correction(shown, document: TourneyResult(winnerSlot: 1, forfeit: false)) == TourneyResult(winnerSlot: 1, forfeit: false))
-        #expect(G.correction(shown, document: TourneyResult(winnerSlot: 0, forfeit: false)) == nil)
+        let shown = G.Shown(match: m1, mySlot: 0, results: TourneyResultMemory(shown: TourneyResult(winnerTeam: 0, forfeit: false)))
+        #expect(G.correction(shown, document: TourneyResult(winnerTeam: 1, forfeit: false)) == TourneyResult(winnerTeam: 1, forfeit: false))
+        #expect(G.correction(shown, document: TourneyResult(winnerTeam: 0, forfeit: false)) == nil)
         #expect(G.correction(shown, document: nil) == nil)
-        #expect(G.correction(G.Shown(match: m1), document: TourneyResult(winnerSlot: 1, forfeit: false)) == nil)
+        #expect(G.correction(G.Shown(match: m1), document: TourneyResult(winnerTeam: 1, forfeit: false)) == nil)
         let w2 = Wire()
         let again = makeCore(w2)
         again.showCorrected(tournamentID: "t1", matchID: "r1m0", mySlot: 0, results: shown.results,
-                            result: TourneyResult(winnerSlot: 1, forfeit: false))
+                            result: TourneyResult(winnerTeam: 1, forfeit: false))
         #expect(again.step == .finished(won: false, forfeit: false))
         #expect(again.showingResult)
         #expect(w2.sent.isEmpty)
@@ -1303,18 +1303,18 @@ extension TourneyMatchClientCoreTests {
         #expect(!core.resultDone)
         #expect(core.showingResult)
         #expect(wire.logs.contains { $0.contains("corrected") && $0.contains("lost") })
-        core.documentResult(matchID: "r1m0", winnerSlot: 0)
+        core.documentResult(matchID: "r1m0", winnerTeam: 0)
         #expect(core.step == .finished(won: false, forfeit: true))
-        #expect(core.results == TourneyResultMemory(shown: TourneyResult(winnerSlot: 1, forfeit: true),
-                                                    superseded: [TourneyResult(winnerSlot: 0, forfeit: false)]))
+        #expect(core.results == TourneyResultMemory(shown: TourneyResult(winnerTeam: 1, forfeit: true),
+                                                    superseded: [TourneyResult(winnerTeam: 0, forfeit: false)]))
         // The same stale result after the client stopped: the gate doesn't take it back either.
         let shown = TourneyMatchGate.Shown(match: TourneyMatchGate.Match(tournamentID: "t1", matchID: "r1m0"), mySlot: 0,
                                            results: core.results)
-        #expect(TourneyMatchGate.correction(shown, document: TourneyResult(winnerSlot: 0, forfeit: false)) == nil)
+        #expect(TourneyMatchGate.correction(shown, document: TourneyResult(winnerTeam: 0, forfeit: false)) == nil)
         // The document agrees: it has caught up, so nothing is stale any more (fix round 1).
-        core.documentResult(matchID: "r1m0", winnerSlot: 1, forfeit: true)
+        core.documentResult(matchID: "r1m0", winnerTeam: 1, forfeit: true)
         #expect(core.step == .finished(won: false, forfeit: true))
-        #expect(core.results == TourneyResultMemory(shown: TourneyResult(winnerSlot: 1, forfeit: true)))
+        #expect(core.results == TourneyResultMemory(shown: TourneyResult(winnerTeam: 1, forfeit: true)))
         // The same FINISHED again once shown to its end: nothing more.
         wire.nowMs += 4_100; core.tick()
         #expect(core.resultDone)
@@ -1344,26 +1344,485 @@ extension TourneyMatchClientCoreTests {
         wire.nowMs += 2_000; core.tick()
         core.receive(match(.finished, winner: 1, forfeit: true), live: false)
         #expect(core.step == .finished(won: false, forfeit: true))
-        core.documentResult(matchID: "r1m0", winnerSlot: 1, forfeit: true)
-        #expect(core.results == TourneyResultMemory(shown: TourneyResult(winnerSlot: 1, forfeit: true)))
+        core.documentResult(matchID: "r1m0", winnerTeam: 1, forfeit: true)
+        #expect(core.results == TourneyResultMemory(shown: TourneyResult(winnerTeam: 1, forfeit: true)))
         wire.nowMs += 4_100; core.tick()
         #expect(core.resultDone)
-        core.documentResult(matchID: "r1m0", winnerSlot: 0)
+        core.documentResult(matchID: "r1m0", winnerTeam: 0)
         #expect(core.step == .finished(won: true, forfeit: false))
         #expect(core.showingResult)
         #expect(wire.logs.contains { $0.contains("corrected from the document") && $0.contains("won") })
         // After the client stopped: the gate keeps the stale result out until the document agrees, then lets the undo in.
         let m1 = TourneyMatchGate.Match(tournamentID: "t1", matchID: "r1m0")
-        let stale = TourneyResultMemory(shown: TourneyResult(winnerSlot: 1, forfeit: true),
-                                        superseded: [TourneyResult(winnerSlot: 0, forfeit: false)])
+        let stale = TourneyResultMemory(shown: TourneyResult(winnerTeam: 1, forfeit: true),
+                                        superseded: [TourneyResult(winnerTeam: 0, forfeit: false)])
         #expect(TourneyMatchGate.correction(TourneyMatchGate.Shown(match: m1, mySlot: 0, results: stale),
-                                            document: TourneyResult(winnerSlot: 0, forfeit: false)) == nil)
-        let caughtUp = stale.afterDocument(TourneyResult(winnerSlot: 1, forfeit: true))
-        #expect(caughtUp == TourneyResultMemory(shown: TourneyResult(winnerSlot: 1, forfeit: true)))
-        #expect(stale.afterDocument(TourneyResult(winnerSlot: 0, forfeit: false)) == stale)
+                                            document: TourneyResult(winnerTeam: 0, forfeit: false)) == nil)
+        let caughtUp = stale.afterDocument(TourneyResult(winnerTeam: 1, forfeit: true))
+        #expect(caughtUp == TourneyResultMemory(shown: TourneyResult(winnerTeam: 1, forfeit: true)))
+        #expect(stale.afterDocument(TourneyResult(winnerTeam: 0, forfeit: false)) == stale)
         #expect(stale.afterDocument(nil) == stale)
         #expect(TourneyMatchGate.correction(TourneyMatchGate.Shown(match: m1, mySlot: 0, results: caughtUp),
-                                            document: TourneyResult(winnerSlot: 0, forfeit: false))
-                == TourneyResult(winnerSlot: 0, forfeit: false))
+                                            document: TourneyResult(winnerTeam: 0, forfeit: false))
+                == TourneyResult(winnerTeam: 0, forfeit: false))
+    }
+}
+
+// MARK: - Phase 7: 2v2 (plan Decisions 1, 2, 7, 9, 10; Review Focus 1, 3, 4). Kotlin twin: the same vectors in
+// `TourneyMatchClientCoreTest` (there with the shared rule, `SharedTourneyTargets`; here a fake that answers as it does).
+
+private let mate = Data([0x0c, 0x0c])
+private let oppA = Data([0x0d, 0x0d])
+private let oppB = Data([0x0e, 0x0e])
+
+/// The shared `ArenaBot.tapAim` / `targetForPhone` for the cards these vectors use: 101 Cleave and 201 Firebolt (fire)
+/// attacks, 104 Shield Wall (self), 404 Heal (allyOrSelf), 105 Guard Ally and 206 Mana Gift (ally), 406 Revive. An attack's
+/// bot target: the standing opponent whose glowing weakness the card hits, else the lowest HP share, ties to the lower slot.
+private final class FakeTargets: TourneyTargets {
+    func cardAim(_ card: Int) -> TourneyCardAim? {
+        switch card {
+        case 101, 201: .opponent
+        case 104: .me
+        case 404: .meOrPartner
+        case 105, 206: .partner
+        case 406: .revive
+        default: nil
+        }
+    }
+
+    func botTarget(heroes: [Int: TourneyHeroSnapshot], slot: Int, card: Int) -> Int? {
+        guard heroes.count == 4, cardAim(card) == .opponent else { return nil }
+        let them = (slot < 2 ? [2, 3] : [0, 1]).filter { heroes[$0]?.knockedOut == false }
+        let weak = them.filter { card == 201 && heroes[$0]?.glowing == true && heroes[$0]?.weakness == "fire" }
+        let pool = weak.isEmpty ? them : weak
+        return pool.min { a, b in
+            let ha = heroes[a]!, hb = heroes[b]!
+            let pa = ha.hp * 1000 / max(1, ha.maxHp), pb = hb.hp * 1000 / max(1, hb.maxHp)
+            return pa != pb ? pa < pb : a < b
+        }
+    }
+}
+
+/// A 2v2 match: slots 0–3 hold `order`, team = slot / 2. `winnerTeam` fills `winner_team` (2v2 leaves `winner_slot` at 0).
+private func match4(_ phase: RRTourneyPhase, msLeft: UInt32 = 0, order: [Data] = [me, mate, oppA, oppB], winnerTeam: Int32? = nil,
+                    id: String = "r1m0") -> RREnvelope {
+    var e = RREnvelope()
+    e.tourneyMatch.matchID = id
+    e.tourneyMatch.phase = phase
+    e.tourneyMatch.stageID = "lava_bridge"
+    e.tourneyMatch.msLeft = msLeft
+    e.tourneyMatch.seats = order.enumerated().map { i, p in
+        var s = RRTourneySeat()
+        s.slot = UInt32(i); s.playerID = p; s.heroClass = "cleric"; s.ready = true; s.team = UInt32(i / 2)
+        return s
+    }
+    if let winnerTeam {
+        e.tourneyMatch.outcome.winnerTeam = winnerTeam
+        e.tourneyMatch.outcome.end = winnerTeam < 0 ? .replay : .knockout
+    }
+    return e
+}
+
+private func welcome4(slot: Int) -> RREnvelope {
+    var e = welcome(.fighter, slot: slot)
+    e.tourneyWelcome.team = UInt32(slot / 2)
+    return e
+}
+
+/// Every hero's state (HP of 300 unless `hp`), `ko` knocked out, `glow` slots glowing fire; `aims` (slot, card, target, ‰).
+private func state4(hp: [Int: Int] = [:], ko: Set<Int> = [], glow: Set<Int> = [], guarded: Set<Int> = [],
+                    aims: [(Int, Int, Int, Int)] = [], hand: [UInt32] = [], power: UInt32 = 0) -> RREnvelope {
+    var e = RREnvelope()
+    e.tourneyState.matchID = "r1m0"
+    e.tourneyState.msLeft = 100_000
+    e.tourneyState.heroes = (0..<4).map { slot in
+        var h = RRTourneyHeroState()
+        h.slot = UInt32(slot); h.hp = UInt32(ko.contains(slot) ? 0 : hp[slot] ?? 300); h.maxHp = 300
+        h.weakness = "fire"; h.glowing = glow.contains(slot); h.knockedOut = ko.contains(slot); h.guarded = guarded.contains(slot)
+        return h
+    }
+    e.tourneyState.aims = aims.map { slot, card, target, progress in
+        var a = RRTourneyAimLine()
+        a.slot = UInt32(slot); a.cardID = UInt32(card); a.targetSlot = UInt32(target); a.progress = UInt32(progress)
+        return a
+    }
+    e.tourneyState.hand = hand
+    e.tourneyState.powerMilli = power
+    return e
+}
+
+/// A fighter in a live 2v2 match at `slot` (seats in `order`), the four heroes standing.
+private func live4(_ wire: Wire, slot: Int = 0, order: [Data] = [me, mate, oppA, oppB]) -> TourneyMatchClientCore {
+    let core = makeCore(wire)
+    core.targets = FakeTargets()
+    core.start(tournamentID: "t1", matchID: "r1m0", playerID: me, heroID: "hero-1", codeHash: Data(), botMode: false)
+    core.receive(welcome4(slot: slot), live: false)
+    core.receive(match4(.called, order: order), live: false)
+    core.receive(match4(.live, msLeft: 100_000, order: order), live: false)
+    core.receive(state4(), live: true)
+    return core
+}
+
+private func hit(caster: Int, target: Int, aimed: Int? = nil, card: Int = 101, damage: Int = 12) -> RREnvelope {
+    var e = RREnvelope()
+    e.tourneyHit.casterSlot = UInt32(caster); e.tourneyHit.targetSlot = UInt32(target); e.tourneyHit.cardID = UInt32(card)
+    e.tourneyHit.damage = UInt32(damage)
+    if let aimed { e.tourneyHit.aimedSlot = UInt32(aimed) }
+    return e
+}
+
+private func assist(caster: Int, target: Int, card: Int, healed: Int = 0, power: Int = 0, revived: Bool = false,
+                    shielded: Bool = false, guarded: Bool = false) -> RREnvelope {
+    var e = RREnvelope()
+    e.tourneyAssist.casterSlot = UInt32(caster); e.tourneyAssist.targetSlot = UInt32(target); e.tourneyAssist.cardID = UInt32(card)
+    e.tourneyAssist.healed = UInt32(healed); e.tourneyAssist.power = UInt32(power)
+    e.tourneyAssist.revived = revived; e.tourneyAssist.shielded = shielded; e.tourneyAssist.guarded = guarded
+    return e
+}
+
+@Suite struct TourneyMatchClientCore2v2Tests {
+    /// My team and partner come from the welcome and the seats; the opponents are the other team's slots.
+    @Test func aFighterIn2v2KnowsItsPartnerAndOpponents() {
+        let core = live4(Wire(), slot: 1, order: [mate, me, oppA, oppB])
+        #expect(core.mySlot == 1 && core.myTeam == 0 && core.partnerSlot == 0 && core.opponents == [2, 3])
+        // Before any seats arrive, the welcome alone (slot 2, team 1) places me.
+        let early = makeCore(Wire())
+        early.start(tournamentID: "t1", matchID: "r1m0", playerID: me, heroID: "h", codeHash: Data(), botMode: false)
+        early.receive(welcome4(slot: 2), live: false)
+        #expect(early.myTeam == 1 && early.partnerSlot == 3 && early.opponents == [0, 1])
+        // Every hero's aim is kept; the incoming warning is an opponent's aim at me only.
+        core.receive(state4(aims: [(2, 101, 0, 400), (3, 201, 1, 700), (0, 105, 1, 900)]), live: true)
+        #expect(core.aims == [2: TourneyHeroAim(card: 101, target: 0, progress: 400), 3: TourneyHeroAim(card: 201, target: 1, progress: 700),
+                              0: TourneyHeroAim(card: 105, target: 1, progress: 900)])
+        #expect(core.incomingCard == 201)
+        core.receive(state4(aims: [(2, 101, 0, 400)]), live: true)
+        #expect(core.aims.count == 1)
+        #expect(core.incomingCard == 0)
+    }
+
+    /// A tap: the bot rule's choice (the lowest HP share) until I pick an opponent; then that one.
+    @Test func tapAttackGoesToTheLastTargetedOpponent() {
+        let wire = Wire()
+        let core = live4(wire)
+        core.receive(state4(hp: [2: 150, 3: 270]), live: true)
+        #expect(core.defaultTarget(card: 101) == 2)
+        #expect(core.cast(card: 101, target: 3))
+        #expect(core.defaultTarget(card: 101) == 3)
+        #expect(core.cast(card: 201))
+        #expect(wire.casts.map(\.targetSlot) == [3, 3])
+        // The glow of the card's element wins over the HP share when nothing was picked yet.
+        let fresh = live4(Wire())
+        fresh.receive(state4(hp: [2: 150], glow: [3]), live: true)
+        #expect(fresh.defaultTarget(card: 201) == 3)
+        #expect(fresh.defaultTarget(card: 101) == 2)
+    }
+
+    /// Review Focus 4: one opponent down, a tap goes to the standing one; both down, no cast.
+    @Test func tapAttackSkipsAKnockedOutOpponent() {
+        let wire = Wire()
+        let core = live4(wire)
+        #expect(core.cast(card: 101, target: 3))
+        core.receive(state4(ko: [3]), live: true)
+        #expect(core.defaultTarget(card: 101) == 2)
+        #expect(core.cast(card: 101))
+        #expect(wire.casts.map(\.targetSlot) == [3, 2])
+        core.receive(state4(ko: [2, 3]), live: true)
+        #expect(core.defaultTarget(card: 101) == nil)
+        #expect(!core.cast(card: 101))
+        #expect(wire.casts.count == 2)
+        #expect(core.lastResult?.kind == .refused(.noTarget))
+    }
+
+    /// An `ally` card goes to the partner; a self card and a tapped allyOrSelf card to me (Decision 2: a tapped Heal is mine).
+    @Test func tapPartnerCardGoesToThePartner() {
+        let wire = Wire()
+        let core = live4(wire, slot: 2, order: [oppA, oppB, me, mate])
+        #expect(core.defaultTarget(card: 105) == 3)
+        #expect(core.defaultTarget(card: 206) == 3)
+        #expect(core.defaultTarget(card: 104) == 2)
+        #expect(core.defaultTarget(card: 404) == 2)
+        #expect(core.cast(card: 105))
+        #expect(core.cast(card: 404))
+        #expect(core.cast(card: 404, target: 3))                 // dragged onto the partner
+        #expect(wire.casts.map(\.targetSlot) == [3, 2, 3])
+        #expect(core.canTarget(card: 404, slot: 3) && core.canTarget(card: 404, slot: 2) && !core.canTarget(card: 404, slot: 0))
+        #expect(!core.canTarget(card: 104, slot: 3))
+        #expect(!core.canTarget(card: 101, slot: 3))             // never an attack at my own partner
+        // A knocked-out partner takes no partner card.
+        core.receive(state4(ko: [3]), live: true)
+        #expect(core.defaultTarget(card: 105) == nil)
+        #expect(!core.canTarget(card: 105, slot: 3))
+        #expect(!core.cast(card: 105))
+        #expect(wire.casts.count == 3)
+    }
+
+    /// Revive only onto a knocked-out partner (Decision 2); a tap on a standing partner sends nothing and says "not now".
+    @Test func reviveOnlyTargetsAKnockedOutPartner() {
+        let wire = Wire()
+        let core = live4(wire)
+        #expect(core.defaultTarget(card: 406) == nil)
+        #expect(!core.canTarget(card: 406, slot: 1))
+        #expect(!core.cast(card: 406))
+        #expect(wire.casts.isEmpty)
+        #expect(core.lastResult?.kind == .refused(.noTarget) && core.lastResult?.card == 406)
+        core.receive(state4(ko: [1]), live: true)
+        #expect(core.defaultTarget(card: 406) == 1)
+        #expect(core.canTarget(card: 406, slot: 1) && !core.canTarget(card: 406, slot: 2) && !core.canTarget(card: 406, slot: 0))
+        #expect(core.cast(card: 406))
+        #expect(wire.casts.map(\.targetSlot) == [1])
+        #expect(core.canTarget(card: 101, slot: 2) && !core.canTarget(card: 101, slot: 1) && !core.canTarget(card: 101, slot: 0))
+    }
+
+    /// A 2v2 win is by team (`winner_team`; `winner_slot` stays 0): slot 2 is team 1.
+    @Test func myTeamWins() {
+        let core = live4(Wire(), slot: 2, order: [oppA, oppB, me, mate])
+        core.receive(match4(.finished, order: [oppA, oppB, me, mate], winnerTeam: 1), live: false)
+        #expect(core.step == .finished(won: true))
+        #expect(core.results.shown == TourneyResult(winnerTeam: 1))
+        // From the document (`Match.winnerTeam`) when FINISHED never came.
+        let doc = live4(Wire(), slot: 3, order: [oppA, oppB, mate, me])
+        doc.documentResult(matchID: "r1m0", winnerTeam: 1)
+        #expect(doc.step == .finished(won: true))
+    }
+
+    /// Slot 1 is team 0: team 1 winning is a loss (neither `winner_slot` 0 nor my slot 1 decides it).
+    @Test func myTeamLoses() {
+        let core = live4(Wire(), slot: 1, order: [mate, me, oppA, oppB])
+        core.receive(match4(.finished, order: [mate, me, oppA, oppB], winnerTeam: 1), live: false)
+        #expect(core.step == .finished(won: false))
+        let doc = live4(Wire(), slot: 1, order: [mate, me, oppA, oppB])
+        doc.documentResult(matchID: "r1m0", winnerTeam: 1)
+        #expect(doc.step == .finished(won: false))
+        // A corrected result after the client stopped compares my team too.
+        let fixed = makeCore(Wire())
+        fixed.showCorrected(tournamentID: "t1", matchID: "r1m0", mySlot: 1, myTeam: 0, results: TourneyResultMemory(),
+                            result: TourneyResult(winnerTeam: 0))
+        #expect(fixed.step == .finished(won: true))
+    }
+
+    /// A spectator gets all four heroes (one guarded), every aim, a guarded hit with its aimed hero, and the team result.
+    @Test func aSpectatorSeesFourHeroes() {
+        let core = makeCore(Wire())
+        core.watch(tournamentID: "t1", playerID: me, heroID: "h", codeHash: Data())
+        var w = RREnvelope()
+        w.tourneyWelcome.role = .spectator
+        w.tourneyWelcome.matchID = "r1m0"
+        core.receive(w, live: false)
+        let order = [oppA, oppB, mate, them]
+        core.receive(match4(.live, msLeft: 100_000, order: order), live: false)
+        core.receive(state4(guarded: [1], aims: [(0, 101, 2, 500), (3, 201, 1, 300)]), live: true)
+        #expect(core.feed?.heroes.count == 4)
+        #expect(core.feed?.heroes[1]?.guarded == true && core.feed?.heroes[0]?.guarded == false)
+        #expect(core.aims.count == 2)
+        core.receive(hit(caster: 3, target: 0, aimed: 1), live: false)
+        #expect(core.feed?.hits.first?.aimed == 1 && core.feed?.hits.first?.target == 0)
+        core.receive(match4(.finished, order: order, winnerTeam: 1), live: false)
+        #expect(core.feed?.phase == .finished(winnerTeam: 1))
+        #expect(core.myTeam == nil && core.partnerSlot == nil && core.opponents.isEmpty)
+    }
+
+    /// `TourneyAssist` gives partner lines: every assist in the match in `assistLines` (newest first), mine or onto me as
+    /// the Message card's feedback; a guarded hit aimed at me is feedback too.
+    @Test func assistShowsALine() {
+        let core = live4(Wire())
+        core.receive(assist(caster: 1, target: 0, card: 105, guarded: true), live: false)
+        #expect(core.assistLines.first?.assist == TourneyWatchAssist(caster: 1, target: 0, card: 105, healed: 0, power: 0, revived: false,
+                                                                      shielded: false, guarded: true))
+        #expect(core.lastResult?.kind == .assist(TourneyWatchAssist(caster: 1, target: 0, card: 105, healed: 0, power: 0, revived: false,
+                                                                     shielded: false, guarded: true)))
+        core.receive(assist(caster: 0, target: 1, card: 206, power: 3), live: false)
+        #expect(core.assistLines.map(\.card) == [206, 105])
+        #expect(core.lastResult?.card == 206)
+        let before = core.lastResult
+        core.receive(assist(caster: 2, target: 3, card: 404, healed: 40), live: false)
+        #expect(core.assistLines.map(\.card) == [404, 206, 105])
+        #expect(core.lastResult == before)                         // the other team's: a line, not my feedback
+        // My partner (slot 1) took a hit aimed at me: my feedback names the guard and me as the aimed hero.
+        core.receive(hit(caster: 2, target: 1, aimed: 0), live: false)
+        #expect(core.lastResult?.kind == .guarded && core.lastResult?.target == 1 && core.lastResult?.aimed == 0 && core.lastResult?.caster == 2)
+        // I guarded my partner: the hit I took says whom it was aimed at.
+        core.receive(hit(caster: 3, target: 0, aimed: 1), live: false)
+        #expect(core.lastHitTaken?.aimed == 1 && core.lastHitTaken?.kind == .hitTaken)
+        // A spectator's feed keeps assists among the hits.
+        let spectator = makeCore(Wire())
+        spectator.watch(tournamentID: "t1", playerID: me, heroID: "h", codeHash: Data())
+        var w = RREnvelope()
+        w.tourneyWelcome.role = .spectator
+        w.tourneyWelcome.matchID = "r1m0"
+        spectator.receive(w, live: false)
+        spectator.receive(match4(.live, msLeft: 100_000, order: [oppA, oppB, mate, them]), live: false)
+        spectator.receive(assist(caster: 2, target: 3, card: 406, healed: 75, revived: true), live: false)
+        #expect(spectator.feed?.hits.first?.assist?.revived == true)
+    }
+
+    /// Task 6 (Review Focus 1): a drop on a hero `canTarget` refuses (my partner for an attack, an opponent for a partner
+    /// card, a standing partner for Revive, a knocked-out opponent) sends nothing and says "not now", as a tap with no target.
+    @Test func aDropOnAWrongHeroIsRefused() {
+        let wire = Wire()
+        let core = live4(wire)
+        #expect(!core.cast(card: 101, target: 1))
+        #expect(core.lastResult?.kind == .refused(.noTarget) && core.lastResult?.card == 101)
+        #expect(!core.cast(card: 101, target: 0))
+        #expect(!core.cast(card: 105, target: 2))
+        #expect(!core.cast(card: 406, target: 1))
+        #expect(core.lastResult?.kind == .refused(.noTarget) && core.lastResult?.card == 406)
+        core.receive(state4(ko: [2]), live: true)
+        #expect(!core.cast(card: 101, target: 2))
+        #expect(wire.casts.isEmpty)
+        #expect(core.cast(card: 101, target: 3))
+        #expect(wire.casts.map(\.targetSlot) == [3])
+    }
+
+    /// Task 6 (Task 5 review, Minor 2): `RR_AUTOPLAY=1` in 2v2 casts the bot's pick (`autoPickTeam`, given every hero and my
+    /// slot) at `targets.botTarget` (here 3, the lower HP share), even when a tap would go elsewhere (the last opponent I
+    /// cast at, 2): it aims there, casts there and ends the aim there, not at `opponentSlot`; then waits `autoCastMs`.
+    @Test func autoPlayIn2v2CastsAtTheBotTarget() {
+        let wire = Wire()
+        let core = live4(wire)
+        var asked: [(Int, Int)] = []
+        core.autoPickTeam = { heroes, slot in asked.append((heroes.count, slot)); return 101 }
+        #expect(core.cast(card: 101, target: 2))                 // a drag: the tap's target is now 2
+        core.receive(state4(hp: [2: 270, 3: 150]), live: true)
+        #expect(core.defaultTarget(card: 101) == 2)
+        wire.sent.removeAll()
+        core.tick()
+        #expect(asked.count == 1 && asked[0] == (4, 0))
+        let aims = wire.sent.compactMap { if case .tourneyAim(let a) = $0.envelope.body { return a }; return nil }
+        #expect(aims.map(\.targetSlot) == [3, 3])
+        #expect(aims.map(\.cardID) == [101, 0])
+        #expect(aims.first?.progress == 1000)
+        #expect(wire.casts.map(\.targetSlot) == [3])
+        // At most one cast per `autoCastMs`.
+        wire.nowMs += TourneyMatchClientCore.autoCastMs - 1
+        core.tick()
+        #expect(wire.casts.count == 1)
+        wire.nowMs += 1
+        core.tick()
+        #expect(wire.casts.map(\.targetSlot) == [3, 3])
+        // Knocked out: no pick is asked for.
+        core.receive(state4(ko: [0]), live: true)
+        wire.nowMs += TourneyMatchClientCore.autoCastMs
+        core.tick()
+        #expect(asked.count == 2 && wire.casts.count == 2)
+    }
+
+    /// The seat's `team` decides, not slot / 2: here slots 0–1 are team 1 and slots 2–3 team 0. As slot 0 I am team 1, my
+    /// partner is 1, the opponents 2 and 3; auto-play casts at an opponent; team 1 winning is my win.
+    @Test func aSeatsTeamIsReadFromTheSeat() {
+        let wire = Wire()
+        let core = makeCore(wire)
+        core.targets = FakeTargets()
+        core.start(tournamentID: "t1", matchID: "r1m0", playerID: me, heroID: "hero-1", codeHash: Data(), botMode: false)
+        var w = welcome(.fighter, slot: 0)
+        w.tourneyWelcome.team = 1
+        core.receive(w, live: false)
+        func swapped(_ phase: RRTourneyPhase, msLeft: UInt32 = 0, winnerTeam: Int32? = nil) -> RREnvelope {
+            var e = match4(phase, msLeft: msLeft, winnerTeam: winnerTeam)
+            for i in e.tourneyMatch.seats.indices { e.tourneyMatch.seats[i].team = i < 2 ? 1 : 0 }
+            return e
+        }
+        core.receive(swapped(.called), live: false)
+        core.receive(swapped(.live, msLeft: 100_000), live: false)
+        core.receive(state4(hp: [2: 150, 3: 270]), live: true)
+        #expect(core.myTeam == 1 && core.partnerSlot == 1 && core.opponents == [2, 3])
+        #expect(core.teamOf(2) == 0 && core.teamOf(1) == 1)
+        core.autoPickTeam = { _, _ in 101 }
+        core.tick()
+        #expect(wire.casts.map(\.targetSlot) == [2])
+        #expect(!core.canTarget(card: 101, slot: 1) && core.canTarget(card: 105, slot: 1))
+        core.receive(swapped(.finished, winnerTeam: 1), live: false)
+        #expect(core.step == .finished(won: true))
+    }
+
+    /// Task 6 (Task 5 review): the watched feed moving to another match drops the last match's aims, so no stale aim line
+    /// is drawn on the new match's heroes.
+    @Test func watchingAnotherMatchClearsTheAims() {
+        let core = makeCore(Wire())
+        core.watch(tournamentID: "t1", playerID: me, heroID: "h", codeHash: Data())
+        var w = RREnvelope()
+        w.tourneyWelcome.role = .spectator
+        w.tourneyWelcome.matchID = "r1m0"
+        core.receive(w, live: false)
+        let order = [oppA, oppB, mate, them]
+        core.receive(match4(.live, msLeft: 100_000, order: order), live: false)
+        core.receive(state4(aims: [(0, 101, 2, 500)]), live: true)
+        #expect(core.aims.count == 1)
+        core.receive(match4(.countdown, msLeft: 3_000, order: order, id: "r1m1"), live: false)
+        #expect(core.feed?.matchID == "r1m1")
+        #expect(core.aims.isEmpty)
+        // A NONE welcome (no longer watching) drops them too.
+        core.receive(match4(.live, msLeft: 100_000, order: order, id: "r1m1"), live: false)
+        var s = state4(aims: [(1, 101, 3, 500)])
+        s.tourneyState.matchID = "r1m1"
+        core.receive(s, live: true)
+        #expect(core.aims.count == 1)
+        var none = RREnvelope()
+        none.tourneyWelcome.role = .none
+        core.receive(none, live: false)
+        #expect(core.aims.isEmpty)
+    }
+
+    /// Ruling 5: 1v1 is as before. Every card (attack or not) goes at the other slot, `winner_slot` decides, no partner.
+    @Test func oneVOneStillCastsAtTheOpponent() {
+        let wire = Wire()
+        let core = started(wire, slot: 1)
+        core.targets = FakeTargets()
+        core.receive(match(.live, msLeft: 180_000, meSecond: true), live: false)
+        #expect(core.myTeam == 1 && core.partnerSlot == nil && core.opponents == [0])
+        #expect(core.defaultTarget(card: 101) == 0 && core.defaultTarget(card: 104) == 0 && core.defaultTarget(card: 406) == 0)
+        #expect(core.cast(card: 104))
+        #expect(core.cast(card: 101))
+        core.aim(card: 101, progress: 0.5)
+        guard case .tourneyAim(let a) = wire.sent.last?.envelope.body else { Issue.record("no aim"); return }
+        #expect(a.targetSlot == 0)
+        #expect(wire.casts.map(\.targetSlot) == [0, 0])
+        core.receive(match(.finished, winner: 1, meSecond: true), live: false)
+        #expect(core.step == .finished(won: true))
+    }
+}
+
+/// Task 6b round 2: my gauge between States refills from the last State's power and when it arrived, only while I fight a
+/// live duel; the next State replaces it; watching, the countdown and the result show the State's number (nil). Kotlin
+/// twin: `myPowerRefillsBetweenStatesOnlyWhileLive`, `aSpectatorHasNoRefillingGauge`.
+@Suite struct TourneyMatchClientCorePowerTests {
+    private func state(_ power: UInt32) -> RREnvelope {
+        var e = RREnvelope()
+        e.tourneyState.matchID = "r1m0"
+        e.tourneyState.msLeft = 120_000
+        e.tourneyState.powerMilli = power
+        e.tourneyState.heroes = [(0, 80, 100), (1, 30, 120)].map { slot, hp, max in
+            var h = RRTourneyHeroState()
+            h.slot = UInt32(slot); h.hp = UInt32(hp); h.maxHp = UInt32(max)
+            return h
+        }
+        return e
+    }
+
+    @Test func myPowerRefillsBetweenStatesOnlyWhileLive() {
+        let wire = Wire()
+        let core = started(wire)
+        core.receive(match(.countdown, msLeft: 3_000), live: false)
+        #expect(core.myPowerMilli(at: wire.nowMs, refillPerSecond: 1, maxPower: 10) == nil)
+        core.receive(match(.live, msLeft: 120_000), live: false)
+        #expect(core.myPowerMilli(at: wire.nowMs, refillPerSecond: 1, maxPower: 10) == nil) // live, no State yet
+        core.receive(state(3_000), live: true)
+        #expect(core.stateAtMs == 10_000)
+        #expect(core.myPowerMilli(at: 10_000, refillPerSecond: 1, maxPower: 10) == 3_000)
+        #expect(core.myPowerMilli(at: 10_080, refillPerSecond: 1, maxPower: 10) == 3_080)
+        wire.nowMs = 10_100
+        core.receive(state(1_000), live: true) // a cast spent power: the host's number wins
+        #expect(core.stateAtMs == 10_100)
+        #expect(core.myPowerMilli(at: 10_150, refillPerSecond: 1, maxPower: 10) == 1_050)
+        #expect(core.myPowerMilli(at: 30_000, refillPerSecond: 1, maxPower: 10) == 10_000)
+        core.receive(match(.finished, winner: 0), live: false)
+        #expect(core.myPowerMilli(at: 10_200, refillPerSecond: 1, maxPower: 10) == nil)
+    }
+
+    @Test func aSpectatorHasNoRefillingGauge() {
+        let wire = Wire()
+        let core = watching(wire)
+        core.receive(watched(.live, msLeft: 120_000), live: false)
+        core.receive(watchedState(), live: true)
+        #expect(core.myPowerMilli(at: wire.nowMs + 50, refillPerSecond: 1, maxPower: 10) == nil)
     }
 }

@@ -188,9 +188,9 @@ struct TourneySwitchTests {
     }
 
     @Test func correctSwitchParses() {
-        #expect(TourneySwitch.correct("r1m0:a") == TourneySwitch.Correct(matchID: "r1m0", winnerSlot: 0))
-        #expect(TourneySwitch.correct("r2m1:b") == TourneySwitch.Correct(matchID: "r2m1", winnerSlot: 1))
-        #expect(TourneySwitch.correct("r3m0:again") == TourneySwitch.Correct(matchID: "r3m0", winnerSlot: nil))
+        #expect(TourneySwitch.correct("r1m0:a") == TourneySwitch.Correct(matchID: "r1m0", team: 0))
+        #expect(TourneySwitch.correct("r2m1:b") == TourneySwitch.Correct(matchID: "r2m1", team: 1))
+        #expect(TourneySwitch.correct("r3m0:again") == TourneySwitch.Correct(matchID: "r3m0", team: nil))
         for bad in ["r1m0", ":a", "r1m0:", "r1m0:c", "r1m0:A", "r1 m0:a", "r1m0:a:b"] {
             #expect(TourneySwitch.correct(bad) == nil, "\(bad)")
         }

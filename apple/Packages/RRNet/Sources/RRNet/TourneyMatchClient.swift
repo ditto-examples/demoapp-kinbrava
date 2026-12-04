@@ -23,6 +23,11 @@ import RRFormat
 /// portraits from this phone's copy of the tournament document (`seatLookup`), matched by slot. `start` (my match is
 /// called) switches the running hub to fighter mode with a new hello; `stop` (STOP WATCHING, Back) closes it, and the host
 /// frees the spectator place once its peer snapshot drops the stream (up to `snapshotGraceMs`, 3 s, after a welcome).
+///
+/// Phase 7, 2v2 (Task 5; Task 6 the duel screen: `teams`, `canTarget`, `cast(_:at:)`, `aim(card:at:progress:)`): the core's team rules (`TourneyTargets`, set by the player app
+/// on `core.targets`), the 2v2 numbers for card costs and full HP (`twoVTwoCatalog`, `twoVTwoFullHp`) and auto-play
+/// (`makeTeamPick`, the shared `ArenaBot` with `Balance.forTwoVTwo()`); a tap casts at `core.defaultTarget`; assist and
+/// guarded-hit lines and the team result come from the shared text (`hitLine`, `teamName`).
 @MainActor
 @Observable
 public final class TourneyMatchClient: DuelModel {
@@ -54,8 +59,18 @@ public final class TourneyMatchClient: DuelModel {
     @ObservationIgnored public var fullHp: ((String) -> Int)?
     /// Phase 5: the fixed words (the watched row, "{name} wins!", the replay line).
     @ObservationIgnored public var text: TourneyPhoneText?
-    /// Phase 5: the shared hit line (`TourneyPhoneRules.watchLine`).
-    @ObservationIgnored public var hitLine: ((TourneyWatchHit, _ caster: String, _ target: String, _ card: String) -> String)?
+    /// Phase 5: the shared hit line (`TourneyPhoneRules.watchLine`); phase 7: a partner card's line, and the aimed hero's
+    /// name for a hit a Guard Ally took.
+    @ObservationIgnored public var hitLine: ((TourneyWatchHit, _ caster: String, _ target: String, _ card: String, _ aimed: String?) -> String)?
+    /// Phase 7: a team's name from its heroes' names (shared `TeamName.of`, through `TourneyPhoneRules.teamName`).
+    @ObservationIgnored public var teamName: (([String]) -> String)?
+    /// Phase 7: card names and costs with the 2v2 numbers (`Balance.forTwoVTwo()`), used while the match is 2v2.
+    @ObservationIgnored public var twoVTwoCatalog: RaidCatalog?
+    /// Phase 7: a class's full HP in a 2v2 match (`Balance.forTwoVTwo()`), shown before the first State.
+    @ObservationIgnored public var twoVTwoFullHp: ((String) -> Int)?
+    /// Phase 7, `RR_AUTOPLAY=1` in 2v2: a fresh pick for one match (the shared `ArenaBot` with the 2v2 numbers,
+    /// `pickForPhone`); one per match, as the 1v1 bot.
+    @ObservationIgnored public var makeTeamPick: (() -> ([Int: TourneyHeroSnapshot], Int) -> Int?)?
     /// Phase 5: the watched match's seats from the document (`TourneyPhoneRules.match`), by tournament and match id.
     @ObservationIgnored public var seatLookup: ((_ tournamentID: String, _ matchID: String) -> TourneyPhoneMatch?)?
     /// Phase 5: the watched feed's phase changed (the tournament client checks whether the tournament is over).
@@ -103,6 +118,7 @@ public final class TourneyMatchClient: DuelModel {
         running = true
         if wasWatching || matchID != core.matchID || tournamentID != self.tournamentID {
             bot = autoPlay ? provider?.makeBot() : nil
+            core.autoPickTeam = autoPlay ? makeTeamPick?() : nil
             hitSeen = 0
         }
         self.tournamentID = tournamentID
@@ -169,7 +185,7 @@ public final class TourneyMatchClient: DuelModel {
         seatInfo = seats
         tournamentID = shown.match.tournamentID
         self.shown = nil
-        core.showCorrected(tournamentID: shown.match.tournamentID, matchID: shown.match.matchID, mySlot: mySlot,
+        core.showCorrected(tournamentID: shown.match.tournamentID, matchID: shown.match.matchID, mySlot: mySlot, myTeam: shown.myTeam,
                            results: shown.results, result: result)
         if ticker == nil {
             ticker = Task { [weak self] in
@@ -269,7 +285,7 @@ public final class TourneyMatchClient: DuelModel {
             // Phase 6: what was shown goes with the memory, so a later change in the document shows again.
             if let tid = tournamentID, let mid = core.matchID {
                 shown = TourneyMatchGate.Shown(match: TourneyMatchGate.Match(tournamentID: tid, matchID: mid), mySlot: core.mySlot,
-                                               results: core.results)
+                                               results: core.results, myTeam: core.myTeam)
             }
             stop()
             onDone?()
@@ -306,9 +322,26 @@ public final class TourneyMatchClient: DuelModel {
     private var theirSeat: TourneyMatchSeat? { (watching ? 1 : core.opponentSlot).flatMap(seat) }
     private func seat(_ slot: Int) -> TourneyMatchSeat? { seatInfo?.seats.first { $0.slot == slot } }
 
-    /// A class's HP before the first state arrives (the countdown): the tournament's numbers (Decision 12), else the Arena's.
+    /// A class's HP before the first state arrives (the countdown): the tournament's numbers (Decision 12; phase 7: the
+    /// 2v2 numbers in a 2v2 match), else the Arena's.
     private func fullHp(_ classID: String) -> Int {
-        fullHp?(classID) ?? provider?.makeHero(classID: classID, startMs: 0).snapshot(nowMs: 0).maxHp ?? 1
+        if twoVTwo, let hp = twoVTwoFullHp?(classID) { return hp }
+        return fullHp?(classID) ?? provider?.makeHero(classID: classID, startMs: 0).snapshot(nowMs: 0).maxHp ?? 1
+    }
+
+    /// Phase 7: the match on screen is 2v2 (four seats in the document or on the wire, or my welcome's slot).
+    private var twoVTwo: Bool { core.twoVTwo || (seatInfo?.seats.count ?? 0) == 4 }
+
+    /// A hero by slot, by hero name (fallback class; never a slot).
+    private func heroName(_ slot: Int) -> String {
+        let cls = seat(slot)?.heroClass ?? core.seats.first { Int($0.slot) == slot }?.heroClass ?? ""
+        return PlayerLabel.name(name: seat(slot)?.name, classTitle: catalog?.heroClass(cls)?.name)
+    }
+
+    /// Phase 7: a team's name ("Vex & Mara", shared `TeamName.of`), its heroes in slot order.
+    private func teamLabel(_ team: Int) -> String {
+        let slots = (seatInfo?.seats.filter { $0.team == team }.map(\.slot) ?? []).sorted()
+        return teamName?(slots.map(heroName)) ?? ""
     }
 
     /// My hero (fighting) or side A's (watching).
@@ -347,12 +380,29 @@ public final class TourneyMatchClient: DuelModel {
     public var lastHitTaken: CastFeedback? { watching ? nil : core.lastHitTaken.map(feedback) }
     public var lastResult: CastFeedback? { watching ? nil : core.lastResult.map(feedback) }
 
-    /// The Message card's line, worded as the Arena's (`ArenaClient.handle` / `cast`).
+    /// The Message card's line, worded as the Arena's (`ArenaClient.handle` / `cast`). Phase 7: a partner card, and a hit a
+    /// Guard Ally took, read the shared lines (`Watch.assistLine`, `Watch.hitLine` with the aimed hero).
     private func feedback(_ f: TourneyClientFeedback) -> CastFeedback {
         let card = catalog?.card(UInt32(clamping: f.card))?.name ?? "a card"
-        let them = theirSeat?.name ?? "Your opponent"
+        let them = (twoVTwo ? f.caster.map(heroName) : nil) ?? theirSeat?.name ?? "Your opponent"
         let text: String
         var good = true
+        if let caster = f.caster, let target = f.target, let hitLine {
+            if case .assist(let a) = f.kind {
+                return CastFeedback(id: UInt32(clamping: f.seq), text: hitLine(TourneyWatchHit(seq: f.seq, assist: a), heroName(caster),
+                                                                                   heroName(target), card, nil),
+                                    good: true, combo: false, seq: f.seq)
+            }
+            if let aimed = f.aimed {
+                let hit = TourneyWatchHit(seq: f.seq, caster: caster, target: target, card: f.card, damage: f.damage, weakness: f.weakness,
+                                          blocked: f.blocked, reflected: f.reflected, knockedOut: f.knockedOut, poison: f.poison,
+                                          selfCast: false, aimed: aimed)
+                // A guarded hit I took (I'm the guard) is bad unless blocked, as the plain hit-taken line (Task 5 review).
+                let good = f.kind == .hitTaken ? f.blocked : f.kind != .myHit
+                return CastFeedback(id: UInt32(clamping: f.seq), text: hitLine(hit, heroName(caster), heroName(target), card, heroName(aimed)),
+                                    good: good, combo: f.weakness, seq: f.seq)
+            }
+        }
         switch f.kind {
         case .hitTaken where f.poison:
             text = "Poison: \(NumberText.grouped(f.damage))"
@@ -370,15 +420,25 @@ public final class TourneyMatchClient: DuelModel {
         case .refused(let status):
             text = status == .noPower ? "\(card): not enough power" : "\(card): not now"
             good = false
+        case .guarded, .assist:
+            text = "\(card)!" // only without the slots or the shared line (handled above)
         }
         return CastFeedback(id: UInt32(clamping: f.seq), text: text, good: good, combo: f.weakness, seq: f.seq)
     }
 
     public var secondsLeft: Int { core.secondsLeft }
 
+    /// Task 6b round 2: my gauge fills between the host's States (the room's numbers: 2v2's in a 2v2 match); the next State
+    /// corrects it. Nil while watching, counting down or showing the result.
+    public func powerMilliNow() -> Int? {
+        guard !watching, let cards = catalogCards else { return nil }
+        return core.myPowerMilli(at: StreamHub.nowMs(), refillPerSecond: cards.refillPerSecond, maxPower: cards.powerMax)
+    }
+
     public var stage: ArenaStage { ArenaStage.forOverride(core.stageID) ?? ArenaStage.forSeed(0) }
 
-    public var catalogCards: RaidCatalog? { catalog }
+    /// Phase 7: the 2v2 numbers' costs while the match is 2v2 (Divine Shield costs 4 there, not the file's 3).
+    public var catalogCards: RaidCatalog? { twoVTwo ? (twoVTwoCatalog ?? catalog) : catalog }
 
     public var incomingWarning: RaidCard? {
         guard !watching, core.incomingCard != 0, StreamHub.nowMs() - core.incomingAtMs < 600 else { return nil }
@@ -390,17 +450,16 @@ public final class TourneyMatchClient: DuelModel {
     public var spectating: Bool { watching }
 
     /// A watched hero by slot: its frozen hero name, else its class's name (`PlayerLabel.name`, never a slot).
-    private func watchedName(_ slot: Int) -> String {
-        let cls = seat(slot)?.heroClass ?? core.seats.first { Int($0.slot) == slot }?.heroClass ?? ""
-        return PlayerLabel.name(name: seat(slot)?.name, classTitle: catalog?.heroClass(cls)?.name)
-    }
+    private func watchedName(_ slot: Int) -> String { heroName(slot) }
 
     /// Phase 4 / 6: my match's result on the match card, "You won!" / "You lost.", or for a staff forfeit "You win: {name}
     /// forfeited." / "This match went to {name} by forfeit." with the opponent's hero name (Decision 7); nil before.
     public var resultLine: String? {
         guard !watching, let text, case .finished(let won, let forfeit) = core.step else { return nil }
         guard forfeit else { return won ? text.youWon : text.youLost }
-        let name = PlayerLabel.name(name: theirSeat?.name, classTitle: theirSeat.flatMap { catalog?.heroClass($0.heroClass)?.name })
+        // Phase 7: the other team's name in 2v2.
+        let name = twoVTwo ? teamLabel(1 - (core.myTeam ?? 0))
+            : PlayerLabel.name(name: theirSeat?.name, classTitle: theirSeat.flatMap { catalog?.heroClass($0.heroClass)?.name })
         return (won ? text.youWonForfeit : text.youLostForfeit).replacingOccurrences(of: "{name}", with: name)
     }
 
@@ -408,13 +467,17 @@ public final class TourneyMatchClient: DuelModel {
         guard watching, let feed = core.feed, let text else { return nil }
         switch feed.phase {
         case .finished(let winner):
+            // Phase 7: a 2v2 result names the team, "{team} win" (shared `PhoneText.teamWins` / `Watch.text`).
+            if twoVTwo {
+                return (feed.forfeit ? text.teamWinsByForfeit : text.teamWins).replacingOccurrences(of: "{team}", with: teamLabel(winner))
+            }
             // Phase 6: a staff forfeit's result reads "{name} wins by forfeit" (shared `Watch.text`, as the booth's).
             return (feed.forfeit ? text.winsByForfeit : text.watchWins).replacingOccurrences(of: "{name}", with: watchedName(winner))
         case .replay: return text.replayed
         default:
             guard let hit = feed.hits.first, let hitLine else { return nil }
             let card = catalog?.card(UInt32(clamping: hit.card))?.name ?? text.aCard
-            return hitLine(hit, watchedName(hit.caster), watchedName(hit.target), card)
+            return hitLine(hit, watchedName(hit.caster), watchedName(hit.target), card, hit.aimed.map(watchedName))
         }
     }
 
@@ -425,10 +488,12 @@ public final class TourneyMatchClient: DuelModel {
 
     public var watchWinnerKey: String? { watching ? core.feed?.winnerKey : nil }
 
-    /// "Watching: {a} against {b}" (the hand's row while watching); nil when not watching or no match is named.
+    /// "Watching: {a} against {b}" (the hand's row while watching); nil when not watching or no match is named. Phase 7: in
+    /// 2v2 the team names, "Watching: Vex & Mara against Tess & Gorin", so who is on which team is plain.
     public var watchRow: String? {
         guard watching, let text, let id = core.feed?.matchID, !id.isEmpty else { return nil }
-        return text.watchingRow.replacingOccurrences(of: "{a}", with: watchedName(0)).replacingOccurrences(of: "{b}", with: watchedName(1))
+        let (a, b) = twoVTwo ? (teamLabel(slots: teamSlots(0)), teamLabel(slots: teamSlots(1))) : (watchedName(0), watchedName(1))
+        return text.watchingRow.replacingOccurrences(of: "{a}", with: a).replacingOccurrences(of: "{b}", with: b)
     }
 
     public var partyLook: (name: String, portraitID: Int, classID: String)? {
@@ -436,9 +501,63 @@ public final class TourneyMatchClient: DuelModel {
         return (s.name, seatInfo?.portraits[s.playerId] ?? (s.portraitId > 0 ? s.portraitId : 1), s.heroClass)
     }
 
+    /// A tap: at `core.defaultTarget` (Decision 9; 1v1: the opponent).
     public func cast(_ card: RaidCard) { core.cast(card: Int(card.wireID)) }
     public func aim(card: UInt32, progress: Double) { core.aim(card: Int(card), progress: progress) }
     public func endAim() { core.endAim() }
+
+    // MARK: - Phase 7: the 2v2 duel (Task 6)
+
+    /// The four heroes, the team names and every aim, while the match on screen is 2v2. Fighting: the other team on top
+    /// (slot order), then my partner and me. Watching: side B on top, side A below (slot order).
+    public var teams: DuelTeams? {
+        guard twoVTwo else { return nil }
+        let party: [Int], opponents: [Int]
+        if watching {
+            party = teamSlots(0)
+            opponents = teamSlots(1)
+        } else {
+            guard let me = core.mySlot else { return nil }
+            party = [core.partnerSlot].compactMap { $0 } + [me]
+            opponents = core.opponents
+        }
+        let heroes = watching ? (core.feed?.heroes ?? [:]) : core.heroes
+        let aims = core.aims.filter { $0.value.card != 0 }.sorted { $0.key < $1.key }
+            .map { DuelAim(caster: $0.key, target: $0.value.target, card: UInt32(clamping: $0.value.card), progress: Double($0.value.progress) / 1000) }
+        return DuelTeams(opponents: opponents.map { duelHero($0, heroes[$0]) }, party: party.map { duelHero($0, heroes[$0]) },
+                         opponentTeam: teamLabel(slots: opponents), partyTeam: teamLabel(slots: party), aims: aims,
+                         castOn: text?.castOn ?? "", guardedChip: text?.guardedChip ?? "")
+    }
+
+    /// A team's slots in slot order (by the seats' team; slot / 2 before they arrive).
+    private func teamSlots(_ team: Int) -> [Int] { (0..<4).filter { core.teamOf($0) == team } }
+
+    /// A team's name from its slots ("Vex & Mara", shared `TeamName.of`).
+    private func teamLabel(slots: [Int]) -> String { teamName?(slots.sorted().map(heroName)) ?? "" }
+
+    /// A hero of the 2v2 match by slot; before the first state, full HP (the 2v2 numbers).
+    private func duelHero(_ slot: Int, _ h: TourneyHeroSnapshot?) -> DuelHero {
+        let cls = seat(slot)?.heroClass ?? core.seats.first { Int($0.slot) == slot }?.heroClass ?? ""
+        let full = h == nil ? fullHp(cls.isEmpty ? "warrior" : cls) : 0
+        let portrait = seat(slot).map { seatInfo?.portraits[$0.playerId] ?? ($0.portraitId > 0 ? $0.portraitId : 1) } ?? 1
+        let isMe = !watching && slot == core.mySlot
+        return DuelHero(slot: slot, name: heroName(slot), classID: cls, portraitID: portrait, hp: h?.hp ?? full, maxHp: max(1, h?.maxHp ?? full),
+                        hasPower: isMe, weakness: h.flatMap { RaidElement(rawValue: $0.weakness) } ?? .physical,
+                        glowing: h?.glowing ?? false, knockedOut: h?.knockedOut ?? false, shielded: h?.shielded ?? false,
+                        reflecting: h?.reflecting ?? false, poisoned: h?.poisoned ?? false, marked: h?.marked ?? false,
+                        guarded: h?.guarded ?? false, isMe: isMe)
+    }
+
+    public func canTarget(card: UInt32, slot: Int) -> Bool { !watching && core.canTarget(card: Int(card), slot: slot) }
+
+    /// A drop on the hero in `slot` (a slot `canTarget` refuses: nothing sent, "not now").
+    public func cast(_ card: RaidCard, at slot: Int) { core.cast(card: Int(card.wireID), target: slot) }
+
+    /// The aim follows the hero under the finger when the card may land there; elsewhere it points where a tap would go.
+    public func aim(card: UInt32, at slot: Int?, progress: Double) {
+        let target = slot.flatMap { canTarget(card: card, slot: $0) ? $0 : nil }
+        core.aim(card: Int(card), target: target, progress: progress)
+    }
 }
 
 /// The hello the hub sends first on every new stream (read off the main actor).

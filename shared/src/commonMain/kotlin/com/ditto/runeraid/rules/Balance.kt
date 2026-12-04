@@ -327,6 +327,11 @@ data class HeroClassDef(
     val deck: List<String>,
     /** The 1v1 Arena deck, complete (docs/01-game-design.md, Arena mode). */
     val arenaDeck: List<String>,
+    /**
+     * The 2v2 deck (host-run four-hero matches, [ArenaRoom]): the 1v1 deck with partner cards swapped in, the same
+     * attacks; it may hold `ally` cards. Empty = the 1v1 deck (minimal test balances).
+     */
+    val arena2v2Deck: List<String> = emptyList(),
 )
 
 @Serializable
@@ -484,6 +489,24 @@ data class TournamentBalance(
 }
 
 /**
+ * balance.json `twoVTwo` (phase 7): overrides of the PvP numbers that only four-hero host-run matches play with, the
+ * same shape as `tournament`, applied on top of it by [Balance.forTwoVTwo]; plus [arenaReviveHpPct], the HP share
+ * (of max) a Revive brings a knocked-out partner back with. The 1v1 Arena, 1v1 tournament matches and the Raid never
+ * read it.
+ */
+@Serializable
+data class TwoVTwoBalance(
+    val arena: ArenaOverride = ArenaOverride(),
+    val classes: Map<String, ClassOverride> = emptyMap(),
+    val cards: Map<String, CardOverride> = emptyMap(),
+    /** 0 = not set (a minimal test balance); the file sets it, and `validate()` needs 1..100 when a 2v2 deck holds a Revive. */
+    val arenaReviveHpPct: Int = 0,
+) {
+    /** No overrides written ([arenaReviveHpPct] is not an override: it has no 1v1 counterpart). */
+    val isEmpty: Boolean get() = arena == ArenaOverride() && classes.isEmpty() && cards.isEmpty()
+}
+
+/**
  * Every game number. The only source is `balance/balance.json`; the build embeds it, so
  * [Balance.default] needs no file access on any platform.
  */
@@ -517,6 +540,8 @@ data class Balance(
     val monsters: List<MonsterDef>,
     /** Host-run tournament overrides of the PvP numbers ([forTournament]); empty = today's Arena. */
     val tournament: TournamentBalance = TournamentBalance(),
+    /** Four-hero host-run overrides ([forTwoVTwo]); applied only by [ArenaRoom] with 4 heroes. */
+    val twoVTwo: TwoVTwoBalance = TwoVTwoBalance(),
 ) {
     fun card(id: String): CardDef = cards.firstOrNull { it.id == id } ?: throw IllegalArgumentException("Unknown card: $id")
     fun monster(id: String): MonsterDef = monsters.firstOrNull { it.id == id } ?: throw IllegalArgumentException("Unknown monster: $id")
@@ -556,6 +581,23 @@ data class Balance(
         )
     }
 
+    /**
+     * The numbers a four-hero host-run match plays with: [forTournament], then the [twoVTwo] overrides on top, with the
+     * overrides cleared ([TwoVTwoBalance.arenaReviveHpPct] kept), so applying it again changes nothing. [ArenaRoom]
+     * calls it itself when it has 4 heroes.
+     */
+    fun forTwoVTwo(): Balance {
+        val base = forTournament()
+        val t = twoVTwo
+        if (t.isEmpty) return base
+        return base.copy(
+            arena = t.arena.applyTo(base.arena),
+            classes = base.classes.map { c -> t.classes[c.id]?.applyTo(c) ?: c },
+            cards = base.cards.map { c -> t.cards[c.id]?.applyTo(c) ?: c },
+            twoVTwo = TwoVTwoBalance(arenaReviveHpPct = t.arenaReviveHpPct),
+        )
+    }
+
     /** Throws if ids are duplicated, a reference is missing, or a number is out of range. */
     fun validate(): Balance {
         fun dupes(ids: List<String>) = ids.groupBy { it }.filter { it.value.size > 1 }.keys
@@ -592,9 +634,21 @@ data class Balance(
                 require(card(it).target != CardTarget.ALLY || card(it).soloHealPct > 0) { "Class ${c.id} arenaDeck card $it targets an ally with no soloHealPct" }
             }
             require(c.arenaDeck.size > raid.handSize) { "Class ${c.id} arenaDeck has ${c.arenaDeck.size} cards, needs more than the hand size ${raid.handSize}" }
+            if (c.arena2v2Deck.isNotEmpty()) {
+                // The 2v2 deck: known cards of this class (Raid deck or arenaOnly); ally cards are allowed (a partner is there).
+                c.arena2v2Deck.forEach { require(it in cardIds) { "Class ${c.id} arena2v2Deck names unknown card $it" } }
+                c.arena2v2Deck.forEach { require(it in c.deck || card(it).arenaOnly) { "Class ${c.id} arena2v2Deck card $it is neither in its Raid deck nor arenaOnly" } }
+                require(c.arena2v2Deck.size > raid.handSize) { "Class ${c.id} arena2v2Deck has ${c.arena2v2Deck.size} cards, needs more than the hand size ${raid.handSize}" }
+                val attacks = c.arenaDeck.count { card(it).isAttack }
+                require(c.arena2v2Deck.count { card(it).isAttack } == attacks) { "Class ${c.id} arena2v2Deck needs the same $attacks attacks as its arenaDeck" }
+            }
         }
         val arenaAttacks = classes.associate { it.id to it.arenaDeck.count { id -> card(id).isAttack } }
         require(arenaAttacks.values.toSet().size <= 1) { "Every class needs the same number of attacks in its arenaDeck: $arenaAttacks" }
+        if (classes.any { c -> c.arena2v2Deck.any { card(it).revive } }) {
+            require(twoVTwo.arenaReviveHpPct in 1..100) { "twoVTwo.arenaReviveHpPct must be 1..100 when a 2v2 deck holds a Revive: ${twoVTwo.arenaReviveHpPct}" }
+        }
+        require(twoVTwo.arenaReviveHpPct in 0..100) { "twoVTwo.arenaReviveHpPct must be 0..100: ${twoVTwo.arenaReviveHpPct}" }
         bots?.let { bt ->
             require(bt.dragMinMs in 1..bt.dragMaxMs && bt.aimEveryMs > 0 && bt.inFlightTimeoutMs > 0 && bt.names.isNotEmpty()) { "Bad bots: $bt" }
             listOf(bt.skills.masher, bt.skills.casual, bt.skills.good, bt.skills.expert).forEach {
@@ -669,6 +723,7 @@ data class Balance(
             require(p.group !in normalGroups) { "Special run $id: group ${p.group} is also a difficulty's" }
         }
         validateTournament()      // last: a broken base file is reported as itself, not blamed on the tournament section
+        validateTwoVTwo()
         return this
     }
 
@@ -694,6 +749,27 @@ data class Balance(
             forTournament().validate()
         } catch (e: IllegalArgumentException) {
             throw IllegalArgumentException("tournament overrides break a balance rule: ${e.message}", e)
+        }
+    }
+
+    /** The `twoVTwo` section: known ids only (cards in some class's 2v2 deck), and the overridden Balance passes every check. */
+    private fun validateTwoVTwo() {
+        val t = twoVTwo
+        if (t.isEmpty) return
+        val classIds = classes.map { it.id }.toSet()
+        val twoVTwoCards = classes.flatMap { it.arena2v2Deck.ifEmpty { it.arenaDeck } }.toSet()
+        t.classes.keys.forEach { require(it in classIds) { "twoVTwo.classes names unknown class $it" } }
+        t.cards.keys.forEach { require(it in twoVTwoCards) { "twoVTwo.cards card $it is in no class's arena2v2Deck" } }
+        t.classes.forEach { (id, o) -> require(o.arenaHp == null || o.arenaHp > 0) { "twoVTwo.classes $id: arenaHp must be positive" } }
+        t.cards.forEach { (id, o) ->
+            val longs = listOfNotNull(o.blockMs, o.dodgeMs, o.tauntMs, o.poisonMs)
+            val ints = listOfNotNull(o.damage, o.poisonPerTick, o.markPct, o.partyHealPct, o.soloHealPct, o.selfHealPct)
+            require(longs.all { it >= 0 } && ints.all { it >= 0 }) { "twoVTwo.cards $id: numbers must not be negative: $o" }
+        }
+        try {
+            forTwoVTwo().validate()
+        } catch (e: IllegalArgumentException) {
+            throw IllegalArgumentException("twoVTwo overrides break a balance rule: ${e.message}", e)
         }
     }
 

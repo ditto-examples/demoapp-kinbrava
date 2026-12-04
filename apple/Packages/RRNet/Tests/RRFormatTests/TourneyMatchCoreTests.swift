@@ -12,6 +12,8 @@ private let peerA = "peer-a", peerB = "peer-b"
 /// Phase 5: entrants of the tournament who are not seated in r1m0 (they may watch), and a stranger.
 private let playerC = "0c0c", playerD = "0d0d", stranger = "0e0e"
 private let peerC = "peer-c", peerD = "peer-d", peerE = "peer-e"
+/// Phase 7 (2v2): an entrant seated in no 2v2 match here (a watcher), and its peer.
+private let playerW = "0f0f", peerW = "peer-w"
 
 private final class FakeRoom: TourneyMatchRules {
     var begun: (classIds: [String], botSlots: Set<Int>, startMs: Int64)?
@@ -20,30 +22,54 @@ private final class FakeRoom: TourneyMatchRules {
     var result: TourneyRoomResult?
     /// The shared MatchRun could not be built: the room shows no heroes.
     var broken = false
+    /// Heroes in the room: one per class it was begun with (2 before `begin`).
+    var count: Int { begun?.classIds.count ?? 2 }
+    /// Phase 7: the slots that are knocked out (a cast at one is NO_TARGET, as the shared room).
+    var down: Set<Int> = []
+    /// Phase 7: each team's share as the room computes it (`MatchRun.teamShare`).
+    var teamShares = [1000, 1000]
+    /// Phase 7: slots with a guard up.
+    var guarded: Set<Int> = []
+
+    private func team(_ slot: Int) -> Int { slot < count / 2 ? 0 : 1 }
 
     func begin(classIds: [String], botSlots: Set<Int>, startMs: Int64) { begun = (classIds, botSlots, startMs) }
+    /// As the shared rule, reduced: card 101 is an attack (an opponent only), card 316 a partner card (my partner only,
+    /// in 2v2). A refused cast changes nothing and makes no event.
     func cast(slot: Int, card: Int, target: Int, nowMs: Int64) -> TourneyCastStatus {
+        guard (0..<count).contains(target), !down.contains(target) else { return .noTarget }
+        if card == 316 {
+            guard count == 4, target == slot ^ 1 else { return .noTarget }
+            casts.append((slot, card, target))
+            events.append(.assist(TourneyWatchAssist(caster: slot, target: target, card: card, healed: 30, power: 0, revived: false,
+                                                     shielded: false, guarded: false)))
+            return .ok
+        }
+        guard team(target) != team(slot) else { return .noTarget }
         casts.append((slot, card, target))
         events.append(.hit(casterSlot: slot, targetSlot: target, card: card, damage: 5, weakness: false, blocked: false,
                            reflected: 0, knockedOut: false))
         return .ok
     }
     var ticks = 0
-    /// Phase 6: the slots the host forfeited (`forfeit`).
+    /// Phase 6: the teams the host forfeited (`forfeit`).
     var forfeited: [Int] = []
     func tick(nowMs: Int64) { ticks += 1 }
-    func forfeit(slot: Int, nowMs: Int64) {
-        forfeited.append(slot)
+    func forfeit(team: Int, nowMs: Int64) {
+        forfeited.append(team)
         if result == nil {
-            result = TourneyRoomResult(winnerTeam: 1 - slot, how: .forfeit, hpPerMille: [800, 800], damageDealt: [20, 20], endedAtMs: nowMs)
+            result = TourneyRoomResult(winnerTeam: 1 - team, how: .forfeit, hpPerMille: Array(repeating: 800, count: count),
+                                       damageDealt: Array(repeating: 20, count: count), endedAtMs: nowMs)
         }
     }
     func view(slot: Int, nowMs: Int64) -> TourneyRoomSnapshot {
         let hero = { (i: Int) in
-            TourneyHeroSnapshot(hp: 80, maxHp: 100, powerMilli: i == slot ? 3000 : 0, hand: i == slot ? [101, 102] : [],
-                                weakness: "fire", glowing: false, knockedOut: false)
+            TourneyHeroSnapshot(hp: self.down.contains(i) ? 0 : 80, maxHp: 100, powerMilli: i == slot ? 3000 : 0,
+                                hand: i == slot ? [101, 102] : [], weakness: "fire", glowing: false, knockedOut: self.down.contains(i),
+                                guarded: self.guarded.contains(i))
         }
-        return TourneyRoomSnapshot(heroes: broken ? [] : [hero(0), hero(1)], remainingMs: broken ? 0 : 170_000, result: result)
+        return TourneyRoomSnapshot(heroes: broken ? [] : (0..<count).map(hero), remainingMs: broken ? 0 : 170_000, result: result,
+                                   teamPerMille: broken ? [] : teamShares)
     }
     func drainEvents() -> [TourneyRoomEvent] { defer { events = [] }; return events }
 }
@@ -65,15 +91,24 @@ private final class FakeBracket: TourneyMatchBracket {
     /// The bracket match the fake plays (phase 5: the next match gets another id).
     var matchName = "r1m0"
     /// The tournament's frozen people (phase 5, `Match.canWatch`).
-    var entrants: Set<String> = [playerA, playerB, playerC, playerD]
+    var entrants: Set<String> = [playerA, playerB, playerC, playerD, playerW]
+    /// Phase 7: a 2v2 match. Side A = Vex (A) & Gorin (C), side B = Mara (B) & Ash (D); teamA / teamB keep the ids
+    /// playerA / playerB as the sides' team ids.
+    var twoVTwo = false
     /// Phase 6: what the engine gave the panel last.
     var lastSeats: [TourneySeatState] = []
     var lastRestarted = false
     var lastSaving: TourneySavingState?
     func lastRestartedAfterPanel(_ rig: Rig) -> Bool { _ = rig.host.panel; return lastRestarted }
     var seatList: [TourneyMatchSeat] {
-        [TourneyMatchSeat(slot: 0, playerId: playerA, name: "Vex", heroClass: "warrior", bot: false),
-         TourneyMatchSeat(slot: 1, playerId: playerB, name: "Mara", heroClass: "mage", bot: bBot)]
+        if twoVTwo {
+            return [TourneyMatchSeat(slot: 0, playerId: playerA, name: "Vex", heroClass: "warrior", bot: false, team: 0),
+                    TourneyMatchSeat(slot: 1, playerId: playerC, name: "Gorin", heroClass: "cleric", bot: false, team: 0),
+                    TourneyMatchSeat(slot: 2, playerId: playerB, name: "Mara", heroClass: "mage", bot: bBot, team: 1),
+                    TourneyMatchSeat(slot: 3, playerId: playerD, name: "Ash", heroClass: "rogue", bot: bBot, team: 1)]
+        }
+        return [TourneyMatchSeat(slot: 0, playerId: playerA, name: "Vex", heroClass: "warrior", bot: false),
+                TourneyMatchSeat(slot: 1, playerId: playerB, name: "Mara", heroClass: "mage", bot: bBot)]
     }
 
     private func match(_ s: Tourney.MatchStatus, winner: String? = nil, how: Tourney.MatchEnd? = nil,
@@ -132,7 +167,10 @@ private final class FakeBracket: TourneyMatchBracket {
         Tourney.Match(id: "r1m1", round: 1, index: 1, teamA: playerA, teamB: playerB, status: s, winner: winner,
                       how: winner == nil ? nil : .played, feedsMatch: "r2m0")
     }
-    func played(matchID: String, winnerSlot: Int) -> Tourney.Result? {
+    /// Strict about teams (phase 7): anything but 0 / 1 (a slot passed as a team) is refused, as the shared rule does.
+    func played(matchID: String, winnerTeam: Int) -> Tourney.Result? {
+        guard winnerTeam == 0 || winnerTeam == 1 else { return nil }
+        let winnerSlot = winnerTeam
         if matchID == "r1m1", siblingStatus != nil {
             // As `Bracket.advance`: the fed match is read again from the bracket now (side A = r1m0's winner as shown).
             guard siblingStatus == .live else { return nil }
@@ -143,15 +181,16 @@ private final class FakeBracket: TourneyMatchBracket {
         }
         return status == .live ? match(.done, winner: winnerSlot == 0 ? playerA : playerB, fed: fedStatus) : nil
     }
-    func forfeit(matchID: String, loserSlot: Int) -> Tourney.Result? {
-        guard matchID == matchName, status == .called || status == .live else { return nil }
-        return match(.done, winner: loserSlot == 0 ? playerB : playerA, how: .forfeit, fed: fedStatus)
+    func forfeit(matchID: String, loserTeam: Int) -> Tourney.Result? {
+        guard matchID == matchName, status == .called || status == .live, loserTeam == 0 || loserTeam == 1 else { return nil }
+        return match(.done, winner: loserTeam == 0 ? playerB : playerA, how: .forfeit, fed: fedStatus)
     }
     func restart(matchID: String) -> Tourney.Result? { matchID == matchName && status == .live ? match(.called) : nil }
-    func correct(matchID: String, winnerSlot: Int?, how: Tourney.MatchEnd) -> Tourney.Result? {
+    func correct(matchID: String, team: Int?, how: Tourney.MatchEnd) -> Tourney.Result? {
         guard matchID == matchName, status == .done, fedStatus == nil || fedStatus == .pending || fedStatus == .called else { return nil }
         let fed: Tourney.MatchStatus? = fedStatus == nil ? nil : .pending
-        guard let slot = winnerSlot else { return match(.pending, fed: fed, reopen: fedStatus == nil) }
+        guard let slot = team else { return match(.pending, fed: fed, reopen: fedStatus == nil) }
+        guard slot == 0 || slot == 1 else { return nil }
         let w = slot == 0 ? playerA : playerB
         if w == winner {
             if how == .played || how == self.how { return nil }
@@ -202,12 +241,13 @@ private final class Rig {
     var nowMs: Int64 = 1_000
     var sent: [Sent] = []
     var logs: [String] = []
-    var connected: Set<String> = [peerA, peerB, "peer-a2", "peer-x", peerC, peerD, peerE]
+    var connected: Set<String> = [peerA, peerB, "peer-a2", "peer-x", peerC, peerD, peerE, peerW]
     var host: TourneyMatchCore!
 
-    init(status: Tourney.MatchStatus = .called, bBot: Bool = false) {
+    init(status: Tourney.MatchStatus = .called, bBot: Bool = false, twoVTwo: Bool = false) {
         rules.status = status
         rules.bBot = bBot
+        rules.twoVTwo = twoVTwo
         host = TourneyMatchCore(
             context: { [unowned self] in running ? ("t1", rules) : nil },
             makeRoom: { [unowned self] in let r = FakeRoom(); r.broken = brokenRooms; rooms.append(r); return r },
@@ -298,6 +338,19 @@ private final class Rig {
         var e = RREnvelope()
         e.tourneyReady.matchID = matchID ?? rules.matchName
         host.receive(peer: peer, live: false, envelope: e)
+    }
+
+    func assists(to peer: String) -> [RRTourneyAssist] {
+        sent.compactMap { if $0.peer == peer, case .tourneyAssist(let a) = $0.envelope.body { return a }; return nil }
+    }
+
+    /// 2v2: all four people seated and ready (or side B bots), START MATCH written, the countdown over: live.
+    func goLive2v2() {
+        var people = [(playerA, peerA), (playerC, peerC)]
+        if !rules.bBot { people += [(playerB, peerB), (playerD, peerD)] }
+        for (p, peer) in people { hello(p, from: peer); ready(from: peer) }
+        host.startMatch()
+        run(3_100)
     }
 
     func cast(_ id: UInt64, from peer: String, card: UInt32 = 101, target: UInt32 = 1) {
@@ -1169,10 +1222,10 @@ struct TourneyMatchCoreTests {
         // The result is shown until NEXT MATCH (the document moved on).
         rig.room?.result = TourneyRoomResult(winnerTeam: 1, how: .knockout, hpPerMille: [0, 300], damageDealt: [70, 100], endedAtMs: 0)
         rig.run(100)
-        #expect(rig.host.feed?.phase == .finished(winnerSlot: 1))
+        #expect(rig.host.feed?.phase == .finished(winnerTeam: 1))
         #expect(rig.host.feed?.matchID == "r1m0")
         rig.run(1_000)
-        #expect(rig.host.feed?.phase == .finished(winnerSlot: 1))
+        #expect(rig.host.feed?.phase == .finished(winnerTeam: 1))
         rig.host.stop()
         #expect(rig.host.feed == nil)
     }
@@ -1202,19 +1255,19 @@ struct TourneyMatchCoreTests {
         rig.holdWrites = true
         rig.room?.result = TourneyRoomResult(winnerTeam: 1, how: .knockout, hpPerMille: [0, 300], damageDealt: [70, 100], endedAtMs: 0)
         rig.run(50)
-        #expect(rig.host.feed?.phase == .finished(winnerSlot: 1))
+        #expect(rig.host.feed?.phase == .finished(winnerTeam: 1))
         if documentFirst {
             rig.rules.status = .done
             rig.running = false
             rig.run(200)
-            #expect(rig.host.feed?.phase == .finished(winnerSlot: 1))
+            #expect(rig.host.feed?.phase == .finished(winnerTeam: 1))
         }
         rig.land(true)
         rig.running = false
         rig.run(1_000)
         #expect(!rig.logs.contains { $0.contains("landed after the match stopped") })
         #expect(rig.host.feed?.matchID == "r1m0")
-        #expect(rig.host.feed?.phase == .finished(winnerSlot: 1))
+        #expect(rig.host.feed?.phase == .finished(winnerTeam: 1))
         #expect(rig.host.feed?.heroes.count == 2)
         #expect(rig.host.feed?.hits.count == 1)
         #expect(rig.host.parked)
@@ -1303,7 +1356,7 @@ struct TourneyMatchCoreTests {
         // No clock has to run out: FORFEIT is there from the call (the clock is a hint only).
         let rig = Rig()
         rig.run(50)
-        rig.host.forfeit(slot: 1)
+        rig.host.forfeit(team: 1)
         let m = rig.writes.last?.result.matches.first { $0.id == "r1m0" }
         #expect(m?.status == .done)
         #expect(m?.winner == playerA)
@@ -1318,7 +1371,7 @@ struct TourneyMatchCoreTests {
         rig.hello(playerC, from: peerC, watch: true)
         rig.run(50)
         rig.holdWrites = true
-        rig.host.forfeit(slot: 1)
+        rig.host.forfeit(team: 1)
         #expect(rig.writes.last?.result.matches.first?.how == .forfeit)
         #expect(rig.writes.last?.result.champion == nil)
         #expect(finished(rig, to: peerA).isEmpty)
@@ -1331,7 +1384,7 @@ struct TourneyMatchCoreTests {
         }
         // The booth shows "{name} wins by forfeit" until NEXT MATCH.
         rig.run(2_000)
-        #expect(rig.host.feed?.phase == .finished(winnerSlot: 0))
+        #expect(rig.host.feed?.phase == .finished(winnerTeam: 0))
         #expect(rig.host.feed?.forfeit == true)
         #expect(rig.host.live?.outcome?.how == .forfeit)
         rig.status(.pending)
@@ -1342,7 +1395,7 @@ struct TourneyMatchCoreTests {
     @Test func forfeitOfACalledFinalWritesTheChampion() {
         let rig = Rig()                         // r1m0 is the final
         rig.run(50)
-        rig.host.forfeit(slot: 0)
+        rig.host.forfeit(team: 0)
         #expect(rig.writes.last?.result.champion == playerB)
         #expect(rig.rules.champion == playerB)
         #expect(rig.host.saving == nil)
@@ -1352,7 +1405,7 @@ struct TourneyMatchCoreTests {
         let rig = Rig()
         rig.goLive()
         rig.holdWrites = true
-        rig.host.forfeit(slot: 0)
+        rig.host.forfeit(team: 0)
         #expect(rig.room?.forfeited == [0])
         let ticks = rig.room?.ticks ?? 0
         rig.run(1_000)
@@ -1375,7 +1428,7 @@ struct TourneyMatchCoreTests {
         rig.run(50)
         rig.hello(playerA, from: peerA); rig.ready(from: peerA)
         rig.holdWrites = true
-        rig.host.forfeit(slot: 1)               // Mara never came
+        rig.host.forfeit(team: 1)               // Mara never came
         rig.hello(playerB, from: peerB); rig.ready(from: peerB) // and arrives in the same moment
         rig.host.startMatch()
         #expect(rig.writes.count == 1)          // only the forfeit
@@ -1393,7 +1446,7 @@ struct TourneyMatchCoreTests {
         rig.holdWrites = true
         // The room has ended on its own (Mara won), and staff confirm "Mara forfeits" before the step sees it.
         rig.room?.result = TourneyRoomResult(winnerTeam: 1, how: .knockout, hpPerMille: [0, 300], damageDealt: [70, 100], endedAtMs: 0)
-        rig.host.forfeit(slot: 1)
+        rig.host.forfeit(team: 1)
         rig.run(1_000)
         #expect(rig.writes.count == 2)          // START MATCH's, then the forfeit only
         rig.land(true)
@@ -1412,7 +1465,7 @@ struct TourneyMatchCoreTests {
         rig.room?.result = TourneyRoomResult(winnerTeam: 1, how: .knockout, hpPerMille: [0, 300], damageDealt: [70, 100], endedAtMs: 0)
         rig.run(100)                            // the automatic result (Mara wins) is being written
         #expect(rig.writes.count == 2)
-        rig.host.forfeit(slot: 1)               // staff: Mara forfeits
+        rig.host.forfeit(team: 1)               // staff: Mara forfeits
         #expect(rig.writes.count == 2)          // waits for the write in flight, never races it
         rig.land(true)                          // the automatic result lands
         #expect(rig.rules.winner == playerB)
@@ -1482,7 +1535,7 @@ struct TourneyMatchCoreTests {
         rig.hello(playerA, from: peerA)
         rig.run(50)
         rig.writeOK = false
-        rig.host.forfeit(slot: 1)
+        rig.host.forfeit(team: 1)
         #expect(rig.writes.count == 1)
         rig.run(950)
         #expect(rig.writes.count == 1)
@@ -1515,7 +1568,7 @@ struct TourneyMatchCoreTests {
         rig.hello(playerB, from: peerB)
         rig.run(50)
         rig.holdWrites = true
-        rig.host.forfeit(slot: 0)
+        rig.host.forfeit(team: 0)
         #expect(rig.host.saving == .saving)
         rig.land(false)
         #expect(finished(rig, to: peerA).isEmpty && finished(rig, to: peerB).isEmpty)
@@ -1534,14 +1587,14 @@ struct TourneyMatchCoreTests {
         rig.hello(playerB, from: peerB); rig.ready(from: peerB)
         rig.run(50)
         rig.holdWrites = true
-        rig.host.forfeit(slot: 1)
+        rig.host.forfeit(team: 1)
         #expect(rig.host.panel?.locked == true)
         #expect(rig.rules.lastSaving == .saving)
         rig.host.startMatch()
         rig.host.nextMatch()
         rig.host.restartMatch()
-        rig.host.forfeit(slot: 0)
-        rig.host.correct(matchID: "r1m0", winnerSlot: 1)
+        rig.host.forfeit(team: 0)
+        rig.host.correct(matchID: "r1m0", team: 1)
         #expect(rig.writes.count == 1)
         #expect(rig.logs.contains { $0.contains("staff: FORFEIT ignored (saving)") })
         rig.run(14_900)
@@ -1560,7 +1613,7 @@ struct TourneyMatchCoreTests {
         rig.hello(playerA, from: peerA)
         rig.run(50)
         rig.holdWrites = true
-        rig.host.forfeit(slot: 1)
+        rig.host.forfeit(team: 1)
         rig.host.stop()                         // CANCEL TOURNAMENT
         #expect(rig.host.saving == nil)
         rig.land(true)                          // the forfeit lands after it
@@ -1579,7 +1632,7 @@ struct TourneyMatchCoreTests {
         #expect(rig.welcomes(to: peerA).last?.matchID == "r2m0")
         rig.run(50)
         let sentBefore = rig.matches(to: peerA).count
-        rig.host.correct(matchID: "r1m0", winnerSlot: 1)
+        rig.host.correct(matchID: "r1m0", team: 1)
         let w = rig.writes.last?.result.matches
         #expect(w?.first { $0.id == "r1m0" }?.winner == playerB)
         #expect(w?.first { $0.id == "r2m0" }?.status == .pending)
@@ -1597,7 +1650,7 @@ struct TourneyMatchCoreTests {
         let rig = Rig(status: .done)
         rig.rules.winner = playerA
         rig.rules.fedStatus = .live
-        rig.host.correct(matchID: "r1m0", winnerSlot: 1)
+        rig.host.correct(matchID: "r1m0", team: 1)
         rig.run(1_000)
         #expect(rig.writes.isEmpty)
         #expect(rig.host.saving == nil)
@@ -1664,7 +1717,7 @@ struct TourneyMatchCoreTests {
         rig.host.restartAfterMs = 5_000
         rig.goLive()
         rig.run(1_000)
-        rig.host.forfeit(slot: 1)               // staff first
+        rig.host.forfeit(team: 1)               // staff first
         #expect(rig.writes.count == 2)
         rig.run(10_000)
         #expect(rig.writes.count == 2)          // the lab RESTART never comes
@@ -1681,7 +1734,7 @@ struct TourneyMatchCoreTests {
         rig.holdWrites = true
         rig.room?.result = TourneyRoomResult(winnerTeam: 1, how: .knockout, hpPerMille: [0, 300], damageDealt: [70, 100], endedAtMs: 0)
         rig.run(100)
-        rig.host.forfeit(slot: 0)
+        rig.host.forfeit(team: 0)
         rig.land(true)                          // the automatic result lands: the tournament is done
         rig.run(50)
         #expect(rig.writes.count == 3)
@@ -1750,7 +1803,7 @@ struct TourneyMatchCoreTests {
         rig.hello(playerB, from: peerB); rig.ready(from: peerB, matchID: "r2m0")
         rig.lagObserver = true
         rig.host.startMatch()                   // START of r2m0 lands; the document still shows it called
-        rig.host.correct(matchID: "r1m0", winnerSlot: 1)
+        rig.host.correct(matchID: "r1m0", team: 1)
         rig.run(TourneyMatchCore.staffConfirmMs * 3)
         #expect(rig.writes.count == 1)
         #expect(!rig.logs.contains { $0.contains("going on") })
@@ -1770,7 +1823,7 @@ struct TourneyMatchCoreTests {
         rig.rules.fedStatus = .called
         var refuseOnce = true
         rig.refuse = { _ in defer { refuseOnce = false }; return refuseOnce }
-        rig.host.correct(matchID: "r1m0", winnerSlot: 1)
+        rig.host.correct(matchID: "r1m0", team: 1)
         #expect(rig.writes.count == 1)          // refused
         rig.rules.fedStatus = .live             // the document moved on before the retry
         rig.run(TourneyMatchCore.retryDelaysMs[0] + 100)
@@ -1790,10 +1843,10 @@ struct TourneyMatchCoreTests {
         rig.hello(playerB, from: peerB); rig.ready(from: peerB, matchID: "r2m0")
         rig.host.startMatch()                   // START of r2m0 lands and is read back: the countdown runs
         #expect(rig.rules.fedStatus == .live)
-        rig.host.correct(matchID: "r1m0", winnerSlot: 1)    // the rule refuses (the fed match is live); START's echo is seen
+        rig.host.correct(matchID: "r1m0", team: 1)    // the rule refuses (the fed match is live); START's echo is seen
         #expect(rig.writes.count == 1)
         rig.rules.fedStatus = .called           // the document now shows r2m0 called again, behind the engine
-        rig.host.correct(matchID: "r1m0", winnerSlot: 1)
+        rig.host.correct(matchID: "r1m0", team: 1)
         #expect(rig.writes.count == 1)          // not the rule: the engine's guard refused it
         #expect(rig.logs.contains { $0.contains("staff: CHANGE RESULT r1m0 refused (its fed match r2m0 has started here)") })
         #expect(rig.host.saving == nil)
@@ -1814,11 +1867,11 @@ struct TourneyMatchCoreTests {
         rig.host.forgetWrites()                 // CANCEL landed (or NEW TOURNAMENT, RAID): the tournament is gone here
         rig.holdWrites = false
         rig.run(50)                             // the next tournament's match is called (the same fake)
-        rig.host.forfeit(slot: 1)
+        rig.host.forfeit(team: 1)
         #expect(rig.writes.count == 2)          // not held up by the write from before CANCEL
         #expect(rig.host.saving == nil)
         rig.land(false)                         // the old write answers at last
-        rig.host.correct(matchID: "r1m0", winnerSlot: 1)
+        rig.host.correct(matchID: "r1m0", team: 1)
         #expect(rig.writes.count == 3)
         #expect(rig.host.saving == nil)
         #expect(rig.logs.contains { $0.contains("landed after CANCEL") || $0.contains("landed after the match stopped") })
@@ -1836,7 +1889,7 @@ struct TourneyMatchCoreTests {
         rig.host.stop()                         // CANCEL pressed; its write fails: nothing is forgotten
         rig.holdWrites = false
         rig.run(50)
-        rig.host.forfeit(slot: 1)               // staff FORFEIT on the same match
+        rig.host.forfeit(team: 1)               // staff FORFEIT on the same match
         rig.run(2_000)
         #expect(rig.writes.count == 2)          // waits for the RESTART still out
         rig.land(true)                          // the old RESTART lands now
@@ -1859,17 +1912,17 @@ struct TourneyMatchCoreTests {
         rig.rules.matchName = "r1m1"
         rig.run(50)
         #expect(rig.host.staffTarget?.matchID == "r1m1")
-        rig.host.forfeit(slot: 1, expected: asked)
+        rig.host.forfeit(team: 1, expected: asked)
         rig.host.restartMatch(expected: asked)
         #expect(rig.writes.isEmpty)
         #expect(rig.host.saving == nil)
         #expect(rig.logs.contains { $0.contains("staff: FORFEIT ignored (asked about r1m0") })
         #expect(rig.logs.contains { $0.contains("staff: RESTART MATCH ignored (asked about r1m0") })
         // Same match, other players (a fed match called again with a corrected side).
-        rig.host.forfeit(slot: 1, expected: TourneyStaffTarget(matchID: "r1m1", players: [playerC, playerB]))
+        rig.host.forfeit(team: 1, expected: TourneyStaffTarget(matchID: "r1m1", players: [playerC, playerB]))
         #expect(rig.writes.isEmpty)
         // The question's own target: FORFEIT goes through.
-        rig.host.forfeit(slot: 1, expected: rig.host.staffTarget)
+        rig.host.forfeit(team: 1, expected: rig.host.staffTarget)
         #expect(rig.writes.count == 1)
         #expect(rig.writes.last?.result.matches.first?.how == .forfeit)
     }
@@ -1926,7 +1979,7 @@ struct TourneyMatchCoreTests {
         rig.holdWrites = true
         rig.room?.result = TourneyRoomResult(winnerTeam: 1, how: .knockout, hpPerMille: [0, 300], damageDealt: [70, 100], endedAtMs: 0)
         rig.run(100)
-        rig.host.forfeit(slot: 1)
+        rig.host.forfeit(team: 1)
         rig.run(30_000)
         #expect(rig.writes.count == 2)
         rig.land(true)
@@ -1948,7 +2001,7 @@ struct TourneyMatchCoreTests {
         rig.lagObserver = true
         rig.host.startMatch()                   // START MATCH for r2m0 is out
         #expect(rig.writes.last?.result.matches.first?.id == "r2m0")
-        rig.host.correct(matchID: "r1m0", winnerSlot: 1)
+        rig.host.correct(matchID: "r1m0", team: 1)
         #expect(rig.writes.count == 1)
         rig.land(true)                          // START lands; the document still shows r2m0 called
         rig.run(1_000)
@@ -1966,20 +2019,249 @@ struct TourneyMatchCoreTests {
         let rig = Rig()
         rig.run(50)
         rig.holdWrites = true
-        rig.host.forfeit(slot: 1)
+        rig.host.forfeit(team: 1)
         rig.run(30_000)
         #expect(rig.held.count == 1)
         #expect(rig.writes.count == 1)
         rig.land(true)
         #expect(rig.host.saving == nil)
     }
+
+    // MARK: Phase 7 Task 4: 2v2 (side A = Vex & Gorin in slots 0–1, side B = Mara & Ash in slots 2–3)
+
+    @Test func a2v2MatchSeatsFourAndSendsTeams() {
+        let rig = Rig(twoVTwo: true)
+        rig.hello(playerC, from: peerC)
+        rig.hello(playerD, from: peerD)
+        #expect(rig.welcomes(to: peerC).last.map { [$0.slot, $0.team] } == [1, 0])
+        #expect(rig.welcomes(to: peerD).last.map { [$0.slot, $0.team] } == [3, 1])
+        #expect(rig.welcomes(to: peerD).last?.role == .fighter)
+        let m = rig.matches(to: peerD).last
+        #expect(m?.seats.map(\.slot) == [0, 1, 2, 3])
+        #expect(m?.seats.map(\.team) == [0, 0, 1, 1])
+        rig.goLive2v2()
+        #expect(rig.room?.begun?.classIds == ["warrior", "cleric", "mage", "rogue"])
+        rig.room?.guarded = [2]
+        rig.run(200)
+        for peer in [peerA, peerB, peerC, peerD] {
+            let st = rig.states(to: peer).last
+            #expect(st?.heroes.count == 4)
+            #expect(st?.heroes.map(\.guarded) == [false, false, true, false])
+        }
+        #expect(rig.host.feed?.heroes.count == 4)
+        #expect(rig.host.staffTarget?.players == [playerA, playerC, playerB, playerD])
+    }
+
+    @Test func castHonoursTargetSlot() {
+        let rig = Rig(twoVTwo: true)
+        rig.goLive2v2()
+        rig.cast(1, from: peerA, target: 3)
+        rig.cast(2, from: peerC, target: 2)
+        rig.cast(3, from: peerD, target: 0)
+        #expect(rig.room?.casts.map { [$0.slot, $0.target] } == [[0, 3], [1, 2], [3, 0]])
+        #expect(rig.castResults(to: peerA).map(\.status) == [.tourneyCastOk])
+        #expect(rig.hits(to: peerB).map { [$0.casterSlot, $0.targetSlot] } == [[0, 3], [1, 2], [3, 0]])
+        // A plain hit leaves aimed_slot unset; a guarded one names the aimed hero.
+        #expect(rig.hits(to: peerB).allSatisfy { !$0.hasAimedSlot })
+        rig.room?.events.append(.hit(casterSlot: 0, targetSlot: 3, aimedSlot: 2, card: 101, damage: 4, weakness: false, blocked: false,
+                                     reflected: 0, knockedOut: false))
+        rig.room?.events.append(.hit(casterSlot: 0, targetSlot: 2, aimedSlot: 2, card: 101, damage: 4, weakness: false, blocked: false,
+                                     reflected: 0, knockedOut: false))
+        rig.run(50)
+        let last = rig.hits(to: peerB).suffix(2)
+        #expect(last.map(\.hasAimedSlot) == [true, false])
+        #expect(last.first?.aimedSlot == 2 && last.first?.targetSlot == 3)
+    }
+
+    /// Review Focus 1: an attack at my own partner, or at a knocked-out opponent, is NO_TARGET and nothing happens.
+    @Test func castAtTheWrongTeamGetsNoTarget() {
+        let rig = Rig(twoVTwo: true)
+        rig.goLive2v2()
+        rig.cast(1, from: peerA, target: 1)          // my partner
+        rig.cast(2, from: peerB, target: 3)          // Mara at Ash
+        rig.room?.down = [2]
+        rig.cast(3, from: peerA, target: 2)          // Mara is down
+        rig.cast(4, from: peerC, card: 316, target: 0)  // a partner card is fine
+        #expect(rig.castResults(to: peerA).map(\.status) == [.tourneyCastNoTarget, .tourneyCastNoTarget])
+        #expect(rig.castResults(to: peerB).map(\.status) == [.tourneyCastNoTarget])
+        #expect(rig.castResults(to: peerC).map(\.status) == [.tourneyCastOk])
+        #expect(rig.room?.casts.map(\.slot) == [1])
+        #expect(rig.hits(to: peerA).isEmpty)
+    }
+
+    @Test func assistIsSentToFightersAndSpectators() {
+        let rig = Rig(twoVTwo: true)
+        rig.hello(playerW, from: peerW, watch: true)
+        #expect(rig.welcomes(to: peerW).last?.role == .spectator)
+        rig.goLive2v2()
+        rig.cast(1, from: peerA, card: 316, target: 1)
+        for peer in [peerA, peerB, peerC, peerD, peerW] {
+            let a = rig.assists(to: peer)
+            #expect(a.count == 1)
+            #expect(a.first.map { [$0.casterSlot, $0.targetSlot, $0.cardID, $0.healed] } == [0, 1, 316, 30])
+        }
+        #expect(rig.hits(to: peerW).isEmpty)
+        let line = rig.host.feed?.hits.first
+        #expect(line?.assist == TourneyWatchAssist(caster: 0, target: 1, card: 316, healed: 30, power: 0, revived: false,
+                                                   shielded: false, guarded: false))
+        #expect(line?.caster == 0 && line?.target == 1)
+    }
+
+    @Test func outcomeCarriesTheWinningTeam() {
+        let rig = Rig(twoVTwo: true)
+        rig.hello(playerW, from: peerW, watch: true)
+        rig.goLive2v2()
+        rig.room?.teamShares = [583, 1000]
+        rig.run(200)
+        #expect(rig.host.live?.teamPerMille == [583, 1000])      // ruling 1: the room's share on the live line
+        rig.room?.result = TourneyRoomResult(winnerTeam: 1, how: .knockout, hpPerMille: [0, 0, 412, 1000],
+                                             damageDealt: [100, 70, 300, 50], endedAtMs: 0)
+        rig.run(100)
+        for peer in [peerA, peerC, peerB, peerD, peerW] {
+            let o = finished(rig, to: peer).last?.outcome
+            #expect(o?.winnerTeam == 1)
+            #expect(o?.winnerSlot == 0)                       // 2v2 leaves winner_slot at its default
+            #expect(o?.hpPerMille == [0, 0, 412, 1000])
+        }
+        #expect(rig.rules.winner == playerB)                  // side B's team id
+        #expect(rig.host.feed?.phase == .finished(winnerTeam: 1))
+        #expect(rig.logs.contains { $0.contains("result r1m0 Mara & Ash") })
+    }
+
+    @Test func aReplayIn2v2SendsNoWinningTeam() {
+        let rig = Rig(twoVTwo: true)
+        rig.goLive2v2()
+        rig.room?.result = TourneyRoomResult(winnerTeam: nil, how: .replay, hpPerMille: [500, 500, 500, 500],
+                                             damageDealt: [0, 0, 0, 0], endedAtMs: 0)
+        rig.run(100)
+        let r = rig.matches(to: peerD).last { $0.phase == .replay }
+        #expect(r?.outcome.winnerTeam == -1)
+        #expect(rig.rules.status == .called)
+    }
+
+    /// Review Focus 3: staff FORFEIT the whole team, never one player.
+    @Test func forfeitTeamIn2v2() {
+        let rig = Rig(twoVTwo: true)
+        rig.goLive2v2()
+        rig.holdWrites = true
+        rig.host.forfeit(team: 2)                          // a slot is not a team
+        #expect(rig.writes.count == 1)                     // only START MATCH's
+        #expect(rig.room?.forfeited.isEmpty == true)
+        rig.room?.teamShares = [700, 400]
+        rig.host.forfeit(team: 1)
+        #expect(rig.room?.forfeited == [1])
+        #expect(rig.logs.contains { $0.hasPrefix("tourney match: staff: FORFEIT Mara & Ash") })
+        rig.land(true)
+        #expect(rig.rules.winner == playerA && rig.rules.how == .forfeit)
+        for peer in [peerA, peerD] {
+            let o = finished(rig, to: peer).last?.outcome
+            #expect(o?.winnerTeam == 0 && o?.end == .forfeit)
+            #expect(o?.hpPerMille.count == 4)
+        }
+        #expect(rig.logs.contains { $0.contains("landed: Vex & Gorin win by forfeit") })
+        #expect(rig.host.live?.teamPerMille == [700, 400])  // fix round 1: the team shares at the press, as a natural end
+        // A called 2v2 match forfeited before play: four full bars.
+        let called = Rig(twoVTwo: true)
+        called.run(50)
+        called.host.forfeit(team: 0)
+        #expect(called.rules.winner == playerB)
+        #expect(called.host.live?.outcome?.hpPerMille == [1000, 1000, 1000, 1000])
+        #expect(called.host.live?.outcome?.winnerTeam == 1)
+    }
+
+    /// Review Focus 3: a fighter drops: its partner plays on, nobody forfeits by themselves.
+    @Test func aDroppedFighterIn2v2KeepsItsPartnerPlaying() {
+        let rig = Rig(twoVTwo: true)
+        rig.goLive2v2()
+        rig.connected.remove(peerC)
+        rig.run(TourneyMatchCore.snapshotGraceMs + 100)
+        #expect(seat(rig, playerC)?.connected == false)
+        #expect(seat(rig, playerA)?.connected == true)
+        rig.cast(1, from: peerA, target: 2)
+        #expect(rig.castResults(to: peerA).map(\.status) == [.tourneyCastOk])
+        #expect(rig.room?.forfeited.isEmpty == true)
+        #expect(rig.room?.result == nil)
+        #expect(rig.writes.count == 1)                     // only START MATCH's
+        let sent = rig.states(to: peerA).count
+        rig.run(500)
+        #expect(rig.states(to: peerA).count > sent)
+    }
+
+    @Test func autoPlayPlaysA2v2TournamentToTheChampion() {
+        let rig = Rig(status: .pending, bBot: true, twoVTwo: true)
+        rig.host.autoPlay = true
+        rig.run(600)
+        #expect(rig.rules.status == .called)
+        rig.hello(playerA, from: peerA); rig.ready(from: peerA)
+        rig.hello(playerC, from: peerC); rig.ready(from: peerC)
+        rig.run(600)
+        #expect(rig.rules.status == .live)
+        rig.run(3_100)
+        #expect(rig.room?.begun?.botSlots == [2, 3])
+        rig.room?.result = TourneyRoomResult(winnerTeam: 1, how: .knockout, hpPerMille: [0, 0, 200, 900],
+                                             damageDealt: [10, 10, 10, 10], endedAtMs: 0)
+        rig.run(600)
+        #expect(rig.rules.status == .done)
+        #expect(rig.rules.champion == playerB)
+        #expect(rig.writes.map { $0.result.matches.first?.status } == [.called, .live, .done])
+    }
+
+    @Test func staffSwitchesWorkIn2v2() {
+        // RR_TOURNEY_FORFEIT=auto: Ash never comes, so his whole team forfeits.
+        let f = Rig(twoVTwo: true)
+        f.host.autoForfeit = true
+        f.host.noShowMs = 10_000
+        for (p, peer) in [(playerA, peerA), (playerC, peerC), (playerB, peerB)] { f.hello(p, from: peer); f.ready(from: peer) }
+        f.run(10_200)
+        #expect(f.rules.winner == playerA && f.rules.how == .forfeit)
+        #expect(f.logs.contains { $0.contains("RR_TOURNEY_FORFEIT: FORFEIT Mara & Ash") })
+        f.run(20_000)
+        #expect(f.writes.count == 1)                       // once
+        // RR_TOURNEY_RESTART: pressed once in the first live 2v2 match.
+        let r = Rig(bBot: true, twoVTwo: true)
+        r.host.restartAfterMs = 5_000
+        r.goLive2v2()
+        r.run(5_100)
+        #expect(r.writes.last?.result.matches.first?.status == .called)
+        #expect(r.logs.contains { $0.contains("RR_TOURNEY_RESTART: RESTART MATCH") })
+        // RR_TOURNEY_CORRECT=r1m0:b on a played 2v2 match: side B wins instead.
+        let c = Rig(twoVTwo: true)
+        c.goLive2v2()
+        c.room?.result = TourneyRoomResult(winnerTeam: 0, how: .knockout, hpPerMille: [100, 0, 0, 0], damageDealt: [1, 1, 1, 1], endedAtMs: 0)
+        c.run(100)
+        #expect(c.rules.winner == playerA)
+        c.host.correct(matchID: "r1m0", team: TourneySwitch.correct("r1m0:b")?.team)
+        c.run(100)
+        #expect(c.rules.winner == playerB)
+        #expect(c.logs.contains { $0.contains("CHANGE RESULT r1m0: Mara & Ash win") })
+    }
+
+    /// Review Focus 5: 1v1 sends what it sent before; the 2v2 fields stay at their defaults.
+    @Test func oneVOneOutcomeStillFillsWinnerSlot() {
+        let rig = Rig()
+        rig.hello(playerB, from: peerB)
+        #expect(rig.welcomes(to: peerB).last.map { [$0.slot, $0.team] } == [1, 0])
+        #expect(rig.matches(to: peerB).last?.seats.map(\.team) == [0, 0])
+        rig.goLive()
+        rig.cast(1, from: peerA)
+        #expect(rig.hits(to: peerB).last.map { $0.hasAimedSlot } == false)
+        rig.room?.result = TourneyRoomResult(winnerTeam: 1, how: .knockout, hpPerMille: [0, 412], damageDealt: [10, 20], endedAtMs: 0)
+        rig.run(100)
+        let o = finished(rig, to: peerA).last?.outcome
+        #expect(o?.winnerSlot == 1)
+        #expect(o?.winnerTeam == 0)
+        #expect(rig.states(to: peerA).last?.heroes.allSatisfy { !$0.guarded } == true)
+        #expect(rig.assists(to: peerA).isEmpty)
+        #expect(rig.rules.winner == playerB)
+    }
+
 }
 
 /// Task 6: the host screens' small pure rules (questions that close themselves; the spectator's winner announcement).
 struct TourneyTask6ScreenRuleTests {
     private let target = TourneyStaffTarget(matchID: "r1m0", players: [playerA, playerB])
     private func offer(_ slot: Int, _ label: String, highlighted: Bool = false) -> TourneyForfeitOffer {
-        TourneyForfeitOffer(slot: slot, label: label, title: "\(label)?", message: "m", highlighted: highlighted)
+        TourneyForfeitOffer(team: slot, label: label, title: "\(label)?", message: "m", highlighted: highlighted)
     }
     private func panel(_ offers: [TourneyForfeitOffer], restart: Bool = false) -> TourneyHostMatchPanel {
         TourneyHostMatchPanel(title: "NOW", seatLines: [], button: nil, statusLine: nil, forfeit: offers, restart: restart)
@@ -2020,11 +2302,11 @@ struct TourneyTask6ScreenRuleTests {
         func feed(_ phase: TourneyWatchPhase, id: String = "r1m0", forfeit: Bool = false) -> TourneyWatchFeed {
             TourneyWatchFeed(matchID: id, phase: phase, msLeft: 0, heroes: [:], hits: [], forfeit: forfeit)
         }
-        #expect(feed(.finished(winnerSlot: 1)).winnerKey == feed(.finished(winnerSlot: 1)).winnerKey)
-        #expect(feed(.finished(winnerSlot: 1)).winnerKey != nil)
-        #expect(feed(.finished(winnerSlot: 1)).winnerKey != feed(.finished(winnerSlot: 0)).winnerKey)
-        #expect(feed(.finished(winnerSlot: 1)).winnerKey != feed(.finished(winnerSlot: 1), forfeit: true).winnerKey)
-        #expect(feed(.finished(winnerSlot: 1)).winnerKey != feed(.finished(winnerSlot: 1), id: "r1m1").winnerKey)
+        #expect(feed(.finished(winnerTeam: 1)).winnerKey == feed(.finished(winnerTeam: 1)).winnerKey)
+        #expect(feed(.finished(winnerTeam: 1)).winnerKey != nil)
+        #expect(feed(.finished(winnerTeam: 1)).winnerKey != feed(.finished(winnerTeam: 0)).winnerKey)
+        #expect(feed(.finished(winnerTeam: 1)).winnerKey != feed(.finished(winnerTeam: 1), forfeit: true).winnerKey)
+        #expect(feed(.finished(winnerTeam: 1)).winnerKey != feed(.finished(winnerTeam: 1), id: "r1m1").winnerKey)
         for other in [TourneyWatchPhase.waiting, .called, .countdown, .live, .replay] { #expect(feed(other).winnerKey == nil) }
     }
 
@@ -2052,7 +2334,7 @@ struct TourneyTask6ScreenRuleTests {
         #expect(rig.rules.siblingStatus == .live)
         #expect(rig.writes.count == 1)
         rig.lagObserver = true
-        rig.host.correct(matchID: "r1m0", winnerSlot: 1)      // Mara won r1m0 after all
+        rig.host.correct(matchID: "r1m0", team: 1)      // Mara won r1m0 after all
         #expect(rig.writes.count == 2)
         #expect(rig.writes.last?.result.matches.first { $0.id == "r2m0" }?.teamA == playerB)
         rig.room?.result = TourneyRoomResult(winnerTeam: 0, how: .knockout, hpPerMille: [400, 0], damageDealt: [100, 60], endedAtMs: 0)
@@ -2076,7 +2358,7 @@ struct TourneyTask6ScreenRuleTests {
         rig.hello(playerA, from: peerA); rig.ready(from: peerA)
         rig.hello(playerB, from: peerB); rig.ready(from: peerB)
         rig.lagObserver = true
-        rig.host.forfeit(slot: 1)
+        rig.host.forfeit(team: 1)
         #expect(rig.writes.count == 1)
         rig.host.startMatch()
         rig.run(500)
@@ -2103,7 +2385,7 @@ struct TourneyTask6ScreenRuleTests {
         rig.hello(playerA, from: peerA); rig.ready(from: peerA, matchID: "r2m0")
         rig.hello(playerB, from: peerB); rig.ready(from: peerB, matchID: "r2m0")
         rig.lagObserver = true
-        rig.host.correct(matchID: "r1m0", winnerSlot: 1)
+        rig.host.correct(matchID: "r1m0", team: 1)
         #expect(rig.writes.count == 1)
         rig.host.startMatch(); rig.host.nextMatch()
         rig.run(500)
@@ -2132,7 +2414,7 @@ struct TourneyTask6ScreenRuleTests {
         var answered: Bool?
         #expect(rig.host.hostWrite(reset, tournamentID: "t1", what: "RESUME reset of t1") { answered = $0 })
         #expect(!rig.host.engineIdle)                         // a second reset waits
-        rig.host.forfeit(slot: 1)
+        rig.host.forfeit(team: 1)
         rig.run(500)
         #expect(rig.writes.count == 1)                        // only the reset: the FORFEIT waits for it
         rig.land(true)
@@ -2168,7 +2450,7 @@ struct TourneyTask6ScreenRuleTests {
         let rig = Rig()
         rig.goLive()
         rig.holdWrites = true
-        rig.host.forfeit(slot: 0)
+        rig.host.forfeit(team: 0)
         rig.run(500)
         rig.hello(playerB, from: "peer-x")                    // Mara's phone timed out and is back on a new stream
         #expect(rig.matches(to: "peer-x").last?.phase == .live)
@@ -2181,7 +2463,7 @@ struct TourneyTask6ScreenRuleTests {
     @Test func theBoothFeedMovesOnDuringAChangeOfAnotherMatch() {
         let rig = siblingRig()
         rig.holdWrites = true
-        rig.host.correct(matchID: "r1m0", winnerSlot: 1)
+        rig.host.correct(matchID: "r1m0", team: 1)
         #expect(rig.host.saving != nil)
         let hits = rig.host.feed?.hits.count ?? 0
         rig.cast(9, from: peerA)
@@ -2218,4 +2500,5 @@ struct TourneyTask6ScreenRuleTests {
         #expect(rig.room != nil)
         #expect(rig.writes.count == 1)
     }
+
 }

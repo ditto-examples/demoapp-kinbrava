@@ -9,6 +9,7 @@ import com.ditto.runeraid.rules.ArenaRoomResult
 import com.ditto.runeraid.rules.ArenaRules
 import com.ditto.runeraid.rules.Balance
 import com.ditto.runeraid.rules.CardDef
+import com.ditto.runeraid.rules.CardTarget
 import com.ditto.runeraid.rules.CastStatus
 import com.ditto.runeraid.rules.SeededRng
 import com.ditto.runeraid.rules.TournamentBalance
@@ -191,10 +192,10 @@ object ArenaSim {
      * each bot's mean cadence drawn once per match from [CAST_EVERY_MS] ± that; [castSpreadMs]: every gap is that mean
      * ± a uniform draw. Its own rng from the match seed, so the main stream (and every 0/0 number) is unchanged.
      */
-    private class CastTiming(seed: Long, private val spreadMs: Int, tempoMs: Int) {
+    private class CastTiming(seed: Long, private val spreadMs: Int, tempoMs: Int, heroes: Int = 2) {
         private val rng = SeededRng(seed xor 0x5EED_CA57L)
-        private val meanMs = LongArray(2) { if (tempoMs > 0) CAST_EVERY_MS + rng.nextInt(2 * tempoMs + 1) - tempoMs else CAST_EVERY_MS }
-        val gapMs = LongArray(2) { meanMs[it] }
+        private val meanMs = LongArray(heroes) { if (tempoMs > 0) CAST_EVERY_MS + rng.nextInt(2 * tempoMs + 1) - tempoMs else CAST_EVERY_MS }
+        val gapMs = LongArray(heroes) { meanMs[it] }
         fun next(i: Int) { if (spreadMs > 0) gapMs[i] = meanMs[i] + rng.nextInt(2 * spreadMs + 1) - spreadMs }
         /** A reaction delay ([Reaction]); drawn only when one is set, so 0/0 and every default number are unchanged. */
         fun draw(range: IntRange): Int = range.first + rng.nextInt(range.last - range.first + 1)
@@ -206,8 +207,8 @@ object ArenaSim {
      * casts whatever it would pick at that moment; if it has no pick then, the wait is dropped and starts again the next
      * time it is able. null: cast at once (today's bots).
      */
-    private class Reaction(private val range: IntRange?, private val timing: CastTiming) {
-        private val dueMs = arrayOfNulls<Long>(2)
+    private class Reaction(private val range: IntRange?, private val timing: CastTiming, heroes: Int = 2) {
+        private val dueMs = arrayOfNulls<Long>(heroes)
         init { require(range == null || (range.first >= 0 && !range.isEmpty())) { "bad reactionMs: $range" } }
         fun castNow(i: Int, nowMs: Long, able: Boolean): Boolean {
             if (range == null) return able
@@ -245,6 +246,179 @@ object ArenaSim {
         val r = ArenaRules.result(av.hpPerMille, av.knockedOut, bv.hpPerMille, bv.knockedOut)
         val side = when (r) { ArenaResult.WIN -> 0; ArenaResult.LOSE -> 1; ArenaResult.DRAW -> null }
         return Duel(side, lengthMs, av.knockedOut || bv.knockedOut, listOf(a.damageDealt, b.damageDealt), listOf(av.hpPerMille, bv.hpPerMille), casts)
+    }
+
+    // ---- 2v2 (plan phase 7, Decision 6) ----
+
+    /** One 2v2 match: the room's result, cards played per slot, and per slot how many hand slots held a dead card per decision. */
+    class TeamMatch(val result: ArenaRoomResult, val casts: List<Map<String, Int>>, val deadSlots: List<Double>)
+
+    /**
+     * A host-run 2v2 match through [ArenaRoom]: [teamA] in slots 0–1, [teamB] in slots 2–3, each hero played by the shared
+     * [ArenaBot] room-view policy ([ArenaBot.pick] (view, slot), cast at [ArenaBot.target]), as `MatchRun`'s host bots do,
+     * under the reaction model ([HUMAN_CAST_SPREAD_MS], [HUMAN_TEMPO_SPREAD_MS], [REACTION_MS], [REACTION_STEP_MS] steps).
+     * The room applies balance.json `tournament` and `twoVTwo` itself; the bots read the same numbers.
+     */
+    fun playTeams(teamA: List<String>, teamB: List<String>, seed: Long, balance: Balance = Balance.default): ArenaRoomResult =
+        playTeamMatch(balance, teamA, teamB, seed).result
+
+    fun playTeamMatch(balance: Balance, teamA: List<String>, teamB: List<String>, seed: Long, reactionMs: IntRange? = REACTION_MS,
+                      castSpreadMs: Int = HUMAN_CAST_SPREAD_MS, tempoSpreadMs: Int = HUMAN_TEMPO_SPREAD_MS,
+                      stepMs: Int = REACTION_STEP_MS): TeamMatch {
+        require(teamA.size == 2 && teamB.size == 2) { "a 2v2 match has two heroes a side: $teamA, $teamB" }
+        val step = stepMs.toLong()
+        val rng = SeededRng(seed)
+        val timing = CastTiming(seed, castSpreadMs, tempoSpreadMs, heroes = 4)
+        val reaction = Reaction(reactionMs, timing, heroes = 4)
+        val room = ArenaRoom(balance, teamA + teamB, 0L)
+        val numbers = balance.forTwoVTwo()                 // what the room plays: the bots read cards from the same numbers
+        val lastCast = LongArray(4) { Long.MIN_VALUE / 2 }
+        val bots = Array(4) { ArenaBot(numbers) }
+        val casts = List(4) { mutableMapOf<String, Int>() }
+        val dead = DoubleArray(4); val samples = IntArray(4)
+        val endMs = timeLimitMs(numbers)
+        val order = intArrayOf(0, 1, 2, 3)
+        var t = 0L
+        while (true) {
+            room.tick(t)
+            room.result?.let { return TeamMatch(it, casts, List(4) { i -> if (samples[i] == 0) 0.0 else dead[i] / samples[i] }) }
+            for (k in 3 downTo 1) { val j = rng.nextInt(k + 1); val x = order[k]; order[k] = order[j]; order[j] = x }
+            for (i in order) {
+                if (room.result != null) break
+                if (t - lastCast[i] < timing.gapMs[i]) continue
+                val view = room.view(i, t)
+                val me = view.heroes[i]
+                if (me.knockedOut) continue
+                dead[i] += deadCards(numbers, view, i).toDouble(); samples[i]++
+                val pick = bots[i].pick(view, i)
+                val target = pick?.let { bots[i].target(view, i, it) }
+                val card = if (target != null) numbers.cardByWireId(pick) else null
+                if (!reaction.castNow(i, t, card != null) || card == null) continue
+                lastCast[i] = t; timing.next(i)
+                // pick and target are this step's (a reaction delay re-picks at the step it ends).
+                if (room.cast(i, card.wireId, target!!, t) == CastStatus.OK) casts[i].merge(card.id, 1, Int::plus)
+            }
+            room.result?.let { return TeamMatch(it, casts, List(4) { i -> if (samples[i] == 0) 0.0 else dead[i] / samples[i] }) }
+            t = if (t < endMs) minOf(t + step, endMs) else t + step
+        }
+    }
+
+    /**
+     * Hand slots holding a card that can't be cast now at all: Revive while the partner stands, or another partner-only
+     * (`ally`) card while the partner is knocked out. They wait in the hand (the 2v2 hand holds 4).
+     */
+    private fun deadCards(numbers: Balance, view: com.ditto.runeraid.rules.ArenaRoomView, slot: Int): Int {
+        val partnerDown = view.heroes[slot xor 1].knockedOut
+        return view.heroes[slot].hand.count { w ->
+            val c = numbers.cardByWireId(w) ?: return@count false
+            c.target == CardTarget.ALLY && c.revive != partnerDown
+        }
+    }
+
+    /** A team: two class ids in seat order. A composition: the same two, sorted ("cleric+mage"). */
+    fun composition(team: List<String>): String = team.sorted().joinToString("+")
+
+    /** Every team in seat order: each class pair both ways, and the same-class teams (16). */
+    val TEAMS: List<List<String>> = CLASSES.flatMap { a -> CLASSES.map { b -> listOf(a, b) } }
+    /** The 10 compositions, in [CLASSES] order. */
+    val COMPOSITIONS: List<String> = CLASSES.flatMapIndexed { i, a -> CLASSES.drop(i).map { b -> composition(listOf(a, b)) } }
+    /** The 2v2 gate's limit for any team composition against the field. */
+    const val COMPOSITION_MAX = 0.70
+
+    class TeamTable(
+        /** Per class: its team's score (replays ½) over its seats in matches where the other team has no hero of that class. */
+        val classRate: Map<String, Double>,
+        /** Per composition: its score against every other composition (both sides, every seat order). */
+        val compositionRate: Map<String, Double>,
+        /** [matrix][a][b]: composition a's score against composition b. */
+        val matrix: Map<String, Map<String, Double>>,
+        val medianSec: Double, val koPct: Double, val replayPct: Double,
+        /** Per class (every seat): mean damage dealt, cards played per match, dead hand slots per decision. */
+        val dealt: Map<String, Double>, val castsPerMatch: Map<String, Map<String, Double>>, val deadSlots: Map<String, Double>,
+        val matches: Int,
+    )
+
+    /** Every team in [TEAMS] against every team, [matchesPerMatchup] matches each (16 × 16 matchups), seeded from [seedOffset]. */
+    fun teamTable(balance: Balance, matchesPerMatchup: Int, seedOffset: Long = 0): TeamTable {
+        val n = TEAMS.size
+        val played: List<List<TeamMatch>> = java.util.stream.IntStream.range(0, n * n).parallel().mapToObj { p ->
+            List(matchesPerMatchup) { m -> playTeamMatch(balance, TEAMS[p / n], TEAMS[p % n], seedOffset + p * 1_000_000L + m) }
+        }.collect(java.util.stream.Collectors.toList())
+        val classScore = CLASSES.associateWith { 0.0 }.toMutableMap(); val classGames = CLASSES.associateWith { 0 }.toMutableMap()
+        val compScore = mutableMapOf<String, Double>(); val compGames = mutableMapOf<String, Int>()
+        val pairScore = mutableMapOf<Pair<String, String>, Double>(); val pairGames = mutableMapOf<Pair<String, String>, Int>()
+        val dealt = CLASSES.associateWith { 0.0 }.toMutableMap(); val seats = CLASSES.associateWith { 0 }.toMutableMap()
+        val dead = CLASSES.associateWith { 0.0 }.toMutableMap()
+        val casts = CLASSES.associateWith { mutableMapOf<String, Int>() }
+        val lengths = mutableListOf<Long>(); var kos = 0; var replays = 0; var all = 0
+        for (p in 0 until n * n) {
+            val a = TEAMS[p / n]; val b = TEAMS[p % n]
+            val ca = composition(a); val cb = composition(b)
+            for (m in played[p]) {
+                val r = m.result
+                all++; lengths += r.endedAtMs
+                if (r.how == ArenaRoomEnd.KNOCKOUT) kos++
+                if (r.winnerTeam == null) replays++
+                val scores = listOf(teamScore(r, 0), teamScore(r, 1))
+                val lineup = a + b
+                for (slot in 0..3) {
+                    val c = lineup[slot]; val team = slot / 2
+                    val others = if (team == 0) b else a
+                    if (c !in others) { classScore[c] = classScore.getValue(c) + scores[team]; classGames[c] = classGames.getValue(c) + 1 }
+                    dealt[c] = dealt.getValue(c) + r.damageDealt[slot]; seats[c] = seats.getValue(c) + 1
+                    dead[c] = dead.getValue(c) + m.deadSlots[slot]
+                    m.casts[slot].forEach { (card, k) -> casts.getValue(c).merge(card, k, Int::plus) }
+                }
+                pairScore.merge(ca to cb, scores[0], Double::plus); pairGames.merge(ca to cb, 1, Int::plus)
+                pairScore.merge(cb to ca, scores[1], Double::plus); pairGames.merge(cb to ca, 1, Int::plus)
+                if (ca != cb) {
+                    compScore.merge(ca, scores[0], Double::plus); compGames.merge(ca, 1, Int::plus)
+                    compScore.merge(cb, scores[1], Double::plus); compGames.merge(cb, 1, Int::plus)
+                }
+            }
+        }
+        lengths.sort()
+        return TeamTable(
+            classRate = CLASSES.associateWith { classScore.getValue(it) / classGames.getValue(it) },
+            compositionRate = COMPOSITIONS.associateWith { compScore.getValue(it) / compGames.getValue(it) },
+            matrix = COMPOSITIONS.associateWith { x -> COMPOSITIONS.associateWith { y -> pairScore.getValue(x to y) / pairGames.getValue(x to y) } },
+            medianSec = lengths[lengths.size / 2] / 1000.0, koPct = kos * 100.0 / all, replayPct = replays * 100.0 / all,
+            dealt = CLASSES.associateWith { dealt.getValue(it) / seats.getValue(it) },
+            castsPerMatch = CLASSES.associateWith { c -> casts.getValue(c).mapValues { it.value.toDouble() / seats.getValue(c) } },
+            deadSlots = CLASSES.associateWith { dead.getValue(it) / seats.getValue(it) },
+            matches = all,
+        )
+    }
+
+    private fun teamScore(r: ArenaRoomResult, team: Int) = when (r.winnerTeam) { team -> 1.0; null -> 0.5; else -> 0.0 }
+
+    /** The composition with the highest rate against the field, and that rate. */
+    fun bestComposition(t: TeamTable): Pair<String, Double> = t.compositionRate.maxBy { it.value }.toPair()
+
+    /** "Cleric & Mage" for "cleric+mage". */
+    fun compositionName(balance: Balance, comp: String): String = comp.split("+").joinToString(" & ") { balance.heroClass(it).name }
+
+    /** The `twoVTwo` section as lines (on top of `tournament`): "Warrior Arena HP 420 → 400", "Revive HP 25 %". */
+    fun twoVTwoOverrides(balance: Balance): List<String> {
+        val before = balance.forTournament()
+        val after = balance.forTwoVTwo()
+        val out = mutableListOf<String>()
+        fun line(what: String, a: Any, b: Any) { if (a != b) out += "$what $a → $b" }
+        line("Arena matchMs", before.arena.matchMs, after.arena.matchMs)
+        line("Arena glowMs", before.arena.glowMs, after.arena.glowMs)
+        line("Arena darkMs", before.arena.darkMs, after.arena.darkMs)
+        for (c in before.classes) line("${c.name} Arena HP", c.arenaHp, after.heroClass(c.id).arenaHp)
+        for (c in before.cards) {
+            val n = after.card(c.id)
+            line("${c.name} cost", c.cost, n.cost); line("${c.name} damage", c.damage, n.damage)
+            line("${c.name} blockMs", c.blockMs, n.blockMs); line("${c.name} dodgeMs", c.dodgeMs, n.dodgeMs)
+            line("${c.name} guardMs", c.guardMs, n.guardMs); line("${c.name} powerGift", c.powerGift, n.powerGift)
+            line("${c.name} poisonPerTick", c.poisonPerTick, n.poisonPerTick); line("${c.name} poisonMs", c.poisonMs, n.poisonMs)
+            line("${c.name} markPct", c.markPct, n.markPct); line("${c.name} partyHealPct", c.partyHealPct, n.partyHealPct)
+            line("${c.name} soloHealPct", c.soloHealPct, n.soloHealPct); line("${c.name} selfHealPct", c.selfHealPct, n.selfHealPct)
+        }
+        out += "Revive HP ${balance.twoVTwo.arenaReviveHpPct} %"
+        return out
     }
 
     /** Score of a duel for side 0 (a win 1, a draw ½). */
@@ -353,7 +527,12 @@ object ArenaSim {
         val agreePhone: Table, val agreeRoom: Table,
         /** History: phone-to-phone and host-run at [ENGINE_CHECK_CAST_SPREAD_MS] / [ENGINE_CHECK_TEMPO_SPREAD_MS], no section. */
         val enginePhone: Table, val engineRoom: Table,
+        /** [teamTable] at [TEAM_REPORT_MATCHES] per matchup: host-run 2v2 under the reaction model. */
+        val teams: TeamTable,
     )
+
+    /** 2v2 matches per matchup in the report (16 × 16 matchups). */
+    const val TEAM_REPORT_MATCHES = 100
 
     fun fullReport(balance: Balance, matchesPerPair: Int, seedOffset: Long = 0, staleAfter: Int = ArenaBot.STALE_AFTER_CASTS): Report {
         val same = withoutTournament(balance)
@@ -368,6 +547,7 @@ object ArenaSim {
             robustness = ROBUSTNESS_TIMINGS.map { (c, t) -> roomFullTable(balance, matchesPerPair, seedOffset, staleAfter, c, t) },
             enginePhone = fullTable(same, matchesPerPair, seedOffset, staleAfter, ENGINE_CHECK_CAST_SPREAD_MS, ENGINE_CHECK_TEMPO_SPREAD_MS),
             engineRoom = roomFullTable(same, matchesPerPair, seedOffset, staleAfter, ENGINE_CHECK_CAST_SPREAD_MS, ENGINE_CHECK_TEMPO_SPREAD_MS),
+            teams = teamTable(balance, TEAM_REPORT_MATCHES, seedOffset),
         )
     }
 
@@ -444,6 +624,63 @@ object ArenaSim {
         }
     }
 
+    private fun StringBuilder.twoVTwoSection(balance: Balance, t: TeamTable) {
+        val numbers = balance.forTwoVTwo()
+        appendLine("## 2v2")
+        appendLine()
+        appendLine("Host-run 2v2 tournament matches through `ArenaRoom` with four heroes (plan phase 7): slots 0–1 against 2–3, each hero")
+        appendLine("played by the shared `ArenaBot` room-view policy (`pick(view, slot)`, cast at `ArenaBot.target`, as `MatchRun`'s host")
+        appendLine("bots), under the reaction model above. Every team (each class pair in both seat orders, and the four same-class teams:")
+        appendLine("16) plays every team, $TEAM_REPORT_MATCHES matches per matchup (${t.matches} matches). Each class plays its `arena2v2Deck`; the room applies")
+        appendLine("balance.json `tournament`, then `twoVTwo`:")
+        appendLine()
+        twoVTwoOverrides(balance).forEach { appendLine("- $it") }
+        appendLine()
+        appendLine("`ArenaSimTest.twoVTwoKeepsEveryClassInRange` gates every class at 0.40–0.60 and `noTeamCompositionDominates` every")
+        appendLine("composition at ${f(COMPOSITION_MAX)} or less, on seed offset 1.7e10 (not the 1v1 gates' or this report's; one of the tuning seed sets).")
+        appendLine()
+        appendLine("### Overall per class")
+        appendLine()
+        appendLine("A class's rate counts its seats in matches where the other team has no hero of its class (a replay counts half).")
+        appendLine()
+        appendLine("| Class | Win rate | In range |")
+        appendLine("| --- | ---: | --- |")
+        for (c in CLASSES) { val r = t.classRate.getValue(c); appendLine("| ${balance.heroClass(c).name} | ${f(r)} | ${if (r in IN_RANGE) "yes" else "**no**"} |") }
+        appendLine()
+        appendLine("### Team compositions against the field")
+        appendLine()
+        appendLine("| Composition | Win rate | At most ${f(COMPOSITION_MAX)} |")
+        appendLine("| --- | ---: | --- |")
+        for (c in COMPOSITIONS.sortedByDescending { t.compositionRate.getValue(it) }) {
+            val r = t.compositionRate.getValue(c)
+            appendLine("| ${compositionName(balance, c)} | ${f(r)} | ${if (r <= COMPOSITION_MAX) "yes" else "**no**"} |")
+        }
+        appendLine()
+        val (best, rate) = bestComposition(t)
+        appendLine("Best composition: ${compositionName(balance, best)} ${f(rate)}. Median match length: ${f(t.medianSec, 1)} s. Knockouts: ${f(t.koPct, 1)} %.")
+        appendLine("Replays: ${f(t.replayPct, 1)} %.")
+        appendLine()
+        appendLine("### Composition against composition (row against column)")
+        appendLine()
+        appendLine("| | " + COMPOSITIONS.joinToString(" | ") { compositionName(balance, it) } + " |")
+        appendLine("| --- | " + COMPOSITIONS.joinToString(" | ") { "---:" } + " |")
+        for (a in COMPOSITIONS) appendLine("| ${compositionName(balance, a)} | " + COMPOSITIONS.joinToString(" | ") { b -> f(t.matrix.getValue(a).getValue(b)) } + " |")
+        appendLine()
+        appendLine("### Per class (every seat, means per match; damage dealt includes poison)")
+        appendLine()
+        appendLine("Dead cards: hand slots (of ${numbers.raid.handSize}) holding a card that can't be cast at all then (Revive while the partner stands; Guard")
+        appendLine("Ally or Mana Gift while the partner is down), averaged over the hero's decision points.")
+        appendLine()
+        appendLine("| Class | HP | Damage dealt | Dead cards | Cards played (per match) |")
+        appendLine("| --- | ---: | ---: | ---: | --- |")
+        for (c in CLASSES) {
+            val cls = numbers.heroClass(c)
+            val played = cls.arena2v2Deck.joinToString(", ") { id -> "${numbers.card(id).name} ${f(t.castsPerMatch.getValue(c)[id] ?: 0.0, 1)}" }
+            appendLine("| ${cls.name} | ${cls.arenaHp} | ${f(t.dealt.getValue(c), 0)} | ${f(t.deadSlots.getValue(c))} | $played |")
+        }
+        appendLine()
+    }
+
     fun report(balance: Balance, matchesPerPair: Int, r: Report): String = buildString {
         fun name(id: String) = balance.heroClass(id).name
         val numbers = balance.forTournament()
@@ -518,6 +755,7 @@ object ArenaSim {
         appendLine()
         engineTable(balance, r.agreePhone, r.agreeRoom)
         appendLine()
+        twoVTwoSection(balance, r.teams)
         appendLine("## History: instant bots (not gated since 2026-11-26)")
         appendLine()
         appendLine("The tables the Arena and the Tournament were tuned and gated on until 2026-11-26. Their bots cast the moment they are")
@@ -570,13 +808,13 @@ object ArenaSim {
 
 /**
  * Args: the report path (default docs/arena-sim.md); `--balance <json>`, `--matches <n>` (default 500), `--seed-offset <n>`,
- * `--trace a,b,seed`, `--stale <n>`; `--tune castSpread,tempoSpread` prints the host-run (Tournament) table at that bot
+ * `--trace a,b,seed`, `--stale <n>`; `--teams <n>` prints the 2v2 table at n matches per matchup and writes nothing; `--tune castSpread,tempoSpread` prints the host-run (Tournament) table at that bot
  * timing and writes nothing.
  */
 object ArenaSimMain {
     @JvmStatic fun main(args: Array<String>) {
         fun option(name: String) = args.indexOf(name).takeIf { it >= 0 }?.let { requireNotNull(args.getOrNull(it + 1)) { "$name needs a value" } }
-        val values = listOf("--balance", "--matches", "--seed-offset", "--trace", "--stale", "--tune").mapNotNull { option(it) }.toSet()
+        val values = listOf("--balance", "--matches", "--seed-offset", "--trace", "--stale", "--tune", "--teams").mapNotNull { option(it) }.toSet()
         val balance = option("--balance")?.let { Balance.parse(File(it).readText()) } ?: Balance.default
         val matches = option("--matches")?.toInt() ?: 500
         val out = File(args.firstOrNull { !it.startsWith("--") && it !in values } ?: "docs/arena-sim.md")
@@ -587,6 +825,18 @@ object ArenaSimMain {
         }
         val seedOffset = option("--seed-offset")?.toLong() ?: 0
         val stale = option("--stale")?.toInt() ?: ArenaBot.STALE_AFTER_CASTS
+        option("--teams")?.let { spec ->
+            // Tuning aid, writes nothing: the 2v2 table for --balance at <n> matches per matchup (16 × 16 matchups).
+            val t0 = System.currentTimeMillis()
+            val t = ArenaSim.teamTable(balance, spec.toInt(), seedOffset)
+            println("2v2, ${t.matches} matches, ${(System.currentTimeMillis() - t0) / 1000} s: " +
+                ArenaSim.CLASSES.joinToString(" ") { "$it %.3f".format(Locale.ROOT, t.classRate.getValue(it)) })
+            for (c in ArenaSim.COMPOSITIONS) println("  $c %.3f".format(Locale.ROOT, t.compositionRate.getValue(c)))
+            println("  median %.1f s, KO %.1f %%, replays %.1f %%".format(Locale.ROOT, t.medianSec, t.koPct, t.replayPct))
+            for (c in ArenaSim.CLASSES) println("  $c dealt %.0f dead %.2f ".format(Locale.ROOT, t.dealt.getValue(c), t.deadSlots.getValue(c)) +
+                t.castsPerMatch.getValue(c).entries.sortedBy { it.key }.joinToString(" ") { "${it.key} %.1f".format(Locale.ROOT, it.value) })
+            return
+        }
         option("--tune")?.let { spec ->
             // Tuning aid, writes nothing: the host-run table at "castSpread,tempoSpread" (ms) for --balance, with its tournament numbers.
             val (c, tm) = spec.split(",").map { it.toInt() }

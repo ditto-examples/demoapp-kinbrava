@@ -3217,7 +3217,8 @@ private fun TournamentDuel(source: com.ditto.runeraid.net.TourneyMatchClient, ta
  */
 @Composable
 private fun ArenaLiveMessage(state: androidx.compose.runtime.State<com.ditto.runeraid.net.DuelUi>, stage: com.ditto.runeraid.net.ArenaStage, selected: Boolean) {
-    val name by remember(state) { androidx.compose.runtime.derivedStateOf { state.value.opponent?.name } }
+    // Phase 7: in 2v2 "Drag a card onto Vex & Mara" (the other team's name).
+    val name by remember(state) { androidx.compose.runtime.derivedStateOf { state.value.teams?.opponentTeam ?: state.value.opponent?.name } }
     val newest by remember(state) {
         androidx.compose.runtime.derivedStateOf {
             val hit = state.value.lastHitTaken
@@ -3250,12 +3251,15 @@ private fun ArenaWatchMessage(state: androidx.compose.runtime.State<com.ditto.ru
     }
 }
 
-/** The duel's "1:23" (to [com.ditto.runeraid.net.DuelUi.liveEndsAtMs]), recomposed once a second; drawn on the arena art, so it has a shadow. */
+/**
+ * The duel's "1:23" (to [com.ditto.runeraid.net.DuelUi.liveEndsAtMs]), recomposed once a second; drawn on the arena art, so it has a shadow.
+ * The end is read only inside the seconds producer: a tournament match works it out again from every host State, a few
+ * ms apart each time, and reading it here recomposed the clock and restarted its effect ten times a second (Task 6b).
+ */
 @Composable
 private fun ArenaMatchClock(state: androidx.compose.runtime.State<com.ditto.runeraid.net.DuelUi>) {
-    val ends by remember(state) { androidx.compose.runtime.derivedStateOf { state.value.liveEndsAtMs } }
-    val end = ends ?: return Text("0:00", color = Gold, fontFamily = Pixelify, fontWeight = FontWeight.Bold, fontSize = 18.sp, style = OnArtText)
-    val s by rememberWholeSecondsLeft(end)
+    val s = rememberMatchClockSeconds(state)
+        ?: return Text("0:00", color = Gold, fontFamily = Pixelify, fontWeight = FontWeight.Bold, fontSize = 18.sp, style = OnArtText)
     Text("%d:%02d".format(s / 60, s % 60), color = Gold, fontFamily = Pixelify, fontWeight = FontWeight.Bold, fontSize = 18.sp, style = OnArtText)
 }
 
@@ -3344,7 +3348,9 @@ private fun PortraitDot(id: Int, sizeDp: Int) {
 
 /** What the opponent card shows: the opponent without their aim (incomingCard / incomingAtMs change with every aim message). */
 private data class OpponentLook(val name: String, val classId: String, val portraitId: Int, val hp: Int, val maxHp: Int,
-                                val glow: Element?, val knockedOut: Boolean, val shielded: Boolean)
+                                val glow: Element?, val knockedOut: Boolean, val shielded: Boolean,
+                                /** Phase 7 (2v2): one more status word after the class ("GUARDED", shared text); null in 1v1. */
+                                val tag: String? = null)
 
 /**
  * The opponent, standing in the arena: portrait (ringed in their glowing weakness), name, class, SHIELDED and their
@@ -3384,6 +3390,43 @@ private fun OpponentCard(state: androidx.compose.runtime.State<com.ditto.runerai
     val ring = if (armed) Gold else incoming?.let { it.element?.color() ?: Gold }
     OpponentCardFace(o, incoming, ring, compact, large,
         if (tappable) modifier.clickable(onClickLabel = "Cast the selected card", onClick = onTap) else modifier)
+}
+
+/**
+ * Phase 7 (2v2): an opponent of a 2v2 match as a drop target: INCOMING! while it aims at me, the drop [ring] while a card is
+ * dragged, dimmed while knocked out, "GUARDED" while its partner guards it, the aim indicator ([badges]: who aims at it),
+ * and TalkBack's "Cast {card} on {name}" [actions]. Swift twin: `ArenaDuelView.teamOpponentCard`.
+ */
+@Composable
+private fun TeamOpponentCard(state: androidx.compose.runtime.State<com.ditto.runeraid.net.DuelUi>, client: com.ditto.runeraid.net.DuelSource,
+                             o: com.ditto.runeraid.net.DuelHero, t: com.ditto.runeraid.net.DuelTeams, ring: Color?,
+                             badges: List<DuelAimBadge>, actions: List<Pair<String, () -> Unit>>, compact: Boolean, large: Boolean,
+                             modifier: Modifier) {
+    val look = OpponentLook(o.name, o.classId, o.portraitId, o.hp, o.maxHp, if (o.glowing) o.weakness else null, o.knockedOut, o.shielded,
+        tag = if (o.guarded) com.ditto.runeraid.tournament.TeamDuel.text.guarded else null)
+    val me = t.party.firstOrNull { it.isMe }?.slot
+    val aimsAtMe = me != null && t.aims.any { it.caster == o.slot && it.target == me }
+    // Selected (fix round 1): reading the State here would recompose this card at the State's rate.
+    val incomingCard by remember(state, aimsAtMe) {
+        androidx.compose.runtime.derivedStateOf { if (aimsAtMe) state.value.opponent?.incomingCard ?: 0 else 0 }
+    }
+    // INCOMING! as the 1v1 card's: re-read when the aimed card changes, re-armed until the warning goes stale.
+    val incoming by androidx.compose.runtime.produceState(if (aimsAtMe) client.incomingWarning() else null, incomingCard, aimsAtMe) {
+        if (!aimsAtMe) { value = null; return@produceState }
+        value = client.incomingWarning()
+        while (value != null) {
+            val at = state.value.opponent?.incomingAtMs ?: break
+            delay((at + 501 - SystemClock.elapsedRealtime()).coerceAtLeast(1))
+            value = client.incomingWarning()
+        }
+    }
+    Box(modifier.then(if (o.knockedOut) Modifier.graphicsLayer { alpha = 0.55f; compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.ModulateAlpha } else Modifier)
+        .semantics(mergeDescendants = true) {
+            if (actions.isNotEmpty()) customActions = actions.map { (label, run) -> CustomAccessibilityAction(label) { run(); true } }
+        }) {
+        OpponentCardFace(look, incoming, ring ?: incoming?.let { it.element?.color() ?: Gold }, compact, large)
+        DuelAimBadges(badges, Modifier.align(Alignment.TopEnd).padding(top = IncomingBadgeReserve + 4.dp, end = 6.dp))
+    }
 }
 
 /**
@@ -3441,8 +3484,9 @@ private fun OpponentCardFace(opponent: OpponentLook?, incoming: CardDef?, ring: 
                 Column(Modifier.weight(1f)) {
                     Text(opponent?.name ?: "Opponent", color = TextColor, fontWeight = FontWeight.Bold, fontSize = if (compact) 14.sp else if (large) 22.sp else 16.sp, maxLines = 1,
                         overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                    OpponentStatusLine((opponent?.classId ?: "").replaceFirstChar { it.uppercase() } + if (opponent?.shielded == true) " · SHIELDED" else "",
-                        if (opponent?.shielded == true) Gold else Muted, large)
+                    OpponentStatusLine((opponent?.classId ?: "").replaceFirstChar { it.uppercase() } + (if (opponent?.shielded == true) " · SHIELDED" else "") +
+                        (opponent?.tag?.let { " · $it" } ?: ""),
+                        if (opponent?.shielded == true || opponent?.tag != null) Gold else Muted, large)
                     val glow = opponent?.glow
                     if (glow != null) OpponentStatusLine("WEAK: ${glow.label().uppercase()} ×3", glow.color(), large, bold = true)
                     else OpponentStatusLine(if (opponent?.knockedOut == true) "KNOCKED OUT" else "no weakness showing", Muted, large)
@@ -3546,11 +3590,57 @@ private fun ArenaDuel(state: androidx.compose.runtime.State<com.ditto.runeraid.n
     val countdownUntil by remember(state) { androidx.compose.runtime.derivedStateOf { state.value.countdownUntilMs } }
     val countdownLine by remember(state) { androidx.compose.runtime.derivedStateOf { state.value.countdownLine } }
     val live by remember(state) { androidx.compose.runtime.derivedStateOf { state.value.live } }
-    // How many opponents and party cards (1 and 1 in a real 1v1; the 2v2 mock has 2 and 2).
+    // How many opponents and party cards (1 and 1 in a real 1v1; the 2v2 mock and a 2v2 match have 2 and 2).
     val opponents by remember(state) { androidx.compose.runtime.derivedStateOf { 1 + state.value.otherOpponents.size } }
-    val partySize by remember(state) { androidx.compose.runtime.derivedStateOf { 1 + state.value.teammates.size } }
+    val partySize by remember(state) { androidx.compose.runtime.derivedStateOf { state.value.teams?.party?.size ?: (1 + state.value.teammates.size) } }
     // Phase 5: a watched tournament match is read-only (no hand, drag, tap or aim; DuelUi.spectating). Always false in the Arena.
     val spectating by remember(state) { androidx.compose.runtime.derivedStateOf { state.value.spectating } }
+    // Phase 7 (Task 6): a 2v2 tournament match (fighting or watching); null in 1v1, whose screen is unchanged.
+    val teams by remember(state) { androidx.compose.runtime.derivedStateOf { state.value.teams } }
+    // Phase 7: every hero card's place by slot (drops), the hero under the dragged card, and the card being dragged.
+    val heroFrames = remember { FrameMap() }
+    var hovered by remember { mutableStateOf<Int?>(null) }
+    var draggingCard by remember { mutableStateOf<Int?>(null) }
+    // Fix round 1: the hand and whether casts count, selected once (not the power, which changes with every State), so the
+    // TalkBack actions below are built without reading the State in composition.
+    val hand by remember(state) { androidx.compose.runtime.derivedStateOf { state.value.me?.hand.orEmpty() } }
+
+    /** The hero whose card is under [p] (root px), 2v2 only. */
+    fun heroAt(p: Offset): Int? {
+        if (!p.isSpecified) return null
+        val t = state.value.teams ?: return null
+        return t.all.map { it.slot }.firstOrNull { heroFrames[it]?.contains(p) == true }
+    }
+
+    /**
+     * While a card is dragged (2v2): every hero it may land on in gold, the one under the finger brighter, or in the warning
+     * colour when it may not land there (a drop there says "not now").
+     */
+    fun dropRing(slot: Int): Color? {
+        val id = draggingCard ?: return null
+        val ok = client.canTarget(id, slot)
+        return if (hovered == slot) (if (ok) Gold else Warn) else if (ok) Gold.copy(alpha = 0.55f) else null
+    }
+
+    /**
+     * TalkBack's "Cast {card} on {name}" on a hero's card: one per card in my hand that may be cast there. Built from the hand
+     * and the targets only (fix round 1: no State read in composition, so the power ticking recomposes nothing); a card I
+     * can't pay for yet answers "not enough power", as a tap does.
+     */
+    fun castActions(hero: com.ditto.runeraid.net.DuelHero): List<Pair<String, () -> Unit>> {
+        if (spectating || !live) return emptyList()
+        return hand.mapNotNull { id ->
+            val card = client.balance.cardByWireId(id) ?: return@mapNotNull null
+            if (!client.canTarget(id, hero.slot)) null
+            else com.ditto.runeraid.tournament.TeamDuel.castOn(card.name, hero.name) to { client.castAt(id, hero.slot) }
+        }
+    }
+
+    /** Every aim at the hero in [slot]: the caster's portrait in the card's element colour (the aim indicator). */
+    fun aimsAt(slot: Int, t: com.ditto.runeraid.net.DuelTeams): List<DuelAimBadge> = t.aims.filter { it.target == slot }.mapNotNull { aim ->
+        val caster = t.hero(aim.caster) ?: return@mapNotNull null
+        DuelAimBadge(aim.caster, caster.portraitId, client.balance.cardByWireId(aim.card)?.element?.color() ?: Gold, aim.progress)
+    }
 
     @Composable
     fun Message() {
@@ -3578,7 +3668,25 @@ private fun ArenaDuel(state: androidx.compose.runtime.State<com.ditto.runeraid.n
                     selected?.let(client::cast)
                     selected = null
                 }
-                if (opponents <= 1) {
+                val t = teams
+                if (t != null) {
+                    // Phase 7: the other team side by side, its name over them; each card a drop target.
+                    val narrow = columnWidth < 560
+                    Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(start = 8.dp, end = 8.dp, bottom = if (compact) 6.dp else 12.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(t.opponentTeam, color = TextColor, fontFamily = Pixelify, fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1,
+                            style = OnArtText, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                            verticalAlignment = Alignment.Bottom) {
+                            t.opponents.forEach { o ->
+                                TeamOpponentCard(state, client, o, t, ring = dropRing(o.slot), badges = aimsAt(o.slot, t),
+                                    actions = castActions(o), compact = compact || narrow, large = large && !narrow,
+                                    modifier = Modifier.weight(1f, fill = false).widthIn(max = if (large) 420.dp else 360.dp)
+                                        .onPlaced { heroFrames.place(o.slot, it) })
+                            }
+                        }
+                    }
+                } else if (opponents <= 1) {
                     OpponentCard(state, client, armed = selected != null, compact = compact, large = large, tappable = !spectating,
                         modifier = Modifier.align(Alignment.BottomCenter).padding(start = 12.dp, end = 12.dp, bottom = if (compact) 6.dp else 12.dp)
                             .widthIn(max = if (large) 520.dp else 360.dp).onPlaced { opponentFrame.coords = it }, onTap = castSelected)
@@ -3613,13 +3721,44 @@ private fun ArenaDuel(state: androidx.compose.runtime.State<com.ditto.runeraid.n
             }
         }
         val hero by remember(tableState) { androidx.compose.runtime.derivedStateOf { tableState.value.portraitId to tableState.value.classId } }
-        val power = remember(state) { { (state.value.me?.powerMilli ?: 0) / 1000.0 } }
+        // Task 6b round 2: a host-run match refills my gauge between its States (DuelSource.powerMilliAt, the host's next
+        // State corrects it), on the fight clock (one frame-aligned write every 50 ms) read only where the pips draw, so the
+        // fill is smooth as the Arena's and Raid's, and the frames stay under the GPU's idle timer. Smooth at every effects
+        // level, as the Arena's gauge (its ruling: stepping it made lone cold frames). The Arena's own hero already updates
+        // ~15 times a second, so it runs no clock.
+        val clock = if (live && !spectating && client.refillsPowerLocally) rememberFightClock() else null
+        val power = remember(state, clock) {
+            {
+                val shown = state.value.me?.powerMilli ?: 0
+                (clock?.let { client.powerMilliAt(it.value) } ?: shown) / 1000.0
+            }
+        }
         // The hero's name follows a rename mid-match (CharacterRoster → ArenaClient.playerNameState; a tournament: the seat's).
         val name = client.playerNameState.collectAsState().value.orEmpty()
         // Teammates (2v2; only the mock today) above you, each power read where its gauge draws.
         val team by remember(state) { androidx.compose.runtime.derivedStateOf { state.value.teammates.map { it.copy(powerMilli = 0) } } }
         // Watching: side A's hero, not this phone's (no "(you)", no power gauge).
         val look by remember(state) { androidx.compose.runtime.derivedStateOf { state.value.partyLook } }
+        val t = teams
+        if (t != null) {
+            // Phase 7: the party column of a 2v2 match, partner then me (watching: side A, no "(you)" and no gauge). My
+            // partner's power isn't on the wire: no gauge on its card.
+            val members = t.party.map { h ->
+                ArenaPartyMember(h.name, h.portraitId, h.classId, h.hp, h.maxHp,
+                    power, client.balance.power.max, isMe = h.isMe,
+                    chips = listOfNotNull(
+                        if (h.knockedOut) com.ditto.runeraid.tournament.TeamDuel.text.knockedOut to Warn else null,
+                        if (h.glowing) "WEAK: ${h.weakness.label().uppercase()}" to h.weakness.color() else null,
+                        if (h.shielded) "SHIELD UP" to Gold else null, if (h.reflecting) "TAUNT: reflecting" to Gold else null,
+                        if (h.poisoned) "POISONED" to Warn else null, if (h.marked) "MARKED" to Warn else null,
+                        if (h.guarded) com.ditto.runeraid.tournament.TeamDuel.text.guarded to Gold else null),
+                    watched = spectating, slot = h.slot, ring = dropRing(h.slot), showsPower = h.hasPower,
+                    dimmed = h.knockedOut, actions = castActions(h), aimedBy = aimsAt(h.slot, t))
+            }
+            ArenaPartyArea(stage, members, modifier, client.balance, large, onPlaced = { slot, c -> heroFrames.place(slot, c) },
+                caption = t.partyTeam)
+            return
+        }
         val members = me?.let { m ->
             val (portraitId, classId) = hero
             val watched = look
@@ -3671,12 +3810,30 @@ private fun ArenaDuel(state: androidx.compose.runtime.State<com.ditto.runeraid.n
                     affordable = affordable, lifted = selected == id,
                     glowMatch = glowMatch, comboHint = false,
                     minHeight = minOf(layout.cardMinHeight, cardMaxHeight), maxHeight = cardMaxHeight,
-                    onTap = { selected = if (selected == id) null else id },
+                    // Phase 7, 2v2: a tap casts where `defaultTarget` says (Decision 9); 1v1 picks the card.
+                    onTap = { if (state.value.teams != null) client.cast(card.wireId) else selected = if (selected == id) null else id },
                     arena = true, maxWidth = cardMaxWidth,
-                    dropTarget = { p -> opponentFrame.rect()?.contains(p) == true },
-                    onCast = { _, _ -> client.cast(card.wireId) },
-                    onAim = { _, _ -> client.aim(card.wireId, 1f) },
-                    onAimEnd = client::endAim,
+                    dropTarget = { p -> if (state.value.teams != null) heroAt(p) != null else opponentFrame.rect()?.contains(p) == true },
+                    onCast = { p, flung ->
+                        if (state.value.teams == null) client.cast(card.wireId)
+                        else {
+                            // 2v2: dropped on a hero, cast there (one it may not land on says "not now"); flung up onto no
+                            // hero (or TalkBack's Cast), where a tap would go.
+                            val slot = heroAt(p)
+                            if (slot != null) client.castAt(card.wireId, slot) else if (flung) client.cast(card.wireId)
+                        }
+                    },
+                    onAim = { x, y ->
+                        if (state.value.teams == null) client.aim(card.wireId, 1f)
+                        else {
+                            // 2v2: the aim follows the hero under the finger.
+                            val over = heroAt(Offset(x, y))
+                            if (hovered != over) hovered = over
+                            if (draggingCard != card.wireId) draggingCard = card.wireId
+                            client.aimAt(card.wireId, over, if (over != null) 1f else 0.5f)
+                        }
+                    },
+                    onAimEnd = { hovered = null; draggingCard = null; client.endAim() },
                     modifier = Modifier.weight(1f, fill = false).then(if (capWidth) Modifier.widthIn(max = cardMaxWidth) else Modifier),
                 )
             }

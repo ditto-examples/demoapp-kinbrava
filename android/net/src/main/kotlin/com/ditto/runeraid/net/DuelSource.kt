@@ -3,6 +3,7 @@ package com.ditto.runeraid.net
 import com.ditto.runeraid.rules.ArenaHeroView
 import com.ditto.runeraid.rules.Balance
 import com.ditto.runeraid.rules.CardDef
+import com.ditto.runeraid.rules.Element
 import kotlinx.coroutines.flow.StateFlow
 
 /**
@@ -29,7 +30,7 @@ data class DuelUi(
     /** When the match clock reaches 0:00; null shows "0:00". */
     val liveEndsAtMs: Long? = null,
     val stage: ArenaStage? = null,
-    /** Your teammates and more opponents (only the look-only 2v2 mock today). */
+    /** Your teammates and more opponents (only the look-only 2v2 mock; a 2v2 tournament match uses [teams]). */
     val teammates: List<ArenaClient.Teammate> = emptyList(),
     val otherOpponents: List<ArenaClient.Opponent> = emptyList(),
     /**
@@ -45,7 +46,43 @@ data class DuelUi(
     val watchRow: String? = null,
     /** While [spectating]: the party card's hero (side A), in place of this phone's own hero. */
     val partyLook: DuelPartyLook? = null,
+    /**
+     * Phase 7 (Task 6): a 2v2 tournament match, fighting or watching: the four heroes, the team names and every aim. Null in
+     * 1v1 (the Arena and a 1v1 match), which keep their screen exactly as before.
+     */
+    val teams: DuelTeams? = null,
 )
+
+/** Phase 7: one hero of a 2v2 match as the duel screen draws it ([name]: the hero name, fallback the class's; never a slot). Swift twin: `DuelHero`. */
+data class DuelHero(
+    val slot: Int, val name: String, val classId: String, val portraitId: Int, val hp: Int, val maxHp: Int,
+    /**
+     * Only my own hero's power is on the wire: true for me (the gauge reads [DuelUi.me]'s power where it draws; fix round 1:
+     * no power in here, so [DuelUi.teams] doesn't change with every State's power tick).
+     */
+    val hasPower: Boolean,
+    val weakness: Element, val glowing: Boolean, val knockedOut: Boolean, val shielded: Boolean, val reflecting: Boolean,
+    val poisoned: Boolean, val marked: Boolean,
+    /** A partner's Guard Ally is up for this hero. */
+    val guarded: Boolean,
+    /** This phone's hero (fighting only). */
+    val isMe: Boolean,
+)
+
+/** Phase 7: one hero's aim ([caster] dragging [card] at [target], [progress] 0…1). Swift twin: `DuelAim`. */
+data class DuelAim(val caster: Int, val target: Int, val card: Int, val progress: Float)
+
+/**
+ * Phase 7: a 2v2 match on the duel screen (Decision 9). Fighting: [opponents] are the other team in slot order (top) and
+ * [party] my partner then me. Watching: [opponents] are side B and [party] side A in slot order (no "me"). The team names
+ * ("Vex & Mara", shared `TeamName.of`) caption each pair. Swift twin: `DuelTeams`.
+ */
+data class DuelTeams(
+    val opponents: List<DuelHero>, val party: List<DuelHero>, val opponentTeam: String, val partyTeam: String, val aims: List<DuelAim>,
+) {
+    val all: List<DuelHero> get() = opponents + party
+    fun hero(slot: Int): DuelHero? = all.firstOrNull { it.slot == slot }
+}
 
 /** The watched party card's hero (phase 5): its frozen name, portrait and class. Swift twin: `DuelModel.partyLook`. */
 data class DuelPartyLook(val name: String, val portraitId: Int, val classId: String)
@@ -67,4 +104,17 @@ interface DuelSource {
     /** While a card is dragged at the opponent; [progress] 0…1. */
     fun aim(cardWireId: Int, progress: Float)
     fun endAim()
+    /** Phase 7: the card may be dropped on the hero in [slot] (the core's `canTarget`, Decision 9). The Arena: never (1v1). */
+    fun canTarget(cardWireId: Int, slot: Int): Boolean = false
+    /** Phase 7: a card dropped on (or cast from TalkBack on) the hero in [slot]; a slot [canTarget] refuses shows "not now". */
+    fun castAt(cardWireId: Int, slot: Int) = cast(cardWireId)
+    /** Phase 7: a card dragged over the hero in [slot] (null: over no hero, where a tap would send it); [progress] 0…1. */
+    fun aimAt(cardWireId: Int, slot: Int?, progress: Float) = aim(cardWireId, progress)
+    /**
+     * Task 6b round 2: this source refills my gauge between its updates ([powerMilliAt]); the duel screen then runs a clock
+     * for the gauge while I fight a live duel. False for the Arena, whose own hero updates the power ~15 times a second.
+     */
+    val refillsPowerLocally: Boolean get() = false
+    /** Task 6b round 2: my power at [nowMs] (elapsedRealtime) for the gauge, or null to show [DuelUi.me]'s. */
+    fun powerMilliAt(nowMs: Long): Int? = null
 }

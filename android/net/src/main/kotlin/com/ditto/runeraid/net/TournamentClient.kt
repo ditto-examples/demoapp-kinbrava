@@ -679,7 +679,7 @@ class TournamentClient(
         matchClient.runningMatch?.let { running ->
             val result = docMatch(running)?.result ?: return@let
             doneSeen = running
-            if (running != targetMatch) matchClient.core.documentResult(running.matchId, result.winnerSlot, result.forfeit)
+            if (running != targetMatch) matchClient.core.documentResult(running.matchId, result.winnerTeam, result.forfeit)
         }
         // A shown match called again after it was live (a relaunched host), or after the document said it was done (phase
         // 6: PLAY AGAIN, RESTART after it ended), is forgotten, so it starts again.
@@ -693,7 +693,7 @@ class TournamentClient(
         shown?.let { s ->
             val fix = TourneyMatchGate.correction(s, shownDoc?.result) ?: return@let
             Log.i(StreamHub.TAG, "tourney: the result of ${s.match.matchId} changed in the document: " +
-                (if (s.mySlot == fix.winnerSlot) "won" else "lost") + if (fix.forfeit) " (forfeit)" else "")
+                (if (s.team == fix.winnerTeam) "won" else "lost") + if (fix.forfeit) " (forfeit)" else "")
             val seen = s.copy(results = s.results.copy(shown = fix))
             shown = seen
             if (screenActive && !matchClient.running && !matchClient.watching) {
@@ -770,7 +770,7 @@ class TournamentClient(
         val b = Ladder.bracketOf(t) ?: return null
         val seats = Match.seats(b, matchId) ?: return null
         val portraits = seats.mapNotNull { s -> b.entrants[s.playerId]?.let { s.playerId to it.portraitId } }.toMap()
-        val winner = Match.winnerSlot(b, matchId)
+        val winner = Match.winnerTeam(b, matchId)
         // Phase 6: the document's `how` of a done match (a staff FORFEIT shows the forfeit line).
         val forfeit = winner != null && b.matches.firstOrNull { it.id == matchId }?.how == MatchEnd.FORFEIT
         return TourneyPhoneMatch(t.hostPeerKey, seats, portraits, winner, forfeit)

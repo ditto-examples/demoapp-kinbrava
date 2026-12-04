@@ -150,9 +150,10 @@ public final class TournamentClient {
         matchClient.onDone = { [weak self] in self?.updateMatch() }
         matchClient.onWatchChange = { [weak self] in self?.updateMatch() }
         matchClient.text = rules.phoneText
-        matchClient.hitLine = { [weak rules] hit, caster, target, card in
-            rules?.watchLine(hit, casterName: caster, targetName: target, cardName: card) ?? ""
+        matchClient.hitLine = { [weak rules] hit, caster, target, card, aimed in
+            rules?.watchLine(hit, casterName: caster, targetName: target, cardName: card, aimedName: aimed) ?? ""
         }
+        matchClient.teamName = { [weak rules] names in rules?.teamName(names) ?? "" }
         matchClient.seatLookup = { [weak self] tid, mid in
             guard let self, let rules = self.rules, let data = self.bootstrap?.status.tourneyData else { return nil }
             return rules.match(data, tournamentID: tid, matchID: mid)
@@ -586,7 +587,7 @@ public final class TournamentClient {
            let result = rules.match(data, tournamentID: running.tournamentID, matchID: running.matchID)?.result {
             doneSeen = running
             if running != targetMatch {
-                matchClient.core.documentResult(matchID: running.matchID, winnerSlot: result.winnerSlot, forfeit: result.forfeit)
+                matchClient.core.documentResult(matchID: running.matchID, winnerTeam: result.winnerTeam, forfeit: result.forfeit)
             }
         }
         // A shown match called again after it was live (a relaunched host), or after the document said it was done (phase
@@ -601,7 +602,7 @@ public final class TournamentClient {
         // Phase 6 (Task 2 handoff): the document changed the result of my last match after it was shown (a booth
         // correction, a forfeit whose FINISHED came too late): logged, and shown again while nothing else runs.
         if let s = shown, let fix = TourneyMatchGate.correction(s, document: shownDoc?.result) {
-            let won = s.mySlot == fix.winnerSlot
+            let won = s.team == fix.winnerTeam
             AppLog.log("tourney: the result of \(s.match.matchID) changed in the document: \(won ? "won" : "lost")\(fix.forfeit ? " (forfeit)" : "")")
             var seen = s
             seen.results.shown = fix

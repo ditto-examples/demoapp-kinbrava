@@ -143,6 +143,10 @@ struct ArenaDuelView: View {
     @State private var dragOffset: CGSize = .zero
     /// The opponent card on screen (global): a card dropped on it is cast.
     @State private var opponentFrame: CGRect = .zero
+    /// Phase 7 (2v2): every hero's card on screen by slot (global, as the drag's points): drops, rings, aim lines.
+    @State private var heroFrames: [Int: CGRect] = [:]
+    /// Phase 7: the hero under the dragged card (nil: none).
+    @State private var hovered: Int?
     /// The Message card's height as laid out: its text scale for the layout (it stops at `messageTextCap`).
     @State private var messageHeight: CGFloat = 0
     /// The duel's text scale (under the fight's cap): the large party cards grow with it.
@@ -155,7 +159,8 @@ struct ArenaDuelView: View {
             let stage = arena.stage
             let messageScale = messageHeight > 0 ? max(1, Double(messageHeight - 3) / Double(FightMessage.Layout.cardHeight)) : 1
             let d = ArenaDuelLayout.of(widthDp: Int(geo.size.width), heightDp: Int(geo.size.height), messageScale: messageScale,
-                                       fontScale: Double(fontScale), tight: layout.tight, partySize: 1 + arena.teammates.count,
+                                       fontScale: Double(fontScale), tight: layout.tight,
+                                       partySize: arena.teams?.party.count ?? (1 + arena.teammates.count),
                                        fillWidth: tablet)
             let split = d.split
             // The arena takes exactly what is left (Android: `weight(1f)`): the Message card as laid out, the gaps, the
@@ -175,7 +180,9 @@ struct ArenaDuelView: View {
                     .frame(height: CGFloat(split.hand))
                     .zIndex(1) // a dragged card passes over the arena, not under
                 Spacer().frame(height: gap)
-                ArenaPartyArea(stage: stage, members: members, catalog: arena.catalogCards, large: d.large)
+                ArenaPartyArea(stage: stage, members: members, catalog: arena.catalogCards, large: d.large,
+                               onFrame: arena.teams == nil ? nil : { slot, frame in heroFrames[slot] = frame },
+                               caption: arena.teams?.partyTeam)
                     .frame(height: CGFloat(split.party))
             }
             .frame(width: CGFloat(d.columnWidth))
@@ -186,7 +193,51 @@ struct ArenaDuelView: View {
             guard dragging != nil else { return }
             dragging = nil
             dragOffset = .zero
+            hovered = nil
             arena.endAim()
+        }
+    }
+
+    // MARK: 2v2 (phase 7, Task 6)
+
+    /// The hero whose card is under `point` (global), 2v2 only.
+    private func hero(at point: CGPoint) -> Int? {
+        guard let teams = arena.teams else { return nil }
+        // Fix round 1: only the heroes of the match on screen, and only cards still on screen (each card drops its frame when it
+        // leaves: `onDisappear`), so a lingering frame never takes a drop. Not cleared wholesale on a match change: a card
+        // that stays put reports no new geometry, and would lose its frame.
+        let slots = Set(teams.all.map(\.slot))
+        return heroFrames.first { slots.contains($0.key) && $0.value.contains(point) }?.key
+    }
+
+    /// While a card is dragged (2v2): every hero it may land on in gold, the one under the finger brighter, or in the warning
+    /// colour when it may not land there (a drop there says "not now").
+    private func dropRing(_ slot: Int) -> Color? {
+        guard arena.teams != nil, let id = dragging else { return nil }
+        let ok = arena.canTarget(card: id, slot: slot)
+        if hovered == slot { return ok ? Palette.gold : Palette.warn }
+        return ok ? Palette.gold.opacity(0.55) : nil
+    }
+
+    /// The screen reader's "Cast {card} on {name}" on a hero's card: one per card in my hand I can pay for and may cast there.
+    private func castActions(on hero: DuelHero, _ teams: DuelTeams) -> [DuelCastAction] {
+        guard !arena.spectating, arena.isLive, let me = arena.me else { return [] }
+        let power = Double(me.powerMilli) / 1000
+        return me.hand.compactMap { id in
+            guard let card = arena.catalogCards?.card(id), Double(card.cost) <= power + 0.001, arena.canTarget(card: id, slot: hero.slot)
+            else { return nil }
+            let name = teams.castOn.replacingOccurrences(of: "{card}", with: card.name).replacingOccurrences(of: "{name}", with: hero.name)
+            return DuelCastAction(name: name) { arena.cast(card, at: hero.slot) }
+        }
+    }
+
+    /// Every aim at the hero in `slot` (a hero's aim is shown on its target's card: the caster's portrait in the card's
+    /// element colour, brighter as the drag goes further).
+    private func aimsAt(_ slot: Int, _ teams: DuelTeams) -> [DuelAimBadge] {
+        teams.aims.filter { $0.target == slot }.compactMap { aim in
+            guard let caster = teams.hero(aim.caster) else { return nil }
+            return DuelAimBadge(caster: aim.caster, portraitID: caster.portraitID,
+                                color: arena.catalogCards?.card(aim.card)?.element?.color ?? Palette.gold, progress: aim.progress)
         }
     }
 
@@ -216,7 +267,8 @@ struct ArenaDuelView: View {
             let newest = ArenaFeedback.newest(hit: hit, result: arena.lastResult, seq: \.seq)
             let isHit = newest != nil && newest == hit
             let color = newest.map { isHit ? Palette.warn : ($0.good ? Palette.gold : Palette.warn) } ?? Palette.muted
-            ArenaMessageCard(lines: ArenaMessage.lines(phase: .live, stage: stage, countdownS: 0, opponentName: arena.opponent?.name,
+            ArenaMessageCard(lines: ArenaMessage.lines(phase: .live, stage: stage, countdownS: 0,
+                                                       opponentName: arena.teams?.opponentTeam ?? arena.opponent?.name,
                                                        lastLine: newest?.text, selected: selected != nil),
                              firstColor: color)
         }
@@ -228,6 +280,7 @@ struct ArenaDuelView: View {
     /// backdrop, smaller opponent cards. More than one opponent (the 2v2 mock): side by side, each with its HP below.
     private func backdrop(_ stage: ArenaStage, compact: Bool, large: Bool, columnWidth: Int) -> some View {
         let opponents = [arena.opponent].compactMap { $0 } + arena.otherOpponents
+        let teams = arena.teams
         let narrow = columnWidth < 560
         return ArenaArtView(wing: stage.wing)
             .overlay(alignment: .top) {
@@ -244,7 +297,19 @@ struct ArenaDuelView: View {
                 .padding(.horizontal, 10).padding(.vertical, 6)
             }
             .overlay(alignment: .bottom) {
-                if opponents.count <= 1 {
+                if let teams {
+                    // Phase 7: the other team side by side, its name over them; each card a drop target.
+                    VStack(spacing: 2) {
+                        Text(teams.opponentTeam).font(.px(size: 12, .bold)).foregroundStyle(Palette.text).lineLimit(1).onArtText()
+                        HStack(alignment: .bottom, spacing: 8) {
+                            ForEach(teams.opponents, id: \.slot) { o in
+                                teamOpponentCard(o, teams, compact: compact || narrow, large: large && !narrow)
+                                    .frame(maxWidth: large ? 420 : 360)
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 8).padding(.bottom, compact ? 6 : 12)
+                } else if opponents.count <= 1 {
                     opponentCard(0, compact: compact, large: large)
                         .frame(maxWidth: large ? 520 : 360)
                         .padding(.horizontal, 12).padding(.bottom, compact ? 6 : 12)
@@ -289,6 +354,33 @@ struct ArenaDuelView: View {
         .accessibilityHint(arena.spectating ? "" : selected != nil ? "Casts the selected card" : "Select a card first")
     }
 
+    /// Phase 7: an opponent of a 2v2 match: INCOMING! while it aims at me, the drop ring while a card is dragged, dimmed
+    /// while knocked out, "GUARDED" while its partner guards it, and the screen reader's cast actions.
+    @ViewBuilder
+    private func teamOpponentCard(_ o: DuelHero, _ teams: DuelTeams, compact: Bool, large: Bool) -> some View {
+        let look = OpponentLook(name: o.name, classID: o.classID, portraitID: o.portraitID, hp: o.hp, maxHp: o.maxHp,
+                                glow: o.glowing ? o.weakness : nil, knockedOut: o.knockedOut, shielded: o.shielded,
+                                tag: o.guarded ? teams.guardedChip : nil)
+        let me = teams.party.first { $0.isMe }?.slot
+        let aimsAtMe = me != nil && teams.aims.contains { $0.caster == o.slot && $0.target == me }
+        Group {
+            if aimsAtMe {
+                TimelineView(.periodic(from: .now, by: 0.1)) { _ in
+                    let incoming = arena.incomingWarning
+                    OpponentCardFace(opponent: look, incoming: incoming, ring: dropRing(o.slot) ?? incoming.map { $0.element?.color ?? Palette.gold },
+                                     compact: compact, large: large)
+                }
+            } else {
+                OpponentCardFace(opponent: look, incoming: nil, ring: dropRing(o.slot), compact: compact, large: large)
+            }
+        }
+        .opacity(o.knockedOut ? 0.55 : 1)
+        .overlay(alignment: .topTrailing) { DuelAimBadges(badges: aimsAt(o.slot, teams)).padding(.top, OpponentCardFace.incomingReserve + 4).padding(.trailing, 6) }
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { heroFrames[o.slot] = $0 }
+        .onDisappear { heroFrames[o.slot] = nil }
+        .modifier(DuelCastActions(actions: castActions(on: o, teams)))
+    }
+
     private func ring(_ incoming: RaidCard?) -> Color? {
         selected != nil ? Palette.gold : incoming.map { $0.element?.color ?? Palette.gold }
     }
@@ -322,17 +414,34 @@ struct ArenaDuelView: View {
                                 widthCap: cardMaxWidth)
                         .offset(dragging == id ? dragOffset : .zero)
                         .zIndex(dragging == id ? 1 : 0)
-                        .onTapGesture { selected = selected == id ? nil : id }
+                        .onTapGesture {
+                            // Phase 7, 2v2: a tap casts where `defaultTarget` says (Decision 9); 1v1 picks the card.
+                            if arena.teams != nil { arena.cast(card) } else { selected = selected == id ? nil : id }
+                        }
                         .gesture(
                             DragGesture(minimumDistance: 8, coordinateSpace: .global)
                                 .onChanged { v in
                                     dragging = id
                                     dragOffset = v.translation
-                                    arena.aim(card: id, progress: -v.translation.height / 150)
+                                    guard arena.teams != nil else {
+                                        arena.aim(card: id, progress: -v.translation.height / 150)
+                                        return
+                                    }
+                                    // Phase 7, 2v2: the aim follows the hero under the finger (Decision 9).
+                                    let over = hero(at: v.location)
+                                    if over != hovered { hovered = over }
+                                    let reach = (v.translation.width * v.translation.width + v.translation.height * v.translation.height).squareRoot()
+                                    arena.aim(card: id, at: over, progress: over != nil ? 1 : reach / 150)
                                 }
                                 .onEnded { v in
-                                    // Dropped on the opponent, dragged up past the line, or flicked up.
-                                    if opponentFrame.contains(v.location) || v.translation.height < -90 || v.predictedEndTranslation.height < -260 {
+                                    let flung = v.translation.height < -90 || v.predictedEndTranslation.height < -260
+                                    if arena.teams != nil {
+                                        // Phase 7, 2v2: dropped on a hero, cast there (one it may not land on says "not
+                                        // now"); dragged up past the line or flicked up onto no hero, where a tap would go.
+                                        if let slot = hero(at: v.location) { arena.cast(card, at: slot) } else if flung { arena.cast(card) }
+                                        hovered = nil
+                                    } else if opponentFrame.contains(v.location) || flung {
+                                        // Dropped on the opponent, dragged up past the line, or flicked up.
                                         arena.cast(card)
                                     }
                                     arena.endAim()
@@ -352,6 +461,7 @@ struct ArenaDuelView: View {
 
     /// Your party: your teammates (2v2; only the mock today) above you. You are named by your hero's name.
     private var members: [ArenaPartyMember] {
+        if let teams = arena.teams { return teamMembers(teams) }
         guard let me = arena.me else { return [] }
         let maxPower = arena.catalogCards?.powerMax ?? 10
         let team = arena.teammates.map {
@@ -362,10 +472,44 @@ struct ArenaDuelView: View {
                                        poisoned: me.poisoned, marked: me.marked)
         // Watching: side A's hero, not this phone's.
         let look = arena.partyLook
-        return team + [ArenaPartyMember(name: look?.name ?? arena.playerName ?? "", portraitID: look?.portraitID ?? table.portraitID,
-                                        classID: look?.classID ?? table.classID,
-                                        hp: me.hp, maxHp: me.maxHp, powerMilli: me.powerMilli, maxPower: maxPower, isMe: true,
-                                        chips: chips, watched: look != nil)]
+        var mine = ArenaPartyMember(name: look?.name ?? arena.playerName ?? "", portraitID: look?.portraitID ?? table.portraitID,
+                                    classID: look?.classID ?? table.classID,
+                                    hp: me.hp, maxHp: me.maxHp, powerMilli: me.powerMilli, maxPower: maxPower, isMe: true,
+                                    chips: chips, watched: look != nil)
+        mine.powerNow = refillingPower
+        return team + [mine]
+    }
+
+    /// Task 6b round 2: a host-run match refills my gauge between its States (`DuelModel.powerMilliNow`); nil for the Arena
+    /// (its own hero updates the power ~15 times a second), while watching, and outside the live duel.
+    fileprivate var refillingPower: (() -> Int?)? {
+        guard arena.isLive, !arena.spectating, arena.powerMilliNow() != nil else { return nil }
+        let source = arena
+        return { source.powerMilliNow() }
+    }
+}
+
+extension ArenaDuelView {
+    /// Phase 7: the party column of a 2v2 match, partner then me (watching: side A in slot order, no "(you)" and no gauge).
+    /// My partner's power isn't on the wire: no gauge on its card.
+    fileprivate func teamMembers(_ teams: DuelTeams) -> [ArenaPartyMember] {
+        let maxPower = arena.catalogCards?.powerMax ?? 10
+        return teams.party.map { h in
+            var chips = ArenaChip.statuses(weakness: h.weakness, glowing: h.glowing, shielded: h.shielded, reflecting: h.reflecting,
+                                           poisoned: h.poisoned, marked: h.marked, knockedOut: h.knockedOut)
+            if h.guarded { chips.append(ArenaChip(text: teams.guardedChip, color: Palette.gold)) }
+            var m = ArenaPartyMember(name: h.name, portraitID: h.portraitID, classID: h.classID, hp: h.hp, maxHp: h.maxHp,
+                                     powerMilli: h.isMe ? (arena.me?.powerMilli ?? 0) : 0, maxPower: maxPower, isMe: h.isMe, chips: chips,
+                                     watched: arena.spectating)
+            if h.isMe { m.powerNow = refillingPower }
+            m.slot = h.slot
+            m.ring = dropRing(h.slot)
+            m.showsPower = h.hasPower
+            m.dimmed = h.knockedOut
+            m.actions = castActions(on: h, teams)
+            m.aimedBy = aimsAt(h.slot, teams)
+            return m
+        }
     }
 }
 

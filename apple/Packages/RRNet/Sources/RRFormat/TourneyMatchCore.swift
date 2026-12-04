@@ -8,13 +8,13 @@ public enum TourneyBodies {
     public static func isTourney(_ envelope: RREnvelope) -> Bool {
         switch envelope.body {
         case .tourneyHello, .tourneyWelcome, .tourneyMatch, .tourneyReady, .tourneyCast, .tourneyAim, .tourneyCastResult,
-             .tourneyHit, .tourneyState: true
+             .tourneyHit, .tourneyState, .tourneyAssist: true
         default: false
         }
     }
 }
 
-/// The host's PvP Tournament match engine (phase 4, 1v1), with no Ditto: `TournamentMatchHost` (RRNet) wires it to
+/// The host's PvP Tournament match engine (phase 4, 1v1; phase 7, 2v2), with no Ditto: `TournamentMatchHost` (RRNet) wires it to
 /// TableHost's hub, the host clock, AppLog and `TournamentHost`'s write path. Every rule and line comes from the shared
 /// `Match` (`TourneyMatchBracket`) and `MatchRun` (`TourneyMatchRules`); this class only moves messages and time.
 ///
@@ -50,11 +50,21 @@ public enum TourneyBodies {
 ///   `lastPlayedID` keep the match on the panel; the final's result stays after the tournament is over here, until
 ///   `stop()` (NEW TOURNAMENT, CANCEL, RAID).
 ///
+/// Phase 7, 2v2 (plan Decisions 1, 8, 10): four seats (slots 0–1 side A, 2–3 side B). Every winner, forfeit and correction
+/// is a **team** (0 = side A, 1 = side B), never a slot; in 1v1 the two are the same number. On the wire 2v2 fills
+/// `TourneySeat.team`, `TourneyWelcome.team` and `TourneyOutcome.winner_team` (−1 = replay) and leaves `winner_slot` at 0;
+/// 1v1 fills `winner_slot` and leaves every 2v2 field at its default, so its messages are byte for byte as before. A cast's
+/// `target_slot` goes to the room as sent, and the room decides: an attack needs a standing opponent (NO_TARGET at my
+/// partner, at a knocked-out opponent, or at a slot not in the match); a partner card needs my partner, standing except
+/// for Revive; any other non-attack at an opponent is NO_TARGET in 2v2 (in 1v1 a non-attack is a self cast whatever the
+/// slot). A partner card is sent as `TourneyAssist` to the fighters and the spectators; a
+/// guarded hit carries `aimed_slot`. The live line's team HP is the room's own team share (`TourneyRoomSnapshot.teamPerMille`).
+///
 /// Phase 6, when things go wrong (plan Decisions 1–5, 9):
 /// - The no-show clock (`noShowMs`, a hint only) runs for each person seat that isn't ready, from when the engine first
 ///   sees the match called; the panel gets a `TourneySeatState` per seat. A seat is "connection lost" only once its phone
 ///   was seen in this match and its `rr_ctrl` is no longer open (the snapshot grace as for spectators).
-/// - Staff actions (`forfeit(slot:)`, `restartMatch()`, `correct(matchID:winnerSlot:)`, logged `staff:`) are queued and
+/// - Staff actions (`forfeit(team:)`, `restartMatch()`, `correct(matchID:team:)`, logged `staff:`) are queued and
 ///   always win: FORFEIT and RESTART stop the engine at once (a live room is forfeited, so play stops) and discard an
 ///   automatic result not written yet (generation bump); one written already is overwritten through the correction rule
 ///   (`Match.correct`, how `forfeit` for a FORFEIT; PLAY AGAIN for a RESTART). Each is one document change, written until
@@ -66,7 +76,7 @@ public enum TourneyBodies {
 ///   or RESTART the rule refuses on a settled document stops nothing (M7); a re-welcomed fighter is told the phase at the
 ///   press while one saves (M5); only those two hold the booth's frame (M6). A correction stops nothing that runs (only a match whose fed match
 ///   hasn't started can change); it un-calls a called fed match through the document alone.
-/// - Lab presses: `autoForfeit` (`RR_TOURNEY_FORFEIT=auto`) presses FORFEIT for a seat whose clock ran out;
+/// - Lab presses: `autoForfeit` (`RR_TOURNEY_FORFEIT=auto`) presses FORFEIT for the team of a seat whose clock ran out;
 ///   `restartAfterMs` (`RR_TOURNEY_RESTART`) presses RESTART MATCH once, that long into the first live match. A staff
 ///   action on a match cancels its pending lab presses.
 @Observable
@@ -148,15 +158,17 @@ public final class TourneyMatchCore {
 
     /// One staff action, from the press until its write lands (plan Decisions 2, 3).
     private struct Staff {
-        enum Action: Equatable { case forfeit(slot: Int), restart, correct(winnerSlot: Int?) }
+        enum Action: Equatable { case forfeit(team: Int), restart, correct(team: Int?) }
         let action: Action
         let matchID: String
         /// "FORFEIT", "RESTART MATCH", "CHANGE RESULT" and what it does, for the log.
         let kind: String
         let label: String
         let startedAt: Int64
-        /// A FORFEIT's outcome, sent as FINISHED once the write lands.
+        /// A FORFEIT's outcome, sent as FINISHED once the write lands, and each team's HP share at the press (the panel's
+        /// `TourneyMatchLive.teamPerMille`, as `ended` gives a natural end).
         var outcome: TourneyRoomResult?
+        var outcomeTeams: [Int] = []
         /// The last try's document change (computed again for each try).
         var change: Tourney.Result?
         var tournamentID = ""
@@ -386,7 +398,8 @@ public final class TourneyMatchCore {
             let ends = self.now() + self.countdownMs
             self.restarted = false
             self.engine = .countdown(endsAtMs: ends, second: (self.countdownMs + 999) / 1000)
-            self.live = TourneyMatchLive(msLeft: self.countdownMs, hpPerMille: self.seats.map { _ in 1000 }, countdown: true, outcome: nil)
+            self.live = TourneyMatchLive(msLeft: self.countdownMs, hpPerMille: self.seats.map { _ in 1000 }, countdown: true, outcome: nil,
+                                         teamPerMille: [1000, 1000])
             self.feedHeroes = [:]
             self.feedHits = []
             self.sendMatch(.countdown, msLeft: self.countdownMs)
@@ -493,7 +506,7 @@ public final class TourneyMatchCore {
         guard !live else { return }
         // A new rr_ctrl session: the phone may have restarted and reused cast ids.
         recentCasts[player] = nil
-        welcome(peer, role: .fighter, slot: slot, matchID: id)
+        welcome(peer, role: .fighter, slot: slot, matchID: id, team: wireTeam(slot))
         send(currentMatch(), peer, false)
     }
 
@@ -665,7 +678,8 @@ public final class TourneyMatchCore {
             writeResult()
             return
         }
-        live = TourneyMatchLive(msLeft: view.remainingMs, hpPerMille: Self.perMille(view), countdown: false, outcome: nil)
+        live = TourneyMatchLive(msLeft: view.remainingMs, hpPerMille: Self.perMille(view), countdown: false, outcome: nil,
+                                teamPerMille: view.teamPerMille)
         feedHeroes = Self.watchHeroes(room.view(slot: -1, nowMs: at))
         sendMatch(.live, msLeft: view.remainingMs)
         say("play began in \(matchID ?? "?")")
@@ -682,8 +696,9 @@ public final class TourneyMatchCore {
 
     private func ended(_ room: TourneyMatchRules, _ r: TourneyRoomResult, at: Int64) {
         engine = .ended(room, r, retryAtMs: at)
-        live = TourneyMatchLive(msLeft: 0, hpPerMille: r.hpPerMille, countdown: false, outcome: r)
-        feedHeroes = Self.watchHeroes(room.view(slot: -1, nowMs: at))
+        let endView = room.view(slot: -1, nowMs: at)
+        live = TourneyMatchLive(msLeft: 0, hpPerMille: r.hpPerMille, countdown: false, outcome: r, teamPerMille: endView.teamPerMille)
+        feedHeroes = Self.watchHeroes(endView)
         sendMatch(r.winnerTeam == nil ? .replay : .finished, msLeft: 0, outcome: r)
         writeResult()
     }
@@ -694,7 +709,7 @@ public final class TourneyMatchCore {
         // A staff action saving (a correction: nothing else runs then) writes first; this one waits for it.
         guard case .ended(let room, let r, _) = engine, !writing, staff == nil, let c = context(), let id = matchID else { return }
         let replay = r.winnerTeam == nil
-        let result = replay ? c.bracket.replay(matchID: id) : c.bracket.played(matchID: id, winnerSlot: r.winnerTeam ?? -1)
+        let result = replay ? c.bracket.replay(matchID: id) : c.bracket.played(matchID: id, winnerTeam: r.winnerTeam ?? -1)
         guard let result else {
             say("the result of \(id) can't be recorded (the rule refused it); the match is dropped")
             engine = .idle
@@ -712,8 +727,7 @@ public final class TourneyMatchCore {
                 // The phones were told REPLAY when the match ended (`ended`); not again, or they show it twice.
                 self.say("replay \(id)")
             } else {
-                let winner = self.seats.first { $0.slot == r.winnerTeam }.map(\.name) ?? "?"
-                self.say("result \(id) \(winner) \(r.how)")
+                self.say("result \(id) \(r.winnerTeam.map { self.teamName($0, in: self.seats) } ?? "?") \(r.how)")
             }
         }
     }
@@ -751,24 +765,23 @@ public final class TourneyMatchCore {
 
     // MARK: - Staff actions (phase 6)
 
-    /// FORFEIT: seat `slot` of the called or live match (or of the match whose result was just written) forfeits; the
-    /// other side wins. Play stops at once; FINISHED goes out once the write has landed.
-    /// `expected` (ruling f): what the confirmation's question was asked about; nil for a lab press.
-    public func forfeit(slot: Int, expected: TourneyStaffTarget? = nil) {
+    /// FORFEIT: `team` (0 = side A, 1 = side B; in 2v2 the whole team, never one player) of the called or live match (or
+    /// of the match whose result was just written) forfeits; the other side wins. Play stops at once; FINISHED goes out
+    /// once the write has landed. `expected` (ruling f): what the confirmation's question was asked about; nil for a lab press.
+    public func forfeit(team: Int, expected: TourneyStaffTarget? = nil) {
         guard staff == nil else { say("staff: FORFEIT ignored (saving)"); return }
         _ = refresh()
         if stale("FORFEIT", expected) { return }
-        guard let id = matchID ?? lastPlayedID, slot == 0 || slot == 1 else {
-            say("staff: FORFEIT ignored (\(slot == 0 || slot == 1 ? "no match is called, live or just played" : "no seat \(slot)"))")
+        guard let id = matchID ?? lastPlayedID, team == 0 || team == 1 else {
+            say("staff: FORFEIT ignored (\(team == 0 || team == 1 ? "no match is called, live or just played" : "no team \(team)"))")
             return
         }
-        let seatList = seats.isEmpty ? ((context() ?? shown())?.bracket.seats(matchID: id) ?? []) : seats
-        let loser = seatList.first { $0.slot == slot }?.name ?? "slot \(slot)"
+        let loser = teamName(team, in: staffSeats(id))
         let at = now()
-        var job = Staff(action: .forfeit(slot: slot), matchID: id, kind: "FORFEIT", label: "FORFEIT \(loser) in \(id)", startedAt: at)
+        var job = Staff(action: .forfeit(team: team), matchID: id, kind: "FORFEIT", label: "FORFEIT \(loser) in \(id)", startedAt: at)
         if refusedUpFront(job, at: at) { return }
         job.atPress = currentMatch()
-        job.outcome = stopForStaff(at: at, forfeitSlot: slot)
+        (job.outcome, job.outcomeTeams) = stopForStaff(at: at, forfeitTeam: team, seatCount: staffSeats(id).count)
         beginStaff(job, at: at)
     }
 
@@ -786,7 +799,7 @@ public final class TourneyMatchCore {
         var job = Staff(action: .restart, matchID: id, kind: "RESTART MATCH", label: "RESTART MATCH \(id)", startedAt: at)
         if refusedUpFront(job, at: at) { return }
         job.atPress = currentMatch()
-        _ = stopForStaff(at: at, forfeitSlot: nil)
+        stopForStaff(at: at, forfeitTeam: nil, seatCount: 0)
         beginStaff(job, at: at)
     }
 
@@ -798,7 +811,7 @@ public final class TourneyMatchCore {
         guard let c = context() ?? shown() else { return false }
         if echoesPending(c.bracket, at: at, noLimit: ownIDs(job.matchID, c.bracket)) { return false }
         guard staffChange(job, c.bracket) == nil else { return false }
-        say("staff: \(job.kind) \(job.matchID) refused (the rule refused it: an unknown or 2v2 match, one not called or live, "
+        say("staff: \(job.kind) \(job.matchID) refused (the rule refused it: an unknown match or team, one not called or live, "
             + "or a fed match already started); nothing stopped")
         return true
     }
@@ -808,44 +821,51 @@ public final class TourneyMatchCore {
         Set([matchID] + [b.match(id: matchID)?.feedsMatch].compactMap { $0 })
     }
 
-    /// CHANGE RESULT of a done match (`winnerSlot` nil = PLAY AGAIN). Stops nothing that runs: only a match whose fed match
-    /// hasn't started can change; a called fed match is un-called through the document.
-    public func correct(matchID id: String, winnerSlot: Int?) {
+    /// CHANGE RESULT of a done match: `team` the winning side (0 = A, 1 = B; a team in both formats), nil = PLAY AGAIN.
+    /// Stops nothing that runs: only a match whose fed match hasn't started can change; a called fed match is un-called
+    /// through the document.
+    public func correct(matchID id: String, team: Int?) {
         guard staff == nil else { say("staff: CHANGE RESULT ignored (saving)"); return }
         let names = (context() ?? shown())?.bracket.seats(matchID: id) ?? []
-        let what = winnerSlot.map { w in "\(names.first { $0.slot == w }?.name ?? "slot \(w)") wins" } ?? "PLAY AGAIN"
+        let what = team.map { w in "\(teamName(w, in: names)) \(names.count > 2 ? "win" : "wins")" } ?? "PLAY AGAIN"
         let at = now()
-        beginStaff(Staff(action: .correct(winnerSlot: winnerSlot), matchID: id, kind: "CHANGE RESULT",
+        beginStaff(Staff(action: .correct(team: team), matchID: id, kind: "CHANGE RESULT",
                          label: "CHANGE RESULT \(id): \(what)", startedAt: at), at: at)
     }
 
     /// FORFEIT and RESTART stop the engine now: a live room is forfeited (play stops), no more ticks or bot moves, and an
     /// automatic result not written yet is discarded (the generation bump; one in flight is waited for and then
     /// overwritten). Returns a FORFEIT's outcome, with the heroes' state at the moment it was pressed.
-    private func stopForStaff(at: Int64, forfeitSlot: Int?) -> TourneyRoomResult? {
-        var hp = [1000, 1000]
-        var damage = [0, 0]
+    @discardableResult
+    private func stopForStaff(at: Int64, forfeitTeam: Int?, seatCount: Int) -> (TourneyRoomResult?, [Int]) {
+        let n = max(2, seatCount)
+        var hp = Array(repeating: 1000, count: n)
+        var damage = Array(repeating: 0, count: n)
+        var teams = [1000, 1000]
         switch engine {
         case .live(let room):
-            if let s = forfeitSlot { room.forfeit(slot: s, nowMs: at) }
+            if let t = forfeitTeam { room.forfeit(team: t, nowMs: at) }
             _ = room.drainEvents()
+            let view = room.view(slot: -1, nowMs: at)
+            teams = view.teamPerMille
             if let r = room.result {
                 hp = r.hpPerMille; damage = r.damageDealt
             } else {
-                hp = Self.perMille(room.view(slot: -1, nowMs: at))
+                hp = Self.perMille(view)
             }
-        case .ended(_, let r, _):
+        case .ended(let room, let r, _):
             hp = r.hpPerMille; damage = r.damageDealt
+            teams = room.view(slot: -1, nowMs: at).teamPerMille
         case .idle:
-            if let o = live?.outcome { hp = o.hpPerMille; damage = o.damageDealt }
+            if let l = live, let o = l.outcome { hp = o.hpPerMille; damage = o.damageDealt; teams = l.teamPerMille }
         case .countdown:
             break
         }
         generation += 1
         writing = false
         engine = .idle
-        guard let s = forfeitSlot else { return nil }
-        return TourneyRoomResult(winnerTeam: 1 - s, how: .forfeit, hpPerMille: hp, damageDealt: damage, endedAtMs: at)
+        guard let t = forfeitTeam else { return (nil, teams) }
+        return (TourneyRoomResult(winnerTeam: 1 - t, how: .forfeit, hpPerMille: hp, damageDealt: damage, endedAtMs: at), teams)
     }
 
     private func beginStaff(_ job: Staff, at: Int64) {
@@ -891,7 +911,7 @@ public final class TourneyMatchCore {
                 say("staff: \(job.label): the document already shows it")
                 staffLanded(job)
             } else {
-                refuseStaff(job, because: "the rule refused it: an unknown or 2v2 match, one not called or live, or a fed match already started")
+                refuseStaff(job, because: "the rule refused it: an unknown match or team, one not called or live, or a fed match already started")
             }
             return
         }
@@ -982,12 +1002,12 @@ public final class TourneyMatchCore {
     /// through `Match.correct`.
     private func staffChange(_ job: Staff, _ b: TourneyMatchBracket) -> Tourney.Result? {
         switch job.action {
-        case .forfeit(let slot):
-            b.forfeit(matchID: job.matchID, loserSlot: slot) ?? b.correct(matchID: job.matchID, winnerSlot: 1 - slot, how: .forfeit)
+        case .forfeit(let team):
+            b.forfeit(matchID: job.matchID, loserTeam: team) ?? b.correct(matchID: job.matchID, team: 1 - team, how: .forfeit)
         case .restart:
-            b.restart(matchID: job.matchID) ?? b.correct(matchID: job.matchID, winnerSlot: nil, how: .played)
+            b.restart(matchID: job.matchID) ?? b.correct(matchID: job.matchID, team: nil, how: .played)
         case .correct(let w):
-            b.correct(matchID: job.matchID, winnerSlot: w, how: .played)
+            b.correct(matchID: job.matchID, team: w, how: .played)
         }
     }
 
@@ -1006,16 +1026,16 @@ public final class TourneyMatchCore {
         switch job.action {
         case .forfeit:
             guard let o = job.outcome else { break }
-            live = TourneyMatchLive(msLeft: 0, hpPerMille: o.hpPerMille, countdown: false, outcome: o)
+            live = TourneyMatchLive(msLeft: 0, hpPerMille: o.hpPerMille, countdown: false, outcome: o, teamPerMille: job.outcomeTeams)
             feedForfeit = true
             if mine {
                 sendMatch(.finished, msLeft: 0, outcome: o)
             } else {
                 lastPlayedID = job.matchID
             }
-            let winner = (seats.isEmpty ? (context() ?? shown())?.bracket.seats(matchID: job.matchID) ?? [] : seats)
-                .first { $0.slot == o.winnerTeam }?.name ?? "?"
-            say("staff: \(job.label) landed: \(winner) wins by forfeit")
+            let list = staffSeats(job.matchID)
+            let winner = o.winnerTeam.map { teamName($0, in: list) } ?? "?"
+            say("staff: \(job.label) landed: \(winner) \(list.count > 2 ? "win" : "wins") by forfeit")
         case .restart:
             let called = job.change?.matches.first { $0.id == job.matchID }?.status == .called
             live = nil
@@ -1055,8 +1075,8 @@ public final class TourneyMatchCore {
            let out = seatStates(c).first(where: { !$0.ready && ($0.noShowMsLeft ?? 1) <= 0 }),
            let seat = seats.first(where: { $0.playerId == out.playerId }) {
             autoForfeited.insert(id)
-            say("RR_TOURNEY_FORFEIT: FORFEIT \(seat.name) (the no-show clock ran out in \(id))")
-            forfeit(slot: seat.slot)
+            say("RR_TOURNEY_FORFEIT: FORFEIT \(teamName(seat.team, in: seats)) (\(seat.name)'s no-show clock ran out in \(id))")
+            forfeit(team: seat.team)
             return
         }
         if let after = restartAfterMs, !restartSwitchDone, case .live = engine, let id = matchID, id == restartSwitchMatch,
@@ -1179,13 +1199,14 @@ public final class TourneyMatchCore {
 
     // MARK: - Sending
 
-    private func welcome(_ peer: String, role: RRTourneyRole, slot: Int, matchID: String) {
+    private func welcome(_ peer: String, role: RRTourneyRole, slot: Int, matchID: String, team: Int = 0) {
         // Its rr_ctrl is open now (the Hello came on it), whatever the hub's last snapshot says.
         if role != .none { welcomedAt[peer] = now() }
         var e = RREnvelope()
         e.tourneyWelcome.role = role
         e.tourneyWelcome.slot = UInt32(slot)
         e.tourneyWelcome.matchID = matchID
+        e.tourneyWelcome.team = UInt32(clamping: max(0, team))
         send(e, peer, false)
     }
 
@@ -1236,11 +1257,17 @@ public final class TourneyMatchCore {
             seat.heroClass = s.heroClass
             seat.ready = s.bot || ready.contains(s.playerId)
             seat.bot = s.bot
+            seat.team = UInt32(clamping: wireTeam(s.slot))
             return seat
         }
         e.tourneyMatch.msLeft = UInt32(clamping: max(0, msLeft))
         if let o = outcome {
-            e.tourneyMatch.outcome.winnerSlot = Int32(o.winnerTeam ?? -1)
+            // 1v1 fills winner_slot (the winner's slot is its team), 2v2 winner_team; each leaves the other at 0.
+            if twoVTwo {
+                e.tourneyMatch.outcome.winnerTeam = Int32(o.winnerTeam ?? -1)
+            } else {
+                e.tourneyMatch.outcome.winnerSlot = Int32(o.winnerTeam ?? -1)
+            }
             e.tourneyMatch.outcome.end = Self.wire(o.how)
             e.tourneyMatch.outcome.hpPerMille = o.hpPerMille.map { UInt32(clamping: max(0, $0)) }
             e.tourneyMatch.outcome.damageDealt = o.damageDealt.map { UInt32(clamping: max(0, $0)) }
@@ -1248,8 +1275,11 @@ public final class TourneyMatchCore {
         return e
     }
 
-    /// Every room event as a TourneyHit to both fighters and the spectators (`rr_ctrl`), and into the booth feed. A
-    /// poison tick names the hero who applied it (the other slot in 1v1) and carries the knockout that follows it.
+    /// Every room event as a TourneyHit to the fighters and the spectators (`rr_ctrl`), and into the booth feed. A poison
+    /// tick names an opponent of the poisoned hero as its caster (the other slot in 1v1, the first of the other team in 2v2:
+    /// the room's event doesn't say which opponent applied it, and the shared poison line names only the target) and
+    /// carries the knockout that follows it. Phase 7: a guarded hit carries `aimed_slot`; a partner card goes out as a
+    /// `TourneyAssist` (same peers) and into the feed as an assist line.
     private func forward(_ events: [TourneyRoomEvent]) {
         guard !events.isEmpty else { return }
         let peers = matchPeers
@@ -1260,20 +1290,35 @@ public final class TourneyMatchCore {
             case .selfCast(let slot, let card):
                 selfCast = true
                 hit.casterSlot = UInt32(slot); hit.targetSlot = UInt32(slot); hit.cardID = UInt32(clamping: card)
-            case let .hit(caster, target, card, damage, weakness, blocked, reflected, knockedOut):
+            case let .hit(caster, target, aimed, card, damage, weakness, blocked, reflected, knockedOut):
                 hit.casterSlot = UInt32(caster); hit.targetSlot = UInt32(target); hit.cardID = UInt32(clamping: card)
+                if let aimed, aimed != target { hit.aimedSlot = UInt32(clamping: max(0, aimed)) }
                 hit.damage = UInt32(clamping: max(0, damage)); hit.weakness = weakness; hit.blocked = blocked
                 hit.reflected = reflected > 0; hit.knockedOut = knockedOut
             case .poison(let slot, let damage):
                 hit.poison = true
                 hit.targetSlot = UInt32(slot)
-                hit.casterSlot = UInt32(seats.first { $0.slot != slot }?.slot ?? slot)
+                let side = seats.first { $0.slot == slot }?.team
+                hit.casterSlot = UInt32(seats.first { $0.team != side }?.slot ?? slot)
                 hit.damage = UInt32(clamping: max(0, damage))
                 if i + 1 < events.count, case .knockedOut(let ko, _) = events[i + 1], ko == slot { hit.knockedOut = true }
             case .knockedOut(let slot, _):
                 say("slot \(slot) knocked out")
                 continue
             case .finished:
+                continue
+            case .assist(let a):
+                var body = RRTourneyAssist()
+                body.casterSlot = UInt32(clamping: max(0, a.caster)); body.targetSlot = UInt32(clamping: max(0, a.target))
+                body.cardID = UInt32(clamping: max(0, a.card)); body.healed = UInt32(clamping: max(0, a.healed))
+                body.power = UInt32(clamping: max(0, a.power))
+                body.revived = a.revived; body.shielded = a.shielded; body.guarded = a.guarded
+                var e = RREnvelope()
+                e.tourneyAssist = body
+                for peer in peers { send(e, peer, false) }
+                hitSeq += 1
+                feedHits.insert(TourneyWatchHit(seq: hitSeq, assist: a), at: 0)
+                if feedHits.count > TourneyWatchFeed.maxHits { feedHits.removeLast(feedHits.count - TourneyWatchFeed.maxHits) }
                 continue
             }
             var e = RREnvelope()
@@ -1283,7 +1328,7 @@ public final class TourneyMatchCore {
             feedHits.insert(TourneyWatchHit(seq: hitSeq, caster: Int(hit.casterSlot), target: Int(hit.targetSlot), card: Int(hit.cardID),
                                             damage: Int(hit.damage), weakness: hit.weakness, blocked: hit.blocked,
                                             reflected: hit.reflected, knockedOut: hit.knockedOut, poison: hit.poison,
-                                            selfCast: selfCast), at: 0)
+                                            selfCast: selfCast, aimed: hit.hasAimedSlot ? Int(hit.aimedSlot) : nil), at: 0)
             if feedHits.count > TourneyWatchFeed.maxHits { feedHits.removeLast(feedHits.count - TourneyWatchFeed.maxHits) }
         }
     }
@@ -1308,7 +1353,8 @@ public final class TourneyMatchCore {
             send(e, peer, true)
         }
         let view = room.view(slot: -1, nowMs: at)
-        live = TourneyMatchLive(msLeft: view.remainingMs, hpPerMille: Self.perMille(view), countdown: false, outcome: nil)
+        live = TourneyMatchLive(msLeft: view.remainingMs, hpPerMille: Self.perMille(view), countdown: false, outcome: nil,
+                                teamPerMille: view.teamPerMille)
         feedHeroes = Self.watchHeroes(view)
         stateSends += 1
         // The first State after play begins, then every second one.
@@ -1326,7 +1372,7 @@ public final class TourneyMatchCore {
             var s = RRTourneyHeroState()
             s.slot = UInt32(i); s.hp = UInt32(clamping: max(0, h.hp)); s.maxHp = UInt32(clamping: max(0, h.maxHp))
             s.weakness = h.weakness; s.glowing = h.glowing; s.knockedOut = h.knockedOut; s.shielded = h.shielded
-            s.reflecting = h.reflecting; s.poisoned = h.poisoned; s.marked = h.marked
+            s.reflecting = h.reflecting; s.poisoned = h.poisoned; s.marked = h.marked; s.guarded = h.guarded
             return s
         }
     }
@@ -1362,7 +1408,7 @@ public final class TourneyMatchCore {
     }
 
     private static func watchPhase(_ r: TourneyRoomResult) -> TourneyWatchPhase {
-        r.winnerTeam.map { .finished(winnerSlot: $0) } ?? .replay
+        r.winnerTeam.map { .finished(winnerTeam: $0) } ?? .replay
     }
 
     /// Every hero of the slot −1 view, keyed by slot, never with a hand or power.
@@ -1380,6 +1426,23 @@ public final class TourneyMatchCore {
     // MARK: - Helpers
 
     private func name(_ player: String) -> String { seats.first { $0.playerId == player }?.name ?? player }
+
+    /// The match being served has four seats (2v2).
+    private var twoVTwo: Bool { seats.count == 4 }
+
+    /// The team a seat's message carries: its side in 2v2; 0 (the default) in 1v1, which sends no team.
+    private func wireTeam(_ slot: Int) -> Int { twoVTwo ? (seats.first { $0.slot == slot }?.team ?? 0) : 0 }
+
+    /// The seats a staff action on `id` names: the served match's, else the document's.
+    private func staffSeats(_ id: String) -> [TourneyMatchSeat] {
+        seats.isEmpty || matchID != id ? ((context() ?? shown())?.bracket.seats(matchID: id) ?? seats) : seats
+    }
+
+    /// A side's name for the log: its heroes in slot order, "Vex & Mara" in 2v2, the hero in 1v1 ("team n" if unknown).
+    private func teamName(_ team: Int, in list: [TourneyMatchSeat]) -> String {
+        let names = list.filter { $0.team == team }.sorted { $0.slot < $1.slot }.map(\.name)
+        return names.isEmpty ? "team \(team)" : names.joined(separator: " & ")
+    }
 
     private func say(_ text: String) { log("tourney match: \(text)") }
 

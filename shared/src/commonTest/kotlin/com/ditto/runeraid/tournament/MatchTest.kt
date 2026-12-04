@@ -31,16 +31,15 @@ class MatchTest {
         assertEquals(listOf(m.teamA, m.teamB), seats.map { it.playerId })
         seats.forEach { s ->
             val e = t.entrants.getValue(s.playerId)
-            assertEquals(MatchSeat(s.slot, e.playerId, e.name, e.heroClass, e.portraitId.toString(), e.bot), s)
+            assertEquals(MatchSeat(s.slot, e.playerId, e.name, e.heroClass, e.portraitId.toString(), e.bot, s.slot), s)
         }
     }
 
-    @Test fun seatsAreNullForAnUnknownSideOr2v2() {
+    @Test fun seatsAreNullForAnUnknownSide() {
         val t = running1v1(4)
         assertNull(Match.seats(bracket(t), "r2m0"))          // the final: both sides still to be decided
         assertNull(Match.seats(bracket(t), "nope"))
-        val two = running2v2(8)
-        assertNull(Match.seats(bracket(two), "r1m0"))
+        assertNull(Match.seats(bracket(running2v2(8)), "r2m0"))
     }
 
     @Test fun callPicksBracketNextAndOnlyOne() {
@@ -52,7 +51,6 @@ class MatchTest {
         assertEquals(1, after.matches.count { it.status == MatchStatus.CALLED })
         assertNull(Match.call(bracket(after)))                                    // one is called already
         assertNull(Match.call(bracket(liveDoc(t))))                              // one is live
-        assertNull(Match.call(bracket(running2v2(8))))                           // 2v2 plays later
     }
 
     @Test fun goLiveNeedsCalled() {
@@ -70,7 +68,7 @@ class MatchTest {
         var t = running1v1(2)
         assertNull(Match.played(bracket(t), "r1m0", 0))                          // not live
         t = liveDoc(t)
-        assertNull(Match.played(bracket(t), "r1m0", 2))                          // no such slot
+        assertNull(Match.played(bracket(t), "r1m0", 2))                          // no such team
         val b = t.playerIn("r1m0", Side.B)
         val p = Match.played(bracket(t), "r1m0", 1)!!
         assertEquals(b, p.champion)
@@ -88,20 +86,20 @@ class MatchTest {
     }
 
     /** Phase 5 fix round 1 (Task 8 Bug 3): a phone reads its played match's result from the document. */
-    @Test fun winnerSlotIsTheDoneMatchsWinningSide() {
+    @Test fun winnerTeamIsTheDoneMatchsWinningSide() {
         var t = liveDoc(running1v1(4))
         val id = t.matches.first { it.status == MatchStatus.LIVE }.id
-        assertNull(Match.winnerSlot(bracket(t), id))                             // live: no result yet
-        assertNull(Match.winnerSlot(bracket(called(running1v1(4))), "r1m0"))    // called
-        assertNull(Match.winnerSlot(bracket(t), "nope"))
+        assertNull(Match.winnerTeam(bracket(t), id))                             // live: no result yet
+        assertNull(Match.winnerTeam(bracket(called(running1v1(4))), "r1m0"))    // called
+        assertNull(Match.winnerTeam(bracket(t), "nope"))
         t = t.applied(Match.played(bracket(t), id, 1)!!)
-        assertEquals(1, Match.winnerSlot(bracket(t), id))
+        assertEquals(1, Match.winnerTeam(bracket(t), id))
         var u = liveDoc(running1v1(4))
         val uid = u.matches.first { it.status == MatchStatus.LIVE }.id
         u = u.applied(Match.played(bracket(u), uid, 0)!!)
-        assertEquals(0, Match.winnerSlot(bracket(u), uid))
-        assertNull(Match.winnerSlot(bracket(u), "r2m0"))                         // the final: still pending
-        assertNull(Match.winnerSlot(bracket(running2v2(8)), "r1m0"))             // 2v2 plays later
+        assertEquals(0, Match.winnerTeam(bracket(u), uid))
+        assertNull(Match.winnerTeam(bracket(u), "r2m0"))                         // the final: still pending
+        assertNull(Match.winnerTeam(bracket(running2v2(8)), "r1m0"))             // 2v2: pending
     }
 
     @Test fun replayGoesBackToCalledAndDoesNotAdvance() {                      // Review Focus 4
@@ -215,9 +213,9 @@ class MatchTest {
         assertEquals("A tie. The match will be replayed.", line(MatchLive(0, listOf(500, 500), false, replay)))
         assertTrue(listOfNotNull(p.title, p.statusLine).plus(p.seatLines).none { Regex("P\\d").containsMatchIn(it) })
 
-        // 2v2: no match play yet
+        // 2v2 plays too (phase 7): NEXT MATCH
         val two = Match.host(bracket(running2v2(8)), seatStates(bracket(running2v2(8)), emptySet()), null, text)!!
-        assertNull(two.button); assertEquals("2v2 matches come in a later build", two.statusLine)
+        assertEquals(HostMatchButton.NEXT_MATCH, two.button); assertNull(two.statusLine)
         // after a result the next match is offered; once the final is played there is no panel
         val after = live.applied(Match.played(bracket(live), first.id, 0)!!)
         assertEquals(HostMatchButton.NEXT_MATCH, Match.host(bracket(after), seatStates(bracket(after), emptySet()), null, text)!!.button)
@@ -231,7 +229,7 @@ class MatchTest {
         val done = two.applied(Ladder.testAdvance(two, -1, botsWin = false)!!)
         assertEquals(TourneyStatus.DONE, done.status)
         assertNull(Match.host(bracket(done), seatStates(bracket(done), emptySet()), null, text))
-        assertEquals("2v2 matches come in a later build", Match.host(bracket(two), seatStates(bracket(two), emptySet()), null, text)!!.statusLine)
+        assertEquals(HostMatchButton.NEXT_MATCH, Match.host(bracket(two), seatStates(bracket(two), emptySet()), null, text)!!.button)
     }
 
     @Test fun theResultLineStaysUntilNextMatchIsPressed() {
@@ -254,7 +252,6 @@ class MatchTest {
         assertEquals("NEXT MATCH", h.nextMatch); assertEquals("START MATCH", h.startMatch)
         assertEquals("Starting in {n}", h.startingIn); assertEquals("{a} {pa}% · {b} {pb}% · {m}:{ss} left", h.liveLine)
         assertEquals("{name} wins", h.wins); assertEquals("A tie. The match will be replayed.", h.replayLine)
-        assertEquals("2v2 matches come in a later build", h.twoVTwoLater)
         val p = Registration.phoneText
         assertEquals("YOU'RE UP", p.youreUp)
         assertEquals("Your match against {name} is next. Stay close to the booth.", p.upCalled)
@@ -297,7 +294,6 @@ class MatchTest {
         val b = bracket(c)
         assertFalse(Match.canWatch(b, "p03"))
         assertFalse(Match.canWatch(b, "stranger"))
-        assertFalse(Match.canWatch(bracket(running2v2(8)), "p01"))
     }
 
     @Test fun seatsCarryThePortrait() {
@@ -345,7 +341,7 @@ class MatchTest {
         val after = l.applied(Match.forfeit(bracket(l), m.id, 1)!!)
         val done = after.matches.first { it.id == m.id }
         assertEquals(MatchStatus.DONE, done.status); assertEquals(m.teamA, done.winner); assertEquals(MatchEnd.FORFEIT, done.how)
-        assertNull(Match.forfeit(bracket(l), m.id, 2))                         // no such slot
+        assertNull(Match.forfeit(bracket(l), m.id, 2))                         // no such team
         assertNull(Match.forfeit(bracket(l), "nope", 0))
     }
 
@@ -364,12 +360,6 @@ class MatchTest {
         val doneId = p.matches.first { it.status == MatchStatus.DONE }.id
         assertNull(Match.forfeit(bracket(p), doneId, 0))                       // done
         assertNull(Match.forfeit(bracket(p), "r2m0", 0))                       // pending, a side still unknown
-    }
-
-    @Test fun forfeitIn2v2IsNull() {
-        val two = running2v2(8).let { d -> d.copy(matches = d.matches.map { if (it.id == "r1m0") it.copy(status = MatchStatus.CALLED) else it }) }
-        assertNull(Match.forfeit(bracket(two), "r1m0", 0))
-        assertNull(Match.restart(bracket(two), "r1m0"))
     }
 
     @Test fun restartSendsALiveMatchBackToCalled() {
@@ -425,7 +415,6 @@ class MatchTest {
         assertFalse(Match.correctable(bracket(done), "r1m0"))
         assertNull(Match.correct(bracket(done), "r1m0", 1))
         assertTrue(Match.correctable(bracket(done), "r2m0"))                    // the final itself still can be
-        assertFalse(Match.correctable(bracket(running2v2(4).let { it.applied(Ladder.testAdvance(it, 1, false)!!) }), "r1m0")) // 2v2
     }
 
     @Test fun playAgainSetsPendingAndClearsTheFedSide() {
@@ -468,7 +457,7 @@ class MatchTest {
     @Test fun correctingToTheSameWinnerIsNull() {
         val t = playNext(running1v1(4), 0)
         assertNull(Match.correct(bracket(t), "r1m0", 0))                       // side A already won
-        assertNull(Match.correct(bracket(t), "r1m0", 2))                       // no such slot
+        assertNull(Match.correct(bracket(t), "r1m0", 2))                       // no such team
         assertNull(Match.correct(bracket(t), "r1m1", 0))                       // not done
         assertNull(Match.correct(bracket(t), "nope", null))
         assertFalse(Match.correctable(bracket(t), "r1m1"))
@@ -699,5 +688,201 @@ class MatchTest {
         assertEquals("{a} beat {b} by forfeit", p.beatByForfeit)
         assertEquals("The booth changed your last result: {a} beat {b}.", p.resultChanged)
         assertEquals("The booth will replay your last match.", p.resultReplay)
+    }
+
+    // ---- phase 7: 2v2 matches ----
+
+    /**
+     * A running 2v2 tournament of [players] whose first match (by [Bracket.next]) seats "Vex", "Mara" (team 0) against
+     * "Gorin", "Ash" (team 1), in seat order; the team names follow ("Vex & Mara"). Returns it and the four player ids.
+     */
+    private fun vexMara(players: Int = 8, bots: Set<Int> = emptySet()): Pair<TourneyDoc, List<String>> {
+        val base = running2v2(players)
+        val first = Bracket.next(base.matches)!!
+        val ids = base.teams.getValue(first.teamA!!).members + base.teams.getValue(first.teamB!!).members
+        val names = ids.zip(listOf("Vex", "Mara", "Gorin", "Ash")).toMap()
+        val t = running2v2(players, bots = bots.map { ids[it] }.toSet(), names = names)
+        return t to ids
+    }
+
+    @Test fun seatsFor2v2AreFourInTeamOrder() {
+        val (t, ids) = vexMara(bots = setOf(3))
+        val first = Bracket.next(t.matches)!!
+        val seats = Match.seats(bracket(t), first.id)!!
+        assertEquals(listOf(0, 1, 2, 3), seats.map { it.slot })
+        assertEquals(listOf(0, 0, 1, 1), seats.map { it.team })
+        assertEquals(ids, seats.map { it.playerId })
+        assertEquals(listOf("Vex", "Mara", "Gorin", "Ash"), seats.map { it.name })
+        assertEquals(listOf(false, false, false, true), seats.map { it.bot })
+        assertEquals(t.teams.getValue(first.teamA!!).members, seats.take(2).map { it.playerId })   // TourneyTeam.members order
+        assertEquals("Vex & Mara", t.teams.getValue(first.teamA!!).name)
+        // a team that isn't two players can't be seated
+        val broken = t.copy(teams = t.teams.mapValues { (id, team) -> if (id == first.teamA) team.copy(members = team.members.take(1)) else team })
+        assertNull(Match.seats(bracket(broken), first.id))
+        // 1v1: each seat is its own team
+        assertEquals(listOf(0, 1), Match.seats(bracket(running1v1(4)), "r1m0")!!.map { it.team })
+    }
+
+    @Test fun roleFindsAFighterIn2v2() {
+        val (t, ids) = vexMara()
+        val first = Bracket.next(t.matches)!!
+        ids.forEach { assertEquals(MatchRole.None, Match.role(bracket(t), it)) }                   // pending
+        val c = called(t)
+        ids.forEachIndexed { slot, id -> assertEquals(MatchRole.Fighter(first.id, slot), Match.role(bracket(c), id)) }
+        val other = c.matches.first { it.round == 1 && it.id != first.id }
+        c.teams.getValue(other.teamA!!).members.forEach { assertEquals(MatchRole.None, Match.role(bracket(c), it)) }
+        assertEquals(MatchRole.None, Match.role(bracket(c), "stranger"))
+    }
+
+    @Test fun callAndGoLiveIn2v2() {
+        val (t, _) = vexMara()
+        val first = Bracket.next(t.matches)!!
+        val c = Match.call(bracket(t))!!
+        assertEquals(listOf(first.copy(status = MatchStatus.CALLED)), c.matches)
+        val called = t.applied(c)
+        assertNull(Match.call(bracket(called)))                                 // one is called already
+        val g = Match.goLive(bracket(called), first.id)!!
+        assertEquals(listOf(MatchStatus.LIVE), g.matches.map { it.status })
+        val live = called.applied(g)
+        assertEquals(MatchStatus.CALLED, Match.replay(bracket(live), first.id)!!.matches.single().status)
+        assertEquals(MatchStatus.CALLED, Match.restart(bracket(live), first.id)!!.matches.single().status)
+        assertEquals(MatchStatus.CALLED, Match.relaunch(bracket(live))!!.matches.single().status)
+    }
+
+    @Test fun playedRecordsTheWinningTeam() {
+        val (t, ids) = vexMara()
+        val live = liveDoc(t)
+        val m = Match.current(bracket(live))!!
+        assertNull(Match.played(bracket(live), m.id, 2))                       // no such team
+        assertNull(Match.played(bracket(live), m.id, 3))
+        val p = Match.played(bracket(live), m.id, 1)!!
+        val after = live.applied(p)
+        val done = after.matches.first { it.id == m.id }
+        assertEquals(m.teamB, done.winner); assertEquals(MatchEnd.PLAYED, done.how)
+        assertEquals(1, Match.winnerTeam(bracket(after), m.id))
+        assertEquals(m.teamB, after.matches.first { it.id == m.feedsMatch }.let { if (m.index % 2 == 0) it.teamA else it.teamB })
+        ids.forEach { assertEquals(MatchRole.None, Match.role(bracket(after), it)) }
+        // the final crowns the winning team
+        val final = liveDoc(running2v2(4))
+        val q = Match.played(bracket(final), "r1m0", 0)!!
+        assertEquals(final.playerIn("r1m0", Side.A), q.champion)
+        assertEquals(0, Match.winnerTeam(bracket(final.applied(q)), "r1m0"))
+    }
+
+    @Test fun forfeitIn2v2NamesTheTeam() {                                     // Review Focus 3
+        val (t, _) = vexMara()
+        val c = called(t)
+        val m = Match.current(bracket(c))!!
+        val p = Match.host(bracket(c), seatStates(bracket(c), emptySet()), null, text)!!
+        assertEquals(listOf(
+            ForfeitOffer(0, "FORFEIT Vex & Mara", "Vex & Mara forfeit?", "Gorin & Ash go through to the next round.", false),
+            ForfeitOffer(1, "FORFEIT Gorin & Ash", "Gorin & Ash forfeit?", "Vex & Mara go through to the next round.", false),
+        ), p.forfeit)                                                           // per team, never one player
+        val f = Match.forfeit(bracket(c), m.id, 0)!!
+        val done = c.applied(f).matches.first { it.id == m.id }
+        assertEquals(m.teamB, done.winner); assertEquals(MatchEnd.FORFEIT, done.how)
+        assertNull(Match.forfeit(bracket(c), m.id, 2))                         // no such team
+        val live = goLive(c)
+        assertEquals(m.teamA, live.applied(Match.forfeit(bracket(live), m.id, 1)!!).matches.first { it.id == m.id }.winner)
+        // the final: the other team wins the tournament
+        val final = called(running2v2(4, names = vexMara(4).second.zip(listOf("Vex", "Mara", "Gorin", "Ash")).toMap()))
+        val fp = Match.host(bracket(final), seatStates(bracket(final), emptySet()), null, text)!!
+        assertEquals(listOf("Gorin & Ash win the tournament.", "Vex & Mara win the tournament."), fp.forfeit.map { it.message })
+        assertEquals(final.playerIn("r1m0", Side.B), Match.forfeit(bracket(final), "r1m0", 0)!!.champion)
+    }
+
+    @Test fun correctIn2v2() {
+        val (t, _) = vexMara()
+        val live = liveDoc(t)
+        val m = Match.current(bracket(live))!!
+        val done = live.applied(Match.played(bracket(live), m.id, 0)!!)
+        assertTrue(Match.correctable(bracket(done), m.id))
+        val s = Match.correctionSheet(bracket(done), m.id, text)!!
+        assertEquals("Change Vex & Mara against Gorin & Ash", s.title)
+        assertEquals(listOf(
+            CorrectionOption(0, "Vex & Mara WIN", "Change the result?", "Vex & Mara go through instead.", current = true),
+            CorrectionOption(1, "Gorin & Ash WIN", "Change the result?", "Gorin & Ash go through instead.", current = false),
+            CorrectionOption(null, "PLAY AGAIN", "Change the result?", "The match is played again.", current = false),
+        ), s.options)
+        val fixed = done.applied(Match.correct(bracket(done), m.id, 1)!!)
+        assertEquals(m.teamB, fixed.matches.first { it.id == m.id }.winner)
+        assertEquals(1, Match.winnerTeam(bracket(fixed), m.id))
+        assertNull(Match.correct(bracket(done), m.id, 0))                       // the same team already won
+        val again = done.applied(Match.correct(bracket(done), m.id, null)!!)
+        assertEquals(MatchStatus.PENDING, again.matches.first { it.id == m.id }.status)
+        // the final's confirmation says which team wins the tournament
+        val names = vexMara(4).second.zip(listOf("Vex", "Mara", "Gorin", "Ash")).toMap()
+        val final = liveDoc(running2v2(4, names = names)).let { it.applied(Match.played(bracket(it), "r1m0", 1)!!) }
+        assertEquals(listOf("Vex & Mara win the tournament instead.", "Gorin & Ash win the tournament instead.", "The match is played again."),
+            Match.correctionSheet(bracket(final), "r1m0", text)!!.options.map { it.confirmMessage })
+    }
+
+    @Test fun canWatchIn2v2() {
+        val (t, ids) = vexMara(bots = setOf(3))
+        val c = called(t)
+        val b = bracket(c)
+        ids.forEach { assertFalse(Match.canWatch(b, it)) }                      // fighters in the called match
+        val other = c.matches.first { it.round == 1 && it.id != Match.current(b)!!.id }
+        c.teams.getValue(other.teamA!!).members.forEach { assertTrue(Match.canWatch(b, it)) }
+        assertFalse(Match.canWatch(b, "stranger"))
+        val botId = c.teams.getValue(other.teamA!!).members.first()
+        assertFalse(Match.canWatch(bracket(called(running2v2(8, bots = setOf(botId)))), botId))  // a bot never watches
+        // after the match: its losers may watch the next one
+        val live = goLive(c)
+        val done = live.applied(Match.played(bracket(live), Match.current(bracket(live))!!.id, 0)!!)
+        assertTrue(Match.canWatch(bracket(done), ids[2]))
+    }
+
+    @Test fun hostPanelHasFourSeatLines() {
+        val (t, ids) = vexMara(bots = setOf(3))
+        val c = called(t)
+        val waiting = Match.host(bracket(c), seatStates(bracket(c), setOf(ids[0])), null, text)!!
+        assertEquals("NOW: Vex & Mara against Gorin & Ash", waiting.title)
+        assertEquals(listOf("Vex · ready", "Mara · not here yet", "Gorin · not here yet", "Ash · bot"), waiting.seatLines)
+        assertEquals(HostMatchButton.START_MATCH_WAITING, waiting.button)
+        assertEquals(HostMatchButton.START_MATCH_WAITING, Match.host(bracket(c), seatStates(bracket(c), setOf(ids[0], ids[1])), null, text)!!.button)
+        assertEquals(HostMatchButton.START_MATCH, Match.host(bracket(c), seatStates(bracket(c), ids.toSet()), null, text)!!.button)
+        val l = goLive(c)
+        val s = seatStates(bracket(l), ids.toSet())
+        fun line(live: MatchLive) = Match.host(bracket(l), s, live, text)!!.statusLine
+        assertEquals(4, Match.host(bracket(l), s, null, text)!!.seatLines.size)
+        // a team's HP: the mean of its two heroes' shares
+        assertEquals("Vex & Mara 60% · Gorin & Ash 100% · 2:05 left", line(MatchLive(125_000, listOf(1000, 200, 1000, 1000), false, null)))
+        // Task 4 ruling 1: the engine passes the room's team share (sum of HP over sum of max HP, what TIME_HP compares);
+        // with one hero full and the partner down it is not the mean of the two (here 50%).
+        assertEquals("Vex & Mara 58% · Gorin & Ash 100% · 2:05 left",
+            line(MatchLive(125_000, listOf(1000, 0, 1000, 1000), false, null, teamPerMille = listOf(583, 1000))))
+        val won = ArenaRoomResult(1, ArenaRoomEnd.KNOCKOUT, listOf(0, 0, 412, 1000), listOf(300, 0, 200, 100), 10)
+        assertEquals("Gorin & Ash win", line(MatchLive(0, listOf(0, 0, 412, 1000), false, won)))
+        val forfeit = ArenaRoomResult(0, ArenaRoomEnd.FORFEIT, listOf(1000, 1000, 1000, 1000), listOf(0, 0, 0, 0), 5)
+        assertEquals("Vex & Mara win by forfeit", line(MatchLive(0, listOf(1000, 1000, 1000, 1000), false, forfeit)))
+        assertTrue(listOfNotNull(waiting.title).plus(waiting.seatLines).none { Regex("P\\d").containsMatchIn(it) })
+    }
+
+    @Test fun forfeitHighlightsWhenAnyMembersClockRunsOut() {
+        val (t, ids) = vexMara()
+        val c = called(t)
+        val b = bracket(c)
+        fun panel(vararg s: SeatState) = Match.host(b, s.toList(), null, text)!!
+        val p = panel(seat(ids[0], ready = true), seat(ids[1], left = 0, waited = 60_000), seat(ids[2], left = 12_000), seat(ids[3], ready = true))
+        assertEquals(listOf("Vex · ready", "Mara: not here yet · 1:00 waited", "Gorin: not here yet · 0:12", "Ash · ready"), p.seatLines)
+        assertEquals(listOf(true, false), p.forfeit.map { it.highlighted })      // Mara's clock ran out: her team's FORFEIT
+        val q = panel(seat(ids[0], left = 5_000), seat(ids[1], ready = true), seat(ids[2], ready = true), seat(ids[3], left = 0, waited = 61_000))
+        assertEquals(listOf(false, true), q.forfeit.map { it.highlighted })
+        // a ready member is never the reason, whatever its clock says
+        assertEquals(listOf(false, false), panel(seat(ids[0], ready = true, left = 0), seat(ids[1], ready = true, left = 0),
+            seat(ids[2], ready = true), seat(ids[3], ready = true)).forfeit.map { it.highlighted })
+    }
+
+    @Test fun the2v2MatchWordsAreExact() {
+        val h = Registration.hostText
+        assertEquals("FORFEIT {team}", h.forfeitTeamButton); assertEquals("{team} forfeit?", h.forfeitTeamTitle)
+        assertEquals("{other} go through to the next round.", h.forfeitTeamMessage)
+        assertEquals("{other} win the tournament.", h.forfeitTeamFinalMessage)
+        assertEquals("{team} win", h.teamWins); assertEquals("{team} win by forfeit", h.teamWinsByForfeit)
+        assertEquals("{team} WIN", h.changeTeamWins); assertEquals("{team} go through instead.", h.changeConfirmTeamWins)
+        assertEquals("{team} win the tournament instead.", h.changeConfirmTeamFinalWins)
+        assertEquals("Vex & Mara", TeamName.of(listOf("Vex", "Mara")))
+        assertEquals("Vex", TeamName.of(listOf("Vex")))
     }
 }

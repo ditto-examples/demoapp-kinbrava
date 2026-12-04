@@ -576,4 +576,16 @@ class LadderBracketTest {
         assertFalse(Ladder.phone(live, m.teamB!!)!!.canWatch)
         assertFalse(Ladder.phone(live, "late")!!.canWatch)                      // a stranger isn't an entrant
     }
+
+    /** Phase 7: a 2v2 entrant may watch another team's match; a member of the called team may not. */
+    @Test fun canWatchA2v2Match() {
+        val t = running2v2(8)
+        val m = Bracket.next(t.matches)!!
+        val mine = t.teams.getValue(m.teamA!!).members
+        val other = t.teams.getValue(t.matches.first { it.round == 1 && it.id != m.id }.teamA!!).members
+        val called = t.applied(Match.call(Ladder.bracketOf(t)!!)!!)
+        other.forEach { assertTrue(Ladder.phone(called, it)!!.canWatch) }
+        mine.forEach { assertFalse(Ladder.phone(called, it)!!.canWatch) }
+        assertEquals(m.id, Ladder.phone(called, mine[1])!!.up?.matchId)          // both members are up
+    }
 }

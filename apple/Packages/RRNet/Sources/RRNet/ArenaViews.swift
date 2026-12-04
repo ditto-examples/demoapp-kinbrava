@@ -94,10 +94,13 @@ struct OpponentLook: Equatable {
     let glow: RaidElement?
     let knockedOut: Bool
     let shielded: Bool
+    /// Phase 7 (2v2): one more status word after the class ("GUARDED", shared text); nil in 1v1.
+    var tag: String? = nil
 
-    init(name: String, classID: String, portraitID: Int, hp: Int, maxHp: Int, glow: RaidElement?, knockedOut: Bool, shielded: Bool) {
+    init(name: String, classID: String, portraitID: Int, hp: Int, maxHp: Int, glow: RaidElement?, knockedOut: Bool, shielded: Bool,
+         tag: String? = nil) {
         self.name = name; self.classID = classID; self.portraitID = portraitID; self.hp = hp; self.maxHp = maxHp
-        self.glow = glow; self.knockedOut = knockedOut; self.shielded = shielded
+        self.glow = glow; self.knockedOut = knockedOut; self.shielded = shielded; self.tag = tag
     }
 
     init(_ o: ArenaOpponent) {
@@ -153,7 +156,8 @@ struct OpponentCardFace: View {
                 Text(opponent?.name ?? "Opponent").font(.px(size: compact ? 14 : (large ? 22 : 16), .bold))
                     .foregroundStyle(Palette.text).lineLimit(1)
                 let shielded = opponent?.shielded == true
-                statusLine((opponent?.classID ?? "").capitalized + (shielded ? " · SHIELDED" : ""), color: shielded ? Palette.gold : Palette.muted)
+                statusLine((opponent?.classID ?? "").capitalized + (shielded ? " · SHIELDED" : "") + (opponent?.tag.map { " · \($0)" } ?? ""),
+                           color: shielded || opponent?.tag != nil ? Palette.gold : Palette.muted)
                 if let glow = opponent?.glow {
                     statusLine("WEAK: \(glow.label.uppercased()) ×3", color: glow.color, bold: true)
                 } else {
@@ -255,8 +259,76 @@ struct ArenaPartyMember: Identifiable {
     var chips: [ArenaChip] = []
     /// Phase 5: the big card shows a watched hero (side A), not this phone's: no "(you)".
     var watched = false
+    /// Phase 7 (2v2): the hero's slot (its frame is reported for drops and aim lines), the drop ring while a card is
+    /// dragged, no gauge when its power isn't on the wire (my partner), dimmed while knocked out, and the screen reader's
+    /// "Cast {card} on {name}" actions.
+    var slot: Int? = nil
+    var ring: Color? = nil
+    var showsPower = true
+    var dimmed = false
+    var actions: [DuelCastAction] = []
+    /// Phase 7: who is aiming a card at this hero now (the aim indicator on its card).
+    var aimedBy: [DuelAimBadge] = []
+    /// Task 6b round 2: my power now, refilled between a host-run match's States (nil: `powerMilli` as it is, the Arena's).
+    var powerNow: (() -> Int?)? = nil
 
-    var id: String { isMe ? "me" : "\(name)·\(classID)·\(portraitID)" }
+    var id: String { isMe ? "me" : slot.map { "slot\($0)" } ?? "\(name)·\(classID)·\(portraitID)" }
+}
+
+/// Phase 7 (2v2): a hero aiming a card at the hero whose card shows this: the caster's portrait ringed in the card's
+/// element colour, fainter while the drag has just started. Android twin: `DuelAimBadge`.
+struct DuelAimBadge: Equatable {
+    let caster: Int
+    let portraitID: Int
+    let color: Color
+    let progress: Double
+}
+
+/// The aim indicator: every hero aiming at this card, small portraits in a row (decoration for sight; the screen reader
+/// hears INCOMING! on the card aimed at you, and the Message card's lines).
+struct DuelAimBadges: View {
+    let badges: [DuelAimBadge]
+
+    var body: some View {
+        HStack(spacing: 3) {
+            ForEach(badges, id: \.caster) { b in
+                PortraitBadge(id: b.portraitID, size: 18)
+                    .overlay(Circle().strokeBorder(b.color, lineWidth: 3))
+                    .opacity(0.45 + 0.55 * min(max(b.progress, 0), 1))
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+/// Phase 7: a screen-reader action on a hero's card, "Cast {card} on {name}".
+struct DuelCastAction {
+    let name: String
+    let run: () -> Void
+}
+
+/// Phase 7: up to six "Cast {card} on {name}" actions on a hero's card (a hand holds four; iOS 17 has no action list
+/// builder, so a fixed chain where the missing ones add nothing).
+struct DuelCastActions: ViewModifier {
+    let actions: [DuelCastAction]
+
+    func body(content: Content) -> some View {
+        content
+            .modifier(One(action: actions[safe: 0])).modifier(One(action: actions[safe: 1])).modifier(One(action: actions[safe: 2]))
+            .modifier(One(action: actions[safe: 3])).modifier(One(action: actions[safe: 4])).modifier(One(action: actions[safe: 5]))
+    }
+
+    private struct One: ViewModifier {
+        let action: DuelCastAction?
+        func body(content: Content) -> some View {
+            if let action { content.accessibilityAction(named: Text(action.name), action.run) } else { content }
+        }
+    }
+}
+
+private extension Array {
+    subscript(safe i: Int) -> Element? { indices.contains(i) ? self[i] : nil }
 }
 
 /// Your party, under the hand: the arena's art zoomed `ArenaLayout.zoom`× from the bottom centre under a black
@@ -270,6 +342,11 @@ struct ArenaPartyArea: View {
     var catalog: RaidCatalog?
     /// A wide one column (`ArenaDuelLayout.large`): bigger cards and gauge.
     var large = false
+    /// Phase 7: each member card with a `slot` reports its frame, global (the duel's drops), and nil when it leaves the
+    /// screen (fix round 1: a card of a layout `ViewThatFits` didn't keep never stays a drop target).
+    var onFrame: ((Int, CGRect?) -> Void)? = nil
+    /// Phase 7: a caption over the cards (the team's name), top left.
+    var caption: String? = nil
 
     var body: some View {
         GeometryReader { geo in
@@ -279,13 +356,20 @@ struct ArenaPartyArea: View {
                 // teammates above you go first, so your card and its gauge are always whole, never clipped.
                 ViewThatFits(in: .vertical) {
                     ForEach(0..<members.count, id: \.self) { drop in
-                        ArenaPartyStack(members: Array(members.dropFirst(drop)), height: geo.size.height, catalog: catalog, large: large)
+                        ArenaPartyStack(members: Array(members.dropFirst(drop)), height: geo.size.height, catalog: catalog, large: large,
+                                        onFrame: onFrame)
                     }
                 }
             }
             .frame(width: geo.size.width, height: geo.size.height)
         }
         .background(ArenaArtView(wing: stage.wing, zoom: CGFloat(ArenaLayout.zoom), shade: ArenaLayout.shade))
+        .overlay(alignment: .topLeading) {
+            if let caption {
+                Text(caption).font(.px(size: 11, .bold)).foregroundStyle(Palette.gold).lineLimit(1).onArtText()
+                    .padding(.horizontal, 10).padding(.top, 4)
+            }
+        }
         .clipped()
         .overlay(Rectangle().strokeBorder(arenaEdge, lineWidth: 2))
     }
@@ -299,6 +383,7 @@ struct ArenaPartyStack: View {
     let height: CGFloat
     var catalog: RaidCatalog?
     var large = false
+    var onFrame: ((Int, CGRect?) -> Void)? = nil
     @ScaledMetric(relativeTo: .body) private var fontScale: CGFloat = 1
 
     static let gap: CGFloat = 6
@@ -316,6 +401,16 @@ struct ArenaPartyStack: View {
         VStack(spacing: Self.gap) {
             ForEach(members) { m in
                 ArenaMemberCard(member: m, roomy: roomy, chipsLine: chipsLine, catalog: catalog, large: large)
+                    .opacity(m.dimmed ? 0.55 : 1)
+                    .overlay {
+                        if let ring = m.ring { RoundedRectangle(cornerRadius: 10).strokeBorder(ring, lineWidth: 3) }
+                    }
+                    .overlay(alignment: .topTrailing) { DuelAimBadges(badges: m.aimedBy).padding(6) }
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
+                        if let slot = m.slot { onFrame?(slot, frame) }
+                    }
+                    .onDisappear { if let slot = m.slot { onFrame?(slot, nil) } }
+                    .modifier(DuelCastActions(actions: m.actions))
             }
         }
         .padding(Self.pad)
@@ -336,6 +431,13 @@ struct ArenaMemberCard: View {
     let chipsLine: Bool
     let catalog: RaidCatalog?
     let large: Bool
+
+    /// The power gauge at `milli` thousandths of a point.
+    private func gauge(milli: Int, heroClass: RaidClass?, big: Bool) -> some View {
+        PowerBarView(value: Double(milli) / 1000, max: member.maxPower, name: heroClass?.powerName ?? "Power",
+                     color: heroClass?.powerColor ?? .orange, compact: !roomy,
+                     pipHeight: Self.gaugeHeight(isMe: big, large: large))
+    }
 
     var body: some View {
         let m = member
@@ -366,10 +468,16 @@ struct ArenaMemberCard: View {
                 // The smooth fill (iOS has no effects levels): roomy puts the power's name and numbers over a full-width
                 // gauge; else one row.
                 // A watched hero (phase 5): spectators get no power (Decision 4), so no gauge and no numbers.
-                if !m.watched {
-                    PowerBarView(value: Double(m.powerMilli) / 1000, max: m.maxPower, name: heroClass?.powerName ?? "Power",
-                                 color: heroClass?.powerColor ?? .orange, compact: !roomy,
-                                 pipHeight: Self.gaugeHeight(isMe: big, large: large))
+                if !m.watched && m.showsPower {
+                    if let powerNow = m.powerNow {
+                        // Task 6b round 2: a host-run match's gauge fills between its States (as the Raid's bar does, on a
+                        // 50 ms timeline, the Android fight clock's step); the host's next State corrects it.
+                        TimelineView(.periodic(from: .now, by: 0.05)) { _ in
+                            gauge(milli: powerNow() ?? m.powerMilli, heroClass: heroClass, big: big)
+                        }
+                    } else {
+                        gauge(milli: m.powerMilli, heroClass: heroClass, big: big)
+                    }
                 }
             }
         }

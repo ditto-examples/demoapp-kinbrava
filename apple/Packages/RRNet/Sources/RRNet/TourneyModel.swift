@@ -106,7 +106,7 @@ public struct TourneyHostLadder: Equatable, Sendable {
 /// The fixed words of the host's tournament screens (Kotlin `HostText`, `Registration.hostText`).
 public struct TourneyHostText: Equatable, Sendable {
     public var modeRaid, modeTournament: String
-    public var format, oneVOne, twoVTwo, twoVTwoLocked: String
+    public var format, oneVOne, twoVTwo: String
     public var open, opening, entrants, bot: String
     public var remove, removeMessage, removeConfirm, removeKeep: String
     public var cancel, cancelTitle, cancelMessage, cancelConfirm, cancelKeep, cancelling, cancelFailed: String
@@ -121,9 +121,9 @@ public struct TourneyHostText: Equatable, Sendable {
     /// START (phase 3): the button, its question, the write's lines, the locked line, and the line after a press that
     /// found the bracket no longer full.
     public var start, startTitle, startMessage, startConfirm, startKeep, starting, startFailed, startLocked, notFullAnyMore: String
-    /// The running and finished host: the ladder's heading, the champion slot, the "later build" line, CANCEL's message
-    /// for a running tournament, and NEW TOURNAMENT.
-    public var ladder, champion, championTbd, twoVTwoLater, cancelRunningMessage, newTournament: String
+    /// The running and finished host: the ladder's heading, the champion slot and its "to be decided" line, CANCEL's
+    /// message for a running tournament, and NEW TOURNAMENT.
+    public var ladder, champion, championTbd, cancelRunningMessage, newTournament: String
     /// The match panel's two buttons (phase 4).
     public var nextMatch, startMatch: String
     /// The booth view's banner (phase 5): "Starting in {n}", "{name} wins!", the replay line. `{n}` / `{name}` are filled
@@ -141,8 +141,11 @@ public struct TourneyHostText: Equatable, Sendable {
     /// Task 6: the bracket box's spoken label, from the shared ladder words (`PhoneText.won`, `PhoneText.against`): "Vex,
     /// won, against Mara, LIVE".
     public var won, against: String
+    /// Phase 7: the booth banner of a 2v2 match, "{team} win" / "{team} win by forfeit" (`{team}` "Vex & Mara", filled in
+    /// by the view; shared `HostText.teamWins` / `teamWinsByForfeit`).
+    public var teamWins, teamWinsByForfeit: String
 
-    public init(modeRaid: String, modeTournament: String, format: String, oneVOne: String, twoVTwo: String, twoVTwoLocked: String,
+    public init(modeRaid: String, modeTournament: String, format: String, oneVOne: String, twoVTwo: String,
                 open: String, opening: String, entrants: String, bot: String,
                 remove: String, removeMessage: String, removeConfirm: String, removeKeep: String,
                 cancel: String, cancelTitle: String, cancelMessage: String, cancelConfirm: String, cancelKeep: String,
@@ -150,15 +153,17 @@ public struct TourneyHostText: Equatable, Sendable {
                 openFailed: String, openNoSync: String, raidStarting: String,
                 start: String, startTitle: String, startMessage: String, startConfirm: String, startKeep: String,
                 starting: String, startFailed: String, startLocked: String, notFullAnyMore: String,
-                ladder: String, champion: String, championTbd: String, twoVTwoLater: String, cancelRunningMessage: String,
+                ladder: String, champion: String, championTbd: String, cancelRunningMessage: String,
                 newTournament: String, nextMatch: String, startMatch: String,
                 startingIn: String, boothWins: String, replayLine: String,
                 forfeitConfirm: String, forfeitKeep: String,
                 restart: String, restartTitle: String, restartMessage: String, restartConfirm: String, restartKeep: String,
                 saving: String, stillSaving: String, winsByForfeit: String,
                 changeResult: String, changeConfirm: String, changeKeep: String,
-                resumeTitle: String, resume: String, resuming: String, won: String, against: String) {
+                resumeTitle: String, resume: String, resuming: String, won: String, against: String,
+                teamWins: String, teamWinsByForfeit: String) {
         self.won = won; self.against = against
+        self.teamWins = teamWins; self.teamWinsByForfeit = teamWinsByForfeit
         self.forfeitConfirm = forfeitConfirm; self.forfeitKeep = forfeitKeep
         self.restart = restart; self.restartTitle = restartTitle; self.restartMessage = restartMessage
         self.restartConfirm = restartConfirm; self.restartKeep = restartKeep
@@ -166,7 +171,7 @@ public struct TourneyHostText: Equatable, Sendable {
         self.changeResult = changeResult; self.changeConfirm = changeConfirm; self.changeKeep = changeKeep
         self.resumeTitle = resumeTitle; self.resume = resume; self.resuming = resuming
         self.modeRaid = modeRaid; self.modeTournament = modeTournament
-        self.format = format; self.oneVOne = oneVOne; self.twoVTwo = twoVTwo; self.twoVTwoLocked = twoVTwoLocked
+        self.format = format; self.oneVOne = oneVOne; self.twoVTwo = twoVTwo
         self.open = open; self.opening = opening; self.entrants = entrants; self.bot = bot
         self.remove = remove; self.removeMessage = removeMessage; self.removeConfirm = removeConfirm; self.removeKeep = removeKeep
         self.cancel = cancel; self.cancelTitle = cancelTitle; self.cancelMessage = cancelMessage
@@ -176,7 +181,7 @@ public struct TourneyHostText: Equatable, Sendable {
         self.start = start; self.startTitle = startTitle; self.startMessage = startMessage; self.startConfirm = startConfirm
         self.startKeep = startKeep; self.starting = starting; self.startFailed = startFailed; self.startLocked = startLocked
         self.notFullAnyMore = notFullAnyMore
-        self.ladder = ladder; self.champion = champion; self.championTbd = championTbd; self.twoVTwoLater = twoVTwoLater
+        self.ladder = ladder; self.champion = champion; self.championTbd = championTbd
         self.cancelRunningMessage = cancelRunningMessage; self.newTournament = newTournament
         self.nextMatch = nextMatch; self.startMatch = startMatch
         self.startingIn = startingIn; self.boothWins = boothWins; self.replayLine = replayLine
@@ -239,13 +244,14 @@ public protocol TourneyHostRules: AnyObject {
     /// final was recorded, the champion; nil when nothing was recorded.
     func testAdvance(_ data: TourneyData, tournamentID: String, count: Int, botsWin: Bool) -> Tourney.Result?
 
-    // Phase 4: match play (shared `Match`, 1v1 only). Every change is a `Tourney.Result` written with
+    // Phase 4: match play (shared `Match`; 2v2 too since phase 7). Every change is a `Tourney.Result` written with
     // `Tourney.resultDocument`, as a test result; every one is nil when the rule refuses it, while there is no such
     // document in `data`, or when its bracket can't be read whole.
 
     /// The match that is `called` or `live` now (at most one); nil when none is.
     func activeMatch(_ data: TourneyData, tournamentID: String) -> TourneyActiveMatch?
-    /// Both seats of `matchID`, side A in slot 0 (`Match.seats`); nil unless both sides are known and it is 1v1.
+    /// Every seat of `matchID` in slot order (`Match.seats`): 2 in 1v1, 4 in 2v2 (side A's members, then side B's), each
+    /// with its team; nil unless both sides are known and whole.
     func matchSeats(_ data: TourneyData, tournamentID: String, matchID: String) -> [TourneyMatchSeat]?
     /// The seed the host picks the match's stage with (`Match.stageSeed`, never negative).
     func stageSeed(_ data: TourneyData, tournamentID: String, matchID: String) -> Int?
@@ -257,9 +263,9 @@ public protocol TourneyHostRules: AnyObject {
     func goLive(_ data: TourneyData, tournamentID: String, matchID: String) -> Tourney.Result?
     /// REPLAY (a tie): `live` → `called` (`Match.replay`).
     func replay(_ data: TourneyData, tournamentID: String, matchID: String) -> Tourney.Result?
-    /// The result of a live match, `winnerSlot` 0 = side A, 1 = side B (`Match.played`): the changed matches and the
-    /// champion on the final.
-    func played(_ data: TourneyData, tournamentID: String, matchID: String, winnerSlot: Int) -> Tourney.Result?
+    /// The result of a live match, `winnerTeam` 0 = side A, 1 = side B (`Match.played`; a team in both formats): the
+    /// changed matches and the champion on the final.
+    func played(_ data: TourneyData, tournamentID: String, matchID: String, winnerTeam: Int) -> Tourney.Result?
     /// A host relaunch: every `live` match back to `called` (`Match.relaunch`); nil when none is live.
     func relaunch(_ data: TourneyData, tournamentID: String) -> Tourney.Result?
     /// The host's match panel (`Match.host`). `seats`: the engine's state of each seat of the called or live match
@@ -269,17 +275,18 @@ public protocol TourneyHostRules: AnyObject {
     func matchPanel(_ data: TourneyData, tournamentID: String, seats: [TourneySeatState], live: TourneyMatchLive?,
                     lastMatchID: String?, restarted: Bool, saving: TourneySavingState?) -> TourneyHostMatchPanel?
 
-    // Phase 6: when things go wrong (shared `Match`, 1v1 only).
+    // Phase 6: when things go wrong (shared `Match`; 2v2 too since phase 7).
 
     /// The bracket match `matchID` as read back now (`Ladder.bracketOf`); nil when unknown or unreadable.
     func bracketMatch(_ data: TourneyData, tournamentID: String, matchID: String) -> Tourney.Match?
-    /// FORFEIT: seat `loserSlot` of the called or live match forfeits (`Match.forfeit`); the champion on the final.
-    func forfeit(_ data: TourneyData, tournamentID: String, matchID: String, loserSlot: Int) -> Tourney.Result?
+    /// FORFEIT: team `loserTeam` (in 2v2 the whole team) of the called or live match forfeits (`Match.forfeit`); the
+    /// champion on the final.
+    func forfeit(_ data: TourneyData, tournamentID: String, matchID: String, loserTeam: Int) -> Tourney.Result?
     /// RESTART MATCH: `live` → `called` (`Match.restart`).
     func restart(_ data: TourneyData, tournamentID: String, matchID: String) -> Tourney.Result?
-    /// CHANGE RESULT of a done match whose fed match hasn't started (`Match.correct`); `winnerSlot` nil = PLAY AGAIN
+    /// CHANGE RESULT of a done match whose fed match hasn't started (`Match.correct`); `team` the winning side, nil = PLAY AGAIN
     /// (`reopen` on the final); `how` `.forfeit` only for a staff FORFEIT overwriting a written result.
-    func correct(_ data: TourneyData, tournamentID: String, matchID: String, winnerSlot: Int?, how: Tourney.MatchEnd) -> Tourney.Result?
+    func correct(_ data: TourneyData, tournamentID: String, matchID: String, team: Int?, how: Tourney.MatchEnd) -> Tourney.Result?
     /// The CHANGE RESULT sheet for `matchID` (`Match.correctionSheet`); nil unless it can be corrected.
     func correctionSheet(_ data: TourneyData, tournamentID: String, matchID: String) -> TourneyCorrectionSheet?
     /// The RESUME card of a running tournament found at relaunch (`Ladder.resumeCard`); nil once it has a champion, while
@@ -288,11 +295,15 @@ public protocol TourneyHostRules: AnyObject {
 
     // Phase 5: watching (shared `Match.canWatch`, `Watch.hitLine`).
 
-    /// Whether `playerID` may watch: a frozen person entrant of the running 1v1 tournament who is not seated in the called
+    /// Whether `playerID` may watch: a frozen person entrant of the running tournament who is not seated in the called
     /// or live match (`Match.canWatch`); false while there is no such document or its bracket can't be read whole.
     func canWatch(_ data: TourneyData, tournamentID: String, playerID: String) -> Bool
-    /// The neutral line for one watched hit (`Watch.hitLine` with the shared `Watch.text`), names by hero name.
-    func watchLine(_ hit: TourneyWatchHit, casterName: String, targetName: String, cardName: String) -> String
+    /// The neutral line for one watched hit (`Watch.hitLine` with the shared `Watch.text`), names by hero name; for a
+    /// partner card (`hit.assist`, phase 7) `Watch.assistLine`. Phase 7: `aimedName` the hero a Guard Ally covered
+    /// (`hit.aimed`; nil otherwise).
+    func watchLine(_ hit: TourneyWatchHit, casterName: String, targetName: String, cardName: String, aimedName: String?) -> String
+    /// Phase 7: a team's name from its heroes' names, "Vex & Mara" (`TeamName.of`).
+    func teamName(_ names: [String]) -> String
 }
 
 // MARK: - Match play (phase 4): the snapshots live in RRFormat `TourneyMatchModel.swift` (the match engine's core is there).
@@ -400,6 +411,11 @@ public struct TourneyPhoneText: Equatable, Sendable {
     /// Phase 6 (Decision 7): a forfeit's result, "You win: {name} forfeited." / "This match went to {name} by forfeit."
     /// (`{name}` the opponent), and the watched one, "{name} wins by forfeit" (shared `Watch.text`).
     public var youWonForfeit, youLostForfeit, winsByForfeit: String
+    /// Phase 7: a watched 2v2 result, "{team} win" / "{team} win by forfeit" (shared `PhoneText.teamWins`, `Watch.text`).
+    public var teamWins, teamWinsByForfeit: String
+    /// Phase 7 (Task 6), the 2v2 duel: the screen-reader action "Cast {card} on {name}" and the guard's chip "GUARDED"
+    /// (shared `TeamDuel.text`).
+    public var castOn, guardedChip: String
 
     public init(heading: String, empty: String, register: String, withdraw: String, noHero: String, writeFailed: String,
                 createTeam: String, joinTeam: String, playSolo: String, leaveTeam: String,
@@ -408,7 +424,10 @@ public struct TourneyPhoneText: Equatable, Sendable {
                 youreUp: String, connecting: String, readyWait: String, startingIn: String, youWon: String, youLost: String,
                 replayed: String, watch: String, stopWatching: String, watchFull: String, watchWaiting: String,
                 watchingRow: String, watchWins: String, aCard: String, stopWatchingLabel: String,
-                youWonForfeit: String = "", youLostForfeit: String = "", winsByForfeit: String = "") {
+                youWonForfeit: String = "", youLostForfeit: String = "", winsByForfeit: String = "",
+                teamWins: String = "", teamWinsByForfeit: String = "", castOn: String = "", guardedChip: String = "") {
+        self.castOn = castOn; self.guardedChip = guardedChip
+        self.teamWins = teamWins; self.teamWinsByForfeit = teamWinsByForfeit
         self.youWonForfeit = youWonForfeit; self.youLostForfeit = youLostForfeit; self.winsByForfeit = winsByForfeit
         self.aCard = aCard; self.stopWatchingLabel = stopWatchingLabel
         self.watch = watch; self.stopWatching = stopWatching; self.watchFull = watchFull; self.watchWaiting = watchWaiting
@@ -499,8 +518,11 @@ public protocol TourneyPhoneRules: AnyObject {
 
     /// The tournament document's `hostPeerKey` (where WATCH connects); nil while there is no such document in `data`.
     func hostPeerKey(_ data: TourneyData, tournamentID: String) -> String?
-    /// The neutral line for one watched hit (`Watch.hitLine` with the shared `Watch.text`), names by hero name.
-    func watchLine(_ hit: TourneyWatchHit, casterName: String, targetName: String, cardName: String) -> String
+    /// The neutral line for one watched hit (`Watch.hitLine` with the shared `Watch.text`), names by hero name; phase 7:
+    /// a partner card's (`hit.assist`) `Watch.assistLine`, and `aimedName` the hero a Guard Ally covered (`hit.aimed`).
+    func watchLine(_ hit: TourneyWatchHit, casterName: String, targetName: String, cardName: String, aimedName: String?) -> String
+    /// Phase 7: a team's name from its heroes' names, "Vex & Mara" (`TeamName.of`).
+    func teamName(_ names: [String]) -> String
 }
 
 /// What the phone's match client needs of its called or live match (phase 4): where the host is, and who sits where.
@@ -511,17 +533,17 @@ public struct TourneyPhoneMatch: Equatable, Sendable {
     public var seats: [TourneyMatchSeat]
     /// Each seat's portrait, by player id (frozen entrants).
     public var portraits: [String: Int]
-    /// The side that won once the match is `done` in the document (0 = side A), else nil (`Match.winnerSlot`; Task 8
+    /// The team (side) that won once the match is `done` in the document (0 = side A), else nil (`Match.winnerTeam`; Task 8
     /// Bug 3: the phone shows it when the stream's FINISHED never came).
-    public var winnerSlot: Int?
+    public var winnerTeam: Int?
     /// Phase 6: the document says the done match was won by a staff FORFEIT (`how: "forfeit"`).
     public var forfeit: Bool
 
-    public init(hostPeerKey: String, seats: [TourneyMatchSeat], portraits: [String: Int], winnerSlot: Int? = nil, forfeit: Bool = false) {
-        self.hostPeerKey = hostPeerKey; self.seats = seats; self.portraits = portraits; self.winnerSlot = winnerSlot
+    public init(hostPeerKey: String, seats: [TourneyMatchSeat], portraits: [String: Int], winnerTeam: Int? = nil, forfeit: Bool = false) {
+        self.hostPeerKey = hostPeerKey; self.seats = seats; self.portraits = portraits; self.winnerTeam = winnerTeam
         self.forfeit = forfeit
     }
 
     /// The document's result (`TourneyResult`), nil until the match is done.
-    public var result: TourneyResult? { winnerSlot.map { TourneyResult(winnerSlot: $0, forfeit: forfeit) } }
+    public var result: TourneyResult? { winnerTeam.map { TourneyResult(winnerTeam: $0, forfeit: forfeit) } }
 }

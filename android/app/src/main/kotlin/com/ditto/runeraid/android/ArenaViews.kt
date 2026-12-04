@@ -27,7 +27,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
@@ -67,7 +75,42 @@ data class ArenaPartyMember(
      * and no power gauge (no power is on the spectator's wire).
      */
     val watched: Boolean = false,
+    /**
+     * Phase 7 (2v2): the hero's slot (its card's place is reported for drops), the drop ring while a card is dragged, no
+     * gauge when its power isn't on the wire (my partner), dimmed while knocked out, TalkBack's "Cast {card} on {name}"
+     * actions, and who is aiming a card at it (the aim indicator). Swift twin: the same fields.
+     */
+    val slot: Int? = null,
+    val ring: Color? = null,
+    val showsPower: Boolean = true,
+    val dimmed: Boolean = false,
+    val actions: List<Pair<String, () -> Unit>> = emptyList(),
+    val aimedBy: List<DuelAimBadge> = emptyList(),
 )
+
+/**
+ * Phase 7 (2v2): a hero aiming a card at the hero whose card shows this: the caster's portrait ringed in the card's element
+ * colour, fainter while the drag has just started. Swift twin: `DuelAimBadge`.
+ */
+data class DuelAimBadge(val caster: Int, val portraitId: Int, val color: Color, val progress: Float)
+
+/**
+ * The aim indicator (2v2): every hero aiming at this card, small portraits in a row. A small static composable over its
+ * card (guide 06, "Adding an effect on Android": no clock, its alpha a layer property with ModulateAlpha); it changes only
+ * when an aim does. Hidden from TalkBack (INCOMING! and the Message card say it). Swift twin: `DuelAimBadges`.
+ */
+@Composable
+fun DuelAimBadges(badges: List<DuelAimBadge>, modifier: Modifier = Modifier) {
+    if (badges.isEmpty()) return
+    Row(modifier.clearAndSetSemantics { }, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+        badges.forEach { b ->
+            Box(Modifier.size(18.dp).graphicsLayer {
+                alpha = 0.45f + 0.55f * b.progress.coerceIn(0f, 1f)
+                compositingStrategy = CompositingStrategy.ModulateAlpha
+            }.border(3.dp, b.color, CircleShape)) { PortraitDotPublic(b.portraitId, 18) }
+        }
+    }
+}
 
 /**
  * The arena's backdrop (`background_arena_<id>.png`, drawn like a Raid room in its own cached layer; the dark gradient when
@@ -94,13 +137,21 @@ fun ArenaPartyArea(stage: ArenaStage, members: List<ArenaPartyMember>, modifier:
                    /** The match's balance (the client's): class names and power names. */
                    balance: com.ditto.runeraid.rules.Balance,
                    /** A wide one column ([com.ditto.runeraid.net.ArenaDuelLayout.large]): bigger cards and gauge. */
-                   large: Boolean = false) {
+                   large: Boolean = false,
+                   /** Phase 7: each member card with a slot reports its place (the duel's drops). */
+                   onPlaced: ((Int, LayoutCoordinates) -> Unit)? = null,
+                   /** Phase 7: a caption over the cards (the team's name), top left. */
+                   caption: String? = null) {
     // The area's height from its last layout (not a BoxWithConstraints: a subcomposition per panel cost the duel's main
     // thread on every State; the height changes only with the window).
     var heightPx by remember { mutableIntStateOf(0) }
     Box(modifier.clipToBounds().border(2.dp, ArenaEdge).onSizeChanged { heightPx = it.height }) {
         RoomBackdropView(stage.wing, Modifier.matchParentSize(), alignment = Alignment.BottomCenter, zoom = ArenaLayout.ZOOM,
             shade = ArenaLayout.SHADE, cached = false)
+        caption?.let {
+            Text(it, color = GoldPublic, fontFamily = PixelifyPublic, fontWeight = FontWeight.Bold, fontSize = 11.sp, maxLines = 1,
+                overflow = TextOverflow.Ellipsis, modifier = Modifier.align(Alignment.TopStart).padding(horizontal = 10.dp, vertical = 4.dp))
+        }
         if (members.isEmpty()) return@Box
         val maxHeight = with(LocalDensity.current) { heightPx.toDp() }
         val gap = 6.dp
@@ -115,7 +166,14 @@ fun ArenaPartyArea(stage: ArenaStage, members: List<ArenaPartyMember>, modifier:
         // …and the status words their own line under the name (about 16 dp per unit of font scale more).
         val chipsLine = share >= (if (large) 74f + 72f * fontScale else 60f + 66f * fontScale).dp
         Column(Modifier.fillMaxSize().padding(pad), verticalArrangement = Arrangement.spacedBy(gap, Alignment.Bottom)) {
-            members.forEach { ArenaMemberCard(it, roomy, chipsLine, balance, large) }
+            members.forEach { m ->
+                val slot = m.slot
+                Box(if (slot != null && onPlaced != null) Modifier.onPlaced { onPlaced(slot, it) } else Modifier) {
+                    ArenaMemberCard(m, roomy, chipsLine, balance, large)
+                    m.ring?.let { Box(Modifier.matchParentSize().border(3.dp, it, RoundedCornerShape(10.dp))) }
+                    DuelAimBadges(m.aimedBy, Modifier.align(Alignment.TopEnd).padding(6.dp))
+                }
+            }
         }
     }
 }
@@ -129,7 +187,11 @@ private fun ArenaMemberCard(m: ArenaPartyMember, roomy: Boolean, chipsLine: Bool
     val hpText = "${NumberText.grouped(m.hp)} / ${NumberText.grouped(m.maxHp)} HP"
     val big = m.isMe
     val you = m.isMe && !m.watched
-    Box(Modifier.fillMaxWidth().semantics { contentDescription = (if (you) "You, " else "") + "$name, $classTitle, $hpText" }) {
+    Box(Modifier.fillMaxWidth().then(if (m.dimmed) Modifier.graphicsLayer { alpha = 0.55f; compositingStrategy = CompositingStrategy.ModulateAlpha } else Modifier).semantics {
+        contentDescription = (if (you) "You, " else "") + "$name, $classTitle, $hpText"
+        // Phase 7 (2v2): "Cast {card} on {name}", one per card I can cast on this hero now.
+        if (m.actions.isNotEmpty()) customActions = m.actions.map { (label, run) -> CustomAccessibilityAction(label) { run(); true } }
+    }) {
         // The frame in its own cached layer: one image a frame instead of nine (the gauge beside it changes every State).
         FramePanelPublic("you_card_frame", Modifier.matchParentSize().then(OffscreenLayer), 0.28f)
         Row(Modifier.fillMaxWidth().padding(horizontal = if (large) 18.dp else 14.dp, vertical = if (large) 10.dp else 8.dp),
@@ -156,7 +218,7 @@ private fun ArenaMemberCard(m: ArenaPartyMember, roomy: Boolean, chipsLine: Bool
                 // frames 4x but each lone frame then ran at the floor clocks: janky frames per minute went up, 92-110 smooth
                 // against 190-194 stepped (fix round 5, Fold5 inner, Game Mode standard), so the ruling keeps it smooth.
                 // `stepped = true` is the one-line way back.
-                if (!m.watched) PowerBarPublic(m.power, m.maxPower, heroClass?.powerName ?: "Power", powerColorPublic(m.classId), compact = !roomy,
+                if (!m.watched && m.showsPower) PowerBarPublic(m.power, m.maxPower, heroClass?.powerName ?: "Power", powerColorPublic(m.classId), compact = !roomy,
                     pipHeight = if (big && large) com.ditto.runeraid.net.ArenaDuelLayout.GAUGE_LARGE_DP.dp
                         else if (big) ArenaLayout.GAUGE_DP.dp else (ArenaLayout.GAUGE_DP / 2).dp,
                     stepped = false)

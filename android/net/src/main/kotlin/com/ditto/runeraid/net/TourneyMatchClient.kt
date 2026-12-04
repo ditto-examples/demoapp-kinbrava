@@ -15,7 +15,9 @@ import com.ditto.runeraid.rules.Element
 import com.ditto.runeraid.rules.NumberText
 import com.ditto.runeraid.tournament.MatchSeat
 import com.ditto.runeraid.tournament.Registration
+import com.ditto.runeraid.tournament.TeamName
 import com.ditto.runeraid.tournament.Watch
+import com.ditto.runeraid.tournament.WatchHit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -37,15 +39,15 @@ data class TourneyPhoneMatch(
     /** Each seat's portrait, by player id (frozen entrants). */
     val portraits: Map<String, Int>,
     /**
-     * The side that won once the match is `done` in the document (0 = side A), else null ([Match.winnerSlot]; Task 8
+     * The team (side) that won once the match is `done` in the document (0 = side A), else null ([Match.winnerTeam]; Task 8
      * Bug 3: the phone shows it when the stream's FINISHED never came).
      */
-    val winnerSlot: Int? = null,
+    val winnerTeam: Int? = null,
     /** Phase 6: the document says the done match was won by a staff FORFEIT (`how: "forfeit"`). */
     val forfeit: Boolean = false,
 ) {
     /** The document's result ([TourneyResult]), null until the match is done. */
-    val result: TourneyResult? get() = winnerSlot?.let { TourneyResult(it, forfeit) }
+    val result: TourneyResult? get() = winnerTeam?.let { TourneyResult(it, forfeit) }
 }
 
 /**
@@ -72,12 +74,26 @@ data class TourneyPhoneMatch(
  * (my match is called) switches the running hub to fighter mode with a new hello; [stop] (STOP WATCHING, Back) closes it,
  * and the host frees the spectator place once its peer snapshot drops the stream (up to `snapshotGraceMs`, 3 s, after a
  * welcome). Swift twin: the same in RRNet `TourneyMatchClient`.
+ *
+ * Phase 7, 2v2 (Task 5; Task 6 the duel screen: [DuelUi.teams], [canTarget], [castAt], [aimAt]): the core's team rules ([SharedTourneyTargets] with the 2v2
+ * numbers), the 2v2 numbers for card costs and full HP ([balance] while the match is 2v2: `Balance.forTwoVTwo()`, as the
+ * host's room) and auto-play (the shared [ArenaBot] with those numbers); a tap casts at the core's `defaultTarget`; assist
+ * and guarded-hit lines and the team result come from the shared [Watch] text and [TeamName].
  */
 class TourneyMatchClient(
     private val scope: CoroutineScope,
     private val rttLogDir: File,
-    override val balance: Balance = Balance.default,
+    private val fileBalance: Balance = Balance.default,
 ) : DuelSource {
+    /** Phase 7: the 2v2 numbers ([Balance.forTwoVTwo], as `ArenaRoom` applies them with four heroes). */
+    private val twoVTwoBalance: Balance by lazy { fileBalance.forTwoVTwo() }
+
+    /** Card names and costs: the 2v2 numbers while the match is 2v2 (Divine Shield costs 4 there), else the file's. */
+    override val balance: Balance get() = if (twoVTwo) twoVTwoBalance else fileBalance
+
+    /** Phase 7: the match on screen is 2v2 (four seats in the document or on the wire, or my welcome's slot). */
+    private val twoVTwo: Boolean get() = core.twoVTwo || seatInfo?.seats?.size == 4
+
     /** Where this phone's match stands, as its screen shows it. Swift twin: RRFormat `TourneyMatchStep`. */
     sealed class Step {
         /** Saying hello to the host, or told this phone has no seat yet (`TourneyWelcome { role: NONE }`). */
@@ -149,7 +165,7 @@ class TourneyMatchClient(
     val core = TourneyMatchClientCore(
         send = { e, live -> sendNow(e, live) }, now = { SystemClock.elapsedRealtime() },
         log = { Log.i(StreamHub.TAG, it) }, protocolVersion = StreamHub.PROTOCOL_VERSION,
-    )
+    ).also { it.targets = SharedTourneyTargets(twoVTwoBalance) }
 
     var running = false; private set
     /** Phase 5: watching a tournament's matches ([watch]), until [start] or [stop]. */
@@ -166,6 +182,8 @@ class TourneyMatchClient(
     private var consumer: Job? = null
     private var ticker: Job? = null
     private var bot: ArenaBot? = null
+    /** Phase 7: the 2v2 auto-play bot for this match (the 2v2 numbers). */
+    private var teamBot: ArenaBot? = null
     private var lastHubTryMs = 0L
     /** The match id [seatInfo] was looked up for while watching. */
     private var seatInfoFor: String? = null
@@ -191,11 +209,16 @@ class TourneyMatchClient(
         lastWatchPhase = null
         lastWatchStep = null
         running = true
-        if (wasWatching || matchId != core.matchId || tournamentId != core.tournamentId) bot = if (autoPlay) ArenaBot(balance) else null
+        if (wasWatching || matchId != core.matchId || tournamentId != core.tournamentId) {
+            bot = if (autoPlay) ArenaBot(fileBalance) else null
+            teamBot = if (autoPlay) ArenaBot(twoVTwoBalance) else null
+        }
         core.autoPick = if (!autoPlay) null else { me, glow ->
             val hp = if (me.maxHp > 0) me.hp * 1000 / me.maxHp else 0
             bot?.pick(me.hand, me.powerMilli, hp, me.shielded, elementOf(glow))
         }
+        // Phase 7: in 2v2 the shared bot's room-view pick with the 2v2 numbers (never the raw file).
+        core.autoPickTeam = if (!autoPlay) null else { heroes, slot -> teamBot?.pickForPhone(SharedTourneyTargets.phoneHeroes(heroes), slot) }
         // Bots get no code (as Hello). The hash is "" while it is still being worked out; the next start has it.
         val hash = TourneyMatchClientCore.helloCodeHash(autoPlay, codeHash())
         core.start(tournamentId, matchId, playerId.toByteString(), heroId, hash, botMode = autoPlay)
@@ -255,7 +278,7 @@ class TourneyMatchClient(
         hostPeerKey = null
         running = true
         seatInfo = seats
-        core.showCorrected(shown.match.tournamentId, shown.match.matchId, mySlot, shown.results, result)
+        core.showCorrected(shown.match.tournamentId, shown.match.matchId, mySlot, shown.results, result, myTeam = shown.myTeam)
         if (ticker == null) {
             ticker = scope.launch(Dispatchers.Main) {
                 while (isActive) {
@@ -287,6 +310,7 @@ class TourneyMatchClient(
         hub?.close(); hub = null
         hostPeerKey = null
         bot = null
+        teamBot = null
         seatInfo = null
         publish()
     }
@@ -351,7 +375,7 @@ class TourneyMatchClient(
             return
         }
         if (core.resultDone) {
-            val shown = runningMatch?.let { TourneyMatchGate.Shown(it, mySlot = core.mySlot, results = core.results) }
+            val shown = runningMatch?.let { TourneyMatchGate.Shown(it, mySlot = core.mySlot, results = core.results, myTeam = core.myTeam) }
             stop()
             shown?.let { onDone?.invoke(it) }
             return
@@ -395,15 +419,78 @@ class TourneyMatchClient(
             lastResult = core.lastResult?.let(::feedback),
             liveEndsAtMs = core.liveEndsAtMs,
             stage = ArenaStage.forOverride(core.stageId) ?: ArenaStage.forSeed(0),
+            teams = teams(),
         )
     }
 
+    // ---- Phase 7: the 2v2 duel (Task 6) ----
+
+    /**
+     * The four heroes, the team names and every aim, while the match on screen is 2v2 (null in 1v1). Fighting: the other team
+     * on top (slot order), then my partner and me. Watching: side B on top, side A below (slot order). Swift twin: `teams`.
+     */
+    private fun teams(): DuelTeams? {
+        if (!twoVTwo) return null
+        val party: List<Int>
+        val opponents: List<Int>
+        if (watching) {
+            party = teamSlots(0)
+            opponents = teamSlots(1)
+        } else {
+            val me = core.mySlot ?: return null
+            party = listOfNotNull(core.partnerSlot) + me
+            opponents = core.opponents
+        }
+        val heroes = if (watching) core.feed?.heroes ?: emptyMap() else core.heroes
+        val aims = core.aims.filter { it.value.card != 0 }.toSortedMap()
+            .map { (slot, a) -> DuelAim(slot, a.target, a.card, a.progress / 1000f) }
+        return DuelTeams(opponents.map { duelHero(it, heroes[it]) }, party.map { duelHero(it, heroes[it]) },
+            teamLabel(opponents), teamLabel(party), aims)
+    }
+
+    /** A team's slots in slot order (by the seats' team; slot / 2 before they arrive). */
+    private fun teamSlots(team: Int): List<Int> = (0 until 4).filter { core.teamOf(it) == team }
+
+    /** A team's name from its slots ("Vex & Mara", shared [TeamName.of]). */
+    private fun teamLabel(slots: List<Int>): String = TeamName.of(slots.sorted().map(::watchedName))
+
+    /** A hero of the 2v2 match by slot; before the first state, full HP (the 2v2 numbers). */
+    private fun duelHero(slot: Int, h: TourneyHeroSnapshot?): DuelHero {
+        val cls = seat(slot)?.heroClass ?: core.seats.firstOrNull { it.slot == slot }?.hero_class ?: ""
+        val full = if (h == null) fullHp(cls.ifEmpty { "warrior" }) else 0
+        val portrait = seat(slot)?.let { s -> seatInfo?.portraits?.get(s.playerId) ?: s.portraitId.toIntOrNull()?.takeIf { it > 0 } ?: 1 } ?: 1
+        val isMe = !watching && slot == core.mySlot
+        return DuelHero(slot, watchedName(slot), cls, portrait, h?.hp ?: full, maxOf(1, h?.maxHp ?: full),
+            isMe, elementOf(h?.weakness) ?: Element.PHYSICAL, h?.glowing ?: false,
+            h?.knockedOut ?: false, h?.shielded ?: false, h?.reflecting ?: false, h?.poisoned ?: false, h?.marked ?: false,
+            h?.guarded ?: false, isMe)
+    }
+
+    override fun canTarget(cardWireId: Int, slot: Int): Boolean = !watching && core.canTarget(cardWireId, slot)
+
+    /** Task 6b round 2: my gauge fills between the host's States (the room's numbers: 2v2's in a 2v2 match). */
+    override val refillsPowerLocally: Boolean get() = true
+
+    override fun powerMilliAt(nowMs: Long): Int? {
+        if (watching) return null
+        val power = (if (twoVTwo) twoVTwoBalance else tournamentBalance).power
+        return core.myPowerMilliAt(nowMs, power.refillPerSecond, power.max)
+    }
+
+    /** A drop on the hero in [slot] (a slot [canTarget] refuses: nothing sent, "not now"). */
+    override fun castAt(cardWireId: Int, slot: Int) { core.cast(cardWireId, slot); publish() }
+
+    /** The aim follows the hero under the finger when the card may land there; elsewhere it points where a tap would go. */
+    override fun aimAt(cardWireId: Int, slot: Int?, progress: Float) =
+        core.aim(cardWireId, slot?.takeIf { canTarget(cardWireId, it) }, progress)
+
     /**
      * A class's HP before the first state arrives (the countdown), with the numbers the host's match plays
-     * ([Balance.forTournament], as `ArenaRoom` applies them; the same as the Arena's while the overrides are empty).
+     * ([Balance.forTournament], as `ArenaRoom` applies them; the same as the Arena's while the overrides are empty; phase 7:
+     * [Balance.forTwoVTwo] in a 2v2 match).
      */
-    private fun fullHp(classId: String) = ArenaRules.arenaHp(tournamentBalance, classId)
-    private val tournamentBalance: Balance by lazy { balance.forTournament() }
+    private fun fullHp(classId: String) = ArenaRules.arenaHp(if (twoVTwo) twoVTwoBalance else tournamentBalance, classId)
+    private val tournamentBalance: Balance by lazy { fileBalance.forTournament() }
 
     /** The watched match, read-only (Decision 7): side A in the party card, side B as the opponent, no hand or feedback. */
     private fun watchedDuel(): DuelUi {
@@ -420,12 +507,19 @@ class TourneyMatchClient(
             spectating = true,
             watchLine = watchLine(),
             watchWinner = phase is TourneyWatchPhase.Finished,
+            // Phase 7: in 2v2 the team names, "Watching: Vex & Mara against Tess & Gorin", so who is on which team is plain.
             watchRow = core.feed?.matchId?.takeIf { it.isNotEmpty() }?.let {
-                text.watchingRow.replace("{a}", watchedName(0)).replace("{b}", watchedName(1))
+                val (a, b) = if (twoVTwo) teamLabel(teamSlots(0)) to teamLabel(teamSlots(1)) else watchedName(0) to watchedName(1)
+                text.watchingRow.replace("{a}", a).replace("{b}", b)
             },
             partyLook = a?.let { DuelPartyLook(it.name, seatInfo?.portraits?.get(it.playerId) ?: it.portraitId.toIntOrNull()?.takeIf { p -> p > 0 } ?: 1, it.heroClass) },
+            teams = teams(),
         )
     }
+
+    /** Phase 7: a team's name ("Vex & Mara", shared [TeamName.of]), its heroes in slot order. */
+    private fun teamLabel(team: Int): String =
+        TeamName.of((seatInfo?.seats ?: emptyList()).filter { it.team == team }.sortedBy { it.slot }.map { watchedName(it.slot) })
 
     /** A watched hero by slot: its frozen hero name, else its class's name ([PlayerLabel.name], never a slot). */
     private fun watchedName(slot: Int): String {
@@ -439,7 +533,9 @@ class TourneyMatchClient(
         if (watching) return null
         if (!step.forfeit) return if (step.won) text.youWon else text.youLost
         val seat = theirSeat
-        val name = PlayerLabel.name(seat?.name, PlayerLabel.classTitle(seat?.heroClass ?: "", balance.classes.firstOrNull { it.id == seat?.heroClass }?.name))
+        // Phase 7: the other team's name in 2v2.
+        val name = if (twoVTwo) teamLabel(1 - (core.myTeam ?: 0))
+            else PlayerLabel.name(seat?.name, PlayerLabel.classTitle(seat?.heroClass ?: "", balance.classes.firstOrNull { it.id == seat?.heroClass }?.name))
         return (if (step.won) text.youWonForfeit else text.youLostForfeit).replace("{name}", name)
     }
 
@@ -450,15 +546,22 @@ class TourneyMatchClient(
     private fun watchLine(): String? {
         val feed = core.feed ?: return null
         return when (val phase = feed.phase) {
-            is TourneyWatchPhase.Finished -> Watch.resultLine(
-                if (feed.forfeit) ArenaRoomEnd.FORFEIT else ArenaRoomEnd.KNOCKOUT, watchedName(phase.winnerSlot), text.watchWins,
-            )
-            TourneyWatchPhase.Replay -> text.replayed
-            else -> feed.hits.firstOrNull()?.let { h ->
-                val card = balance.cardByWireId(h.hit.card)?.name ?: text.aCard
-                Watch.hitLine(h.hit, watchedName(h.hit.caster), watchedName(h.hit.target), card)
+            // Phase 7: a 2v2 result names the team, "{team} win" (shared [Watch.teamResultLine]).
+            is TourneyWatchPhase.Finished -> if (twoVTwo) {
+                Watch.teamResultLine(if (feed.forfeit) ArenaRoomEnd.FORFEIT else ArenaRoomEnd.KNOCKOUT, teamLabel(phase.winnerTeam))
+            } else {
+                Watch.resultLine(if (feed.forfeit) ArenaRoomEnd.FORFEIT else ArenaRoomEnd.KNOCKOUT, watchedName(phase.winnerTeam), text.watchWins)
             }
+            TourneyWatchPhase.Replay -> text.replayed
+            else -> feed.hits.firstOrNull()?.let { h -> sharedLine(h, watchedName(h.hit.caster), watchedName(h.hit.target), h.hit.aimed?.let(::watchedName)) }
         }
+    }
+
+    /** One hit's or partner card's line from the shared [Watch] text (phase 7: a guarded hit names the covered hero). */
+    private fun sharedLine(h: TourneyWatchHit, caster: String, target: String, aimed: String?): String {
+        val card = balance.cardByWireId(h.hit.card)?.name ?: text.aCard
+        h.assist?.let { return Watch.assistLine(it, caster, target, card) }
+        return Watch.hitLine(h.hit, caster, target, card, aimedName = aimed)
     }
 
     private fun meView(): ArenaHeroView? {
@@ -489,10 +592,31 @@ class TourneyMatchClient(
         )
     }
 
-    /** The Message card's line, worded as the Arena's ([ArenaClient.handle] / [ArenaClient.cast]) and word for word as Swift's. */
+    /**
+     * The Message card's line, worded as the Arena's ([ArenaClient.handle] / [ArenaClient.cast]) and word for word as Swift's.
+     * Phase 7: a partner card, and a hit a Guard Ally took, read the shared lines ([Watch.assistLine], [Watch.hitLine] with
+     * the aimed hero).
+     */
     private fun feedback(f: TourneyClientFeedback): TableClient.CastFeedback {
         val card = balance.cardByWireId(f.card)?.name ?: "a card"
-        val them = theirSeat?.name ?: "Your opponent"
+        val them = (if (twoVTwo) f.caster?.let(::watchedName) else null) ?: theirSeat?.name ?: "Your opponent"
+        val caster = f.caster
+        val target = f.target
+        if (caster != null && target != null) {
+            val kind = f.kind
+            if (kind is TourneyClientFeedback.Kind.Assist) {
+                val line = sharedLine(TourneyWatchHit.of(f.seq.toInt(), kind.assist), watchedName(caster), watchedName(target), null)
+                return TableClient.CastFeedback(f.seq.toInt(), line, true, false, seq = f.seq)
+            }
+            val aimed = f.aimed
+            if (aimed != null) {
+                val hit = WatchHit(caster, target, f.card, f.damage, f.weakness, f.blocked, f.reflected, f.knockedOut, f.poison, false, aimed)
+                val line = sharedLine(TourneyWatchHit(f.seq.toInt(), hit), watchedName(caster), watchedName(target), watchedName(aimed))
+                // A guarded hit I took (I'm the guard) is bad unless blocked, as the plain hit-taken line (Task 5 review).
+                val good = if (kind == TourneyClientFeedback.Kind.HitTaken) f.blocked else kind != TourneyClientFeedback.Kind.MyHit
+                return TableClient.CastFeedback(f.seq.toInt(), line, good, f.weakness, seq = f.seq)
+            }
+        }
         var good = true
         val text = when (val kind = f.kind) {
             TourneyClientFeedback.Kind.HitTaken -> if (f.poison) {
@@ -515,6 +639,8 @@ class TourneyMatchClient(
                 good = false
                 if (kind.status == CastStatus.NO_POWER) "$card: not enough power" else "$card: not now"
             }
+            // Only without the slots or the shared line (handled above).
+            TourneyClientFeedback.Kind.Guarded, is TourneyClientFeedback.Kind.Assist -> "$card!"
         }
         return TableClient.CastFeedback(f.seq.toInt(), text, good, f.weakness, seq = f.seq)
     }
@@ -524,6 +650,7 @@ class TourneyMatchClient(
         return balance.cardByWireId(core.incomingCard)
     }
 
+    /** A tap: at the core's `defaultTarget` (Decision 9; 1v1: the opponent). */
     override fun cast(cardWireId: Int) { core.cast(cardWireId); publish() }
     override fun aim(cardWireId: Int, progress: Float) = core.aim(cardWireId, progress)
     override fun endAim() = core.endAim()

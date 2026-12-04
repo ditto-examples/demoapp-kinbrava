@@ -84,6 +84,18 @@ struct RuneRaidPlayerApp: App {
                 // host's ArenaRoom and Android (`Balance.forTournament()`; the Arena's while its overrides are empty).
                 let tournamentBalance = Balance.companion.default_.forTournament()
                 tournament.matchClient.fullHp = { Int(ArenaRules.shared.arenaHp(balance: tournamentBalance, classId: $0)) }
+                // Phase 7 (2v2): the room's 2v2 numbers for costs, full HP and auto-play, never the raw file
+                // (`Balance.forTwoVTwo()`, as the host's ArenaRoom applies them), and the shared tap / bot targets.
+                let twoVTwoBalance = Balance.companion.default_.forTwoVTwo()
+                tournament.matchClient.twoVTwoCatalog = RaidCatalog.shared(twoVTwoBalance)
+                tournament.matchClient.twoVTwoFullHp = { Int(ArenaRules.shared.arenaHp(balance: twoVTwoBalance, classId: $0)) }
+                tournament.matchClient.core.targets = SharedTourneyTargets(twoVTwoBalance)
+                tournament.matchClient.makeTeamPick = {
+                    let bot = ArenaBot(balance: twoVTwoBalance, staleAfter: ArenaBot.companion.STALE_AFTER_CASTS)
+                    return { heroes, slot in
+                        bot.pickForPhone(heroes: SharedTourneyTargets.phoneHeroes(heroes), slot: Int32(clamping: slot)).map { Int($0.int32Value) }
+                    }
+                }
                 tournament.attach(bootstrap: dittoBootstrap, rules: SharedTourneyPhoneRules(), playerID: client.playerIDData)
                 tournament.applyLaunchSwitch(hero: roster.selected)
             }
@@ -511,7 +523,9 @@ final class SharedTourneyPhoneRules: TourneyPhoneRules {
                                 watchingRow: x.watchingRow, watchWins: x.watchWins, aCard: x.aCard,
                                 stopWatchingLabel: x.stopWatchingLabel,
                                 youWonForfeit: x.youWonForfeit, youLostForfeit: x.youLostForfeit,
-                                winsByForfeit: Watch.shared.text.winsByForfeit)
+                                winsByForfeit: Watch.shared.text.winsByForfeit,
+                                teamWins: x.teamWins, teamWinsByForfeit: Watch.shared.text.teamWinsByForfeit,
+                                castOn: TeamDuel.shared.text.castOn, guardedChip: TeamDuel.shared.text.guarded)
     }()
 
     func ladder(_ data: TourneyData, tournamentID: String, myPlayerID: String) -> TourneyPhoneLadder? {
@@ -541,14 +555,14 @@ final class SharedTourneyPhoneRules: TourneyPhoneRules {
               let b = Ladder.shared.bracketOf(t: t), let seats = RRShared.Match.shared.seats(t: b, matchId: matchID) else { return nil }
         let mapped = seats.map {
             TourneyMatchSeat(slot: Int($0.slot), playerId: $0.playerId, name: $0.name, heroClass: $0.heroClass,
-                             portraitId: Int($0.portraitId) ?? 0, bot: $0.bot)
+                             portraitId: Int($0.portraitId) ?? 0, bot: $0.bot, team: Int($0.team))
         }
         var portraits: [String: Int] = [:]
         for s in mapped { if let e = b.entrants[s.playerId] { portraits[s.playerId] = Int(e.portraitId) } }
-        let winner = RRShared.Match.shared.winnerSlot(t: b, matchId: matchID)?.intValue
+        let winner = RRShared.Match.shared.winnerTeam(t: b, matchId: matchID)?.intValue
         // Phase 6: the document's `how` of a done match (a staff FORFEIT shows the forfeit line).
         let forfeit = winner != nil && b.matches.first(where: { $0.id == matchID })?.how == .forfeit
-        return TourneyPhoneMatch(hostPeerKey: t.hostPeerKey, seats: mapped, portraits: portraits, winnerSlot: winner, forfeit: forfeit)
+        return TourneyPhoneMatch(hostPeerKey: t.hostPeerKey, seats: mapped, portraits: portraits, winnerTeam: winner, forfeit: forfeit)
     }
 
     /// Phase 6: `PhoneLadder.correctionLine` between the brackets of two looks (the shared `PhoneText`).
@@ -564,13 +578,12 @@ final class SharedTourneyPhoneRules: TourneyPhoneRules {
         parse(data).tournaments.first(where: { $0.tournamentId == tournamentID })?.hostPeerKey
     }
 
-    /// As the host's `SharedTourneyHostRules.watchLine`.
-    func watchLine(_ hit: TourneyWatchHit, casterName: String, targetName: String, cardName: String) -> String {
-        let h = WatchHit(caster: Int32(clamping: hit.caster), target: Int32(clamping: hit.target), card: Int32(clamping: hit.card),
-                         damage: Int32(clamping: hit.damage), weakness: hit.weakness, blocked: hit.blocked, reflected: hit.reflected,
-                         knockedOut: hit.knockedOut, poison: hit.poison, selfCast: hit.selfCast)
-        return Watch.shared.hitLine(hit: h, casterName: casterName, targetName: targetName, cardName: cardName, text: Watch.shared.text)
+    /// As the host's `SharedTourneyHostRules.watchLine` (phase 7: partner cards and guarded hits too).
+    func watchLine(_ hit: TourneyWatchHit, casterName: String, targetName: String, cardName: String, aimedName: String?) -> String {
+        SharedWatchLine.line(hit, casterName: casterName, targetName: targetName, cardName: cardName, aimedName: aimedName)
     }
+
+    func teamName(_ names: [String]) -> String { TeamName.shared.of(names: names) }
 
     func stage(_ data: TourneyData, tournamentID: String) -> Tourney.Status? {
         parse(data).tournaments.first(where: { $0.tournamentId == tournamentID }).flatMap { Tourney.Status(rawValue: $0.status.wire) }
@@ -645,6 +658,56 @@ final class SharedTourneyPhoneRules: TourneyPhoneRules {
                 AppLog.log("tourney: skipped \(collection) \(id)", level: .warning)
             }
             return nil
+        }
+    }
+}
+
+/// Phase 7: one watched hit's or partner card's line from the shared `Watch` (the player's twin of the host's adapter).
+enum SharedWatchLine {
+    static func line(_ hit: TourneyWatchHit, casterName: String, targetName: String, cardName: String, aimedName: String?) -> String {
+        if let a = hit.assist {
+            let w = WatchAssist(caster: Int32(clamping: a.caster), target: Int32(clamping: a.target), card: Int32(clamping: a.card),
+                                healed: Int32(clamping: a.healed), power: Int32(clamping: a.power), revived: a.revived,
+                                shielded: a.shielded, guarded: a.guarded)
+            return Watch.shared.assistLine(a: w, casterName: casterName, targetName: targetName, cardName: cardName, text: Watch.shared.text)
+        }
+        let h = WatchHit(caster: Int32(clamping: hit.caster), target: Int32(clamping: hit.target), card: Int32(clamping: hit.card),
+                         damage: Int32(clamping: hit.damage), weakness: hit.weakness, blocked: hit.blocked, reflected: hit.reflected,
+                         knockedOut: hit.knockedOut, poison: hit.poison, selfCast: hit.selfCast,
+                         aimed: hit.aimed.map { KotlinInt(int: Int32(clamping: $0)) })
+        return Watch.shared.hitLine(hit: h, casterName: casterName, targetName: targetName, cardName: cardName, text: Watch.shared.text,
+                                    aimedName: aimedName)
+    }
+}
+
+/// Phase 7: RRFormat's `TourneyTargets` over the shared `ArenaBot` with the 2v2 numbers (`tapAim`, `targetForPhone`).
+/// Translation only.
+final class SharedTourneyTargets: TourneyTargets {
+    private let bot: ArenaBot
+    init(_ balance: Balance) { bot = ArenaBot(balance: balance, staleAfter: ArenaBot.companion.STALE_AFTER_CASTS) }
+
+    func cardAim(_ card: Int) -> TourneyCardAim? {
+        switch bot.tapAim(cardWireId: Int32(clamping: card)) {
+        case .opponent: .opponent
+        case .partner: .partner
+        case .revive: .revive
+        case .me: .me
+        case .meOrPartner: .meOrPartner
+        default: nil
+        }
+    }
+
+    func botTarget(heroes: [Int: TourneyHeroSnapshot], slot: Int, card: Int) -> Int? {
+        bot.targetForPhone(heroes: Self.phoneHeroes(heroes), slot: Int32(clamping: slot), cardWireId: Int32(clamping: card))
+            .map { Int($0.int32Value) }
+    }
+
+    /// Slots 0… in order while every one is known (the shared rule wants all four), else what is known in order.
+    static func phoneHeroes(_ heroes: [Int: TourneyHeroSnapshot]) -> [PhoneHero] {
+        (0..<heroes.count).compactMap { heroes[$0] }.map { h in
+            PhoneHero(hp: Int32(clamping: h.hp), maxHp: Int32(clamping: h.maxHp), powerMilli: Int32(clamping: h.powerMilli),
+                      hand: h.hand.map { KotlinInt(int: Int32(clamping: $0)) }, weakness: h.weakness, glowing: h.glowing,
+                      knockedOut: h.knockedOut, shielded: h.shielded, guarded: h.guarded)
         }
     }
 }

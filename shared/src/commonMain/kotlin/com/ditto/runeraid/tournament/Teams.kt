@@ -15,6 +15,11 @@ data class TourneyEntry(
 /** id: the member playerIds sorted and joined with "+" (1v1: the playerId). */
 data class TourneyTeam(val id: String, val members: List<String>, val prebuilt: Boolean)
 
+/** A team's name on every screen: its members' hero names in member order, "Vex & Mara" (1v1: the hero name). */
+object TeamName {
+    fun of(names: List<String>): String = names.joinToString(" & ")
+}
+
 data class TeamDraw(
     val teams: List<TourneyTeam>,
     val demoted: List<String>,   // playerIds that typed a code already taken by two earlier entries: paired as solos

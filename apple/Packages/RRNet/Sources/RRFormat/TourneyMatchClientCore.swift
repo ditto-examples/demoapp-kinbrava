@@ -23,12 +23,34 @@ public enum TourneyMatchStep: Equatable, Sendable {
     case watchFull
 }
 
-/// Phase 6: a match result as the phone shows it: the winning slot and whether a staff FORFEIT decided it. Kotlin twin:
-/// android/net `TourneyResult`.
+/// Phase 6: a match result as the phone shows it: the winning team (side; in 1v1 also the winner's slot, phase 7) and
+/// whether a staff FORFEIT decided it. Kotlin twin: android/net `TourneyResult`.
 public struct TourneyResult: Hashable, Sendable {
-    public var winnerSlot: Int
+    public var winnerTeam: Int
     public var forfeit: Bool
-    public init(winnerSlot: Int, forfeit: Bool = false) { self.winnerSlot = winnerSlot; self.forfeit = forfeit }
+    public init(winnerTeam: Int, forfeit: Bool = false) { self.winnerTeam = winnerTeam; self.forfeit = forfeit }
+}
+
+/// Phase 7 (Decision 9): where a card goes in a 2v2 match (the shared `TapAim`, through `TourneyTargets`): an attack at an
+/// opponent; an `ally` card at the partner (`revive`: only a knocked-out one); a `self` card at me; an `allyOrSelf` card
+/// (`meOrPartner`) at me when tapped and at the partner when dragged there. Kotlin twin: `TourneyCardAim` (= `TapAim`).
+public enum TourneyCardAim: Equatable, Sendable { case opponent, partner, revive, me, meOrPartner }
+
+/// Phase 7: the shared target rules the core needs in 2v2 (the player app adapts the shared `ArenaBot` with the 2v2
+/// numbers): a card's `TapAim`, and `ArenaBot.target` over this phone's copy of the heroes (`targetForPhone`; nil unless all
+/// four are known). Kotlin twin: android/net `TourneyTargets` (`SharedTourneyTargets`).
+public protocol TourneyTargets: AnyObject {
+    func cardAim(_ card: Int) -> TourneyCardAim?
+    func botTarget(heroes: [Int: TourneyHeroSnapshot], slot: Int, card: Int) -> Int?
+}
+
+/// Phase 7: one hero's aim as the host's `TourneyState.aims` shows it: the card dragged (0: none), at which slot, 0–1000.
+/// Kotlin twin: `TourneyHeroAim`.
+public struct TourneyHeroAim: Equatable, Sendable {
+    public var card: Int
+    public var target: Int
+    public var progress: Int
+    public init(card: Int, target: Int, progress: Int) { self.card = card; self.target = target; self.progress = progress }
 }
 
 /// Phase 6 (Task 2 handoff, Decision 7): what the phone has shown of one match's result. `shown`: the result on screen
@@ -88,8 +110,13 @@ public struct TourneyClientFeedback: Equatable, Sendable {
         case myHit
         /// A card I cast on myself (shield, heal, …).
         case selfCast
-        /// The host refused my cast: the room's answer, nil when the match was not live.
+        /// The host refused my cast: the room's answer, nil when the match was not live. Phase 7: also a tap with no
+        /// target (`.noTarget`, nothing sent: Revive on a standing partner, every opponent down).
         case refused(TourneyCastStatus?)
+        /// Phase 7: my partner's Guard Ally took a hit aimed at me (`caster` hit the guard `target`; `aimed` is me).
+        case guarded
+        /// Phase 7: a partner card I cast or that landed on me (`TourneyAssist`).
+        case assist(TourneyWatchAssist)
     }
     public var seq: Int
     public var kind: Kind
@@ -100,11 +127,18 @@ public struct TourneyClientFeedback: Equatable, Sendable {
     public var reflected: Bool
     public var knockedOut: Bool
     public var poison: Bool
+    /// Phase 7: the hit's or assist's slots (nil for a refusal), so the shell names every hero; `aimed` is set only when
+    /// a Guard Ally took the hit (`TourneyHit.aimed_slot`: the hero the caster aimed at; `target` is then the guard).
+    public var caster: Int?
+    public var target: Int?
+    public var aimed: Int?
 
     public init(seq: Int, kind: Kind, card: Int, damage: Int = 0, weakness: Bool = false, blocked: Bool = false,
-                reflected: Bool = false, knockedOut: Bool = false, poison: Bool = false) {
+                reflected: Bool = false, knockedOut: Bool = false, poison: Bool = false, caster: Int? = nil, target: Int? = nil,
+                aimed: Int? = nil) {
         self.seq = seq; self.kind = kind; self.card = card; self.damage = damage; self.weakness = weakness
         self.blocked = blocked; self.reflected = reflected; self.knockedOut = knockedOut; self.poison = poison
+        self.caster = caster; self.target = target; self.aimed = aimed
     }
 }
 
@@ -131,7 +165,7 @@ public struct TourneyClientFeedback: Equatable, Sendable {
 ///   still in flight doesn't bring it back). A FIGHTER welcome is logged and ignored.
 /// - `feed` follows every `TourneyMatch` (any match id: the host sends the next match's CALLED to its spectators),
 ///   `TourneyState` of the watched match (heroes, no hand or power) and `TourneyHit` (numbered, newest first), the shape
-///   of the host's booth feed. FINISHED shows `finished(winnerSlot)` for `resultMs`, then `waiting`; REPLAY then `called`.
+///   of the host's booth feed. FINISHED shows `finished(winnerTeam)` for `resultMs`, then `waiting`; REPLAY then `called`.
 /// - A countdown or live match with no message from the host for `hostSilenceMs` → `.connecting`, hello at once and every
 ///   `helloRetryMs`; the welcome (or the host's next State or Match, the stream having stayed open) brings it back. While
 ///   no match is on, the host sends nothing, and nothing is dropped.
@@ -141,6 +175,20 @@ public struct TourneyClientFeedback: Equatable, Sendable {
 ///
 /// Task 8 fix round 1, Bug 3: the `played` document can reach a fighter before the stream's FINISHED (or FINISHED never
 /// comes, its streams down); `documentResult` then shows the document's result, so the winner sees "You won!" too.
+///
+/// Phase 7, 2v2 (plan Decisions 1, 2, 7, 9, 10). Four seats, slots 0–1 team 0 and 2–3 team 1 (`twoVTwo`: four seats, or a
+/// welcome to slot 2 or 3 before they arrive). `myTeam`, `partnerSlot` and `opponents` come from the welcome and seats.
+/// - A win is by team: FINISHED reads `winner_team` in 2v2 and `winner_slot` in 1v1 (`winnerTeam(_:twoVTwo:)`); the
+///   document's result (`Match.winnerTeam`) and `TourneyResult` carry the team. "You won!" is my team's win.
+/// - `cast(card:target:)`: `target` nil is a tap (`defaultTarget`, Decision 9): an attack at the last opponent I cast at,
+///   else the shared bot rule's choice (`TourneyTargets.botTarget`, `ArenaBot.target`), never a knocked-out one; an `ally`
+///   card at the partner (Revive only a knocked-out one); a self or allyOrSelf card at me. No target: nothing is sent and
+///   the feedback is "not now" (`.refused(.noTarget)`). `canTarget` is the drop-target rule. In 1v1 every card goes at the
+///   other slot, as before.
+/// - Every hero's aim is kept (`aims`); `incomingCard` is an opponent's aim at me.
+/// - `TourneyAssist` → `assistLines` (and my own feedback when I cast it or it landed on me); a hit a Guard Ally took
+///   carries `aimed`. Spectators get both in `feed.hits`.
+/// - `RR_AUTOPLAY=1`: `autoPickTeam` (the shared bot with the 2v2 numbers) casts at `TourneyTargets.botTarget`.
 @Observable
 public final class TourneyMatchClientCore {
     @ObservationIgnored private let send: (RREnvelope, _ live: Bool) -> Void
@@ -175,6 +223,8 @@ public final class TourneyMatchClientCore {
     public private(set) var stageID = ""
     /// Every hero by slot, from the last `TourneyState`; my own carries my hand and power.
     public private(set) var heroes: [Int: TourneyHeroSnapshot] = [:]
+    /// When the last `TourneyState` of my match arrived (`now`); nil before the first one of a duel. Task 6b round 2.
+    public private(set) var stateAtMs: Int64?
     public private(set) var lastHitTaken: TourneyClientFeedback?
     public private(set) var lastResult: TourneyClientFeedback?
     /// The card the opponent is dragging at me now (0: none) and when the host last said so.
@@ -196,8 +246,23 @@ public final class TourneyMatchClientCore {
     /// which match (or while connecting / full).
     public private(set) var feed: TourneyWatchFeed?
 
-    /// `RR_AUTOPLAY=1`: the card to cast now (my hero, the opponent's glowing weakness or nil), or nil to wait.
+    /// `RR_AUTOPLAY=1`: the card to cast now (my hero, the opponent's glowing weakness or nil), or nil to wait (1v1).
     @ObservationIgnored public var autoPick: ((TourneyHeroSnapshot, _ opponentGlow: String?) -> Int?)?
+    /// Phase 7, `RR_AUTOPLAY=1` in 2v2: the card to cast now from every hero (by slot) and my slot (the shared `ArenaBot`'s
+    /// room-view pick with the 2v2 numbers), or nil to wait. Cast at `targets.botTarget`.
+    @ObservationIgnored public var autoPickTeam: ((_ heroes: [Int: TourneyHeroSnapshot], _ mySlot: Int) -> Int?)?
+    /// Phase 7: the shared target rules for 2v2 taps and auto-play (nil: a 2v2 tap has no target).
+    @ObservationIgnored public var targets: TourneyTargets?
+    /// Phase 7: every hero's aim by slot, from the last `TourneyState`.
+    public private(set) var aims: [Int: TourneyHeroAim] = [:]
+    /// Phase 7: the match's partner cards (`TourneyAssist`), newest first, at most `TourneyWatchFeed.maxHits`.
+    public private(set) var assistLines: [TourneyWatchHit] = []
+    /// Phase 7: the team the welcome gave (2v2; 0 in 1v1).
+    @ObservationIgnored private var welcomeTeam = 0
+    /// Phase 7: the opponent my last cast went at (a tap's attack goes there while it stands).
+    @ObservationIgnored private var lastOpponent: Int?
+    /// The slot my running aim points at (`endAim` clears it there).
+    @ObservationIgnored private var aimTarget: Int?
 
     @ObservationIgnored private var playerID = Data()
     @ObservationIgnored private var heroID = ""
@@ -284,6 +349,12 @@ public final class TourneyMatchClientCore {
         seats = []
         stageID = ""
         heroes = [:]
+        stateAtMs = nil
+        aims = [:]
+        assistLines = []
+        welcomeTeam = 0
+        lastOpponent = nil
+        aimTarget = nil
         lastHitTaken = nil
         lastResult = nil
         incomingCard = 0
@@ -351,6 +422,7 @@ public final class TourneyMatchClientCore {
             case .tourneyMatch(let m): watchMatched(m)
             case .tourneyState(let s): watchStated(s)
             case .tourneyHit(let h): watchHit(h)
+            case .tourneyAssist(let a): watchAssist(a)
             default: break
             }
             return
@@ -362,6 +434,7 @@ public final class TourneyMatchClientCore {
         case .tourneyState(let s): stated(s)
         case .tourneyHit(let h): hit(h)
         case .tourneyCastResult(let r): castResult(r)
+        case .tourneyAssist(let a): assisted(a)
         default: break
         }
     }
@@ -371,7 +444,7 @@ public final class TourneyMatchClientCore {
     /// wave, review #4). A welcome, hit or cast result carries no match id but goes only to this phone.
     static func isForMyMatch(_ envelope: RREnvelope, matchID: String?) -> Bool {
         switch envelope.body {
-        case .tourneyWelcome, .tourneyHit, .tourneyCastResult: true
+        case .tourneyWelcome, .tourneyHit, .tourneyCastResult, .tourneyAssist: true
         case .tourneyMatch(let m): m.matchID == matchID
         case .tourneyState(let s): s.matchID == matchID
         default: false
@@ -397,6 +470,7 @@ public final class TourneyMatchClientCore {
         fighter = true
         ctrlSeenOpen = false // a new session: its link is judged afresh
         mySlot = Int(w.slot)
+        welcomeTeam = Int(w.team)
         sendReady()
         if step == .connecting { step = .ready }
         say("welcome: fighter in slot \(w.slot)")
@@ -410,6 +484,8 @@ public final class TourneyMatchClientCore {
         countdownEndsAtMs = nil
         liveEndsAtMs = nil
         heroes = [:]
+        stateAtMs = nil
+        aims = [:]
         incomingCard = 0
         pending = [:]
     }
@@ -443,8 +519,8 @@ public final class TourneyMatchClientCore {
         case .countdown:
             if case .countdown = step {} else {
                 // A fresh duel (also after a REPLAY): the last one's screen state goes.
-                heroes = [:]; lastHitTaken = nil; lastResult = nil; incomingCard = 0; outcome = nil
-                resultAtMs = nil; liveEndsAtMs = nil; pending = [:]
+                heroes = [:]; stateAtMs = nil; lastHitTaken = nil; lastResult = nil; incomingCard = 0; outcome = nil
+                resultAtMs = nil; liveEndsAtMs = nil; pending = [:]; aims = [:]; assistLines = []; lastOpponent = nil
             }
             countdownEndsAtMs = at + Int64(m.msLeft)
             step = .countdown(secondsLeft: Self.secondsUp(Int64(m.msLeft)))
@@ -466,13 +542,13 @@ public final class TourneyMatchClientCore {
             outcome = m.outcome
             // Phase 6 (Task 2 handoff): a second FINISHED (the staff forfeit's, after its write landed) replaces the first
             // even once that one has left the screen; the same result again keeps what is on screen.
-            let r = TourneyResult(winnerSlot: Int(m.outcome.winnerSlot), forfeit: m.outcome.end == .forfeit)
+            let r = TourneyResult(winnerTeam: Self.winnerTeam(m.outcome, twoVTwo: twoVTwo), forfeit: m.outcome.end == .forfeit)
             let before = results.shown
             if before == r, resultDone { return }
             results.streamed(r)
             resultAtMs = at
             resultDone = false
-            let won = mySlot.map { $0 == r.winnerSlot } ?? false
+            let won = myTeam.map { $0 == r.winnerTeam } ?? false
             if before == nil {
                 say("finished \(id): \(Self.words(won: won, forfeit: r.forfeit))")
             } else if before != r {
@@ -509,10 +585,16 @@ public final class TourneyMatchClientCore {
             next[slot] = TourneyHeroSnapshot(hp: Int(h.hp), maxHp: Int(h.maxHp), powerMilli: mine ? Int(s.powerMilli) : 0,
                                              hand: mine ? s.hand.map { Int($0) } : [], weakness: h.weakness, glowing: h.glowing,
                                              knockedOut: h.knockedOut, shielded: h.shielded, reflecting: h.reflecting,
-                                             poisoned: h.poisoned, marked: h.marked)
+                                             poisoned: h.poisoned, marked: h.marked, guarded: h.guarded)
         }
         heroes = next
-        if let theirs = s.aims.first(where: { Int($0.slot) != mySlot }) {
+        stateAtMs = at
+        aims = Self.aims(s.aims)
+        // 1v1: any aim not mine (as before); 2v2: an opponent's aim at me.
+        let incoming = twoVTwo
+            ? s.aims.first { a in mySlot != nil && teamOf(Int(a.slot)) != myTeam && Int(a.targetSlot) == mySlot }
+            : s.aims.first { Int($0.slot) != mySlot }
+        if let theirs = incoming {
             incomingCard = Int(theirs.cardID)
             incomingAtMs = at
         } else if incomingCard != 0 {
@@ -523,6 +605,7 @@ public final class TourneyMatchClientCore {
     private func hit(_ h: RRTourneyHit) {
         guard let me = mySlot else { return }
         let caster = Int(h.casterSlot), target = Int(h.targetSlot)
+        let aimed = h.hasAimedSlot ? Int(h.aimedSlot) : nil
         let kind: TourneyClientFeedback.Kind
         if h.poison {
             guard target == me else { return }
@@ -533,13 +616,44 @@ public final class TourneyMatchClientCore {
             kind = .hitTaken
         } else if caster == me {
             kind = .myHit
+        } else if aimed == me {
+            kind = .guarded // phase 7: my partner's Guard Ally took it for me
         } else {
             return
         }
         let f = TourneyClientFeedback(seq: takeSeq(), kind: kind, card: Int(h.cardID), damage: Int(h.damage), weakness: h.weakness,
-                                      blocked: h.blocked, reflected: h.reflected, knockedOut: h.knockedOut, poison: h.poison)
+                                      blocked: h.blocked, reflected: h.reflected, knockedOut: h.knockedOut, poison: h.poison,
+                                      caster: caster, target: target, aimed: aimed)
         if kind == .hitTaken { lastHitTaken = f } else { lastResult = f }
     }
+
+    /// Phase 7: a partner card in my match. Every one is a line (`assistLines`); mine, or one onto me, is my feedback too.
+    private func assisted(_ a: RRTourneyAssist) {
+        guard mySlot != nil else { return }
+        let w = Self.assist(a)
+        let seq = takeSeq()
+        assistLines.insert(TourneyWatchHit(seq: seq, assist: w), at: 0)
+        if assistLines.count > TourneyWatchFeed.maxHits { assistLines.removeLast(assistLines.count - TourneyWatchFeed.maxHits) }
+        guard w.caster == mySlot || w.target == mySlot else { return }
+        lastResult = TourneyClientFeedback(seq: seq, kind: .assist(w), card: w.card, caster: w.caster, target: w.target)
+    }
+
+    static func assist(_ a: RRTourneyAssist) -> TourneyWatchAssist {
+        TourneyWatchAssist(caster: Int(a.casterSlot), target: Int(a.targetSlot), card: Int(a.cardID), healed: Int(a.healed),
+                           power: Int(a.power), revived: a.revived, shielded: a.shielded, guarded: a.guarded)
+    }
+
+    static func aims(_ lines: [RRTourneyAimLine]) -> [Int: TourneyHeroAim] {
+        var out: [Int: TourneyHeroAim] = [:]
+        for a in lines where out[Int(a.slot)] == nil {
+            out[Int(a.slot)] = TourneyHeroAim(card: Int(a.cardID), target: Int(a.targetSlot), progress: Int(a.progress))
+        }
+        return out
+    }
+
+    /// Phase 7: the winning team of an outcome: `winner_team` in 2v2, `winner_slot` in 1v1 (where team = side = slot).
+    /// Kotlin twin: the same.
+    public static func winnerTeam(_ o: RRTourneyOutcome, twoVTwo: Bool) -> Int { Int(twoVTwo ? o.winnerTeam : o.winnerSlot) }
 
     private func castResult(_ r: RRTourneyCastResult) {
         let card = pending.removeValue(forKey: r.castID) ?? 0
@@ -558,7 +672,7 @@ public final class TourneyMatchClientCore {
 
     private func takeSeq() -> Int { defer { nextSeq += 1 }; return nextSeq }
 
-    /// Task 8 Bug 3: the tournament document says my running match `matchID` was played and `winnerSlot` won (`forfeit`:
+    /// Task 8 Bug 3: the tournament document says my running match `matchID` was played and `winnerTeam` won (`forfeit`:
     /// `how: "forfeit"`, phase 6), and no result is on screen yet (FINISHED is still in flight, or never comes): the result
     /// shows from the document, for `resultMs` like FINISHED's, then the ladder. A late FINISHED then keeps the same
     /// result on screen.
@@ -567,12 +681,13 @@ public final class TourneyMatchClientCore {
     /// result has left the screen (`resultDone`), unless a later FINISHED already replaced that result (a lagging
     /// document, `TourneyResultMemory.corrects`). Nothing changes for another match, with no seat (never welcomed), or
     /// while watching.
-    public func documentResult(matchID: String, winnerSlot: Int, forfeit: Bool = false) {
-        guard !isWatching, matchID == self.matchID, let me = mySlot else { return }
-        let r = TourneyResult(winnerSlot: winnerSlot, forfeit: forfeit)
+    /// Phase 7: the team (`Match.winnerTeam`; in 1v1 the winner's slot), compared with `myTeam`.
+    public func documentResult(matchID: String, winnerTeam: Int, forfeit: Bool = false) {
+        guard !isWatching, matchID == self.matchID, let me = myTeam else { return }
+        let r = TourneyResult(winnerTeam: winnerTeam, forfeit: forfeit)
         results = results.afterDocument(r)
         guard results.corrects(r) else { return }
-        let won = me == winnerSlot
+        let won = me == winnerTeam
         say(results.shown == nil
             ? "finished \(matchID) from the document (no FINISHED from the host): \(Self.words(won: won, forfeit: forfeit))"
             : "finished \(matchID) corrected from the document: \(Self.words(won: won, forfeit: forfeit))")
@@ -582,7 +697,8 @@ public final class TourneyMatchClientCore {
     /// Phase 6: the result of my last match changed in the document after this client had stopped (`TourneyMatchGate
     /// .correction`): the shell shows it again for `resultMs`, with no hub (nothing is sent), then the ladder.
     /// It never says hello or sends anything: the match is over, and the shell opens no hub for it.
-    public func showCorrected(tournamentID: String, matchID: String, mySlot: Int, results memory: TourneyResultMemory,
+    /// Phase 7: `myTeam` is my team in that match (nil: `mySlot`, the 1v1 side).
+    public func showCorrected(tournamentID: String, matchID: String, mySlot: Int, myTeam: Int? = nil, results memory: TourneyResultMemory,
                               result r: TourneyResult) {
         isWatching = false
         self.tournamentID = tournamentID
@@ -590,7 +706,7 @@ public final class TourneyMatchClientCore {
         resetMatch()
         self.mySlot = mySlot
         results = memory
-        let won = mySlot == r.winnerSlot
+        let won = (myTeam ?? mySlot) == r.winnerTeam
         say("finished \(matchID) corrected from the document after its result was shown: \(Self.words(won: won, forfeit: r.forfeit))")
         show(r, won: won)
     }
@@ -608,19 +724,112 @@ public final class TourneyMatchClientCore {
 
     // MARK: - Casting and aiming
 
-    /// The other seat (1v1).
+    /// The other seat (1v1). Phase 7, 2v2: the first opponent (`opponents`).
     public var opponentSlot: Int? {
         guard let me = mySlot else { return nil }
+        if twoVTwo { return opponents.first }
         return seats.map { Int($0.slot) }.first { $0 != me } ?? (me == 0 ? 1 : 0)
     }
 
     public var me: TourneyHeroSnapshot? { mySlot.flatMap { heroes[$0] } }
+
+    /// Task 6b round 2: my power now, for the gauge between the host's States: the last State's power plus the refill since
+    /// it arrived (`DuelPower`, the room's `refillPerSecond` and `maxPower`), while I fight a live duel. Nil otherwise
+    /// (watching, the countdown, the result, before the first State): the gauge then shows the State's number. The host's
+    /// next State corrects it; casts and affordability still go by the State's power. Kotlin twin: `myPowerMilliAt`.
+    public func myPowerMilli(at nowMs: Int64, refillPerSecond: Int, maxPower: Int) -> Int? {
+        guard fighter, step == .live, let mine = me, let at = stateAtMs else { return nil }
+        return DuelPower.milli(stateMilli: mine.powerMilli, stateAtMs: at, nowMs: nowMs, refillPerSecond: refillPerSecond,
+                               maxPower: maxPower)
+    }
     public var opponent: TourneyHeroSnapshot? { opponentSlot.flatMap { heroes[$0] } }
 
-    /// Sends the cast; false (nothing sent) unless the last `TourneyMatch` said LIVE.
+    // MARK: - Teams (phase 7)
+
+    /// A four-hero match: four seats, or (before they arrive) a welcome to slot 2 or 3.
+    public var twoVTwo: Bool { seats.count == 4 || (mySlot ?? 0) >= 2 }
+
+    /// A slot's team (Decision 1): the seat's `team` in 2v2 (slot / 2 before the seats arrive; my own from the welcome), the
+    /// slot itself in 1v1 (team = side = slot).
+    public func teamOf(_ slot: Int) -> Int {
+        guard twoVTwo else { return slot }
+        if let seat = seats.first(where: { Int($0.slot) == slot }) { return Int(seat.team) }
+        return slot == mySlot ? welcomeTeam : slot / 2
+    }
+
+    /// My team (nil while I have no seat, and while watching).
+    public var myTeam: Int? { mySlot.map(teamOf) }
+
+    /// My partner's slot in 2v2 (the other slot of my team), nil in 1v1.
+    public var partnerSlot: Int? {
+        guard twoVTwo, let me = mySlot, let team = myTeam else { return nil }
+        return allSlots.first { $0 != me && teamOf($0) == team }
+    }
+
+    /// The other team's slots in slot order (standing or not); in 1v1 the other slot. Empty while watching.
+    public var opponents: [Int] {
+        guard let me = mySlot else { return [] }
+        guard twoVTwo else { return opponentSlot.map { [$0] } ?? [] }
+        let team = teamOf(me)
+        return allSlots.filter { teamOf($0) != team }
+    }
+
+    private var allSlots: [Int] { seats.count == 4 ? seats.map { Int($0.slot) }.sorted() : [0, 1, 2, 3] }
+
+    /// A hero's last state says knocked out (unknown: standing).
+    private func down(_ slot: Int) -> Bool { heroes[slot]?.knockedOut == true }
+
+    /// Decision 9: where a tap sends `card` (see the class comment). 1v1: the other slot, for every card (as before).
+    public func defaultTarget(card: Int) -> Int? {
+        guard let me = mySlot else { return nil }
+        guard twoVTwo else { return opponentSlot }
+        switch targets?.cardAim(card) {
+        case .opponent?:
+            let standing = opponents.filter { !down($0) }
+            if let last = lastOpponent, standing.contains(last) { return last }
+            if let pick = targets?.botTarget(heroes: heroes, slot: me, card: card), standing.contains(pick) { return pick }
+            return standing.first
+        case .partner?:
+            guard let p = partnerSlot, !down(p) else { return nil }
+            return p
+        case .revive?:
+            guard let p = partnerSlot, down(p) else { return nil }
+            return p
+        case .me?, .meOrPartner?:
+            return me
+        case nil:
+            return nil
+        }
+    }
+
+    /// Decision 9's drop targets: an attack onto a standing opponent; an `ally` card onto a standing partner (Revive only a
+    /// knocked-out one); a self card onto me; an allyOrSelf card onto me or a standing partner. 1v1: the other slot only.
+    public func canTarget(card: Int, slot: Int) -> Bool {
+        guard let me = mySlot else { return false }
+        guard twoVTwo else { return slot == opponentSlot }
+        let partner = partnerSlot
+        switch targets?.cardAim(card) {
+        case .opponent?: return opponents.contains(slot) && !down(slot)
+        case .partner?: return slot == partner && !down(slot)
+        case .revive?: return slot == partner && down(slot)
+        case .me?: return slot == me
+        case .meOrPartner?: return slot == me || (slot == partner && !down(slot))
+        case nil: return false
+        }
+    }
+
+    /// Sends the cast at `target` (nil: a tap, `defaultTarget`); false (nothing sent) unless the last `TourneyMatch` said
+    /// LIVE, or with no target (then the feedback says "not now"). Task 6: in 2v2 a `target` that `canTarget` refuses (a
+    /// drop on the wrong hero) is refused the same way, nothing sent (Review Focus 1); 1v1 is unchanged.
     @discardableResult
-    public func cast(card: Int) -> Bool {
-        guard !isWatching, lastPhase == .live, step == .live, let target = opponentSlot, card > 0 else { return false }
+    public func cast(card: Int, target: Int? = nil) -> Bool {
+        guard !isWatching, lastPhase == .live, step == .live, mySlot != nil, card > 0 else { return false }
+        let chosen = target.map { !twoVTwo || canTarget(card: card, slot: $0) ? $0 : nil } ?? defaultTarget(card: card)
+        guard let target = chosen else {
+            lastResult = TourneyClientFeedback(seq: takeSeq(), kind: .refused(.noTarget), card: card)
+            return false
+        }
+        if twoVTwo, opponents.contains(target) { lastOpponent = target }
         let id = nextCastID
         nextCastID &+= 1
         var e = RREnvelope()
@@ -633,18 +842,20 @@ public final class TourneyMatchClientCore {
         return true
     }
 
-    /// A card dragged at the opponent; `progress` 0…1. At most every `aimEveryMs`, live only.
-    public func aim(card: Int, progress: Double) {
-        guard !isWatching, step == .live, let target = opponentSlot else { return }
+    /// A card dragged at `target` (nil: where a tap would send it); `progress` 0…1. At most every `aimEveryMs`, live only.
+    public func aim(card: Int, target: Int? = nil, progress: Double) {
+        guard !isWatching, step == .live, let target = target ?? defaultTarget(card: card) else { return }
         let at = now()
         if let last = lastAimMs, at - last < Self.aimEveryMs { return }
         lastAimMs = at
+        aimTarget = target
         sendAim(card: card, target: target, progress: progress)
     }
 
     public func endAim() {
-        guard !isWatching, step == .live, let target = opponentSlot else { return }
+        guard !isWatching, step == .live, let target = aimTarget ?? opponentSlot else { return }
         lastAimMs = nil
+        aimTarget = nil
         sendAim(card: 0, target: target, progress: 0)
     }
 
@@ -688,7 +899,18 @@ public final class TourneyMatchClientCore {
             }
         }
         if step == .connecting, noneAtMs != nil, at - lastHelloMs >= Self.helloRetryMs { sayHello() }
-        if step == .live, let pick = autoPick, lastAutoMs.map { at - $0 >= Self.autoCastMs } ?? true, let mine = me, !mine.knockedOut {
+        if step == .live, twoVTwo, let pick = autoPickTeam, let slot = mySlot, lastAutoMs.map { at - $0 >= Self.autoCastMs } ?? true,
+           let mine = me, !mine.knockedOut {
+            // Phase 7: the shared bot's room-view pick, cast where its own rule aims.
+            if let card = pick(heroes, slot),
+               let target = targets?.botTarget(heroes: heroes, slot: slot, card: card) ?? defaultTarget(card: card) {
+                lastAutoMs = at
+                aim(card: card, target: target, progress: 1)
+                cast(card: card, target: target)
+                endAim()
+            }
+        } else if step == .live, !twoVTwo, let pick = autoPick, lastAutoMs.map { at - $0 >= Self.autoCastMs } ?? true, let mine = me,
+                  !mine.knockedOut {
             let glow = opponent.flatMap { $0.glowing ? $0.weakness : nil }
             if let card = pick(mine, glow) {
                 lastAutoMs = at
@@ -722,7 +944,7 @@ public final class TourneyMatchClientCore {
     /// match's CALLED comes to spectators), the watched match's State, and the welcome and hits (sent to this phone only).
     static func isForWatch(_ envelope: RREnvelope, matchID: String?) -> Bool {
         switch envelope.body {
-        case .tourneyWelcome, .tourneyHit, .tourneyMatch: true
+        case .tourneyWelcome, .tourneyHit, .tourneyMatch, .tourneyAssist: true
         case .tourneyState(let s): s.matchID == matchID
         default: false
         }
@@ -742,6 +964,7 @@ public final class TourneyMatchClientCore {
             } else if w.matchID != feed?.matchID, !resultTimeLeft {
                 // Its TourneyMatch follows and builds the feed (held while a result is on screen: `heldCall`).
                 feed = nil
+                aims = [:]
                 matchID = w.matchID
             }
         case .none:
@@ -756,6 +979,7 @@ public final class TourneyMatchClientCore {
             }
             spectatorWelcomed = false
             feed = nil
+            aims = [:]
             countdownEndsAtMs = nil
             liveEndsAtMs = nil
             resultAtMs = nil
@@ -798,6 +1022,7 @@ public final class TourneyMatchClientCore {
             // Another match: the last one's heroes, hits and clocks go.
             if feed != nil { say("watching \(m.matchID)") }
             f = TourneyWatchFeed(matchID: m.matchID, phase: .called, msLeft: 0, heroes: [:], hits: [])
+            aims = [:] // Task 6: no stale aim line on the new match's heroes
             countdownEndsAtMs = nil
             liveEndsAtMs = nil
             resultAtMs = nil
@@ -831,7 +1056,7 @@ public final class TourneyMatchClientCore {
             liveEndsAtMs = at + Int64(m.msLeft)
             countdownEndsAtMs = nil
         case .finished:
-            let r = m.hasOutcome ? TourneyResult(winnerSlot: Int(m.outcome.winnerSlot), forfeit: m.outcome.end == .forfeit) : nil
+            let r = m.hasOutcome ? TourneyResult(winnerTeam: Self.winnerTeam(m.outcome, twoVTwo: twoVTwo), forfeit: m.outcome.end == .forfeit) : nil
             // Already shown, unless it is another result (phase 6: the staff forfeit's FINISHED after a natural end's).
             if resultShownFor == m.matchID {
                 guard let r, r != watchShownResult else { return }
@@ -846,7 +1071,7 @@ public final class TourneyMatchClientCore {
                 feed = Self.waiting(m.matchID)
                 return
             }
-            let phase = TourneyWatchPhase.finished(winnerSlot: r.winnerSlot)
+            let phase = TourneyWatchPhase.finished(winnerTeam: r.winnerTeam)
             if f.phase != phase || f.forfeit != r.forfeit { resultAtMs = at }
             f.phase = phase
             f.forfeit = r.forfeit
@@ -873,9 +1098,10 @@ public final class TourneyMatchClientCore {
         for h in s.heroes {
             next[Int(h.slot)] = TourneyHeroSnapshot(hp: Int(h.hp), maxHp: Int(h.maxHp), powerMilli: 0, hand: [], weakness: h.weakness,
                                                     glowing: h.glowing, knockedOut: h.knockedOut, shielded: h.shielded,
-                                                    reflecting: h.reflecting, poisoned: h.poisoned, marked: h.marked)
+                                                    reflecting: h.reflecting, poisoned: h.poisoned, marked: h.marked, guarded: h.guarded)
         }
         f.heroes = next
+        aims = Self.aims(s.aims)
         if f.phase == .live {
             f.msLeft = Int64(s.msLeft)
             liveEndsAtMs = now() + Int64(s.msLeft)
@@ -889,7 +1115,17 @@ public final class TourneyMatchClientCore {
         f.hits.insert(TourneyWatchHit(seq: watchHitSeq, caster: Int(h.casterSlot), target: Int(h.targetSlot), card: Int(h.cardID),
                                       damage: Int(h.damage), weakness: h.weakness, blocked: h.blocked, reflected: h.reflected,
                                       knockedOut: h.knockedOut, poison: h.poison,
-                                      selfCast: !h.poison && h.casterSlot == h.targetSlot), at: 0)
+                                      selfCast: !h.poison && h.casterSlot == h.targetSlot,
+                                      aimed: h.hasAimedSlot ? Int(h.aimedSlot) : nil), at: 0)
+        if f.hits.count > TourneyWatchFeed.maxHits { f.hits.removeLast(f.hits.count - TourneyWatchFeed.maxHits) }
+        feed = f
+    }
+
+    /// Phase 7: a partner card of the watched match, among its hits.
+    private func watchAssist(_ a: RRTourneyAssist) {
+        guard spectatorWelcomed, var f = feed else { return }
+        watchHitSeq += 1
+        f.hits.insert(TourneyWatchHit(seq: watchHitSeq, assist: Self.assist(a)), at: 0)
         if f.hits.count > TourneyWatchFeed.maxHits { f.hits.removeLast(f.hits.count - TourneyWatchFeed.maxHits) }
         feed = f
     }
@@ -919,6 +1155,7 @@ public final class TourneyMatchClientCore {
         countdownEndsAtMs = nil
         liveEndsAtMs = nil
         resultAtMs = nil
+        aims = [:]
         feed = Self.waiting(matchID)
     }
 
@@ -991,16 +1228,22 @@ public enum TourneyMatchGate {
     /// The last match whose result was shown to its end; `sawLive`: the document has named it `live` since. Phase 6:
     /// `sawDone`: the document has named it `done` (since it ran here); `mySlot` and `results`: what was shown, so a later
     /// change in the document is seen (`correction`).
+    /// Phase 7: `myTeam` my team in it (nil: `mySlot`, the 1v1 side), so a corrected 2v2 result is read by team.
     public struct Shown: Equatable, Sendable {
         public var match: Match
         public var sawLive: Bool
         public var sawDone: Bool
         public var mySlot: Int?
         public var results: TourneyResultMemory
+        public var myTeam: Int?
         public init(match: Match, sawLive: Bool = false, sawDone: Bool = false, mySlot: Int? = nil,
-                    results: TourneyResultMemory = TourneyResultMemory()) {
+                    results: TourneyResultMemory = TourneyResultMemory(), myTeam: Int? = nil) {
             self.match = match; self.sawLive = sawLive; self.sawDone = sawDone; self.mySlot = mySlot; self.results = results
+            self.myTeam = myTeam
         }
+
+        /// My team in the shown match (the 1v1 side is my slot).
+        public var team: Int? { myTeam ?? mySlot }
     }
 
     /// `shown` after a look at the document (`target` my called or live match, `targetLive` whether it says `live`). The

@@ -7,7 +7,8 @@ import SwiftUI
 // hit lines from `Watch.hitLine` through `TournamentHost.watchLine`), heroes named by hero name. The art and look are the
 // Arena's (`ArenaArtView`, portraits, `Palette`, the `.px` fonts, the Arena's status words).
 
-/// The match the booth view shows: the engine's feed, both seats (side A in slot 0) and the arena from the match's seed.
+/// The match the booth view shows: the engine's feed, every seat (side A first: slot 0 in 1v1, slots 0–1 in 2v2) and the
+/// arena from the match's seed.
 public struct TourneyBooth: Equatable {
     public var feed: TourneyWatchFeed
     public var seats: [TourneyMatchSeat]
@@ -19,8 +20,14 @@ public struct TourneyBooth: Equatable {
 }
 
 /// The arena's art across the top with its name and the banner (the countdown's "Starting in {n}", the clock while live,
-/// "{name} wins!" or the replay line once over), the two heroes side by side (stacked on a narrow window: portrait, name,
-/// class, HP bar and numbers, status words; the winner's panel in a gold border), and the last 3 hit lines.
+/// "{name} wins!" or the replay line once over), the heroes, and the last 3 hit lines. Each hero panel: portrait, name,
+/// class, HP bar and numbers, status words; the winner's panel in a gold border.
+/// - 1v1: the two heroes side by side (stacked on a narrow window).
+/// - 2v2 (phase 7, Decision 9; fix round 1): each team is its own framed group (`TourneyBoothLayout.pairs`) with the team
+///   name ("Vex & Mara", shared `TeamName.of` through `teamName`) over its two compact panels; the shared "against"
+///   (`PhoneText.against`, upper-cased) stands between the groups, whose gap is clearly larger than the one inside a
+///   group. Wide: team A, AGAINST, team B in a row; narrow: the same order stacked. The banner names the winning team
+///   ("Vex & Mara win", shared `HostText.teamWins`); partner cards are lines among the hits (`Watch.assistLine`).
 struct HostDuelView: View {
     let feed: TourneyWatchFeed
     let seats: [TourneyMatchSeat]
@@ -29,6 +36,8 @@ struct HostDuelView: View {
     /// One hit as its neutral line (shared `Watch.hitLine`, hero names).
     let line: (TourneyWatchHit) -> String
     let text: TourneyHostText
+    /// Phase 7: a side's name, "Vex & Mara" (shared `TeamName.of`, hero names).
+    var teamName: (Int) -> String = { _ in "" }
     /// The booth's scale (`HostTournamentBoardView`): 1 for a 700-point column.
     var scale: CGFloat = 1
 
@@ -44,11 +53,23 @@ struct HostDuelView: View {
         let wide = width == 0 || width >= Self.sideBySideMinWidth
         let layout = wide ? AnyLayout(HStackLayout(alignment: .top, spacing: 16 * s)) : AnyLayout(VStackLayout(spacing: 12 * s))
         VStack(alignment: .leading, spacing: 18 * s) {
-            stageStrip(s)
-            layout {
-                ForEach(seats, id: \.slot) { seat in
-                    BoothHeroPanel(seat: seat, hero: feed.heroes[seat.slot], name: name(seat), className: className(seat),
-                                   result: result(seat.slot), scale: s)
+            stageStrip(s, height: (seats.count == 4 ? 210 : 280) * s)
+            if seats.count == 4 {
+                // 2v2: two framed pairs with AGAINST between them (a row when wide, stacked when narrow).
+                let between = TourneyBoothLayout.betweenTeamsGap * s
+                let pairs = wide ? AnyLayout(HStackLayout(alignment: .center, spacing: between))
+                                 : AnyLayout(VStackLayout(alignment: .center, spacing: between))
+                let groups = TourneyBoothLayout.pairs(seats)
+                if groups.count == 2 {
+                    pairs {
+                        teamGroup(groups[0], s)
+                        versus(s)
+                        teamGroup(groups[1], s)
+                    }
+                }
+            } else {
+                layout {
+                    ForEach(seats, id: \.slot) { panel($0, s, compact: false) }
                 }
             }
             hits(s)
@@ -57,11 +78,40 @@ struct HostDuelView: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
     }
 
+    private func panel(_ seat: TourneyMatchSeat, _ s: CGFloat, compact: Bool) -> some View {
+        BoothHeroPanel(seat: seat, hero: feed.heroes[seat.slot], name: name(seat), className: className(seat),
+                       result: result(seat.team), scale: compact ? s * 0.8 : s)
+    }
+
+    /// One team: its name over its two panels, on a light frame (gold once it has won).
+    private func teamGroup(_ group: TourneyBoothLayout.Group, _ s: CGFloat) -> some View {
+        let won = result(group.team) == .won
+        return VStack(alignment: .leading, spacing: TourneyBoothLayout.withinTeamGap * s) {
+            Text(teamName(group.team)).font(.px(size: 20 * s, .heavy)).foregroundStyle(won ? Palette.gold : Palette.text)
+                .lineLimit(2).minimumScaleFactor(0.85)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
+            ForEach(group.seats, id: \.slot) { panel($0, s, compact: true) }
+        }
+        .padding(12 * s)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 16))
+        .layoutPriority(1) // the groups take the width; AGAINST keeps only its own
+        .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(won ? Palette.gold : arenaEdge.opacity(0.7), lineWidth: 2))
+    }
+
+    /// The shared "against" between the two teams.
+    private func versus(_ s: CGFloat) -> some View {
+        Text(text.against.uppercased()).font(.px(size: 20 * s, .heavy)).foregroundStyle(Palette.gold)
+            .lineLimit(1).fixedSize()
+    }
+
     // MARK: The arena and the banner
 
-    private func stageStrip(_ s: CGFloat) -> some View {
+    /// 2v2 gives the art a shorter strip, so the two framed pairs and the hit lines still fit the booth's display.
+    private func stageStrip(_ s: CGFloat, height: CGFloat) -> some View {
         ArenaArtView(wing: stage.wing)
-            .frame(height: 280 * s)
+            .frame(height: height)
             .overlay(alignment: .topLeading) {
                 Text(stage.name.uppercased()).font(.px(size: 18 * s, .bold)).foregroundStyle(Palette.text).lineLimit(1)
                     .onArtText()
@@ -84,10 +134,15 @@ struct HostDuelView: View {
                 .monospacedDigit()
         case .finished(let winner):
             // Phase 6: a staff FORFEIT reads "{name} wins by forfeit" (also for a match only called: the engine shows its
-            // result until NEXT MATCH).
-            let seat = seats.first { $0.slot == winner }
-            let words = feed.forfeit ? text.winsByForfeit : text.boothWins
-            bannerText(words.replacingOccurrences(of: "{name}", with: seat.map(name) ?? ""), size: 46 * s, color: Palette.gold)
+            // result until NEXT MATCH). Phase 7: a 2v2 team "{team} win" / "{team} win by forfeit".
+            if seats.count == 4 {
+                let words = feed.forfeit ? text.teamWinsByForfeit : text.teamWins
+                bannerText(words.replacingOccurrences(of: "{team}", with: teamName(winner)), size: 42 * s, color: Palette.gold)
+            } else {
+                let seat = seats.first { $0.team == winner }
+                let words = feed.forfeit ? text.winsByForfeit : text.boothWins
+                bannerText(words.replacingOccurrences(of: "{name}", with: seat.map(name) ?? ""), size: 46 * s, color: Palette.gold)
+            }
         case .replay:
             bannerText(text.replayLine, size: 30 * s, color: Palette.text)
         case .called, .waiting:
@@ -132,9 +187,10 @@ struct HostDuelView: View {
 
     private func name(_ seat: TourneyMatchSeat) -> String { PlayerLabel.name(name: seat.name, classTitle: className(seat)) }
 
-    private func result(_ slot: Int) -> BoothHeroPanel.Result {
+    /// A seat's panel by its team: gold for the winning side, dimmed for the other.
+    private func result(_ team: Int) -> BoothHeroPanel.Result {
         guard case .finished(let winner) = feed.phase else { return .none }
-        return winner == slot ? .won : .lost
+        return winner == team ? .won : .lost
     }
 }
 

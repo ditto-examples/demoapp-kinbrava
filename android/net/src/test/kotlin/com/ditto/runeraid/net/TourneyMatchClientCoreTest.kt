@@ -2,6 +2,8 @@ package com.ditto.runeraid.net
 
 import com.ditto.runeraid.proto.Envelope
 import com.ditto.runeraid.proto.PhaseChange
+import com.ditto.runeraid.proto.TourneyAimLine
+import com.ditto.runeraid.proto.TourneyAssist
 import com.ditto.runeraid.proto.TourneyCast
 import com.ditto.runeraid.proto.TourneyCastResult
 import com.ditto.runeraid.proto.TourneyCastStatus
@@ -16,7 +18,9 @@ import com.ditto.runeraid.proto.TourneyRole
 import com.ditto.runeraid.proto.TourneySeat
 import com.ditto.runeraid.proto.TourneyState
 import com.ditto.runeraid.proto.TourneyWelcome
+import com.ditto.runeraid.rules.Balance
 import com.ditto.runeraid.rules.CastStatus
+import com.ditto.runeraid.tournament.WatchAssist
 import com.ditto.runeraid.tournament.WatchHit
 import okio.ByteString
 import okio.ByteString.Companion.toByteString
@@ -1373,5 +1377,396 @@ class TourneyMatchClientCoreTest {
         assertEquals(stale, stale.afterDocument(null))
         assertEquals(TourneyResult(0, false),
             TourneyMatchGate.correction(TourneyMatchGate.Shown(m1, mySlot = 0, results = caughtUp), document = TourneyResult(0, false)))
+    }
+
+    // ---- Phase 7: 2v2 (plan Decisions 1, 2, 7, 9, 10; Review Focus 1, 3, 4). Swift twin: the same vectors in
+    // `TourneyMatchClientCore2v2Tests` (there with a fake that answers as the shared rule does; here the shared rule itself,
+    // [SharedTourneyTargets] with the 2v2 numbers). Cards: 101 Cleave and 201 Firebolt (fire) attacks, 104 Shield Wall
+    // (self), 404 Heal (allyOrSelf), 105 Guard Ally and 206 Mana Gift (ally), 406 Revive. ----
+
+    private val mate: ByteString = byteArrayOf(0x0c, 0x0c).toByteString()
+    private val oppA: ByteString = byteArrayOf(0x0d, 0x0d).toByteString()
+    private val oppB: ByteString = byteArrayOf(0x0e, 0x0e).toByteString()
+    private val targets = SharedTourneyTargets(Balance.default.forTwoVTwo())
+
+    /** A 2v2 match: slots 0–3 hold [order], team = slot / 2. [winnerTeam] fills `winner_team` (2v2 leaves `winner_slot` at 0). */
+    private fun match4(phase: TourneyPhase, msLeft: Int = 0, order: List<ByteString> = listOf(me, mate, oppA, oppB), winnerTeam: Int? = null,
+                       id: String = "r1m0") = Envelope(
+        tourney_match = TourneyMatch(
+            match_id = id, phase = phase, stage_id = "lava_bridge", ms_left = msLeft,
+            seats = order.mapIndexed { i, p -> TourneySeat(slot = i, player_id = p, hero_class = "cleric", ready = true, team = i / 2) },
+            outcome = winnerTeam?.let {
+                TourneyOutcome(winner_team = it, end = if (it < 0) TourneyEnd.TOURNEY_END_REPLAY else TourneyEnd.TOURNEY_END_KNOCKOUT)
+            },
+        ),
+    )
+
+    private fun welcome4(slot: Int) = Envelope(
+        tourney_welcome = TourneyWelcome(role = TourneyRole.TOURNEY_ROLE_FIGHTER, slot = slot, match_id = "r1m0", team = slot / 2),
+    )
+
+    /** Every hero's state (HP of 300 unless [hp]), [ko] knocked out, [glow] slots glowing fire; [aims] (slot, card, target, ‰). */
+    private fun state4(hp: Map<Int, Int> = emptyMap(), ko: Set<Int> = emptySet(), glow: Set<Int> = emptySet(), guarded: Set<Int> = emptySet(),
+                       aims: List<List<Int>> = emptyList()) = Envelope(
+        tourney_state = TourneyState(
+            match_id = "r1m0", ms_left = 100_000,
+            heroes = (0 until 4).map { slot ->
+                TourneyHeroState(slot = slot, hp = if (slot in ko) 0 else hp[slot] ?: 300, max_hp = 300, weakness = "fire",
+                    glowing = slot in glow, knocked_out = slot in ko, guarded = slot in guarded)
+            },
+            aims = aims.map { (slot, card, target, progress) -> TourneyAimLine(slot = slot, card_id = card, target_slot = target, progress = progress) },
+        ),
+    )
+
+    /** A fighter in a live 2v2 match at [slot] (seats in [order]), the four heroes standing. */
+    private fun live4(wire: Wire, slot: Int = 0, order: List<ByteString> = listOf(me, mate, oppA, oppB)): TourneyMatchClientCore {
+        val core = makeCore(wire)
+        core.targets = targets
+        core.start("t1", "r1m0", me, "hero-1", ByteString.EMPTY, botMode = false)
+        core.receive(welcome4(slot), live = false)
+        core.receive(match4(TourneyPhase.TOURNEY_PHASE_CALLED, order = order), live = false)
+        core.receive(match4(TourneyPhase.TOURNEY_PHASE_LIVE, msLeft = 100_000, order = order), live = false)
+        core.receive(state4(), live = true)
+        return core
+    }
+
+    private fun hit(caster: Int, target: Int, aimed: Int? = null, card: Int = 101, damage: Int = 12) = Envelope(
+        tourney_hit = TourneyHit(caster_slot = caster, target_slot = target, card_id = card, damage = damage, aimed_slot = aimed),
+    )
+
+    private fun assist(caster: Int, target: Int, card: Int, healed: Int = 0, power: Int = 0, revived: Boolean = false,
+                       shielded: Boolean = false, guarded: Boolean = false) = Envelope(
+        tourney_assist = TourneyAssist(caster_slot = caster, target_slot = target, card_id = card, healed = healed, power = power,
+            revived = revived, shielded = shielded, guarded = guarded),
+    )
+
+    private fun spectator(order: List<ByteString>): TourneyMatchClientCore {
+        val core = makeCore(Wire())
+        core.watch("t1", me, "h", ByteString.EMPTY)
+        core.receive(Envelope(tourney_welcome = TourneyWelcome(role = TourneyRole.TOURNEY_ROLE_SPECTATOR, match_id = "r1m0")), live = false)
+        core.receive(match4(TourneyPhase.TOURNEY_PHASE_LIVE, msLeft = 100_000, order = order), live = false)
+        return core
+    }
+
+    /** My team and partner come from the welcome and the seats; the opponents are the other team's slots. */
+    @Test fun aFighterIn2v2KnowsItsPartnerAndOpponents() {
+        val core = live4(Wire(), slot = 1, order = listOf(mate, me, oppA, oppB))
+        assertTrue(core.mySlot == 1 && core.myTeam == 0 && core.partnerSlot == 0 && core.opponents == listOf(2, 3))
+        // Before any seats arrive, the welcome alone (slot 2, team 1) places me.
+        val early = makeCore(Wire())
+        early.start("t1", "r1m0", me, "h", ByteString.EMPTY, botMode = false)
+        early.receive(welcome4(2), live = false)
+        assertTrue(early.myTeam == 1 && early.partnerSlot == 3 && early.opponents == listOf(0, 1))
+        // Every hero's aim is kept; the incoming warning is an opponent's aim at me only.
+        core.receive(state4(aims = listOf(listOf(2, 101, 0, 400), listOf(3, 201, 1, 700), listOf(0, 105, 1, 900))), live = true)
+        assertEquals(mapOf(2 to TourneyHeroAim(101, 0, 400), 3 to TourneyHeroAim(201, 1, 700), 0 to TourneyHeroAim(105, 1, 900)), core.aims)
+        assertEquals(201, core.incomingCard)
+        core.receive(state4(aims = listOf(listOf(2, 101, 0, 400))), live = true)
+        assertEquals(1, core.aims.size)
+        assertEquals(0, core.incomingCard)
+    }
+
+    /** A tap: the bot rule's choice (the lowest HP share) until I pick an opponent; then that one. */
+    @Test fun tapAttackGoesToTheLastTargetedOpponent() {
+        val wire = Wire()
+        val core = live4(wire)
+        core.receive(state4(hp = mapOf(2 to 150, 3 to 270)), live = true)
+        assertEquals(2, core.defaultTarget(101))
+        assertTrue(core.cast(101, target = 3))
+        assertEquals(3, core.defaultTarget(101))
+        assertTrue(core.cast(201))
+        assertEquals(listOf(3, 3), wire.casts.map { it.target_slot })
+        // The glow of the card's element wins over the HP share when nothing was picked yet.
+        val fresh = live4(Wire())
+        fresh.receive(state4(hp = mapOf(2 to 150), glow = setOf(3)), live = true)
+        assertEquals(3, fresh.defaultTarget(201))
+        assertEquals(2, fresh.defaultTarget(101))
+    }
+
+    /** Review Focus 4: one opponent down, a tap goes to the standing one; both down, no cast. */
+    @Test fun tapAttackSkipsAKnockedOutOpponent() {
+        val wire = Wire()
+        val core = live4(wire)
+        assertTrue(core.cast(101, target = 3))
+        core.receive(state4(ko = setOf(3)), live = true)
+        assertEquals(2, core.defaultTarget(101))
+        assertTrue(core.cast(101))
+        assertEquals(listOf(3, 2), wire.casts.map { it.target_slot })
+        core.receive(state4(ko = setOf(2, 3)), live = true)
+        assertNull(core.defaultTarget(101))
+        assertFalse(core.cast(101))
+        assertEquals(2, wire.casts.size)
+        assertEquals(TourneyClientFeedback.Kind.Refused(CastStatus.NO_TARGET), core.lastResult?.kind)
+    }
+
+    /** An `ally` card goes to the partner; a self card and a tapped allyOrSelf card to me (Decision 2: a tapped Heal is mine). */
+    @Test fun tapPartnerCardGoesToThePartner() {
+        val wire = Wire()
+        val core = live4(wire, slot = 2, order = listOf(oppA, oppB, me, mate))
+        assertEquals(3, core.defaultTarget(105))
+        assertEquals(3, core.defaultTarget(206))
+        assertEquals(2, core.defaultTarget(104))
+        assertEquals(2, core.defaultTarget(404))
+        assertTrue(core.cast(105))
+        assertTrue(core.cast(404))
+        assertTrue(core.cast(404, target = 3))                 // dragged onto the partner
+        assertEquals(listOf(3, 2, 3), wire.casts.map { it.target_slot })
+        assertTrue(core.canTarget(404, 3) && core.canTarget(404, 2) && !core.canTarget(404, 0))
+        assertFalse(core.canTarget(104, 3))
+        assertFalse(core.canTarget(101, 3))                    // never an attack at my own partner
+        // A knocked-out partner takes no partner card.
+        core.receive(state4(ko = setOf(3)), live = true)
+        assertNull(core.defaultTarget(105))
+        assertFalse(core.canTarget(105, 3))
+        assertFalse(core.cast(105))
+        assertEquals(3, wire.casts.size)
+    }
+
+    /** Revive only onto a knocked-out partner (Decision 2); a tap on a standing partner sends nothing and says "not now". */
+    @Test fun reviveOnlyTargetsAKnockedOutPartner() {
+        val wire = Wire()
+        val core = live4(wire)
+        assertNull(core.defaultTarget(406))
+        assertFalse(core.canTarget(406, 1))
+        assertFalse(core.cast(406))
+        assertTrue(wire.casts.isEmpty())
+        assertTrue(core.lastResult?.kind == TourneyClientFeedback.Kind.Refused(CastStatus.NO_TARGET) && core.lastResult?.card == 406)
+        core.receive(state4(ko = setOf(1)), live = true)
+        assertEquals(1, core.defaultTarget(406))
+        assertTrue(core.canTarget(406, 1) && !core.canTarget(406, 2) && !core.canTarget(406, 0))
+        assertTrue(core.cast(406))
+        assertEquals(listOf(1), wire.casts.map { it.target_slot })
+        assertTrue(core.canTarget(101, 2) && !core.canTarget(101, 1) && !core.canTarget(101, 0))
+    }
+
+    /** A 2v2 win is by team (`winner_team`; `winner_slot` stays 0): slot 2 is team 1. */
+    @Test fun myTeamWins() {
+        val order = listOf(oppA, oppB, me, mate)
+        val core = live4(Wire(), slot = 2, order = order)
+        core.receive(match4(TourneyPhase.TOURNEY_PHASE_FINISHED, order = order, winnerTeam = 1), live = false)
+        assertEquals(TourneyMatchClient.Step.Finished(won = true), core.step)
+        assertEquals(TourneyResult(1), core.results.shown)
+        // From the document (`Match.winnerTeam`) when FINISHED never came.
+        val doc = live4(Wire(), slot = 3, order = listOf(oppA, oppB, mate, me))
+        doc.documentResult("r1m0", 1)
+        assertEquals(TourneyMatchClient.Step.Finished(won = true), doc.step)
+    }
+
+    /** Slot 1 is team 0: team 1 winning is a loss (neither `winner_slot` 0 nor my slot 1 decides it). */
+    @Test fun myTeamLoses() {
+        val order = listOf(mate, me, oppA, oppB)
+        val core = live4(Wire(), slot = 1, order = order)
+        core.receive(match4(TourneyPhase.TOURNEY_PHASE_FINISHED, order = order, winnerTeam = 1), live = false)
+        assertEquals(TourneyMatchClient.Step.Finished(won = false), core.step)
+        val doc = live4(Wire(), slot = 1, order = order)
+        doc.documentResult("r1m0", 1)
+        assertEquals(TourneyMatchClient.Step.Finished(won = false), doc.step)
+        // A corrected result after the client stopped compares my team too.
+        val fixed = makeCore(Wire())
+        fixed.showCorrected("t1", "r1m0", mySlot = 1, results = TourneyResultMemory(), result = TourneyResult(0), myTeam = 0)
+        assertEquals(TourneyMatchClient.Step.Finished(won = true), fixed.step)
+    }
+
+    /** A spectator gets all four heroes (one guarded), every aim, a guarded hit with its aimed hero, and the team result. */
+    @Test fun aSpectatorSeesFourHeroes() {
+        val order = listOf(oppA, oppB, mate, them)
+        val core = spectator(order)
+        core.receive(state4(guarded = setOf(1), aims = listOf(listOf(0, 101, 2, 500), listOf(3, 201, 1, 300))), live = true)
+        assertEquals(4, core.feed?.heroes?.size)
+        assertTrue(core.feed?.heroes?.get(1)?.guarded == true && core.feed?.heroes?.get(0)?.guarded == false)
+        assertEquals(2, core.aims.size)
+        core.receive(hit(caster = 3, target = 0, aimed = 1), live = false)
+        assertTrue(core.feed?.hits?.first()?.hit?.aimed == 1 && core.feed?.hits?.first()?.hit?.target == 0)
+        core.receive(match4(TourneyPhase.TOURNEY_PHASE_FINISHED, order = order, winnerTeam = 1), live = false)
+        assertEquals(TourneyWatchPhase.Finished(1), core.feed?.phase)
+        assertTrue(core.myTeam == null && core.partnerSlot == null && core.opponents.isEmpty())
+    }
+
+    /**
+     * `TourneyAssist` gives partner lines: every assist in the match in `assistLines` (newest first), mine or onto me as the
+     * Message card's feedback; a guarded hit aimed at me is feedback too.
+     */
+    @Test fun assistShowsALine() {
+        val core = live4(Wire())
+        core.receive(assist(caster = 1, target = 0, card = 105, guarded = true), live = false)
+        val guard = WatchAssist(caster = 1, target = 0, card = 105, healed = 0, power = 0, revived = false, shielded = false, guarded = true)
+        assertEquals(guard, core.assistLines.first().assist)
+        assertEquals(TourneyClientFeedback.Kind.Assist(guard), core.lastResult?.kind)
+        core.receive(assist(caster = 0, target = 1, card = 206, power = 3), live = false)
+        assertEquals(listOf(206, 105), core.assistLines.map { it.hit.card })
+        assertEquals(206, core.lastResult?.card)
+        val before = core.lastResult
+        core.receive(assist(caster = 2, target = 3, card = 404, healed = 40), live = false)
+        assertEquals(listOf(404, 206, 105), core.assistLines.map { it.hit.card })
+        assertEquals(before, core.lastResult)                   // the other team's: a line, not my feedback
+        // My partner (slot 1) took a hit aimed at me: my feedback names the guard and me as the aimed hero.
+        core.receive(hit(caster = 2, target = 1, aimed = 0), live = false)
+        val g = core.lastResult
+        assertTrue(g?.kind == TourneyClientFeedback.Kind.Guarded && g.target == 1 && g.aimed == 0 && g.caster == 2)
+        // I guarded my partner: the hit I took says whom it was aimed at.
+        core.receive(hit(caster = 3, target = 0, aimed = 1), live = false)
+        assertTrue(core.lastHitTaken?.aimed == 1 && core.lastHitTaken?.kind == TourneyClientFeedback.Kind.HitTaken)
+        // A spectator's feed keeps assists among the hits.
+        val spectator = spectator(listOf(oppA, oppB, mate, them))
+        spectator.receive(assist(caster = 2, target = 3, card = 406, healed = 75, revived = true), live = false)
+        assertEquals(true, spectator.feed?.hits?.first()?.assist?.revived)
+    }
+
+    /**
+     * Task 6 (Review Focus 1): a drop on a hero `canTarget` refuses (my partner for an attack, an opponent for a partner card,
+     * a standing partner for Revive, a knocked-out opponent) sends nothing and says "not now", as a tap with no target.
+     */
+    @Test fun aDropOnAWrongHeroIsRefused() {
+        val wire = Wire()
+        val core = live4(wire)
+        val notNow = TourneyClientFeedback.Kind.Refused(CastStatus.NO_TARGET)
+        assertFalse(core.cast(101, target = 1))
+        assertTrue(core.lastResult?.kind == notNow && core.lastResult?.card == 101)
+        assertFalse(core.cast(101, target = 0))
+        assertFalse(core.cast(105, target = 2))
+        assertFalse(core.cast(406, target = 1))
+        assertTrue(core.lastResult?.kind == notNow && core.lastResult?.card == 406)
+        core.receive(state4(ko = setOf(2)), live = true)
+        assertFalse(core.cast(101, target = 2))
+        assertTrue(wire.casts.isEmpty())
+        assertTrue(core.cast(101, target = 3))
+        assertEquals(listOf(3), wire.casts.map { it.target_slot })
+    }
+
+    /**
+     * Task 6 (Task 5 review, Minor 2): `--ez autoPlay true` in 2v2 casts the bot's pick ([TourneyMatchClientCore.autoPickTeam],
+     * given every hero and my slot) at `targets.botTarget` (here 3, the lower HP share), even when a tap would go elsewhere
+     * (the last opponent I cast at, 2): it aims there, casts there and ends the aim there, not at `opponentSlot`; then waits
+     * `AUTO_CAST_MS`.
+     */
+    @Test fun autoPlayIn2v2CastsAtTheBotTarget() {
+        val wire = Wire()
+        val core = live4(wire)
+        val asked = mutableListOf<Pair<Int, Int>>()
+        core.autoPickTeam = { heroes, slot -> asked += heroes.size to slot; 101 }
+        assertTrue(core.cast(101, target = 2))                 // a drag: the tap's target is now 2
+        core.receive(state4(hp = mapOf(2 to 270, 3 to 150)), live = true)
+        assertEquals(2, core.defaultTarget(101))
+        wire.sent.clear()
+        core.tick()
+        assertEquals(listOf(4 to 0), asked)
+        val aims = wire.sent.mapNotNull { it.first.tourney_aim }
+        assertEquals(listOf(3, 3), aims.map { it.target_slot })
+        assertEquals(listOf(101, 0), aims.map { it.card_id })
+        assertEquals(1000, aims.first().progress)
+        assertEquals(listOf(3), wire.casts.map { it.target_slot })
+        // At most one cast per `AUTO_CAST_MS`.
+        wire.nowMs += TourneyMatchClientCore.AUTO_CAST_MS - 1
+        core.tick()
+        assertEquals(1, wire.casts.size)
+        wire.nowMs += 1
+        core.tick()
+        assertEquals(listOf(3, 3), wire.casts.map { it.target_slot })
+        // Knocked out: no pick is asked for.
+        core.receive(state4(ko = setOf(0)), live = true)
+        wire.nowMs += TourneyMatchClientCore.AUTO_CAST_MS
+        core.tick()
+        assertTrue(asked.size == 2 && wire.casts.size == 2)
+    }
+
+    /**
+     * The seat's `team` decides, not slot / 2: here slots 0–1 are team 1 and slots 2–3 team 0. As slot 0 I am team 1, my
+     * partner is 1, the opponents 2 and 3; auto-play casts at an opponent; team 1 winning is my win.
+     */
+    @Test fun aSeatsTeamIsReadFromTheSeat() {
+        val wire = Wire()
+        val core = makeCore(wire)
+        core.targets = targets
+        core.start("t1", "r1m0", me, "hero-1", ByteString.EMPTY, botMode = false)
+        core.receive(Envelope(tourney_welcome = TourneyWelcome(role = TourneyRole.TOURNEY_ROLE_FIGHTER, slot = 0, match_id = "r1m0", team = 1)),
+            live = false)
+        fun swapped(phase: TourneyPhase, msLeft: Int = 0, winnerTeam: Int? = null): Envelope {
+            val e = match4(phase, msLeft = msLeft, winnerTeam = winnerTeam)
+            val m = e.tourney_match!!
+            return e.copy(tourney_match = m.copy(seats = m.seats.map { it.copy(team = if (it.slot < 2) 1 else 0) }))
+        }
+        core.receive(swapped(TourneyPhase.TOURNEY_PHASE_CALLED), live = false)
+        core.receive(swapped(TourneyPhase.TOURNEY_PHASE_LIVE, msLeft = 100_000), live = false)
+        core.receive(state4(hp = mapOf(2 to 150, 3 to 270)), live = true)
+        assertTrue(core.myTeam == 1 && core.partnerSlot == 1 && core.opponents == listOf(2, 3))
+        assertTrue(core.teamOf(2) == 0 && core.teamOf(1) == 1)
+        core.autoPickTeam = { _, _ -> 101 }
+        core.tick()
+        assertEquals(listOf(2), wire.casts.map { it.target_slot })
+        assertTrue(!core.canTarget(101, 1) && core.canTarget(105, 1))
+        core.receive(swapped(TourneyPhase.TOURNEY_PHASE_FINISHED, winnerTeam = 1), live = false)
+        assertEquals(TourneyMatchClient.Step.Finished(won = true), core.step)
+    }
+
+    /**
+     * Task 6 (Task 5 review): the watched feed moving to another match drops the last match's aims, so no stale aim line is
+     * drawn on the new match's heroes.
+     */
+    @Test fun watchingAnotherMatchClearsTheAims() {
+        val order = listOf(oppA, oppB, mate, them)
+        val core = spectator(order)
+        core.receive(state4(aims = listOf(listOf(0, 101, 2, 500))), live = true)
+        assertEquals(1, core.aims.size)
+        core.receive(match4(TourneyPhase.TOURNEY_PHASE_COUNTDOWN, msLeft = 3_000, order = order, id = "r1m1"), live = false)
+        assertEquals("r1m1", core.feed?.matchId)
+        assertTrue(core.aims.isEmpty())
+        // A NONE welcome (no longer watching) drops them too.
+        core.receive(match4(TourneyPhase.TOURNEY_PHASE_LIVE, msLeft = 100_000, order = order, id = "r1m1"), live = false)
+        val s = state4(aims = listOf(listOf(1, 101, 3, 500)))
+        core.receive(s.copy(tourney_state = s.tourney_state!!.copy(match_id = "r1m1")), live = true)
+        assertEquals(1, core.aims.size)
+        core.receive(Envelope(tourney_welcome = TourneyWelcome(role = TourneyRole.TOURNEY_ROLE_NONE)), live = false)
+        assertTrue(core.aims.isEmpty())
+    }
+
+    /** Ruling 5: 1v1 is as before. Every card (attack or not) goes at the other slot, `winner_slot` decides, no partner. */
+    @Test fun oneVOneStillCastsAtTheOpponent() {
+        val wire = Wire()
+        val core = started(wire, slot = 1)
+        core.targets = targets
+        core.receive(match(TourneyPhase.TOURNEY_PHASE_LIVE, msLeft = 180_000, meSecond = true), live = false)
+        assertTrue(core.myTeam == 1 && core.partnerSlot == null && core.opponents == listOf(0))
+        assertTrue(core.defaultTarget(101) == 0 && core.defaultTarget(104) == 0 && core.defaultTarget(406) == 0)
+        assertTrue(core.cast(104))
+        assertTrue(core.cast(101))
+        core.aim(101, 0.5f)
+        assertEquals(0, wire.sent.last().first.tourney_aim?.target_slot)
+        assertEquals(listOf(0, 0), wire.casts.map { it.target_slot })
+        core.receive(match(TourneyPhase.TOURNEY_PHASE_FINISHED, winner = 1, meSecond = true), live = false)
+        assertEquals(TourneyMatchClient.Step.Finished(won = true), core.step)
+    }
+
+    /**
+     * Task 6b round 2: my gauge between States refills from the last State's power and when it arrived, only while I fight a
+     * live duel; the next State replaces it; watching, the countdown and the result show the State's number (null).
+     */
+    @Test fun myPowerRefillsBetweenStatesOnlyWhileLive() {
+        val wire = Wire()
+        val core = started(wire)
+        fun state(power: Int) = Envelope(tourney_state = TourneyState(match_id = "r1m0", ms_left = 120_000, power_milli = power,
+            heroes = listOf(TourneyHeroState(slot = 0, hp = 80, max_hp = 100), TourneyHeroState(slot = 1, hp = 30, max_hp = 120))))
+        core.receive(match(TourneyPhase.TOURNEY_PHASE_COUNTDOWN, msLeft = 3_000), live = false)
+        assertNull(core.myPowerMilliAt(wire.nowMs, 1, 10))
+        core.receive(match(TourneyPhase.TOURNEY_PHASE_LIVE, msLeft = 120_000), live = false)
+        assertNull(core.myPowerMilliAt(wire.nowMs, 1, 10)) // live, no State yet
+        core.receive(state(3_000), live = true)
+        assertEquals(10_000L, core.stateAtMs)
+        assertEquals(3_000, core.myPowerMilliAt(10_000, 1, 10))
+        assertEquals(3_080, core.myPowerMilliAt(10_080, 1, 10))
+        wire.nowMs = 10_100
+        core.receive(state(1_000), live = true) // a cast spent power: the host's number wins
+        assertEquals(10_100L, core.stateAtMs)
+        assertEquals(1_050, core.myPowerMilliAt(10_150, 1, 10))
+        assertEquals(10_000, core.myPowerMilliAt(30_000, 1, 10))
+        core.receive(match(TourneyPhase.TOURNEY_PHASE_FINISHED, winner = 0), live = false)
+        assertNull(core.myPowerMilliAt(10_200, 1, 10))
+    }
+
+    @Test fun aSpectatorHasNoRefillingGauge() {
+        val wire = Wire()
+        val core = watching(wire)
+        core.receive(watched(TourneyPhase.TOURNEY_PHASE_LIVE, msLeft = 120_000), live = false)
+        core.receive(watchedState(), live = true)
+        assertNull(core.myPowerMilliAt(wire.nowMs + 50, 1, 10))
     }
 }

@@ -7,7 +7,8 @@ import kotlin.test.assertTrue
 
 class ArenaRoomEndTest {
     /** The file's numbers with no `tournament` overrides: a no-op while that section is empty, kept so these tests stay on today's Arena numbers if overrides return. */
-    private val b = Balance.default.copy(tournament = TournamentBalance())
+    /** The mechanics on the plain Arena numbers: no `tournament` or `twoVTwo` overrides (the file's tuned 2v2 numbers are the simulator's). */
+    private val b = Balance.default.copy(tournament = TournamentBalance(), twoVTwo = TwoVTwoBalance(arenaReviveHpPct = Balance.default.twoVTwo.arenaReviveHpPct))
     private fun wire(id: String) = b.card(id).wireId
 
     /**
@@ -245,5 +246,32 @@ class ArenaRoomEndTest {
         assertEquals(listOf(0, 0), r.hpPerMille); assertTrue(r.endedAtMs < b.arena.matchMs)
         assertEquals(ArenaRoomEnd.TIME_DAMAGE, r.how)
         assertEquals(listOf(250, 324), r.damageDealt); assertEquals(1, r.winnerTeam)   // both are down; the one that dealt more wins
+    }
+
+    // ---- 2v2 (phase 7) ----
+
+    private fun withHp(hp: Map<String, Int>) = b.copy(classes = b.classes.map { c -> c.copy(arenaHp = hp[c.id] ?: c.arenaHp) })
+
+    @Test fun aTeamIsOutOnlyWhenBothHeroesAreDown() {
+        val room = ArenaRoom(withHp(mapOf("mage" to 1, "rogue" to 1)), listOf("warrior", "cleric", "mage", "rogue"), 0)
+        assertEquals(CastStatus.OK, room.cast(0, wire("cleave"), 2, 0))
+        assertTrue(room.spectatorView(0).heroes[2].knockedOut)
+        assertNull(room.result)                                                 // the Rogue still stands
+        room.tick(10_000); assertNull(room.result)
+        assertEquals(CastStatus.OK, room.cast(0, wire("shatter_strike"), 3, 10_000))
+        val r = room.result!!
+        assertEquals(0, r.winnerTeam); assertEquals(ArenaRoomEnd.KNOCKOUT, r.how); assertEquals(4, r.hpPerMille.size)
+    }
+
+    @Test fun timeOutUsesTeamHpShare() {
+        // Team 0 has a hero down but keeps 420 of 421 HP; team 1 keeps 490 of 550: team 0 wins on the share.
+        val room = ArenaRoom(withHp(mapOf("mage" to 1)), listOf("warrior", "mage", "cleric", "rogue"), 0)
+        assertEquals(CastStatus.OK, room.cast(3, wire("backstab"), 1, 0))
+        assertEquals(CastStatus.OK, room.cast(0, wire("flame_brand"), 3, 0))     // fire glows on the Rogue: 60
+        room.tick(b.arena.matchMs - 1); assertNull(room.result)
+        room.tick(b.arena.matchMs)
+        val r = room.result!!
+        assertEquals(0, r.winnerTeam); assertEquals(ArenaRoomEnd.TIME_HP, r.how)
+        assertEquals(listOf(1000, 0, 1000, 760), r.hpPerMille)
     }
 }

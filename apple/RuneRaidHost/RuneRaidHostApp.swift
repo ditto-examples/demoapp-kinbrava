@@ -816,7 +816,7 @@ final class SharedTourneyHostRules: TourneyHostRules {
         guard let b = bracket(data, tournamentID), let seats = RRShared.Match.shared.seats(t: b, matchId: matchID) else { return nil }
         return seats.map {
             TourneyMatchSeat(slot: Int($0.slot), playerId: $0.playerId, name: $0.name, heroClass: $0.heroClass,
-                             portraitId: Int($0.portraitId) ?? 0, bot: $0.bot)
+                             portraitId: Int($0.portraitId) ?? 0, bot: $0.bot, team: Int($0.team))
         }
     }
 
@@ -834,12 +834,24 @@ final class SharedTourneyHostRules: TourneyHostRules {
         bracket(data, tournamentID).map { RRShared.Match.shared.canWatch(t: $0, playerId: playerID) } ?? false
     }
 
-    func watchLine(_ hit: TourneyWatchHit, casterName: String, targetName: String, cardName: String) -> String {
+    func watchLine(_ hit: TourneyWatchHit, casterName: String, targetName: String, cardName: String, aimedName: String?) -> String {
+        if let a = hit.assist {
+            // Phase 7: a partner card's line.
+            let w = WatchAssist(caster: Int32(clamping: a.caster), target: Int32(clamping: a.target), card: Int32(clamping: a.card),
+                                healed: Int32(clamping: a.healed), power: Int32(clamping: a.power), revived: a.revived,
+                                shielded: a.shielded, guarded: a.guarded)
+            return Watch.shared.assistLine(a: w, casterName: casterName, targetName: targetName, cardName: cardName, text: Watch.shared.text)
+        }
         let h = WatchHit(caster: Int32(clamping: hit.caster), target: Int32(clamping: hit.target), card: Int32(clamping: hit.card),
                          damage: Int32(clamping: hit.damage), weakness: hit.weakness, blocked: hit.blocked, reflected: hit.reflected,
-                         knockedOut: hit.knockedOut, poison: hit.poison, selfCast: hit.selfCast)
-        return Watch.shared.hitLine(hit: h, casterName: casterName, targetName: targetName, cardName: cardName, text: Watch.shared.text)
+                         knockedOut: hit.knockedOut, poison: hit.poison, selfCast: hit.selfCast,
+                         aimed: hit.aimed.map { KotlinInt(int: Int32(clamping: $0)) })
+        // Phase 7: a hit a Guard Ally took names the hero it covered.
+        return Watch.shared.hitLine(hit: h, casterName: casterName, targetName: targetName, cardName: cardName, text: Watch.shared.text,
+                                    aimedName: aimedName)
     }
+
+    func teamName(_ names: [String]) -> String { TeamName.shared.of(names: names) }
 
     func call(_ data: TourneyData, tournamentID: String) -> Tourney.Result? {
         bracket(data, tournamentID).flatMap { Self.result(RRShared.Match.shared.call(t: $0)) }
@@ -853,9 +865,9 @@ final class SharedTourneyHostRules: TourneyHostRules {
         bracket(data, tournamentID).flatMap { Self.result(RRShared.Match.shared.replay(t: $0, matchId: matchID)) }
     }
 
-    func played(_ data: TourneyData, tournamentID: String, matchID: String, winnerSlot: Int) -> Tourney.Result? {
+    func played(_ data: TourneyData, tournamentID: String, matchID: String, winnerTeam: Int) -> Tourney.Result? {
         bracket(data, tournamentID).flatMap {
-            Self.result(RRShared.Match.shared.played(t: $0, matchId: matchID, winnerSlot: Int32(clamping: winnerSlot)))
+            Self.result(RRShared.Match.shared.played(t: $0, matchId: matchID, winnerTeam: Int32(clamping: winnerTeam)))
         }
     }
 
@@ -887,16 +899,16 @@ final class SharedTourneyHostRules: TourneyHostRules {
         return TourneyHostMatchPanel(
             title: p.title, seatLines: p.seatLines, button: button, statusLine: p.statusLine,
             forfeit: p.forfeit.map {
-                TourneyForfeitOffer(slot: Int($0.slot), label: $0.label, title: $0.title, message: $0.message, highlighted: $0.highlighted)
+                TourneyForfeitOffer(team: Int($0.team), label: $0.label, title: $0.title, message: $0.message, highlighted: $0.highlighted)
             },
             restart: p.restart, changeResult: p.changeResult, locked: p.locked)
     }
 
     // MARK: Phase 6 (shared `Match`: FORFEIT, RESTART MATCH, CHANGE RESULT)
 
-    func forfeit(_ data: TourneyData, tournamentID: String, matchID: String, loserSlot: Int) -> Tourney.Result? {
+    func forfeit(_ data: TourneyData, tournamentID: String, matchID: String, loserTeam: Int) -> Tourney.Result? {
         bracket(data, tournamentID).flatMap {
-            Self.result(RRShared.Match.shared.forfeit(t: $0, matchId: matchID, loserSlot: Int32(clamping: loserSlot)))
+            Self.result(RRShared.Match.shared.forfeit(t: $0, matchId: matchID, loserTeam: Int32(clamping: loserTeam)))
         }
     }
 
@@ -908,11 +920,11 @@ final class SharedTourneyHostRules: TourneyHostRules {
         bracket(data, tournamentID).flatMap { Self.result(RRShared.Match.shared.restart(t: $0, matchId: matchID)) }
     }
 
-    func correct(_ data: TourneyData, tournamentID: String, matchID: String, winnerSlot: Int?, how: Tourney.MatchEnd) -> Tourney.Result? {
+    func correct(_ data: TourneyData, tournamentID: String, matchID: String, team: Int?, how: Tourney.MatchEnd) -> Tourney.Result? {
         let end: MatchEnd = how == .forfeit ? .forfeit : .played
         return bracket(data, tournamentID).flatMap {
             Self.result(RRShared.Match.shared.correct(t: $0, matchId: matchID,
-                                                     winnerSlot: winnerSlot.map { KotlinInt(int: Int32(clamping: $0)) }, how: end))
+                                                     team: team.map { KotlinInt(int: Int32(clamping: $0)) }, how: end))
         }
     }
 
@@ -920,7 +932,7 @@ final class SharedTourneyHostRules: TourneyHostRules {
         guard let b = bracket(data, tournamentID),
               let sheet = RRShared.Match.shared.correctionSheet(t: b, matchId: matchID, text: Registration.shared.hostText) else { return nil }
         return TourneyCorrectionSheet(title: sheet.title, options: sheet.options.map {
-            TourneyCorrectionOption(winnerSlot: $0.winnerSlot?.intValue, label: $0.label, confirmTitle: $0.confirmTitle,
+            TourneyCorrectionOption(team: $0.team?.intValue, label: $0.label, confirmTitle: $0.confirmTitle,
                                     confirmMessage: $0.confirmMessage, current: $0.current)
         })
     }
@@ -945,8 +957,10 @@ final class SharedTourneyHostRules: TourneyHostRules {
                                    hpPerMille: o.hpPerMille.map { KotlinInt(int: Int32(clamping: $0)) },
                                    damageDealt: o.damageDealt.map { KotlinInt(int: Int32(clamping: $0)) }, endedAtMs: o.endedAtMs)
         }
+        // Phase 7 Task 4: the room's own team shares (sum of HP over sum of max HP) for the live line; none known: null.
         return MatchLive(msLeft: l.msLeft, hpPerMille: l.hpPerMille.map { KotlinInt(int: Int32(clamping: $0)) }, countdown: l.countdown,
-                         outcome: outcome)
+                         outcome: outcome,
+                         teamPerMille: l.teamPerMille.isEmpty ? nil : l.teamPerMille.map { KotlinInt(int: Int32(clamping: $0)) })
     }
 
     /// A Kotlin `BracketMatch` as the Swift write twin; nil only for a wire word this build doesn't know.
@@ -975,7 +989,7 @@ final class SharedTourneyHostRules: TourneyHostRules {
         let x = Registration.shared.hostText
         return TourneyHostText(
             modeRaid: x.modeRaid, modeTournament: x.modeTournament, format: x.format, oneVOne: x.oneVOne, twoVTwo: x.twoVTwo,
-            twoVTwoLocked: x.twoVTwoLocked, open: x.open, opening: x.opening, entrants: x.entrants, bot: x.bot,
+            open: x.open, opening: x.opening, entrants: x.entrants, bot: x.bot,
             remove: x.remove, removeMessage: x.removeMessage, removeConfirm: x.removeConfirm, removeKeep: x.removeKeep,
             cancel: x.cancel, cancelTitle: x.cancelTitle, cancelMessage: x.cancelMessage, cancelConfirm: x.cancelConfirm,
             cancelKeep: x.cancelKeep, cancelling: x.cancelling, cancelFailed: x.cancelFailed,
@@ -984,7 +998,7 @@ final class SharedTourneyHostRules: TourneyHostRules {
             start: x.start, startTitle: x.startTitle, startMessage: x.startMessage, startConfirm: x.startConfirm,
             startKeep: x.startKeep, starting: x.starting, startFailed: x.startFailed, startLocked: x.startLocked,
             notFullAnyMore: x.notFullAnyMore, ladder: x.ladder, champion: x.champion, championTbd: x.championTbd,
-            twoVTwoLater: x.twoVTwoLater, cancelRunningMessage: x.cancelRunningMessage, newTournament: x.newTournament,
+            cancelRunningMessage: x.cancelRunningMessage, newTournament: x.newTournament,
             nextMatch: x.nextMatch, startMatch: x.startMatch,
             startingIn: x.startingIn, boothWins: x.boothWins, replayLine: x.replayLine,
             forfeitConfirm: x.forfeitConfirm, forfeitKeep: x.forfeitKeep,
@@ -993,7 +1007,8 @@ final class SharedTourneyHostRules: TourneyHostRules {
             saving: x.saving, stillSaving: x.stillSaving, winsByForfeit: x.winsByForfeit,
             changeResult: x.changeResult, changeConfirm: x.changeConfirm, changeKeep: x.changeKeep,
             resumeTitle: x.resumeTitle, resume: x.resume, resuming: x.resuming,
-            won: Registration.shared.phoneText.won, against: Registration.shared.phoneText.against)
+            won: Registration.shared.phoneText.won, against: Registration.shared.phoneText.against,
+            teamWins: x.teamWins, teamWinsByForfeit: x.teamWinsByForfeit)
     }()
 
     func launchLine(_ state: TournamentHost.LaunchState) -> String? {
@@ -1090,9 +1105,11 @@ final class SharedTourneyMatchRules: TourneyMatchRules {
             heroes: v.heroes.map { h in
                 TourneyHeroSnapshot(hp: Int(h.hp), maxHp: Int(h.maxHp), powerMilli: Int(h.powerMilli), hand: h.hand.map { $0.intValue },
                                     weakness: h.weakness.name.lowercased(), glowing: h.glowing, knockedOut: h.knockedOut,
-                                    shielded: h.shielded, reflecting: h.reflecting, poisoned: h.poisoned, marked: h.marked)
+                                    shielded: h.shielded, reflecting: h.reflecting, poisoned: h.poisoned, marked: h.marked,
+                                    guarded: h.guarded)
             },
-            remainingMs: v.remainingMs, result: v.result.map(Self.result))
+            remainingMs: v.remainingMs, result: v.result.map(Self.result),
+            teamPerMille: [Int(run.teamShare(team: 0)), Int(run.teamShare(team: 1))])
     }
 
     func drainEvents() -> [TourneyRoomEvent] {
@@ -1101,8 +1118,12 @@ final class SharedTourneyMatchRules: TourneyMatchRules {
             switch e {
             case let x as ArenaRoomEvent.SelfCast: .selfCast(slot: Int(x.slot), card: Int(x.cardWireId))
             case let x as ArenaRoomEvent.Hit:
-                .hit(casterSlot: Int(x.casterSlot), targetSlot: Int(x.targetSlot), card: Int(x.cardWireId), damage: Int(x.damage),
-                     weakness: x.weakness, blocked: x.blocked, reflected: Int(x.reflected), knockedOut: x.knockedOut)
+                .hit(casterSlot: Int(x.casterSlot), targetSlot: Int(x.targetSlot), aimedSlot: Int(x.aimedSlot), card: Int(x.cardWireId),
+                     damage: Int(x.damage), weakness: x.weakness, blocked: x.blocked, reflected: Int(x.reflected), knockedOut: x.knockedOut)
+            case let x as ArenaRoomEvent.Assist:
+                .assist(TourneyWatchAssist(caster: Int(x.casterSlot), target: Int(x.targetSlot), card: Int(x.cardWireId),
+                                           healed: Int(x.healed), power: Int(x.power), revived: x.revived, shielded: x.shielded,
+                                           guarded: x.guarded))
             case let x as ArenaRoomEvent.Poison: .poison(slot: Int(x.slot), damage: Int(x.damage))
             case let x as ArenaRoomEvent.KnockedOut: .knockedOut(slot: Int(x.slot), atMs: x.atMs)
             case let x as ArenaRoomEvent.Finished: .finished(Self.result(x.result))
@@ -1113,7 +1134,7 @@ final class SharedTourneyMatchRules: TourneyMatchRules {
 
     var result: TourneyRoomResult? { run?.result.map(Self.result) }
 
-    func forfeit(slot: Int, nowMs: Int64) { run?.forfeit(slot: Int32(clamping: slot), nowMs: nowMs) }
+    func forfeit(team: Int, nowMs: Int64) { run?.forfeitTeam(team: Int32(clamping: team), nowMs: nowMs) }
 
     private static func result(_ r: ArenaRoomResult) -> TourneyRoomResult {
         let how: TourneyMatchEnd = switch r.how {

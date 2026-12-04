@@ -8,8 +8,10 @@ import Foundation
 
 // MARK: - Shared `Match`
 
-/// One seat of a 1v1 match (Kotlin `MatchSeat`): slot 0 = side A (teamA), slot 1 = side B. `name` is the frozen hero name;
-/// `portraitId` the frozen entrant's portrait (phase 5, the booth view; the adapter reads Kotlin's text back as a number).
+/// One seat of a match (Kotlin `MatchSeat`). 1v1: slot 0 = side A (teamA), slot 1 = side B. 2v2 (phase 7): slots 0–1 are
+/// side A's members, 2–3 side B's. `team` is the side (0 = A, 1 = B; in 1v1 the slot, the default). `name` is the frozen
+/// hero name; `portraitId` the frozen entrant's portrait (phase 5, the booth view; the adapter reads Kotlin's text back as
+/// a number).
 public struct TourneyMatchSeat: Equatable, Sendable {
     public var slot: Int
     public var playerId: String
@@ -17,10 +19,11 @@ public struct TourneyMatchSeat: Equatable, Sendable {
     public var heroClass: String
     public var portraitId: Int
     public var bot: Bool
+    public var team: Int
 
-    public init(slot: Int, playerId: String, name: String, heroClass: String, portraitId: Int = 0, bot: Bool) {
+    public init(slot: Int, playerId: String, name: String, heroClass: String, portraitId: Int = 0, bot: Bool, team: Int? = nil) {
         self.slot = slot; self.playerId = playerId; self.name = name; self.heroClass = heroClass; self.portraitId = portraitId
-        self.bot = bot
+        self.bot = bot; self.team = team ?? slot
     }
 }
 
@@ -50,21 +53,25 @@ public struct TourneyMatchOutcome: Equatable, Sendable {
 
 /// The host match engine's state the panel shows (Kotlin `MatchLive`; nothing of it is in the document). `msLeft`: the
 /// countdown left while `countdown`, else the match time left; `hpPerMille` per slot; `outcome` once the match has ended.
+/// `teamPerMille` (phase 7 Task 4): each team's HP share as the room computes it (sum of HP over sum of max HP, what
+/// TIME_HP compares; side A first), which the live line shows; [] = not known (the shared rule falls back per slot).
 public struct TourneyMatchLive: Equatable, Sendable {
     public var msLeft: Int64
     public var hpPerMille: [Int]
     public var countdown: Bool
     public var outcome: TourneyMatchOutcome?
+    public var teamPerMille: [Int]
 
-    public init(msLeft: Int64, hpPerMille: [Int], countdown: Bool, outcome: TourneyMatchOutcome?) {
+    public init(msLeft: Int64, hpPerMille: [Int], countdown: Bool, outcome: TourneyMatchOutcome?, teamPerMille: [Int] = []) {
         self.msLeft = msLeft; self.hpPerMille = hpPerMille; self.countdown = countdown; self.outcome = outcome
+        self.teamPerMille = teamPerMille
     }
 }
 
 /// The host panel's button (Kotlin `HostMatchButton`); `startMatchWaiting` is START MATCH shown greyed.
 public enum TourneyHostMatchButton: Sendable { case nextMatch, startMatch, startMatchWaiting }
 
-/// One seat of the called or live match as the host engine sees it (Kotlin `SeatState`, phase 6 Decision 1): `ready` its
+/// One seat (one person; four in 2v2) of the called or live match as the host engine sees it (Kotlin `SeatState`, phase 6 Decision 1): `ready` its
 /// phone said Ready (bots always are), `connected` false once its phone was seen in this match and its `rr_ctrl` closed,
 /// `noShowMsLeft` the no-show clock left (0 once run out; nil: no clock), `waitedMs` how long it has been waited for.
 public struct TourneySeatState: Equatable, Sendable {
@@ -83,31 +90,32 @@ public struct TourneySeatState: Equatable, Sendable {
 /// A staff write the engine is still landing (Kotlin `SavingState`, Decision 3): `stillSaving` after 15 s.
 public enum TourneySavingState: Sendable, Equatable { case saving, stillSaving }
 
-/// A FORFEIT button of the panel (Kotlin `ForfeitOffer`): "FORFEIT Mara", its confirmation's title and message;
-/// `highlighted` once that seat's no-show clock has run out.
+/// A FORFEIT button of the panel (Kotlin `ForfeitOffer`) for `team` (0 = side A, 1 = side B; in 2v2 the whole team):
+/// "FORFEIT Mara" / "FORFEIT Vex & Mara", its confirmation's title and message; `highlighted` once a member's no-show
+/// clock has run out.
 public struct TourneyForfeitOffer: Equatable, Sendable {
-    public var slot: Int
+    public var team: Int
     public var label: String
     public var title: String
     public var message: String
     public var highlighted: Bool
 
-    public init(slot: Int, label: String, title: String, message: String, highlighted: Bool) {
-        self.slot = slot; self.label = label; self.title = title; self.message = message; self.highlighted = highlighted
+    public init(team: Int, label: String, title: String, message: String, highlighted: Bool) {
+        self.team = team; self.label = label; self.title = title; self.message = message; self.highlighted = highlighted
     }
 }
 
-/// One choice of the CHANGE RESULT sheet (Kotlin `CorrectionOption`): `winnerSlot` 0 / 1, nil = PLAY AGAIN; `current`
-/// is the winner now (greyed out).
+/// One choice of the CHANGE RESULT sheet (Kotlin `CorrectionOption`): `team` the winning side 0 / 1 (a team in both
+/// formats), nil = PLAY AGAIN; `current` is the winner now (greyed out).
 public struct TourneyCorrectionOption: Equatable, Sendable {
-    public var winnerSlot: Int?
+    public var team: Int?
     public var label: String
     public var confirmTitle: String
     public var confirmMessage: String
     public var current: Bool
 
-    public init(winnerSlot: Int?, label: String, confirmTitle: String, confirmMessage: String, current: Bool) {
-        self.winnerSlot = winnerSlot; self.label = label; self.confirmTitle = confirmTitle; self.confirmMessage = confirmMessage
+    public init(team: Int?, label: String, confirmTitle: String, confirmMessage: String, current: Bool) {
+        self.team = team; self.label = label; self.confirmTitle = confirmTitle; self.confirmMessage = confirmMessage
         self.current = current
     }
 }
@@ -168,10 +176,10 @@ public struct TourneyForfeitQuestion: Equatable, Sendable {
 
     public init(offer: TourneyForfeitOffer, target: TourneyStaffTarget?) { self.offer = offer; self.target = target }
 
-    /// The panel still offers this FORFEIT (same seat and label; its highlight may change) for the same match and seats.
+    /// The panel still offers this FORFEIT (same team and label; its highlight may change) for the same match and seats.
     public func stillOffered(in panel: TourneyHostMatchPanel?, target now: TourneyStaffTarget?) -> Bool {
         guard now == target, let panel else { return false }
-        return panel.forfeit.contains { $0.slot == offer.slot && $0.label == offer.label }
+        return panel.forfeit.contains { $0.team == offer.team && $0.label == offer.label }
     }
 }
 
@@ -226,12 +234,15 @@ public struct TourneyHeroSnapshot: Equatable, Sendable {
     public var reflecting: Bool
     public var poisoned: Bool
     public var marked: Bool
+    /// Phase 7: a partner's Guard Ally is up for this hero (Kotlin `ArenaHeroView.guarded`).
+    public var guarded: Bool
 
     public init(hp: Int, maxHp: Int, powerMilli: Int, hand: [Int], weakness: String, glowing: Bool, knockedOut: Bool,
-                shielded: Bool = false, reflecting: Bool = false, poisoned: Bool = false, marked: Bool = false) {
+                shielded: Bool = false, reflecting: Bool = false, poisoned: Bool = false, marked: Bool = false,
+                guarded: Bool = false) {
         self.hp = hp; self.maxHp = maxHp; self.powerMilli = powerMilli; self.hand = hand; self.weakness = weakness
         self.glowing = glowing; self.knockedOut = knockedOut; self.shielded = shielded; self.reflecting = reflecting
-        self.poisoned = poisoned; self.marked = marked
+        self.poisoned = poisoned; self.marked = marked; self.guarded = guarded
     }
 }
 
@@ -239,20 +250,26 @@ public struct TourneyHeroSnapshot: Equatable, Sendable {
 public typealias TourneyRoomResult = TourneyMatchOutcome
 
 /// One slot's view of the room (Kotlin `ArenaRoomView`): heroes per slot, the match time left, the result once over.
+/// `teamPerMille` (phase 7 Task 4): each team's HP share as the room computes it (`MatchRun.teamShare`), side A first.
 public struct TourneyRoomSnapshot: Equatable, Sendable {
     public var heroes: [TourneyHeroSnapshot]
     public var remainingMs: Int64
     public var result: TourneyRoomResult?
+    public var teamPerMille: [Int]
 
-    public init(heroes: [TourneyHeroSnapshot], remainingMs: Int64, result: TourneyRoomResult?) {
-        self.heroes = heroes; self.remainingMs = remainingMs; self.result = result
+    public init(heroes: [TourneyHeroSnapshot], remainingMs: Int64, result: TourneyRoomResult?, teamPerMille: [Int] = []) {
+        self.heroes = heroes; self.remainingMs = remainingMs; self.result = result; self.teamPerMille = teamPerMille
     }
 }
 
 /// What happened in the room, in order (Kotlin `ArenaRoomEvent`). `reflected`: Taunt damage back to the caster.
+/// `aimedSlot` (phase 7): the hero the caster aimed at; nil when it is `targetSlot` (it differs only for a guarded hit,
+/// where the target is the guard). `assist` (phase 7, 2v2): a partner card landed on the caster's partner.
 public enum TourneyRoomEvent: Equatable, Sendable {
     case selfCast(slot: Int, card: Int)
-    case hit(casterSlot: Int, targetSlot: Int, card: Int, damage: Int, weakness: Bool, blocked: Bool, reflected: Int, knockedOut: Bool)
+    case hit(casterSlot: Int, targetSlot: Int, aimedSlot: Int? = nil, card: Int, damage: Int, weakness: Bool, blocked: Bool,
+             reflected: Int, knockedOut: Bool)
+    case assist(TourneyWatchAssist)
     case poison(slot: Int, damage: Int)
     case knockedOut(slot: Int, atMs: Int64)
     case finished(TourneyRoomResult)
@@ -273,9 +290,9 @@ public protocol TourneyMatchRules: AnyObject {
     func drainEvents() -> [TourneyRoomEvent]
     /// Set once the match has ended.
     var result: TourneyRoomResult? { get }
-    /// Phase 6, a staff FORFEIT of a live match: seat `slot` forfeits and play stops at once (`MatchRun.forfeit`);
-    /// nothing changes once the match is over.
-    func forfeit(slot: Int, nowMs: Int64)
+    /// Phase 6, a staff FORFEIT of a live match: `team` (0 = side A, 1 = side B; in 2v2 the whole team) forfeits and play
+    /// stops at once (`MatchRun.forfeitTeam`); nothing changes once the match is over.
+    func forfeit(team: Int, nowMs: Int64)
 }
 
 // MARK: - The running tournament's bracket, as the core reads it
@@ -287,21 +304,22 @@ public protocol TourneyMatchBracket {
     func seats(matchID: String) -> [TourneyMatchSeat]?
     func stageSeed(matchID: String) -> Int?
     func role(playerID: String) -> TourneyMatchRole
-    /// Phase 5 (`Match.canWatch`): a frozen person entrant of the running 1v1 tournament not seated in the called or live match.
+    /// Phase 5 (`Match.canWatch`): a frozen person entrant of the running tournament not seated in the called or live match.
     func canWatch(playerID: String) -> Bool
     func call() -> Tourney.Result?
     func goLive(matchID: String) -> Tourney.Result?
     func replay(matchID: String) -> Tourney.Result?
-    func played(matchID: String, winnerSlot: Int) -> Tourney.Result?
+    /// The result of a live match: `winnerTeam` 0 = side A, 1 = side B (`Match.played`; a team in both formats).
+    func played(matchID: String, winnerTeam: Int) -> Tourney.Result?
     /// The match as the document shows it now (fix round 1: a staff action waits until it shows each landed write).
     func match(id: String) -> Tourney.Match?
-    /// Phase 6 (`Match.forfeit`): seat `loserSlot` of the called or live match forfeits; the other side wins.
-    func forfeit(matchID: String, loserSlot: Int) -> Tourney.Result?
+    /// Phase 6 (`Match.forfeit`): team `loserTeam` of the called or live match forfeits; the other side wins.
+    func forfeit(matchID: String, loserTeam: Int) -> Tourney.Result?
     /// Phase 6 (`Match.restart`): `live` → `called`.
     func restart(matchID: String) -> Tourney.Result?
-    /// Phase 6 (`Match.correct`): CHANGE RESULT of a done match; `winnerSlot` nil = PLAY AGAIN. `how` `.forfeit` is a
+    /// Phase 6 (`Match.correct`): CHANGE RESULT of a done match; `team` the winning side, nil = PLAY AGAIN. `how` `.forfeit` is a
     /// staff FORFEIT overwriting a written result (it may keep the winner); otherwise `.played`.
-    func correct(matchID: String, winnerSlot: Int?, how: Tourney.MatchEnd) -> Tourney.Result?
+    func correct(matchID: String, team: Int?, how: Tourney.MatchEnd) -> Tourney.Result?
     /// The host panel (`Match.host`): a `TourneySeatState` per seat of the called or live match, the engine's match,
     /// the match whose result is still shown, RESTART MATCH's line until START MATCH, a staff write saving.
     func panel(seats: [TourneySeatState], live: TourneyMatchLive?, lastMatchID: String?, restarted: Bool,

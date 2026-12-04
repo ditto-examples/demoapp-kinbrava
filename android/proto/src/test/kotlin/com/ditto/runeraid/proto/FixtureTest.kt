@@ -80,4 +80,29 @@ class FixtureTest {
         assertEquals(0, assertNotNull(decode("DoorHover_Zero").door_hover).door_index)
         assertNull(assertNotNull(decode("DoorHover_Unset").door_hover).door_index)
     }
+
+    /** Protocol 12 (PvP Tournament 2v2): the new fields survive, and the 1v1 fixtures keep them at their defaults. */
+    @Test
+    fun twoVTwoFieldsSurvive() {
+        val seats = assertNotNull(decode("TourneySeat_Team").tourney_match).seats
+        assertEquals(listOf(0, 1, 2, 3), seats.map { it.slot })
+        assertEquals(listOf(0, 0, 1, 1), seats.map { it.team })
+        assertEquals(1, assertNotNull(decode("TourneyWelcome_Team").tourney_welcome).team)
+        val outcome = assertNotNull(assertNotNull(decode("TourneyOutcome_WinnerTeam").tourney_match).outcome)
+        assertEquals(1, outcome.winner_team)
+        assertEquals(4, outcome.hp_per_mille.size)
+        val heroes = assertNotNull(decode("TourneyHeroState_Guarded").tourney_state).heroes
+        assertEquals(listOf(false, true, false, false), heroes.map { it.guarded })
+        val a = assertNotNull(decode("TourneyAssist").tourney_assist)
+        assertEquals(listOf(2, 3, 316, 14, 3), listOf(a.caster_slot, a.target_slot, a.card_id, a.healed, a.power))
+        assertEquals(listOf(true, true, true), listOf(a.revived, a.shielded, a.guarded))
+        val guarded = assertNotNull(decode("TourneyHit_Guarded").tourney_hit)
+        assertEquals(2, guarded.target_slot); assertEquals(3, guarded.aimed_slot)
+        // 1v1 is unchanged: the new fields stay at their defaults (aimed_slot unset)
+        assertEquals(listOf(0, 0), assertNotNull(decode("TourneyMatch_Finished").tourney_match).seats.map { it.team })
+        assertEquals(0, assertNotNull(decode("TourneyMatch_Finished").tourney_match).outcome!!.winner_team)
+        assertEquals(0, assertNotNull(decode("TourneyWelcome_Fighter").tourney_welcome).team)
+        assertNull(assertNotNull(decode("TourneyHit").tourney_hit).aimed_slot)
+        assertTrue(assertNotNull(decode("TourneyState_Fighter").tourney_state).heroes.none { it.guarded })
+    }
 }

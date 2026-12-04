@@ -76,8 +76,6 @@ public final class TournamentHost {
     /// The saved registration's failed cancel, tried again in the background (fix6 P5).
     @ObservationIgnored private var cancelRetryTask: Task<Void, Never>?
 
-    /// `RR_TOURNEY=2v2` (this launch only): the 2V2 choice can be picked. 2v2 is a test switch until phase 7.
-    public let twoVTwoUnlocked: Bool
     /// The tournament the host shows: the open registration, the running tournament, or (until NEW TOURNAMENT) the one
     /// that just finished; nil in setup.
     public private(set) var tournamentID: String?
@@ -108,8 +106,6 @@ public final class TournamentHost {
     /// Phase 4: the match engine on the Raid table's hub (nil when the app gave no `makeRoom`). Its writes go through
     /// `matchWrite` (this host's write path and CANCEL guards); it stops on CANCEL, NEW TOURNAMENT and RAID.
     public private(set) var matches: TournamentMatchHost?
-    /// 2v2 has no NEXT MATCH until phase 7: said once per launch.
-    @ObservationIgnored private var twoVTwoNoMatchLogged = false
 
     /// `makeRoom`: a fresh shared `MatchRun` adapter per played match (phase 4); `countdownMs`: the match countdown
     /// (`balance.arena.countdownMs` after the tournament overrides).
@@ -122,7 +118,6 @@ public final class TournamentHost {
         // fix5 N6: with a registration saved from the last launch, the Raid table takes no new seat (phones and host bots
         // alike) until it is resolved, so a seat taken in the first seconds can never hold it while phones keep
         // registering into a tournament this host neither shows nor can cancel. Resolved without re-adopting: RAID again.
-        twoVTwoUnlocked = TourneySwitch.host(ProcessInfo.processInfo.environment["RR_TOURNEY"]) == .twoVTwo
         launchPaused = gate.resolvingSaved
         applySeatPause()
         if let makeRoom {
@@ -204,11 +199,13 @@ public final class TournamentHost {
 
     /// Phase 5, the booth view (Decision 8): the match the engine shows (`TourneyMatchCore.feed`) once its countdown has
     /// begun: counting down, live, or its result until NEXT MATCH (the final's until NEW TOURNAMENT / CANCEL / RAID), with
-    /// both seats and the arena. nil while a match is only called, between matches, and while the seats can't be read.
+    /// every seat (two, or four in 2v2) and the arena. nil while a match is only called, between matches, and while the
+    /// seats can't be read.
     public var booth: TourneyBooth? {
         guard let feed = matches?.core.feed, feed.phase != .called, feed.phase != .waiting, let tournamentID else { return nil }
         let data = bootstrap.status.tourneyData
-        guard let seats = rules.matchSeats(data, tournamentID: tournamentID, matchID: feed.matchID), seats.count == 2 else { return nil }
+        guard let seats = rules.matchSeats(data, tournamentID: tournamentID, matchID: feed.matchID), seats.count == 2 || seats.count == 4
+        else { return nil }
         let seed = rules.stageSeed(data, tournamentID: tournamentID, matchID: feed.matchID) ?? 0
         return TourneyBooth(feed: feed, seats: seats, stage: ArenaStage.forSeed(seed))
     }
@@ -216,14 +213,24 @@ public final class TournamentHost {
     /// Class and card names for the booth view.
     public var catalog: RaidCatalog { table.catalog }
 
-    /// One watched hit as the booth shows it (shared `Watch.hitLine`), the heroes named by hero name (fallback class).
+    /// One watched hit as the booth shows it (shared `Watch.hitLine`; a partner card's `Watch.assistLine`, phase 7), the
+    /// heroes named by hero name (fallback class).
     public func watchLine(_ hit: TourneyWatchHit, seats: [TourneyMatchSeat]) -> String {
         let name = { (slot: Int) -> String in
             let seat = seats.first { $0.slot == slot }
             return PlayerLabel.name(name: seat?.name, classTitle: seat.map { self.catalog.className($0.heroClass) })
         }
         let card = hit.poison ? "" : (catalog.card(UInt32(clamping: hit.card))?.name ?? "")
-        return rules.watchLine(hit, casterName: name(hit.caster), targetName: name(hit.target), cardName: card)
+        return rules.watchLine(hit, casterName: name(hit.caster), targetName: name(hit.target), cardName: card,
+                               aimedName: hit.aimed.map(name))
+    }
+
+    /// Phase 7: a side's name on the booth, "Vex & Mara" (shared `TeamName.of` over its heroes' names in slot order, each
+    /// named by hero name, fallback class).
+    public func teamName(_ team: Int, seats: [TourneyMatchSeat]) -> String {
+        rules.teamName(seats.filter { $0.team == team }.sorted { $0.slot < $1.slot }.map {
+            PlayerLabel.name(name: $0.name, classTitle: catalog.className($0.heroClass))
+        })
     }
 
     /// The running or finished tournament's entrants, from its frozen bracket (shared `Ladder.hostRows`), so they always
@@ -278,12 +285,12 @@ public final class TournamentHost {
         }
     }
 
-    /// 1V1 or 2V2 for the next OPEN REGISTRATION. 2V2 is ignored unless `twoVTwoUnlocked`; no change while a
-    /// registration is open (it follows the open tournament's format).
+    /// 1V1 or 2V2 for the next OPEN REGISTRATION (phase 7: 2V2 is open to everyone); no change while a registration is
+    /// open (it follows the open tournament's format).
     public var format: TourneyFormatChoice {
         get { currentFormat }
         set {
-            guard tournamentID == nil, newValue == .oneVOne || twoVTwoUnlocked else { return }
+            guard tournamentID == nil else { return }
             currentFormat = newValue
         }
     }
@@ -550,8 +557,6 @@ public final class TournamentHost {
         openDoc = nil
         knownStatus = nil
         startWrite = .idle
-        // A resumed 2v2 registration set the format; without RR_TOURNEY=2v2 the next OPEN must not be 2v2.
-        if !twoVTwoUnlocked { currentFormat = .oneVOne }
         Self.clearSaved()
     }
 
@@ -738,32 +743,24 @@ public final class TournamentHost {
 
     // MARK: - Staff actions (phase 6; each confirmed on the screen first)
 
-    /// FORFEIT seat `slot` (0 = side A) of the called or live match, or of the one just played. `expected` (Task 6,
-    /// ruling f): the target its question was asked about (`staffTarget`); the engine refuses it, logged, once stale.
-    public func forfeit(slot: Int, expected: TourneyStaffTarget? = nil) { matches?.forfeit(slot: slot, expected: expected) }
+    /// FORFEIT `team` (0 = side A, 1 = side B; in 2v2 the whole team) of the called or live match, or of the one just
+    /// played. `expected` (Task 6, ruling f): the target its question was asked about (`staffTarget`); the engine refuses
+    /// it, logged, once stale.
+    public func forfeit(team: Int, expected: TourneyStaffTarget? = nil) { matches?.forfeit(team: team, expected: expected) }
     /// RESTART MATCH (the countdown or live match; a result just written becomes PLAY AGAIN); `expected` as for `forfeit`.
     public func restartMatch(expected: TourneyStaffTarget? = nil) { matches?.restartMatch(expected: expected) }
     /// The match the panel's FORFEIT and RESTART MATCH act on now, with its seats (a question captures it).
     public var staffTarget: TourneyStaffTarget? { matches?.staffTarget }
-    /// CHANGE RESULT of `matchID`: `winnerSlot` 0 / 1, nil = PLAY AGAIN.
-    public func correctResult(matchID: String, winnerSlot: Int?) { matches?.correct(matchID: matchID, winnerSlot: winnerSlot) }
+    /// CHANGE RESULT of `matchID`: `team` the winning side 0 / 1, nil = PLAY AGAIN.
+    public func correctResult(matchID: String, team: Int?) { matches?.correct(matchID: matchID, team: team) }
     /// The CHANGE RESULT sheet for `matchID` (shared `Match.correctionSheet`); nil unless it can be corrected.
     public func correctionSheet(matchID: String) -> TourneyCorrectionSheet? {
         guard let shownID else { return nil }
         return rules.correctionSheet(bootstrap.status.tourneyData, tournamentID: shownID, matchID: matchID)
     }
 
-    /// NEXT MATCH (1v1 only: a 2v2 tournament plays in phase 7, `text.twoVTwoLater`).
-    public func nextMatch() {
-        guard currentFormat == .oneVOne else {
-            if !twoVTwoNoMatchLogged {
-                twoVTwoNoMatchLogged = true
-                AppLog.log("tourney match: 2v2 matches come in phase 7; no NEXT MATCH", level: .error)
-            }
-            return
-        }
-        matches?.nextMatch()
-    }
+    /// NEXT MATCH (1v1 and 2v2).
+    public func nextMatch() { matches?.nextMatch() }
 
     /// START MATCH (enabled once every seat of the called match is ready).
     public func startMatch() { matches?.startMatch() }
@@ -850,10 +847,6 @@ public final class TournamentHost {
         guard stage == .running, let matches else {
             AppLog.log("tourney: RR_TOURNEY_PLAY: tournament \(tournamentID) is not running here (\(stage)); nothing played",
                        level: .error)
-            return
-        }
-        guard currentFormat == .oneVOne else {
-            AppLog.log("tourney: RR_TOURNEY_PLAY: tournament \(tournamentID) is 2v2 (phase 7); nothing played", level: .error)
             return
         }
         matches.autoPlay = true
@@ -971,11 +964,6 @@ public final class TournamentHost {
                        + "nothing pressed", level: .error)
             return
         }
-        guard currentFormat == .oneVOne else {
-            AppLog.log("tourney: RR_TOURNEY_FORFEIT / RESTART / CORRECT: tournament \(tournamentID) is 2v2 (phase 7); nothing pressed",
-                       level: .error)
-            return
-        }
         if autoForfeit {
             matches.autoForfeit = true
             AppLog.log("tourney: RR_TOURNEY_FORFEIT=auto: FORFEIT is pressed for a seat whose no-show clock runs out")
@@ -985,8 +973,8 @@ public final class TournamentHost {
             AppLog.log("tourney: RR_TOURNEY_RESTART: RESTART MATCH \(restartMs / 1000) s into the first live match")
         }
         if let fix {
-            AppLog.log("tourney: RR_TOURNEY_CORRECT: CHANGE RESULT \(fix.matchID) → \(fix.winnerSlot.map { $0 == 0 ? "a" : "b" } ?? "again")")
-            matches.correct(matchID: fix.matchID, winnerSlot: fix.winnerSlot)
+            AppLog.log("tourney: RR_TOURNEY_CORRECT: CHANGE RESULT \(fix.matchID) → \(fix.team.map { $0 == 0 ? "a" : "b" } ?? "again")")
+            matches.correct(matchID: fix.matchID, team: fix.team)
         }
     }
 

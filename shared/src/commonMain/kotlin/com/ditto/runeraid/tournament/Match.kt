@@ -4,10 +4,14 @@ import com.ditto.runeraid.rules.ArenaRoomEnd
 import com.ditto.runeraid.rules.ArenaRoomResult
 
 /**
- * One seat of a 1v1 match: slot 0 = side A (teamA), slot 1 = side B. [name] is the frozen hero name; [portraitId] the
- * frozen entrant's portrait id as text ("" when none).
+ * One seat of a match. 1v1: slot 0 = side A (teamA), slot 1 = side B. 2v2 (phase 7, Decision 1): slots 0–1 are side A's
+ * members in `TourneyTeam.members` order, slots 2–3 side B's. [team] is the side, 0 = A, 1 = B (in 1v1 the slot).
+ * [name] is the frozen hero name; [portraitId] the frozen entrant's portrait id as text ("" when none).
  */
-data class MatchSeat(val slot: Int, val playerId: String, val name: String, val heroClass: String, val portraitId: String, val bot: Boolean)
+data class MatchSeat(
+    val slot: Int, val playerId: String, val name: String, val heroClass: String, val portraitId: String, val bot: Boolean,
+    val team: Int,
+)
 
 /** What a player is in the tournament's match play right now. */
 sealed class MatchRole {
@@ -18,9 +22,15 @@ sealed class MatchRole {
 
 /**
  * The host's match engine state the panel shows (nothing of it is in the document). [msLeft]: countdown left while
- * [countdown], else match time left; [hpPerMille] per slot; [outcome] once the match has ended.
+ * [countdown], else match time left; [hpPerMille] per slot; [outcome] once the match has ended. [teamPerMille] (phase 7
+ * Task 4): each team's HP share as the room computes it ([com.ditto.runeraid.rules.ArenaRoom.teamShare]: sum of HP over
+ * sum of max HP, what TIME_HP compares), side A first; the live line shows it. Null: each side's line falls back to its
+ * seats' per-slot shares (the slot's own in 1v1, where they are the same number; their mean in 2v2).
  */
-data class MatchLive(val msLeft: Long, val hpPerMille: List<Int>, val countdown: Boolean, val outcome: ArenaRoomResult?)
+data class MatchLive(
+    val msLeft: Long, val hpPerMille: List<Int>, val countdown: Boolean, val outcome: ArenaRoomResult?,
+    val teamPerMille: List<Int>? = null,
+)
 
 enum class HostMatchButton { NEXT_MATCH, START_MATCH, START_MATCH_WAITING }
 
@@ -35,18 +45,20 @@ data class SeatState(val playerId: String, val ready: Boolean, val connected: Bo
 enum class SavingState { SAVING, STILL_SAVING }
 
 /**
- * A FORFEIT button of the panel for seat [slot] (Decision 1): [label] "FORFEIT Mara", the confirmation's [title] "Mara
- * forfeits?" and [message] (the other side goes through, or wins the tournament on the final); [highlighted] once that
- * seat's no-show clock has run out (warn tint).
+ * A FORFEIT button of the panel for [team] (0 = side A, 1 = side B; Decision 1, and per team in 2v2, phase 7 Decision
+ * 10): [label] "FORFEIT Mara" / "FORFEIT Vex & Mara", the confirmation's [title] "Mara forfeits?" / "Vex & Mara
+ * forfeit?" and [message] (the other side goes through, or wins the tournament on the final); [highlighted] once a
+ * member's no-show clock has run out (warn tint).
  */
-data class ForfeitOffer(val slot: Int, val label: String, val title: String, val message: String, val highlighted: Boolean)
+data class ForfeitOffer(val team: Int, val label: String, val title: String, val message: String, val highlighted: Boolean)
 
 /**
- * One choice of the CHANGE RESULT sheet: [winnerSlot] 0 / 1, or null for PLAY AGAIN; its confirmation's words. [current]:
- * the match's winner now (the screen greys it out; [Match.correct] changes nothing for it).
+ * One choice of the CHANGE RESULT sheet: [team] the winning side 0 / 1 (phase 7: a team, never a slot), or null for PLAY
+ * AGAIN; its confirmation's words. [current]: the match's winner now (the screen greys it out; [Match.correct] changes
+ * nothing for it).
  */
 data class CorrectionOption(
-    val winnerSlot: Int?, val label: String, val confirmTitle: String, val confirmMessage: String, val current: Boolean = false,
+    val team: Int?, val label: String, val confirmTitle: String, val confirmMessage: String, val current: Boolean = false,
 )
 
 /** The CHANGE RESULT sheet (Decision 4): [title] "Change Vex against Mara", the options "Vex WINS", "Mara WINS", "PLAY AGAIN". */
@@ -65,7 +77,7 @@ data class HostMatchPanel(
 )
 
 /**
- * Tournament match play (phase 4, 1v1 only; 2v2 is phase 7): who sits where, calling a match, going live, the result,
+ * Tournament match play (phase 4, 1v1; phase 7, 2v2): who sits where, calling a match, going live, the result,
  * REPLAY, the host's relaunch, the stage seed, and the host's panel. Pure and total: nothing throws, every refused
  * change is null.
  *
@@ -78,14 +90,20 @@ object Match {
     /** The no-show hint clock per seat (phase 6, Decision 1): a hint only; FORFEIT is never automatic. */
     const val NO_SHOW_MS = 60_000L
 
-    /** Both seats of [matchId]; null unless the match exists, both sides are known and the format is 1v1. */
+    /**
+     * Every seat of [matchId] in slot order: 2 in 1v1, 4 in 2v2 (side A's members, then side B's). Null unless the
+     * match exists, both sides are known and each side has exactly the format's team size of known entrants.
+     */
     fun seats(t: TourneyBracket, matchId: String): List<MatchSeat>? {
-        if (t.format != TourneyFormat.ONE_V_ONE) return null
         val m = t.matches.firstOrNull { it.id == matchId } ?: return null
-        return listOf(m.teamA, m.teamB).mapIndexed { slot, team ->
-            val member = t.teams[team ?: return null]?.members?.singleOrNull() ?: return null
-            val e = t.entrants[member] ?: return null
-            MatchSeat(slot, e.playerId, e.name, e.heroClass, e.portraitId.toString(), e.bot)
+        val size = t.format.teamSize
+        return listOf(m.teamA, m.teamB).flatMapIndexed { side, team ->
+            val members = t.teams[team ?: return null]?.members ?: return null
+            if (members.size != size) return null
+            members.mapIndexed { i, member ->
+                val e = t.entrants[member] ?: return null
+                MatchSeat(side * size + i, e.playerId, e.name, e.heroClass, e.portraitId.toString(), e.bot, side)
+            }
         }
     }
 
@@ -101,18 +119,17 @@ object Match {
     }
 
     /**
-     * Who may watch (phase 5, Decision 1): a frozen, non-bot entrant of a running 1v1 tournament who is not seated in the
-     * called or live match. Knocked out or not.
+     * Who may watch (phase 5, Decision 1; 2v2 too, phase 7): a frozen, non-bot entrant of a running tournament who is not
+     * seated in the called or live match. Knocked out or not.
      */
     fun canWatch(t: TourneyBracket, playerId: String): Boolean {
-        if (t.format != TourneyFormat.ONE_V_ONE) return false
         val e = t.entrants[playerId] ?: return false
         return !e.bot && role(t, playerId) == MatchRole.None
     }
 
-    /** NEXT MATCH: [Bracket.next] becomes `called`. Null when one is already called or live, none is left, or 2v2. */
+    /** NEXT MATCH: [Bracket.next] becomes `called`. Null when one is already called or live, none is left, or it can't be seated. */
     fun call(t: TourneyBracket): LadderChange? {
-        if (t.format != TourneyFormat.ONE_V_ONE || current(t) != null) return null
+        if (current(t) != null) return null
         val next = Bracket.next(t.matches) ?: return null
         if (seats(t, next.id) == null) return null
         return LadderChange(listOf(next.copy(status = MatchStatus.CALLED)), null)
@@ -125,13 +142,14 @@ object Match {
     fun replay(t: TourneyBracket, matchId: String): LadderChange? = move(t, matchId, MatchStatus.LIVE, MatchStatus.CALLED)
 
     /**
-     * The result of a `live` match: [winnerSlot] 0 = side A, 1 = side B, recorded with [MatchEnd.PLAYED] by
-     * [Bracket.advance]; the changed matches (this one and the one it fed) and the champion on the final.
+     * The result of a `live` match: [winnerTeam] 0 = side A, 1 = side B (in both formats: a team, never a slot; phase 7
+     * Decision 1), recorded with [MatchEnd.PLAYED] by [Bracket.advance]; the changed matches (this one and the one it
+     * fed) and the champion on the final.
      */
-    fun played(t: TourneyBracket, matchId: String, winnerSlot: Int): LadderChange? {
+    fun played(t: TourneyBracket, matchId: String, winnerTeam: Int): LadderChange? {
         val m = t.matches.firstOrNull { it.id == matchId } ?: return null
         if (m.status != MatchStatus.LIVE) return null
-        val winner = when (winnerSlot) { 0 -> m.teamA; 1 -> m.teamB; else -> null } ?: return null
+        val winner = when (winnerTeam) { 0 -> m.teamA; 1 -> m.teamB; else -> null } ?: return null
         val after = Bracket.advance(t.matches, matchId, winner, MatchEnd.PLAYED)
         if (after == t.matches) return null
         val before = t.matches.associateBy { it.id }
@@ -140,27 +158,25 @@ object Match {
     }
 
     /**
-     * The side that won [matchId] once it is `done` (0 = side A, 1 = side B), as the phones read it from the document
-     * (Task 8 Bug 3: the `played` write can reach a fighter before the stream's FINISHED, or FINISHED never comes); null
-     * while the match is not done, has no winner, is unknown, or the format is not 1v1.
+     * The team (side) that won [matchId] once it is `done` (0 = side A, 1 = side B; in 1v1 also the winner's slot), as
+     * the phones read it from the document (Task 8 Bug 3: the `played` write can reach a fighter before the stream's
+     * FINISHED, or FINISHED never comes); null while the match is not done, has no winner, or is unknown.
      */
-    fun winnerSlot(t: TourneyBracket, matchId: String): Int? {
-        if (t.format != TourneyFormat.ONE_V_ONE) return null
+    fun winnerTeam(t: TourneyBracket, matchId: String): Int? {
         val m = t.matches.firstOrNull { it.id == matchId } ?: return null
         if (m.status != MatchStatus.DONE) return null
         return when (m.winner ?: return null) { m.teamA -> 0; m.teamB -> 1; else -> null }
     }
 
     /**
-     * FORFEIT (phase 6, Decision 1): seat [loserSlot] of a `called` or `live` 1v1 match forfeits; the other side wins
-     * with [MatchEnd.FORFEIT] and goes through (the champion on the final). Null for an unknown match, any other status,
-     * a bad slot, or 2v2.
+     * FORFEIT (phase 6, Decision 1): team [loserTeam] (0 = side A, 1 = side B; in 2v2 the whole team, never one player)
+     * of a `called` or `live` match forfeits; the other side wins with [MatchEnd.FORFEIT] and goes through (the champion
+     * on the final). Null for an unknown match, any other status, or a bad team.
      */
-    fun forfeit(t: TourneyBracket, matchId: String, loserSlot: Int): LadderChange? {
-        if (t.format != TourneyFormat.ONE_V_ONE) return null
+    fun forfeit(t: TourneyBracket, matchId: String, loserTeam: Int): LadderChange? {
         val m = t.matches.firstOrNull { it.id == matchId } ?: return null
         if (m.status != MatchStatus.CALLED && m.status != MatchStatus.LIVE) return null
-        val winner = when (loserSlot) { 0 -> m.teamB; 1 -> m.teamA; else -> null } ?: return null
+        val winner = when (loserTeam) { 0 -> m.teamB; 1 -> m.teamA; else -> null } ?: return null
         val after = Bracket.advance(t.matches, matchId, winner, MatchEnd.FORFEIT)
         if (after == t.matches) return null
         val before = t.matches.associateBy { it.id }
@@ -172,11 +188,10 @@ object Match {
     fun restart(t: TourneyBracket, matchId: String): LadderChange? = move(t, matchId, MatchStatus.LIVE, MatchStatus.CALLED)
 
     /**
-     * CHANGE RESULT is possible (phase 6, Decision 4): a `done` 1v1 match with a winner whose fed match is still
-     * `pending` or `called` (not started); the final until NEW TOURNAMENT.
+     * CHANGE RESULT is possible (phase 6, Decision 4): a `done` match with a winner whose fed match is still `pending`
+     * or `called` (not started); the final until NEW TOURNAMENT.
      */
     fun correctable(t: TourneyBracket, matchId: String): Boolean {
-        if (t.format != TourneyFormat.ONE_V_ONE) return false
         val m = t.matches.firstOrNull { it.id == matchId } ?: return false
         if (m.status != MatchStatus.DONE || m.winner == null || m.teamA == null || m.teamB == null) return false
         val fedId = m.feedsMatch ?: return true
@@ -185,21 +200,21 @@ object Match {
     }
 
     /**
-     * A staff correction of [matchId] (phase 6, Decision 4). [winnerSlot] 0 / 1: that side won, written as
+     * A staff correction of [matchId] (phase 6, Decision 4). [team] the winning side 0 / 1 (a team in both formats): that side won, written as
      * [MatchEnd.PLAYED], and replaces the old winner in the fed match. Null (PLAY AGAIN): the match goes back to
      * `pending` with no winner and no `how`, and the old winner leaves the fed match ([Bracket.next] then calls it
      * first). A `called` fed match goes back to `pending` either way (its fighters may have changed). On the final a
      * winner rewrites the champion and PLAY AGAIN reopens the tournament ([LadderChange.reopen]). Null when not
-     * [correctable], for a bad slot, or when the winner would not change.
+     * [correctable], for a bad team, or when the winner would not change.
      *
      * [how] (phase 6 Task 2): [MatchEnd.FORFEIT] is the host's staff FORFEIT confirmed while the automatic result was
      * being written (Decision 2: staff win, the written result is overwritten). It may keep the winner and change only
      * `how` (the fed match is then left as it is); it is null only when the match already says that winner by forfeit.
      */
-    fun correct(t: TourneyBracket, matchId: String, winnerSlot: Int?, how: MatchEnd = MatchEnd.PLAYED): LadderChange? {
+    fun correct(t: TourneyBracket, matchId: String, team: Int?, how: MatchEnd = MatchEnd.PLAYED): LadderChange? {
         if (!correctable(t, matchId)) return null
         val m = t.matches.first { it.id == matchId }
-        val winner = when (winnerSlot) { null -> null; 0 -> m.teamA; 1 -> m.teamB; else -> return null }
+        val winner = when (team) { null -> null; 0 -> m.teamA; 1 -> m.teamB; else -> return null }
         if (winner != null && winner == m.winner) {
             if (how == MatchEnd.PLAYED || how == m.how) return null
             // On the final the change still names the champion (fix round 1): every change of the final does.
@@ -219,18 +234,23 @@ object Match {
 
     /**
      * The CHANGE RESULT sheet for [matchId] (Decision 4): "Change a against b", then "a WINS", "b WINS" and "PLAY
-     * AGAIN", each with its confirmation's words. Null unless [correctable].
+     * AGAIN", each with its confirmation's words. In 2v2 a and b are team names, with the team words ("Vex & Mara WIN",
+     * "Vex & Mara go through instead."). Null unless [correctable].
      */
     fun correctionSheet(t: TourneyBracket, matchId: String, text: HostText): CorrectionSheet? {
         if (!correctable(t, matchId)) return null
-        val seats = seats(t, matchId) ?: return null
-        val title = text.changeTitle.replace("{a}", seats[0].name).replace("{b}", seats[1].name)
+        val sides = sideNames(seats(t, matchId) ?: return null)
+        val title = text.changeTitle.replace("{a}", sides[0]).replace("{b}", sides[1])
         val m = t.matches.first { it.id == matchId }
         val winner = if (m.winner == m.teamA) 0 else 1
-        val wins = if (m.feedsMatch == null) text.changeConfirmFinalWins else text.changeConfirmWins
-        val options = seats.map {
-            CorrectionOption(it.slot, text.changeWins.replace("{name}", it.name), text.changeConfirmTitle,
-                wins.replace("{name}", it.name), current = it.slot == winner)
+        val two = t.format == TourneyFormat.TWO_V_TWO
+        val label = if (two) text.changeTeamWins else text.changeWins
+        val wins = when {
+            m.feedsMatch == null -> if (two) text.changeConfirmTeamFinalWins else text.changeConfirmFinalWins
+            else -> if (two) text.changeConfirmTeamWins else text.changeConfirmWins
+        }
+        val options = sides.mapIndexed { side, name ->
+            CorrectionOption(side, fillName(label, name), text.changeConfirmTitle, fillName(wins, name), current = side == winner)
         } + CorrectionOption(null, text.changeAgain, text.changeConfirmTitle, text.changeConfirmAgain)
         return CorrectionSheet(title, options)
     }
@@ -251,8 +271,11 @@ object Match {
      * - a match live: the same title and seat lines, no button; the status line from [live]: "Starting in n" in the
      *   countdown, the live line (HP percent, m:ss left), then "a wins", "a wins by forfeit" or the replay line;
      * - nothing called or live, but [lastMatchId]'s outcome in [live]: NEXT MATCH with that result line kept;
-     * - 2v2: only [HostText.twoVTwoLater] (null once the tournament has a champion);
      * - null when nothing is left to play (the champion is known) or the bracket can't be played.
+     *
+     * 2v2 (phase 7, Decision 10): {a} / {b} are team names ("Vex & Mara"), a seat line per player (four), the live line's
+     * team HP is the room's team share ([MatchLive.teamPerMille]), the result lines are the team words, and FORFEIT is per team,
+     * highlighted once any member's no-show clock has run out.
      *
      * Seat lines (phase 6, Decision 1), in order: bot; "connection lost" when its phone dropped; ready; while its
      * no-show clock runs "not here yet · m:ss" (rounded up), once it has run out "not here yet · m:ss waited"
@@ -267,7 +290,6 @@ object Match {
     ): HostMatchPanel? {
         // A finished tournament has no panel in either format: the screens show the champion.
         if (t.champion != null || Bracket.champion(t.matches) != null) return null
-        if (t.format != TourneyFormat.ONE_V_ONE) return HostMatchPanel(null, emptyList(), null, text.twoVTwoLater)
         val savingLine = when (saving) { SavingState.SAVING -> text.saving; SavingState.STILL_SAVING -> text.stillSaving; null -> null }
         val locked = saving != null
         val change = lastMatchId?.takeIf { correctable(t, it) }
@@ -277,7 +299,7 @@ object Match {
             if (seats(t, next.id) == null) return null
             // The match just played ([lastMatchId], its outcome in [live]): its result line stays until NEXT MATCH is
             // pressed, beside the button for the match after it.
-            val last = lastMatchId?.let { id -> live?.outcome?.let { o -> seats(t, id)?.let { s -> resultLine(o, s, text) } } }
+            val last = lastMatchId?.let { id -> live?.outcome?.let { o -> seats(t, id)?.let { s -> resultLine(o, s, t.format, text) } } }
             return HostMatchPanel(null, emptyList(), HostMatchButton.NEXT_MATCH, savingLine ?: last, changeResult = change, locked = locked)
         }
         val matchSeats = seats(t, m.id) ?: return null
@@ -287,7 +309,8 @@ object Match {
         // Task 1 review ruling 2: START MATCH needs every person ready and still connected.
         fun inAndReady(s: MatchSeat) = s.bot || (state(s).ready && state(s).connected)
         fun clockOut(s: MatchSeat) = !ready(s) && (state(s).noShowMsLeft?.let { it <= 0L } == true)
-        val title = text.now.replace("{a}", matchSeats[0].name).replace("{b}", matchSeats[1].name)
+        val sides = sideNames(matchSeats)
+        val title = text.now.replace("{a}", sides[0]).replace("{b}", sides[1])
         val lines = matchSeats.map {
             val st = state(it)
             val left = st.noShowMsLeft
@@ -301,11 +324,17 @@ object Match {
             }.replace("{name}", it.name)
         }
         val final = m.feedsMatch == null
-        val forfeit = matchSeats.map { s ->
-            val other = matchSeats[1 - s.slot].name
+        val two = t.format == TourneyFormat.TWO_V_TWO
+        val forfeit = sides.mapIndexed { side, name ->
+            val other = sides[1 - side]
+            val message = when {
+                final -> if (two) text.forfeitTeamFinalMessage else text.forfeitFinalMessage
+                else -> if (two) text.forfeitTeamMessage else text.forfeitMessage
+            }
             ForfeitOffer(
-                s.slot, text.forfeitButton.replace("{name}", s.name), text.forfeitTitle.replace("{name}", s.name),
-                (if (final) text.forfeitFinalMessage else text.forfeitMessage).replace("{other}", other), clockOut(s),
+                side, fillName(if (two) text.forfeitTeamButton else text.forfeitButton, name),
+                fillName(if (two) text.forfeitTeamTitle else text.forfeitTitle, name),
+                message.replace("{other}", other), matchSeats.any { it.team == side && clockOut(it) },
             )
         }
         if (m.status == MatchStatus.CALLED) {
@@ -321,12 +350,12 @@ object Match {
         val status = live?.let { l ->
             val outcome = l.outcome
             when {
-                outcome != null -> resultLine(outcome, matchSeats, text)
+                outcome != null -> resultLine(outcome, matchSeats, t.format, text)
                 l.countdown -> text.startingIn.replace("{n}", secondsUp(l.msLeft).toString())
                 else -> {
-                    clock(text.liveLine, l.msLeft).replace("{a}", matchSeats[0].name).replace("{b}", matchSeats[1].name)
-                        .replace("{pa}", percent(l.hpPerMille.getOrNull(0)).toString())
-                        .replace("{pb}", percent(l.hpPerMille.getOrNull(1)).toString())
+                    clock(text.liveLine, l.msLeft).replace("{a}", sides[0]).replace("{b}", sides[1])
+                        .replace("{pa}", percent(l.teamPerMille?.getOrNull(0) ?: sideShare(l.hpPerMille, matchSeats, 0)).toString())
+                        .replace("{pb}", percent(l.teamPerMille?.getOrNull(1) ?: sideShare(l.hpPerMille, matchSeats, 1)).toString())
                 }
             }
         }
@@ -336,13 +365,27 @@ object Match {
 
     // ---- helpers ----
 
-    /** "{name} wins", "{name} wins by forfeit", or the replay line for a tie. */
-    private fun resultLine(outcome: ArenaRoomResult, seats: List<MatchSeat>, text: HostText): String =
-        outcome.winnerTeam?.let { w ->
-            seats.getOrNull(w)?.let {
-                (if (outcome.how == ArenaRoomEnd.FORFEIT) text.winsByForfeit else text.wins).replace("{name}", it.name)
-            }
-        } ?: text.replayLine
+    /** "{name} wins", "{name} wins by forfeit" (2v2: "{team} win", "{team} win by forfeit"), or the replay line for a tie. */
+    private fun resultLine(outcome: ArenaRoomResult, seats: List<MatchSeat>, format: TourneyFormat, text: HostText): String {
+        val name = outcome.winnerTeam?.let { sideNames(seats).getOrNull(it) } ?: return text.replayLine
+        val forfeit = outcome.how == ArenaRoomEnd.FORFEIT
+        val template = if (format == TourneyFormat.TWO_V_TWO) { if (forfeit) text.teamWinsByForfeit else text.teamWins }
+        else { if (forfeit) text.winsByForfeit else text.wins }
+        return fillName(template, name)
+    }
+
+    /** Each side's name from its seats in slot order: the hero name in 1v1, [TeamName.of] its members in 2v2. */
+    private fun sideNames(seats: List<MatchSeat>): List<String> =
+        listOf(0, 1).map { side -> TeamName.of(seats.filter { it.team == side }.map { it.name }) }
+
+    /** A side's HP share when [MatchLive.teamPerMille] is not given: the mean of its seats' per-mille shares (per slot). */
+    private fun sideShare(hpPerMille: List<Int>, seats: List<MatchSeat>, side: Int): Int? {
+        val mine = seats.filter { it.team == side }.map { hpPerMille.getOrNull(it.slot) ?: return null }
+        return if (mine.isEmpty()) null else mine.sum() / mine.size
+    }
+
+    /** [template] with its {name} or {team} filled with [name]. */
+    private fun fillName(template: String, name: String): String = template.replace("{name}", name).replace("{team}", name)
 
     /** [template]'s {m}:{ss} filled with [ms] in whole seconds, rounded up (as the live clock). */
     private fun clock(template: String, ms: Long): String {
@@ -359,7 +402,6 @@ object Match {
             .minWithOrNull(compareBy({ it.round }, { it.index }))
 
     private fun move(t: TourneyBracket, matchId: String, from: MatchStatus, to: MatchStatus): LadderChange? {
-        if (t.format != TourneyFormat.ONE_V_ONE) return null
         val m = t.matches.firstOrNull { it.id == matchId } ?: return null
         if (m.status != from) return null
         return LadderChange(listOf(m.copy(status = to)), null)

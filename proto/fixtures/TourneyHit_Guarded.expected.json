@@ -1,0 +1,13 @@
+{
+  "seq" : 221,
+  "tourneyHit" : {
+    "aimedSlot" : 3,
+    "blocked" : true,
+    "cardId" : 104,
+    "damage" : 18,
+    "knockedOut" : true,
+    "reflected" : true,
+    "targetSlot" : 2,
+    "weakness" : true
+  }
+}

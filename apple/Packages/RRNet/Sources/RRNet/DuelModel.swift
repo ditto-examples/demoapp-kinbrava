@@ -17,7 +17,7 @@ public protocol DuelModel: AnyObject, Observable {
     var me: ArenaHeroSnapshot? { get }
     /// The opponent the hand is aimed at (a real 1v1's only one).
     var opponent: ArenaOpponent? { get }
-    /// More opponents and the teammates (only the look-only 2v2 mock today).
+    /// More opponents and the teammates (only the look-only 2v2 mock; a 2v2 tournament match uses `teams`).
     var otherOpponents: [ArenaOpponent] { get }
     var teammates: [ArenaTeammate] { get }
     var lastHitTaken: CastFeedback? { get }
@@ -45,6 +45,90 @@ public protocol DuelModel: AnyObject, Observable {
     /// While a card is dragged at the opponent; progress 0…1 (how far up).
     func aim(card: UInt32, progress: Double)
     func endAim()
+    /// Phase 7 (Task 6): a 2v2 tournament match, fighting or watching: the four heroes, the team names and every aim. Nil
+    /// in 1v1 (the Arena and a 1v1 match), which keep their screen exactly as before.
+    var teams: DuelTeams? { get }
+    /// Phase 7: `card` may be dropped on the hero in `slot` (the core's `canTarget`, Decision 9).
+    func canTarget(card: UInt32, slot: Int) -> Bool
+    /// Phase 7: a card dropped on (or cast from the screen reader on) the hero in `slot`; a slot `canTarget` refuses shows
+    /// the existing "not now".
+    func cast(_ card: RaidCard, at slot: Int)
+    /// Phase 7: a card dragged over the hero in `slot` (nil: over no hero, where a tap would send it); progress 0…1.
+    func aim(card: UInt32, at slot: Int?, progress: Double)
+    /// Task 6b round 2: my power now for the gauge, refilled between the source's updates (a host-run match: the last State
+    /// plus the refill since); nil shows `me`'s. The Arena: always nil (its own hero updates the power ~15 times a second).
+    /// Android twin: `DuelSource.powerMilliAt`.
+    func powerMilliNow() -> Int?
+}
+
+public extension DuelModel {
+    func powerMilliNow() -> Int? { nil }
+}
+
+/// Phase 7: one hero of a 2v2 match as the duel screen draws it (name: the hero name, fallback the class's; never a slot).
+public struct DuelHero: Equatable, Sendable {
+    public let slot: Int
+    public let name: String
+    public let classID: String
+    public let portraitID: Int
+    public var hp: Int
+    public var maxHp: Int
+    /// Only my own hero's power is on the wire: true for me (the gauge reads `me`'s power; fix round 1, as Android: no power in
+    /// here, so `teams` doesn't change with every State's power tick).
+    public var hasPower: Bool
+    public var weakness: RaidElement
+    public var glowing: Bool
+    public var knockedOut: Bool
+    public var shielded: Bool
+    public var reflecting: Bool
+    public var poisoned: Bool
+    public var marked: Bool
+    /// A partner's Guard Ally is up for this hero.
+    public var guarded: Bool
+    /// This phone's hero (fighting only).
+    public var isMe: Bool
+
+    public init(slot: Int, name: String, classID: String, portraitID: Int, hp: Int, maxHp: Int, hasPower: Bool, weakness: RaidElement,
+                glowing: Bool, knockedOut: Bool, shielded: Bool, reflecting: Bool, poisoned: Bool, marked: Bool, guarded: Bool, isMe: Bool) {
+        self.slot = slot; self.name = name; self.classID = classID; self.portraitID = portraitID; self.hp = hp; self.maxHp = maxHp
+        self.hasPower = hasPower; self.weakness = weakness; self.glowing = glowing; self.knockedOut = knockedOut
+        self.shielded = shielded; self.reflecting = reflecting; self.poisoned = poisoned; self.marked = marked; self.guarded = guarded
+        self.isMe = isMe
+    }
+}
+
+/// Phase 7: one hero's aim (`caster` dragging `card` at `target`, progress 0…1).
+public struct DuelAim: Equatable, Sendable {
+    public let caster: Int
+    public let target: Int
+    public let card: UInt32
+    public let progress: Double
+    public init(caster: Int, target: Int, card: UInt32, progress: Double) {
+        self.caster = caster; self.target = target; self.card = card; self.progress = progress
+    }
+}
+
+/// Phase 7: a 2v2 match on the duel screen (Decision 9). Fighting: `opponents` are the other team in slot order (top) and
+/// `party` my partner then me. Watching: `opponents` are side B and `party` side A in slot order (no "me").
+public struct DuelTeams: Equatable, Sendable {
+    public var opponents: [DuelHero]
+    public var party: [DuelHero]
+    /// "Vex & Mara" (shared `TeamName.of`), for the captions over each pair.
+    public var opponentTeam: String
+    public var partyTeam: String
+    public var aims: [DuelAim]
+    /// "Cast {card} on {name}" (shared `TeamDuel.text.castOn`) and the guard's chip ("GUARDED").
+    public var castOn: String
+    public var guardedChip: String
+
+    public init(opponents: [DuelHero], party: [DuelHero], opponentTeam: String, partyTeam: String, aims: [DuelAim], castOn: String,
+                guardedChip: String) {
+        self.opponents = opponents; self.party = party; self.opponentTeam = opponentTeam; self.partyTeam = partyTeam; self.aims = aims
+        self.castOn = castOn; self.guardedChip = guardedChip
+    }
+
+    public var all: [DuelHero] { opponents + party }
+    public func hero(_ slot: Int) -> DuelHero? { all.first { $0.slot == slot } }
 }
 
 extension ArenaClient: DuelModel {
@@ -56,4 +140,9 @@ extension ArenaClient: DuelModel {
     public var watchWinner: Bool { false }
     public var watchWinnerKey: String? { nil }
     public var partyLook: (name: String, portraitID: Int, classID: String)? { nil }
+    // The Arena is 1v1 (the phone-to-phone 2v2 is out of scope, Decision 12): no teams, every card at the opponent.
+    public var teams: DuelTeams? { nil }
+    public func canTarget(card: UInt32, slot: Int) -> Bool { false }
+    public func cast(_ card: RaidCard, at slot: Int) { cast(card) }
+    public func aim(card: UInt32, at slot: Int?, progress: Double) { aim(card: card, progress: progress) }
 }

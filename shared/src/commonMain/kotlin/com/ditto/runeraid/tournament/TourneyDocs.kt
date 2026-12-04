@@ -235,7 +235,7 @@ object TourneyDocs {
                 (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content ?: return@mapNotNull null
             } ?: return@mapNotNull null
             if (members.isEmpty() || members.any { it !in entrants }) return@mapNotNull null
-            id to FrozenTeam(id, members, x.str("name") ?: members.joinToString(" & ") { entrants.getValue(it).name })
+            id to FrozenTeam(id, members, x.str("name") ?: TeamName.of(members.map { entrants.getValue(it).name }))
         }.toMap()
 
     private fun matches(e: kotlinx.serialization.json.JsonElement?): List<BracketMatch> =

@@ -529,7 +529,6 @@ class RegistrationTest {
         val x = Registration.hostText
         assertEquals("RAID", x.modeRaid); assertEquals("PVP TOURNAMENT", x.modeTournament)
         assertEquals("1V1", x.oneVOne); assertEquals("2V2", x.twoVTwo)
-        assertEquals("2v2 matches aren't playable yet", x.twoVTwoLocked)
         assertEquals("OPEN REGISTRATION", x.open); assertEquals("REMOVE", x.remove); assertEquals("CANCEL TOURNAMENT", x.cancel)
         assertEquals("This entry can't come back into this tournament. This can't be undone.", x.removeMessage)
         assertEquals("Cancel this tournament?", x.cancelTitle)
@@ -1088,8 +1087,14 @@ class RegistrationTest {
         assertEquals("Could not start the tournament. Press START TOURNAMENT again.", h.startFailed)
         assertEquals("Fill the bracket to start", h.startLocked); assertEquals("The bracket is no longer full.", h.notFullAnyMore)
         assertEquals("LADDER", h.ladder); assertEquals("CHAMPION", h.champion); assertEquals("To be decided", h.championTbd)
-        assertEquals("2v2 matches come in a later build", h.twoVTwoLater)
         assertEquals("Every phone sees it was cancelled. The bracket is kept for 24 hours, then removed.", h.cancelRunningMessage)
         assertEquals("NEW TOURNAMENT", h.newTournament)
+    }
+
+    /** Phase 7, Decision 11: 2v2 matches play, so the lock's words are gone from the host's screens. */
+    @Test fun the2v2LockIsGone() {
+        val all = Registration.hostText.toString() + Registration.phoneText.toString()
+        assertFalse("aren't playable yet" in all)
+        assertFalse("come in a later build" in all)
     }
 }
