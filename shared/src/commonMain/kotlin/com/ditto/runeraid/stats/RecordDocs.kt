@@ -118,6 +118,7 @@ object RecordDocs {
     /** The document as compact JSON with keys sorted at every level (the test vectors' form). */
     fun runToJson(r: RunRecord): String = toJson(runDocument(r)).toString()
     fun arenaToJson(r: ArenaRecord): String = toJson(arenaDocument(r)).toString()
+    fun arenaWriteJson(r: ArenaRecord): String = toJson(arenaWriteDocument(r)).toString()
     fun claimToJson(c: ClaimRecord): String = toJson(claimDocument(c)).toString()
 
     // ---- Reading (null for a document that isn't a valid record) ----

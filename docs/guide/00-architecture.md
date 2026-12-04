@@ -8,13 +8,13 @@ Rune Raid is a pixel-art co-op card battler that exists to show off **Ditto Data
 | --- | --- | --- | --- |
 | **RuneRaidHost** | iPad, Mac | Shows the join code, runs the Raid rules (`RaidRoom`) for its table, draws the dungeon (SpriteKit), switches transports for the whole table | `apple/RuneRaidHost/RuneRaidHostApp.swift` → `HostLobbyView` |
 | **RuneRaidPlayer** | iPhone, Mac | A player: make heroes, join a Raid table by code, cast cards; or play Arena 1v1 with no host | `apple/RuneRaidPlayer/RuneRaidPlayerApp.swift` → `PlayerView` |
-| **Android player** | Android phones | Same player features as RuneRaidPlayer (no Android host) | `android/app/.../MainActivity.kt` (`PlayerScreen`) |
+| **Android player** | Android phones | Same player features as RuneRaidPlayer (no Android host) | `android-cocos/app` (Cocos2d-x scenes and Kotlin bridge) |
 
 ## Layers
 
 ```
 ┌──────────────── UI (native) ────────────────┐
-│ SwiftUI + SpriteKit (RRNet views, host/      │   Jetpack Compose (android/app)
+│ SwiftUI + SpriteKit (RRNet views, host/      │   Cocos2d-x (android-cocos/app)
 │ player apps)                                 │
 ├──────────── Networking (native) ────────────┤
 │ RRNet: DittoBootstrap, StreamHub,            │   android/net: DittoService, StreamHub,

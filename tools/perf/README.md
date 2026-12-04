@@ -28,14 +28,14 @@ $BT/zipalign -f -p 4 android/app/build/outputs/apk/release/app-release-unsigned.
 $BT/apksigner sign --ks ~/.android/debug.keystore --ks-pass pass:android --ks-key-alias androiddebugkey \
   --out build/perf/app-release.apk build/perf/app-release-aligned.apk
 S=adb-RFCW90F7G4B-qt6keM._adb-tls-connect._tcp
-adb -s $S shell cmd game list-modes com.ditto.runeraid      # record the current mode, to put it back afterwards
+adb -s $S shell cmd game list-modes com.ditto.runeraid.player      # record the current mode, to put it back afterwards
 adb -s $S install -r build/perf/app-release.apk
-adb -s $S shell am start -n com.ditto.runeraid/com.ditto.runeraid.android.MainActivity   # ProfileInstaller writes the profile
-sleep 12; adb -s $S shell cmd package compile -m speed-profile -f com.ditto.runeraid
-adb -s $S shell am force-stop com.ditto.runeraid                                          # the new code needs a new process
-adb -s $S shell am start -n com.ditto.runeraid/com.ditto.runeraid.android.MainActivity
+adb -s $S shell am start -n com.ditto.runeraid.player/com.ditto.runeraid.cocos.MainActivity   # ProfileInstaller writes the profile
+sleep 12; adb -s $S shell cmd package compile -m speed-profile -f com.ditto.runeraid.player
+adb -s $S shell am force-stop com.ditto.runeraid.player                                          # the new code needs a new process
+adb -s $S shell am start -n com.ditto.runeraid.player/com.ditto.runeraid.cocos.MainActivity
 
-adb -s $S shell cmd game mode standard com.ditto.runeraid      # or performance; the app re-reads it on resume
+adb -s $S shell cmd game mode standard com.ditto.runeraid.player      # or performance; the app re-reads it on resume
 tools/perf/fold-fight.sh
 for i in 1 2 3; do tools/perf/measure.sh std-idle-$i 30; done   # gate = median of 3 untraced 30 s windows
 tools/perf/measure.sh std-idle-trace 20 trace                   # one traced window for G2–G7

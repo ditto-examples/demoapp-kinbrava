@@ -1,7 +1,7 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 // Shared Rune Raid rules engine (Kotlin Multiplatform).
-// Pure Kotlin: no Ditto, no UI. Consumed by android/app and by the Apple apps as the
+// Pure Kotlin: no Ditto, no UI. Consumed by android-cocos/app and by the Apple apps as the
 // static RRShared framework (apple/project.yml runs :shared:embedAndSignAppleFrameworkForXcode).
 plugins {
     kotlin("multiplatform")

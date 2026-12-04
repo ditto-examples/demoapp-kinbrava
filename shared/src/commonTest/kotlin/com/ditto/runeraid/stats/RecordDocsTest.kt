@@ -57,6 +57,18 @@ class RecordDocsTest {
     }
 
     @Test
+    fun arenaWriteJsonKeepsOptionalNullsForConflictUpdates() {
+        val written = RecordDocs.arenaWriteJson(arena)
+        assertEquals(
+            // The write form also carries the optional `selfBot` (null here), so a conflict update clears an old value.
+            ARENA_JSON.replace("\"deviceCode\":\"PH01\",", "\"deviceCode\":\"PH01\",\"eventName\":null,")
+                .replace("\"portraitId\":3,\"v\":1}", "\"portraitId\":3,\"selfBot\":null,\"v\":1}"),
+            written,
+        )
+        assertEquals(arena, RecordDocs.arenaFromJson(written))
+    }
+
+    @Test
     fun documentMapsCarryTheCompositeIdAndLeaveOutNones() {
         val doc = RecordDocs.runDocument(run)
         assertEquals(mapOf("hostCode" to "ABCD", "runId" to "run-1"), doc["_id"])

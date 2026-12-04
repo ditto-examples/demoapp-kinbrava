@@ -4,10 +4,20 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
+    inputs:
+      all_android_abis:
+        description: Build all four Android ABIs
+        type: boolean
+        default: false
 
 jobs:
   kotlin:
-    name: Shared rules + Android
+    name: Android (${{ matrix.abi }})
+    strategy:
+      fail-fast: false
+      matrix:
+        abi: ${{ fromJSON(inputs.all_android_abis && '["arm64-v8a","armeabi-v7a","x86","x86_64"]' || '["arm64-v8a"]') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -20,14 +30,24 @@ jobs:
           # The action defaults to the obsolete, unavailable `tools` package too.
           packages: platform-tools
       - name: Install Android platform 37
-        run: sdkmanager "platforms;android-37.0"
+        run: sdkmanager "platforms;android-37.0" "ndk;27.3.13750724" "cmake;3.22.1"
       - uses: gradle/actions/setup-gradle@v4
-      - name: Test shared rules
-        run: ./gradlew :shared:jvmTest
+      - name: Test shared rules and Android player models
+        if: matrix.abi == 'arm64-v8a'
+        run: ./gradlew :shared:jvmTest :android:core:test
       - name: Test Kotlin messages against proto/fixtures
+        if: matrix.abi == 'arm64-v8a'
         run: ./gradlew :android:proto:test
-      - name: Build Android (debug + minified release)
-        run: ./gradlew :android:app:assembleDebug :android:app:assembleRelease
+      - name: Prepare Android renderer dependencies
+        run: |
+          args=(--kotlin-only)
+          if [[ "${{ matrix.abi }}" == x86_64 ]]; then args+=(--android-x86-64); fi
+          python3 android-cocos/tools/bootstrap.py "${args[@]}"
+      - name: Test the Cocos Android player
+        if: matrix.abi == 'arm64-v8a'
+        run: ./gradlew --max-workers=2 -PcocosPlayerAbi=arm64-v8a :android-cocos:app:testKotlinDittoDebugUnitTest
+      - name: Build the Cocos Android player
+        run: ./gradlew --max-workers=2 -PcocosPlayerAbi=${{ matrix.abi }} :android-cocos:app:assembleKotlinDittoDebug :android-cocos:app:assembleKotlinDittoRelease
 
   apple:
     name: Apple apps

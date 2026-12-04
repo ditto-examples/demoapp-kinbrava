@@ -30,26 +30,6 @@ import kotlinx.coroutines.launch
 import okio.ByteString.Companion.toByteString
 import java.io.File
 
-/** What the match client needs of its called or live match: where the host is, and who sits where. Swift twin: `TourneyPhoneMatch`. */
-data class TourneyPhoneMatch(
-    /** The tournament document's `hostPeerKey` (a relaunched host rewrites it). */
-    val hostPeerKey: String,
-    /** Slot 0 = side A; names are the frozen hero names. */
-    val seats: List<MatchSeat>,
-    /** Each seat's portrait, by player id (frozen entrants). */
-    val portraits: Map<String, Int>,
-    /**
-     * The team (side) that won once the match is `done` in the document (0 = side A), else null ([Match.winnerTeam]; Task 8
-     * Bug 3: the phone shows it when the stream's FINISHED never came).
-     */
-    val winnerTeam: Int? = null,
-    /** Phase 6: the document says the done match was won by a staff FORFEIT (`how: "forfeit"`). */
-    val forfeit: Boolean = false,
-) {
-    /** The document's result ([TourneyResult]), null until the match is done. */
-    val result: TourneyResult? get() = winnerTeam?.let { TourneyResult(it, forfeit) }
-}
-
 /**
  * The phone's side of a host-run PvP Tournament match (phase 4, 1v1): a thin shell over the pure
  * [TourneyMatchClientCore] (unit tested), which decides every message and step. This class adds the PLAYER [StreamHub]
@@ -94,48 +74,10 @@ class TourneyMatchClient(
     /** Phase 7: the match on screen is 2v2 (four seats in the document or on the wire, or my welcome's slot). */
     private val twoVTwo: Boolean get() = core.twoVTwo || seatInfo?.seats?.size == 4
 
-    /** Where this phone's match stands, as its screen shows it. Swift twin: RRFormat `TourneyMatchStep`. */
-    sealed class Step {
-        /** Saying hello to the host, or told this phone has no seat yet (`TourneyWelcome { role: NONE }`). */
-        data object Connecting : Step()
-        /** Seated and ready (sent automatically); the host starts the match. */
-        data object Ready : Step()
-        data class Countdown(val secondsLeft: Int) : Step()
-        data object Live : Step()
-        /**
-         * Phase 6: [forfeit] when a staff FORFEIT decided it (FINISHED `end: FORFEIT`, or the document's `how: "forfeit"`):
-         * the screen says "You win: {name} forfeited." / "This match went to {name} by forfeit." (Decision 7).
-         */
-        data class Finished(val won: Boolean, val forfeit: Boolean = false) : Step()
-        /** A tie: the match is called again and this phone stays ready (the host never re-sends CALLED). */
-        data object Replay : Step()
-        /** Phase 5: welcomed as a spectator; the core's `feed` is the match on screen (or the waiting line between matches). */
-        data object Watching : Step()
-        /** Phase 5: the host's spectator places are taken (`TourneyWelcome { role: NONE, full: true }`); hello again every `WATCH_RETRY_MS`. */
-        data object WatchFull : Step()
-    }
-
-    /**
-     * What the tournament screen shows of the match: [running] (started, not stopped), the [step], and phase 5's
-     * [watching] (watch mode) with the watched feed's [watchPhase].
-     */
-    data class View(val running: Boolean = false, val step: Step = Step.Connecting, val watching: Boolean = false,
-                    val watchPhase: TourneyWatchPhase? = null,
-                    /**
-                     * Phase 4 / 6: my match's result on the match card, "You won!" / "You lost.", or for a staff forfeit
-                     * "You win: {name} forfeited." / "This match went to {name} by forfeit." with the opponent's hero name
-                     * (Decision 7); null before.
-                     */
-                    val resultLine: String? = null) {
-        /** The countdown or the duel: the duel screen takes the tournament screen. */
-        val onDuelScreen: Boolean get() = running && (step == Step.Live || step is Step.Countdown)
-
-        /** Watching, the duel shows from the countdown to the end of the result (Decision 7); otherwise the watch card. */
-        val watchShowsDuel: Boolean get() = watching && step == Step.Watching && when (watchPhase) {
-            TourneyWatchPhase.Countdown, TourneyWatchPhase.Live, is TourneyWatchPhase.Finished, TourneyWatchPhase.Replay -> true
-            TourneyWatchPhase.Waiting, TourneyWatchPhase.Called, null -> false
-        }
-    }
+    /** Where this phone's match stands ([TourneyMatchStep], android/core). */
+    typealias Step = TourneyMatchStep
+    /** What the tournament screen shows of the match ([TourneyMatchView], android/core). */
+    typealias View = TourneyMatchView
 
     private val _view = MutableStateFlow(View())
     val view: StateFlow<View> = _view.asStateFlow()
@@ -410,8 +352,8 @@ class TourneyMatchClient(
         _name.value = mySeat?.name
         if (watching) { _duel.value = watchedDuel(); return }
         _duel.value = DuelUi(
-            live = step == Step.Live,
-            countdownUntilMs = if (step is Step.Countdown) core.countdownEndsAtMs else null,
+            live = step == TourneyMatchStep.Live,
+            countdownUntilMs = if (step is TourneyMatchStep.Countdown) core.countdownEndsAtMs else null,
             countdownLine = startingIn,
             me = meView(),
             opponent = opponentView(),
@@ -529,7 +471,7 @@ class TourneyMatchClient(
 
     /** My match's result line ([View.resultLine]): the forfeit forms name the opponent by hero name. */
     private fun resultLine(): String? {
-        val step = core.step as? Step.Finished ?: return null
+        val step = core.step as? TourneyMatchStep.Finished ?: return null
         if (watching) return null
         if (!step.forfeit) return if (step.won) text.youWon else text.youLost
         val seat = theirSeat

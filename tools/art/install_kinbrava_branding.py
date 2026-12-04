@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[2]
 def main():
     art = ROOT / 'art/branding/kinbrava'
     apple = ROOT / 'apple/Packages/RRNet/Sources/RRNet/Resources/Branding'
-    android = ROOT / 'android/app/src/main/assets/branding'
+    android = ROOT / 'android/player-resources/assets/branding'
     for dest in [apple, android]:
         dest.mkdir(parents=True, exist_ok=True)
         for name in ['emblem.png', 'wordmark-stacked.png', 'logo-stacked.png']:
@@ -25,7 +25,7 @@ def main():
     shutil.copytree(art/'apple/KinbravaMesh.icon', ROOT/'apple/Branding/KinbravaMesh.icon', dirs_exist_ok=True)
     for src in (art/'android/res').rglob('*'):
         if src.is_file():
-            dest = ROOT/'android/app/src/main/res'/src.relative_to(art/'android/res')
+            dest = ROOT/'android-cocos/app/src/main/res'/src.relative_to(art/'android/res')
             dest.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(src, dest)
     print('Installed Kinbrava menu artwork, Apple layered icon, and Android adaptive/themed icons.')

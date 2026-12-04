@@ -1,0 +1,1170 @@
+package com.ditto.runeraid.net
+
+import android.content.Context
+import android.os.SystemClock
+import android.util.Log
+import com.ditto.runeraid.bot.BotPlayer
+import com.ditto.runeraid.bot.BotSkill
+import com.ditto.runeraid.cocos.NativeDitto
+import com.ditto.runeraid.proto.Aim
+import com.ditto.runeraid.proto.Cast
+import com.ditto.runeraid.proto.CastOutcome
+import com.ditto.runeraid.proto.CastResult
+import com.ditto.runeraid.proto.CatchPrompt
+import com.ditto.runeraid.proto.CatchQuality
+import com.ditto.runeraid.proto.CatchResult
+import com.ditto.runeraid.proto.Combo
+import com.ditto.runeraid.proto.ContinueRoom
+import com.ditto.runeraid.proto.Envelope
+import com.ditto.runeraid.proto.Healed
+import com.ditto.runeraid.proto.Hello
+import com.ditto.runeraid.proto.HeroClass
+import com.ditto.runeraid.proto.Hurt
+import com.ditto.runeraid.proto.ItemAwarded
+import com.ditto.runeraid.proto.ItemClaim
+import com.ditto.runeraid.proto.JoinRefusal
+import com.ditto.runeraid.proto.Phase as ProtoPhase
+import com.ditto.runeraid.proto.RaidOutcome
+import com.ditto.runeraid.proto.RoomKind
+import com.ditto.runeraid.proto.RoomResults
+import com.ditto.runeraid.proto.State
+import com.ditto.runeraid.proto.Target
+import com.ditto.runeraid.rules.Balance
+import com.ditto.runeraid.rules.CardDef
+import com.ditto.runeraid.rules.CardTarget
+import com.ditto.runeraid.rules.Difficulty
+import com.ditto.runeraid.rules.Element
+import com.ditto.runeraid.rules.NumberText
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import okio.ByteString.Companion.toByteString
+import org.json.JSONArray
+import org.json.JSONObject
+import kotlin.math.cos
+import kotlin.math.sin
+import kotlin.random.Random
+
+/**
+ * Player side of a Raid table (C++ Ditto): find the host by join code in `tables`, connect, send Hello and Aim.
+ * Behavioral twin of `android/net`'s `TableClient` and `apple/Packages/RRNet/Sources/RRNet/TableClient.swift`.
+ */
+class TableClient(
+    private val context: Context,
+    private val scope: CoroutineScope,
+    private val dittoService: DittoService,
+) {
+
+    typealias Phase = TablePhase
+    typealias UiState = TableUiState
+    typealias Pop = com.ditto.runeraid.net.Pop
+    typealias RaidResults = com.ditto.runeraid.net.RaidResults
+    typealias TargetedAlert = com.ditto.runeraid.net.TargetedAlert
+    typealias PopKind = com.ditto.runeraid.net.PopKind
+    typealias MonsterView = com.ditto.runeraid.net.MonsterView
+    typealias HeroView = com.ditto.runeraid.net.HeroView
+    typealias LootView = com.ditto.runeraid.net.LootView
+    typealias RaidView = com.ditto.runeraid.net.RaidView
+    typealias PendingCatch = com.ditto.runeraid.net.PendingCatch
+    typealias HurtFeedback = com.ditto.runeraid.net.HurtFeedback
+    typealias CastFeedback = com.ditto.runeraid.net.CastFeedback
+    typealias BotSettings = com.ditto.runeraid.net.BotSettings
+
+    private val prefs = context.getSharedPreferences("runeraid", Context.MODE_PRIVATE)
+    private val store = PrefsStore(prefs)
+    private val botMode = BotModeStore(store)
+
+    /**
+     * This phone's System Configuration (event, effects); `--es event Name` and `--es effects …` win for this launch
+     * ([launchEvent], [launchEffects]).
+     */
+    val settings = PhoneSettingsStore(store)
+
+    /** Debug launch extra `--es event Name`: event mode for this launch only (not saved). */
+    fun launchEvent(name: String) {
+        settings.launchOverride { it.copy(event = it.event.copy(enabled = true, name = name)) }
+    }
+
+    /** Debug launch extra `--es effects auto|full|reduced`: the effects choice for this launch only (not saved). */
+    fun launchEffects(choice: EffectsChoice) { settings.launchOverride { it.copy(effects = choice) } }
+
+    /** Event mode and name from the System Configuration screen (saved). */
+    fun setEvent(event: EventSettings) {
+        if (event != settings.effective.value.event) settings.update { it.copy(event = event) }
+    }
+
+    /** The effects choice from the System Configuration screen (saved, applied at once). */
+    fun setEffects(choice: EffectsChoice) = settings.setEffects(choice)
+
+    /** The event this phone is playing in: the host's at a table that has one, else this phone's own. */
+    val eventName: String?
+        get() = _state.value.let { s -> s.hostEvent.eventName?.takeIf { s.hostPeerKey != null } } ?: settings.effective.value.event.eventName
+
+    private val _state = MutableStateFlow(
+        UiState(
+            code = prefs.getString("lastJoinCode", "") ?: "",
+            classId = prefs.getString("classId", "warrior") ?: "warrior",
+            portraitId = prefs.getInt("portraitId", 1),
+        ),
+    )
+    val balance: Balance = Balance.default
+
+    /** Starts at a random value so a restarted app never reuses a recent cast id (the host dedupes by id). */
+    private var nextCastId = Random.nextInt(1, 0x3FFF_FFFF)
+
+    /** A cast in flight: a card, or a belt potion ([item], with [card] null). */
+    private data class PendingCast(val card: CardDef?, val item: Int?, val monster: Int?, val heroSlot: Int?, val interrupt: Boolean = false)
+    private val pendingCasts = java.util.concurrent.ConcurrentHashMap<Int, PendingCast>()
+    private var nextPopId = 1
+
+    /** The State → UiState step (structural sharing, HP pops); only the message collector calls it. */
+    private val merger = RaidStateMerger(balance) { nextPopId++ }
+    @Volatile private var aimCard = 1
+    val state: StateFlow<UiState> = _state.asStateFlow()
+
+    @Volatile var hub: StreamHub? = null
+        private set
+
+    private var ditto: NativeDittoHandle? = null
+    private var subscriptionId: Long? = null
+    private var observerId: Long? = null
+    private var aimJob: Job? = null
+    @Volatile private var playerId: ByteArray = loadPlayerId()
+
+    private fun loadPlayerId(): ByteArray = prefs.getString(PlayerReset.PLAYER_ID_KEY, null)?.let { hex ->
+        ByteArray(hex.length / 2) { hex.substring(it * 2, it * 2 + 2).toInt(16).toByte() }
+    } ?: Random.nextBytes(16).also { id ->
+        prefs.edit().putString(PlayerReset.PLAYER_ID_KEY, id.joinToString("") { "%02x".format(it) }).apply()
+    }
+
+    /**
+     * CLEAR PLAYERS FROM DEVICE (after [CharacterRoster.removeAll] wrote a fresh id): use the new player id from
+     * now on (Hello, Arena) and forget the join code, so the next person can't walk back into the old seat.
+     * Call it after [leave].
+     */
+    fun resetPlayer() {
+        playerId = loadPlayerId()
+        setCode("")
+    }
+
+    /** This install's device code (presence metadata `code`; the stats records' device code). */
+    val deviceCode: String get() = dittoService.deviceCode
+
+    /** This install's player id as hex (Hello / ArenaHello player_id, the arenaMatches map key). */
+    val playerIdHex: String get() = playerId.joinToString("") { "%02x".format(it) }
+
+    // Aim state, sent at 15 Hz while dragging.
+    @Volatile private var aimPoint: Pair<Float, Float>? = null
+    @Volatile private var stopsToSend = 0
+
+    /** Debug: moves the dot in a circle, for latency runs without a finger on the screen. */
+    @Volatile var autoAim = false
+
+    fun attach(ditto: NativeDittoHandle) {
+        if (this.ditto != null) return
+        this.ditto = ditto
+        val hub = StreamHub(ditto, HubRole.PLAYER, context.filesDir, scope)
+        hub.helloProvider = { hello() }
+        this.hub = hub
+        scope.launch {
+            hub.messages.collect { message ->
+                val e = message.envelope
+                // Bot mode: the bot reads the same host messages the screen does (after the screen).
+                val fromHost = message.peerKey == _state.value.hostPeerKey
+                val welcome = e.welcome
+                if (welcome != null) {
+                    _state.update { it.copy(phase = TablePhase.Connected(welcome.slot)) }
+                    // A new session: the host's replayed results say whether it has our CONTINUE.
+                    synchronized(continueGate) { continueGate.onWelcome() }
+                    syncContinue()
+                }
+                e.room_results?.let { onRoomResults(it) }
+                e.state?.let { onState(it) }
+                e.cast_result?.let { onCastResult(it) }
+                e.hurt?.let { onHurt(it) }
+                e.catch_prompt?.let { onCatchPrompt(it) }
+                e.healed?.let { onHealed(it) }
+                e.item_awarded?.let { onItemAwarded(it) }
+                e.targeted?.let { t ->
+                    // A telegraph on you (a slam: everyone): buzz now; the warning and its countdown follow the State.
+                    _state.update { it.copy(lastTargeted = TargetedAlert(nextFeedbackId++, t.monster_index, t.damage)) }
+                    buzzWarning()
+                }
+                e.phase?.let { p ->
+                    val kind = when (p.room_kind) {
+                        RoomKind.ROOM_KIND_ELITE -> "elite"
+                        RoomKind.ROOM_KIND_TREASURE -> "treasure"
+                        RoomKind.ROOM_KIND_BOSS -> "boss"
+                        else -> "normal"
+                    }
+                    val difficulty = difficultyOf(p.difficulty)
+                    if (p.room_count > 0) _state.update { it.copy(roomCount = p.room_count) }
+                    _state.update {
+                        it.copy(
+                            difficultySetByHost = p.difficulty_set_by_host,
+                            specialRun = p.special_run,
+                            roomWing = RoomBackdrop.wing(it.roomWing, RoomBackdrop.wingId(p.wing)),
+                        )
+                    }
+                    when (p.phase) {
+                        // Back in the lobby for a new raid: the battle screen goes, the lobby shows.
+                        ProtoPhase.PHASE_LOBBY -> {
+                            runNoted = false
+                            myRunStats = null
+                            if (helloStale) { helloStale = false; resendHello() }
+                            synchronized(interruptGate) { interruptGate.reset() }
+                            synchronized(continueGate) { continueGate.reset() }
+                            merger.reset()
+                            _state.update {
+                                it.copy(
+                                    raid = null,
+                                    roomIndex = null,
+                                    results = null,
+                                    lastResult = null,
+                                    lastHurt = null,
+                                    lastTargeted = null,
+                                    interruptPending = false,
+                                    pops = emptyList(),
+                                    difficulty = difficulty,
+                                    roomResults = null,
+                                    powerRefill = null,
+                                    runClaim = null,
+                                )
+                            }
+                            syncContinue()
+                        }
+                        // VICTORY: the boss fell. ENDED: the host stopped the raid. Anything else is a defeat.
+                        ProtoPhase.PHASE_RESULTS -> {
+                            noteRunFinished(p)
+                            _state.update {
+                                val victory = p.outcome == RaidOutcome.RAID_OUTCOME_VICTORY
+                                // A defeat or End raid: nothing to continue any more.
+                                if (!victory) synchronized(continueGate) { continueGate.reset() }
+                                it.copy(
+                                    results = RaidResults(
+                                        p.outcome != RaidOutcome.RAID_OUTCOME_ENDED && !victory,
+                                        p.rooms_cleared,
+                                        p.score,
+                                        victory = victory,
+                                        roomCount = it.roomCount,
+                                    ),
+                                    pendingCatch = null,
+                                    difficulty = difficulty,
+                                    // VICTORY keeps the boss room's results (the run's totals); a defeat or End raid has none.
+                                    roomResults = if (victory) it.roomResults else null,
+                                )
+                            }.also { syncContinue() }
+                        }
+                        else -> {
+                            noteRunStarted(p.run_id)
+                            val (wasBetween, open) = synchronized(continueGate) {
+                                val was = continueGate.betweenRooms
+                                continueGate.onRoomStarted(p.room_index)
+                                was to continueGate.open
+                            }
+                            _state.update {
+                                // A new room starts with an empty feedback line (no hit or cast carried over from the last room).
+                                val keep = FeedbackLine.keepAcross(it.roomIndex, p.room_index)
+                                // The next room: everyone gets `betweenRoomPower` on top of the power held at the clear.
+                                val refill = if (wasBetween && !open) PowerRefill.amount(heldPowerTenths, balance.power.max, balance.raid.betweenRoomPower) else 0
+                                it.copy(
+                                    roomIndex = p.room_index,
+                                    roomKind = kind,
+                                    results = null,
+                                    difficulty = difficulty,
+                                    lastHurt = if (keep) it.lastHurt else null,
+                                    lastResult = if (keep) it.lastResult else null,
+                                    roomResults = if (open) it.roomResults else null,
+                                    powerRefill = if (refill > 0) refill to SystemClock.elapsedRealtime() else it.powerRefill,
+                                )
+                            }
+                            syncContinue()
+                        }
+                    }
+                }
+                e.join_refused?.let { refused ->
+                    _state.value.hostPeerKey?.let { refusedBy[it] = SystemClock.elapsedRealtime() }
+                    leave()
+                    val reason = if (refused.reason == JoinRefusal.JOIN_REFUSAL_TABLE_FULL) "This table is full."
+                    else "This raid has already started. Wait for the next one."
+                    _state.update { it.copy(error = reason) }
+                }
+                val set = message.envelope.set_transports
+                if (set != null && message.peerKey == _state.value.hostPeerKey) {
+                    val mode = TransportMode.fromProto(set.mode) ?: return@collect
+                    _state.update { it.copy(transportsSetByHost = mode != TransportMode.ALL) }
+                    hostLostSinceMs = null
+                    dittoService.setTransports(mode)
+                }
+                if (fromHost) bot?.let { b -> val bytes = Envelope.ADAPTER.encode(e); synchronized(b) { b.onMessage(bytes, SystemClock.elapsedRealtime()) } }
+            }
+        }
+        scope.launch {
+            while (isActive) {
+                delay(1_000)
+                checkHostReachable()
+                repickTable()
+            }
+        }
+        try {
+            // Subscribe to the whole event (sync-subscriptions skill: SELECT *, one collection,
+            // stable query); pick the table by join code with a local observer instead.
+            subscriptionId = NativeDitto.registerSubscription(
+                "SELECT * FROM tables WHERE _id.eventId = :eventId",
+                mapToJsonObject(mapOf("eventId" to EVENT_ID)).toString(),
+            )
+        } catch (t: Throwable) {
+            _state.update { it.copy(error = "Subscription failed: ${t.message}") }
+        }
+        // A launch switch's bot (`autoPlay`, not saved) wins over the saved one for this launch.
+        val saved = launchBot ?: botMode.load()
+        if (saved != null) startBot(saved.skill, saved.classId, saved.joinCode, remember = launchBot == null)
+        else {
+            // The claim code's hash for Hello, worked out once off the main thread (50,000 SHA-256 rounds). Not in bot
+            // mode: bots get no code.
+            if (bot == null) currentCodeHash() // starts hashing off the main thread
+            // Only a join asked for before Ditto started (the `--es joinCode` switch). A remembered code just fills the
+            // CODE field: every launch opens on the Main screen (MainMenu), and the player taps RAID, then JOIN.
+            if (joinWhenReady && _state.value.code.length == 4) join()
+        }
+        joinWhenReady = false
+    }
+
+    private fun hello(): Envelope {
+        val s = _state.value
+        val botOn = bot != null
+        return Envelope(
+            hello = Hello(
+                player_id = playerId.toByteString(),
+                hero_class = heroClassOf(s.classId),
+                protocol_version = StreamHub.PROTOCOL_VERSION,
+                portrait_id = s.portraitId,
+                hero_id = heroId,
+                // Bots get no code (bot mode included): their rows are saved but never ranked.
+                code_hash = if (botOn) "" else currentCodeHash(),
+                bot_mode = botOn,
+            ),
+        )
+    }
+
+    // ---- Event stats (spec project 2): this phone's claim code for the run stays here; only its hash goes in Hello ----
+
+    /** The selected hero (`HeroCharacter.id` and name), set by the app: Hello carries the id for the host's run record. */
+    @Volatile var heroId: String = ""
+        private set
+    @Volatile var heroName: String = ""
+        private set
+
+    fun setHero(id: String, name: String) {
+        heroName = name
+        if (id == heroId) return
+        heroId = id
+        resendHello()
+    }
+
+    private val claimBook = ClaimBook(store)
+    @Volatile private var hashCache: Pair<String, String>? = null
+    /** The run whose start this phone has noted (claim code saved with the row), until the lobby. */
+    @Volatile private var runNoted = false
+    /** A fresh code was made at the results: say Hello again in the lobby so the host has the new hash. */
+    @Volatile private var helloStale = false
+    /** This phone's run totals from the latest room results (its local copy of the row). */
+    @Volatile private var myRunStats: com.ditto.runeraid.proto.HeroStats? = null
+
+    /** The code being hashed on [kotlinx.coroutines.Dispatchers.Default] right now. */
+    @Volatile private var hashing: String? = null
+
+    /**
+     * The hash of the claim code for this (or the next) run, or "" while it's being worked out. The code is made and kept
+     * on this phone ([ClaimBook]). Hashing (50,000 rounds of SHA-256) runs once per code on Dispatchers.Default, never on
+     * the caller's thread (main or the hub's); when it's done, Hello is sent again with it (the host keeps the latest
+     * hash, and a Hello without one never clears it: RRFormat's `RunSeatState`). Never blocks.
+     */
+    private fun currentCodeHash(): String {
+        val code = synchronized(claimBook) { claimBook.nextCode }
+        hashCache?.takeIf { it.first == code }?.let { return it.second }
+        val start = synchronized(this) { if (hashing == code) false else { hashing = code; true } }
+        if (start) scope.launch(Dispatchers.Default) {
+            val t0 = System.nanoTime()
+            val hash = com.ditto.runeraid.stats.ClaimCode.digestOf(code) ?: ""
+            val main = android.os.Looper.myLooper() == android.os.Looper.getMainLooper()
+            Log.i(StreamHub.TAG, "stats: claim code hashed in ${"%.1f".format((System.nanoTime() - t0) / 1_000_000.0)} ms (main thread: $main)")
+            synchronized(this@TableClient) { if (hashing == code) hashing = null }
+            if (hash.isNotEmpty()) ClaimHashes.put(code, hash) // the results screen and MY CODES reuse it
+            if (code == synchronized(claimBook) { claimBook.nextCode } && bot == null) {
+                hashCache = code to hash
+                resendHello()
+            }
+        }
+        return ""
+    }
+
+    /**
+     * The run started (first room phase): the claim code is committed to this run and saved on this phone with its row,
+     * so a player who leaves early still has it. A bot uses the code up without saving it (bots get no code). A fresh
+     * code (the old one belongs to another run) means a new Hello.
+     */
+    private fun noteRunStarted(runId: String) {
+        if (runNoted) return
+        runNoted = true
+        val s = _state.value
+        val (before, entry, after) = synchronized(claimBook) {
+            val before = claimBook.nextCode
+            val entry = claimBook.startRun(
+                runId,
+                bot == null,
+                s.hostPeerKey?.let { hub?.deviceCode(it) } ?: "",
+                heroId,
+                heroName,
+                s.classId,
+                s.portraitId,
+                eventName,
+                s.hostEvent.tableLabel,
+                System.currentTimeMillis(),
+            )
+            Triple(before, entry, claimBook.nextCode)
+        }
+        if (entry != null) Log.i(StreamHub.TAG, "stats: run ${runId.ifEmpty { "(no id)" }} started, claim code kept on this phone")
+        if (after != before) resendHello()
+    }
+
+    /**
+     * The run's results: this phone's copy of its row gets them, and the next run gets a fresh code (also after a run
+     * played as a bot, so its code is never reused).
+     */
+    private fun noteRunFinished(p: com.ditto.runeraid.proto.PhaseChange) {
+        val outcome = when (p.outcome) {
+            RaidOutcome.RAID_OUTCOME_VICTORY -> "won"
+            RaidOutcome.RAID_OUTCOME_ENDED -> "ended"
+            else -> "lost"
+        }
+        val stats = myRunStats
+        val (before, done, after) = synchronized(claimBook) {
+            val before = claimBook.nextCode
+            val done = claimBook.finishRun(p.run_id, outcome, p.score, stats?.damage, stats?.healing, stats?.saves)
+            Triple(before, done, claimBook.nextCode)
+        }
+        if (done != null) _state.update { it.copy(runClaim = done) }
+        if (done != null) Log.i(StreamHub.TAG, "stats: run ${p.run_id.ifEmpty { "(no id)" }} $outcome, score ${p.score}; claim code kept on this phone")
+        if (after == before) return
+        helloStale = true // the next run's hash goes to the host once it's back in the lobby
+        if (bot == null) currentCodeHash() // starts hashing the new code off the main thread
+    }
+
+    /** Class and portrait, picked before joining (remembered). Changing them at the table re-sends Hello. */
+    fun setClass(classId: String) {
+        prefs.edit().putString("classId", classId).apply()
+        _state.update { it.copy(classId = classId) }
+        resendHello()
+    }
+
+    fun setPortrait(id: Int) {
+        prefs.edit().putInt("portraitId", id).apply()
+        _state.update { it.copy(portraitId = id) }
+        resendHello()
+    }
+
+    private fun resendHello() {
+        val host = _state.value.hostPeerKey ?: return
+        hub?.send(hello(), host, StreamTopic.CTRL)
+    }
+
+    // ---- Casting ----
+
+    /**
+     * Cast a card (Cast on rr_ctrl; the host answers with CastResult). Attacks go at [monster]
+     * (null = the first living one); teammate cards at [heroSlot] (null = yourself).
+     */
+    fun cast(card: CardDef, monster: Int? = null, heroSlot: Int? = null, castId: Int? = null) {
+        val hub = hub ?: return
+        val host = _state.value.hostPeerKey ?: return
+        if (_state.value.betweenRooms) return // the host refuses every action between rooms
+        val castId = castId ?: synchronized(pendingCasts) { nextCastId++ }
+        val target = when {
+            card.isAttack -> monster?.let { Target(monster_index = it) }
+            else -> heroSlot?.let { Target(hero_slot = it) }
+        }
+        val envelope = Envelope(cast = Cast(cast_id = castId, card_id = card.wireId, target = target))
+        if (hub.send(envelope, host, StreamTopic.CTRL)) pendingCasts[castId] = PendingCast(card, null, monster, heroSlot)
+    }
+
+    /**
+     * Spend the run's Interrupt on [monster]'s telegraph: a Cast with the reserved Interrupt wire id
+     * (balance `raid.interruptWireId`). The host refuses it with no telegraph up, a second time, or while you're down.
+     */
+    fun interrupt(monster: Int, castId: Int? = null) {
+        val hub = hub ?: return
+        val host = _state.value.hostPeerKey ?: return
+        if (_state.value.betweenRooms) return
+        val castId = castId ?: synchronized(pendingCasts) { nextCastId++ }
+        // A double tap sends one Cast: the second would be refused and overwrite "INTERRUPTED!".
+        synchronized(interruptGate) { if (!interruptGate.trySend(castId, SystemClock.elapsedRealtime())) return }
+        val envelope = Envelope(cast = Cast(cast_id = castId, card_id = balance.raid.interruptWireId, target = Target(monster_index = monster)))
+        if (hub.send(envelope, host, StreamTopic.CTRL)) pendingCasts[castId] = PendingCast(null, null, monster, null, interrupt = true)
+        else synchronized(interruptGate) { interruptGate.reset() }
+        syncInterruptPending()
+    }
+
+    private val interruptGate = InterruptGate()
+
+    private fun syncInterruptPending() {
+        val pending = synchronized(interruptGate) { interruptGate.pending }
+        if (_state.value.interruptPending != pending) _state.update { it.copy(interruptPending = pending) }
+    }
+
+    /** Your difficulty pick in the lobby; the host applies the majority (a tie goes to the easier). */
+    fun voteDifficulty(difficulty: Difficulty) {
+        val hub = hub ?: return
+        val host = _state.value.hostPeerKey ?: return
+        val proto = when (difficulty) {
+            Difficulty.EASY -> com.ditto.runeraid.proto.Difficulty.DIFFICULTY_EASY
+            Difficulty.NORMAL -> com.ditto.runeraid.proto.Difficulty.DIFFICULTY_NORMAL
+            Difficulty.HARD -> com.ditto.runeraid.proto.Difficulty.DIFFICULTY_HARD
+        }
+        hub.send(Envelope(difficulty_vote = com.ditto.runeraid.proto.DifficultyVote(difficulty = proto)), host, StreamTopic.CTRL)
+    }
+
+    private fun difficultyOf(d: com.ditto.runeraid.proto.Difficulty): Difficulty? = RaidStateMerger.difficultyOf(d)
+
+    /**
+     * Use a belt potion on [heroSlot] (null = yourself). It travels as a Cast with the potion's loot
+     * wire id; the host answers with CastResult like a card.
+     */
+    fun useItem(itemWireId: Int, heroSlot: Int?, castId: Int? = null) {
+        val hub = hub ?: return
+        val host = _state.value.hostPeerKey ?: return
+        if (_state.value.betweenRooms) return
+        val castId = castId ?: synchronized(pendingCasts) { nextCastId++ }
+        val target = heroSlot?.takeIf { it != _state.value.mySlot }?.let { Target(hero_slot = it) }
+        val envelope = Envelope(cast = Cast(cast_id = castId, card_id = itemWireId, target = target))
+        if (hub.send(envelope, host, StreamTopic.CTRL)) pendingCasts[castId] = PendingCast(null, itemWireId, null, heroSlot)
+    }
+
+    /** Answer the heal catch: [accuracy] 0..1 (1 = perfect timing). */
+    fun answerCatch(success: Boolean, accuracy: Float) {
+        val hub = hub ?: return
+        val host = _state.value.hostPeerKey ?: return
+        val pending = _state.value.pendingCatch ?: return
+        hub.send(Envelope(catch_result = CatchResult(catch_id = pending.catchId, success = success, accuracy = accuracy.coerceIn(0f, 1f))), host, StreamTopic.CTRL)
+        _state.update { it.copy(pendingCatch = null) }
+    }
+
+    /**
+     * Tap a potion on a Treasure room's results (the TREASURE row; bots use the same path); the host gives it to the
+     * first tap it receives. Loot exists only between rooms, so this is the one action allowed there.
+     */
+    fun claimLoot(lootId: Int) {
+        val hub = hub ?: return
+        val host = _state.value.hostPeerKey ?: return
+        hub.send(Envelope(item_claim = ItemClaim(item_id = lootId, tap_time_ms = System.currentTimeMillis())), host, StreamTopic.CTRL)
+    }
+
+    /** CONTINUE on the room results (a bot's tap names its [roomIndex]): one ContinueRoom per room, on rr_ctrl. */
+    fun continueRoom(roomIndex: Int? = null) {
+        val hub = hub ?: return
+        val host = _state.value.hostPeerKey ?: return
+        val room = synchronized(continueGate) { continueGate.trySend(roomIndex) } ?: return
+        if (!hub.send(Envelope(continue_room = ContinueRoom(room_index = room)), host, StreamTopic.CTRL)) {
+            synchronized(continueGate) { continueGate.onWelcome() } // not sent: the button comes back
+        }
+        syncContinue()
+    }
+
+    private val continueGate = ContinueGate()
+    /** Your power (tenths) when the results opened: the host holds it there until the next room. */
+    @Volatile private var heldPowerTenths = 0
+
+    private fun syncContinue() {
+        val (between, can, waiting) = synchronized(continueGate) { Triple(continueGate.betweenRooms, continueGate.canContinue, continueGate.waiting) }
+        _state.update { it.copy(betweenRooms = between, canContinue = can, continueWaiting = waiting) }
+    }
+
+    private fun onRoomResults(r: RoomResults) {
+        val mine = r.heroes.firstOrNull { it.slot == _state.value.mySlot }?.continued ?: false
+        r.heroes.firstOrNull { it.slot == _state.value.mySlot }?.run?.let { myRunStats = it }
+        val accepted = synchronized(continueGate) { continueGate.onResults(r.room_index, r.last_room, mine) }
+        if (!accepted) return
+        if (_state.value.roomResults == null) {
+            // The room is over: a card in mid-drag goes back, the aim stops.
+            if (aimPoint != null) endAim()
+            heldPowerTenths = _state.value.raid?.powerTenths ?: 0
+        }
+        _state.update { it.copy(roomResults = RoomResultsBoard.of(r, balance, SystemClock.elapsedRealtime())) }
+        syncContinue()
+    }
+
+    /** Power right now: last State plus the refill since (the host's number wins on the next State). Between rooms
+     * the host holds power still, so the bar does too. */
+    fun predictedPower(nowMs: Long = SystemClock.elapsedRealtime()): Double {
+        val raid = _state.value.raid ?: return 0.0
+        if (_state.value.betweenRooms) return minOf(balance.power.max.toDouble(), raid.powerTenths / 10.0)
+        val elapsed = (nowMs - raid.receivedAtMs).coerceAtLeast(0) / 1000.0
+        return minOf(balance.power.max.toDouble(), raid.powerTenths / 10.0 + elapsed * balance.power.refillPerSecond)
+    }
+
+    private fun onState(state: State) {
+        val now = SystemClock.elapsedRealtime()
+        synchronized(interruptGate) { interruptGate.onState(state.interrupt_ready, now) }
+        val view = merger.onState(_state, state, now) { synchronized(interruptGate) { interruptGate.pending } }
+        // Between rooms every State carries the power the host holds (after the finisher's cost), for the "+N".
+        if (_state.value.betweenRooms) heldPowerTenths = view.powerTenths
+    }
+
+    private fun pop(target: PopTarget, text: String, kind: PopKind, source: Int? = null) {
+        val now = SystemClock.elapsedRealtime()
+        val p = Pop(nextPopId++, target, text, kind, now, source)
+        _state.update { s -> s.copy(pops = RaidStateMerger.prunePops(s.pops, now) + p) }
+    }
+
+    /**
+     * Your cast, on its target: the damage on the monster (an area attack's total on the first one it
+     * hit), a support card's name on the teammate, or why it failed.
+     */
+    private fun popCast(pending: PendingCast, result: CastResult) {
+        val firstAlive = _state.value.raid?.monsters?.firstOrNull { it.alive }?.index ?: 0
+        val ok = result.outcome == CastOutcome.CAST_OUTCOME_OK
+        if (pending.interrupt) {
+            pop(PopTarget.Monster(pending.monster ?: firstAlive), if (ok) "INTERRUPTED" else "CAN'T", PopKind.INFO)
+            return
+        }
+        val card = pending.card ?: run {
+            // A belt potion: its name on the hero; the "+N" follows from the HP change.
+            val name = balance.loot.firstOrNull { it.wireId == pending.item }?.name?.uppercase() ?: "POTION"
+            pop(PopTarget.Hero(pending.heroSlot ?: _state.value.mySlot ?: 0), if (ok) name else "CAN'T", PopKind.INFO)
+            return
+        }
+        val target: PopTarget = if (card.isAttack) PopTarget.Monster(pending.monster ?: firstAlive)
+        else PopTarget.Hero(pending.heroSlot ?: _state.value.mySlot ?: 0)
+        when {
+            ok && card.isAttack -> pop(
+                if (card.targetsAll) PopTarget.Monster(firstAlive) else target,
+                "-${NumberText.grouped(result.damage)}" + (if (card.targetsAll) " ALL" else "") + (if (result.weakness) " ×3" else ""),
+                PopKind.DAMAGE,
+            )
+            ok -> pop(target, card.name.uppercase(), PopKind.INFO)
+            result.outcome == CastOutcome.CAST_OUTCOME_NO_POWER -> pop(target, "NO POWER", PopKind.INFO)
+            else -> pop(target, "CAN'T", PopKind.INFO)
+        }
+    }
+
+    private var nextFeedbackId = 1_000_000
+    /** Orders hits and cast results for the single feedback line ([FeedbackLine]). */
+    private var nextFeedbackSeq = 1L
+
+    private fun onHurt(hurt: Hurt) {
+        val me = _state.value.mySlot
+        val guarded = hurt.guard_slot > 0
+        // The host also sends a Hurt to the guard (Guard Ally): then it's the teammate's hit, taken for them.
+        val iGuarded = guarded && hurt.guard_slot - 1 == me
+        val ability = if (hurt.ability == 0) null else balance.ability(hurt.ability)?.name?.uppercase()
+        val text = when {
+            hurt.dodged -> ability?.let { "Dodged $it!" } ?: "Dodged!"
+            hurt.blocked -> ability?.let { "Blocked $it!" } ?: "Blocked!"
+            iGuarded -> "You took ${ability ?: "a hit"} for a teammate: -${NumberText.grouped(hurt.damage)}"
+            guarded -> "${playerName(hurt.guard_slot - 1)} took ${ability ?: "the hit"} for you"
+            ability != null -> if (hurt.knocked_down) "$ability knocked you down!" else "$ability! -${NumberText.grouped(hurt.damage)}"
+            hurt.knocked_down -> "Knocked down!"
+            else -> "Hit! -${NumberText.grouped(hurt.damage)}"
+        }
+        val protected = hurt.dodged || hurt.blocked || (guarded && !iGuarded)
+        _state.update { it.copy(lastHurt = HurtFeedback(nextFeedbackId++, text, protected, hurt.knocked_down, seq = nextFeedbackSeq++)) }
+        // An ability that landed on you buzzes harder (not one a guard took for you, nor one you took as the guard).
+        val abilityHitMe = ability != null && !guarded && !hurt.dodged && !hurt.blocked
+        buzz(if (hurt.knocked_down || abilityHitMe) 120 else 50)
+    }
+
+    /** A telegraph warning: a warning-pattern buzz (two short pulses). */
+    private fun buzzWarning() {
+        try {
+            val vibrator = context.getSystemService(android.os.Vibrator::class.java) ?: return
+            vibrator.vibrate(android.os.VibrationEffect.createWaveform(longArrayOf(0, 70, 60, 70), -1))
+        } catch (_: Throwable) {
+            // No vibrator or no permission: the warning on screen is enough.
+        }
+    }
+
+    private fun onCatchPrompt(prompt: CatchPrompt) {
+        _state.update { it.copy(pendingCatch = PendingCatch(prompt.catch_id, prompt.from_slot, prompt.window_ms, SystemClock.elapsedRealtime())) }
+        buzz(40)
+    }
+
+    private fun onHealed(healed: Healed) {
+        val quality = when (healed.quality) {
+            CatchQuality.CATCH_QUALITY_PERFECT -> HealLine.Quality.PERFECT
+            CatchQuality.CATCH_QUALITY_MISSED -> HealLine.Quality.MISSED
+            CatchQuality.CATCH_QUALITY_CAUGHT -> HealLine.Quality.CAUGHT
+            else -> HealLine.Quality.NONE
+        }
+        // A heal that restored nothing (Holy Nova or a caught heal on a hero at full HP) has no line (HealLine).
+        val text = HealLine.text(
+            healed.amount,
+            onYou = healed.to_slot == _state.value.mySlot,
+            targetName = playerName(healed.to_slot),
+            quality = quality,
+        ) ?: return
+        _state.update { it.copy(lastResult = CastFeedback(nextFeedbackId++, text, true, false, seq = nextFeedbackSeq++)) }
+    }
+
+    /** A seat's hero name, else its class name ([PlayerLabel]); never "P<n>". */
+    fun playerName(slot: Int): String {
+        val hero = _state.value.raid?.heroes?.firstOrNull { it.slot == slot }
+        return PlayerLabel.name(hero?.name, hero?.let { className(it.classId) })
+    }
+
+    /** A class's player-facing name (catalog name, else the id capitalised): party frames, results rows, messages. */
+    fun className(classId: String): String = className(balance, classId)
+
+    private fun onItemAwarded(award: ItemAwarded) {
+        val mine = award.player_id.toByteArray().contentEquals(playerId)
+        val name = balance.loot.firstOrNull { it.wireId == award.item_type }?.name ?: "the potion"
+        val text = if (mine) "You got $name! +50" else "Someone else grabbed $name"
+        _state.update { it.copy(lastResult = CastFeedback(nextFeedbackId++, text, mine, false, seq = nextFeedbackSeq++)) }
+    }
+
+    private fun buzz(ms: Long) {
+        try {
+            val vibrator = context.getSystemService(android.os.Vibrator::class.java) ?: return
+            vibrator.vibrate(android.os.VibrationEffect.createOneShot(ms, android.os.VibrationEffect.DEFAULT_AMPLITUDE))
+        } catch (_: Throwable) {
+            // No vibrator or no permission: the screen feedback is enough.
+        }
+    }
+
+    private fun onCastResult(result: CastResult) {
+        synchronized(interruptGate) { interruptGate.onCastResult(result.cast_id, result.outcome == CastOutcome.CAST_OUTCOME_OK) }
+        syncInterruptPending()
+        val pending = pendingCasts.remove(result.cast_id)
+        pending?.let { popCast(it, result) }
+        val card = pending?.card
+        val name = card?.name ?: pending?.item?.let { id -> balance.loot.firstOrNull { it.wireId == id }?.name }
+            ?: if (pending?.interrupt == true) "Interrupt" else "Cast"
+        val text = if (pending?.interrupt == true) when (result.outcome) {
+            CastOutcome.CAST_OUTCOME_OK -> "INTERRUPTED! The ability is cancelled"
+            CastOutcome.CAST_OUTCOME_NO_TARGET -> "Interrupt: nothing to stop"
+            CastOutcome.CAST_OUTCOME_KNOCKED_DOWN -> "You're knocked down"
+            else -> "Interrupt already used this run"
+        } else when (result.outcome) {
+            CastOutcome.CAST_OUTCOME_OK -> if (card != null && !card.isAttack) "$name!" else {
+                val combos = result.combos.mapNotNull { comboTitle(it) }.joinToString(" ")
+                "$name ${NumberText.grouped(result.damage)}" + (if (result.weakness) " · WEAKNESS ×3" else "") +
+                    (if (combos.isNotEmpty()) " · $combos" else "") +
+                    (if (result.kills > 1) " · ${result.kills} KILLS" else if (result.kill) " · KILL" else "")
+            }
+            CastOutcome.CAST_OUTCOME_NO_POWER -> "$name: not enough power"
+            CastOutcome.CAST_OUTCOME_KNOCKED_DOWN -> "You're knocked down"
+            CastOutcome.CAST_OUTCOME_NO_TARGET -> when {
+                card?.revive == true -> "$name: nobody is knocked down"
+                card?.target == CardTarget.ALLY -> "$name: pick a teammate"
+                else -> "$name: no target"
+            }
+            else -> "$name: can't play that now"
+        }
+        _state.update { it.copy(lastResult = CastFeedback(result.cast_id, text, result.outcome == CastOutcome.CAST_OUTCOME_OK, result.combo, seq = nextFeedbackSeq++)) }
+    }
+
+    // ---- Bot mode (docs/superpowers/specs/2026-11-18-demo-bots-design.md) ----
+
+    @Volatile private var bot: BotPlayer? = null
+    /** Bot mode from a launch switch (`autoPlay`): this launch only, never saved; [attach] resumes it instead of the saved one. */
+    @Volatile private var launchBot: BotSettings? = null
+    private var botJob: Job? = null
+    private var lastJoinTryMs = 0L
+    /** Hosts that turned this phone away (raid in progress), and when: "nearest" tries others first. */
+    private val refusedBy = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+    /**
+     * Bot mode on: this phone plays by itself with the shared [BotPlayer]. It joins [joinCode] (null =
+     * the nearest table) and, if turned away (raid in progress), tries again every few seconds until
+     * the table is back in its lobby. Remembered until [stopBot]; [remember] false (the `autoPlay` launch extra)
+     * is for this launch only and leaves the saved choice alone.
+     */
+    fun startBot(skill: BotSkill, requestedClass: String, joinCode: String? = null, remember: Boolean = true) {
+        // Turned on mid-raid: the host keeps this seat's hero, so the bot plays that class.
+        val s0 = _state.value
+        val classId = s0.me?.classId?.takeIf { s0.inRaid } ?: requestedClass
+        if (remember) { botMode.save(BotSettings(skill, classId, joinCode)); launchBot = null } else launchBot = BotSettings(skill, classId, joinCode)
+        if (_state.value.classId != classId) setClass(classId)
+        val b = BotPlayer(balance, skill, classId, Random.nextLong())
+        // Already seated (bot mode turned on at the table): the bot plays from the next State.
+        (_state.value.phase as? TablePhase.Connected)?.let { b.seated(it.slot) }
+        bot = b
+        _state.update { it.copy(bot = BotSettings(skill, classId, joinCode), error = null) }
+        resendHello() // bot mode: no claim code, the row counts as a bot
+        botJob?.cancel()
+        lastJoinTryMs = 0L
+        botJob = scope.launch {
+            while (isActive) {
+                val now = SystemClock.elapsedRealtime()
+                val current = bot ?: break
+                val (outputs, gestures) = synchronized(current) { current.tick(now) to current.gestures }
+                outputs.forEach { route(it.bytes) }
+                if (gestures != _state.value.botGestures) _state.update { it.copy(botGestures = gestures) }
+                if (_state.value.phase == TablePhase.Idle && now - lastJoinTryMs >= BOT_RETRY_MS) {
+                    lastJoinTryMs = now
+                    if (joinCode != null) { setCode(joinCode); join() } else joinNearest()
+                }
+                delay(BOT_TICK_MS)
+            }
+        }
+    }
+
+    /** Bot mode off: back to a phone a person plays (still at the table). */
+    fun stopBot() {
+        botMode.clear()
+        launchBot = null
+        botJob?.cancel()
+        botJob = null
+        bot = null
+        endAim()
+        _state.update { it.copy(bot = null, botGestures = emptyList()) }
+        resendHello()
+    }
+
+    /** One envelope from the bot, sent through this client's own calls so the screen reacts as to a finger. */
+    private fun route(bytes: ByteArray) {
+        val e = try { Envelope.ADAPTER.decode(bytes) } catch (_: Exception) { return }
+        e.aim?.let { a -> if (a.card_id == 0) { if (aimPoint != null) endAim() } else aim(a.x, a.y, a.card_id) }
+        e.cast?.let { c ->
+            val target = c.target
+            val card = balance.cardByWireId(c.card_id)
+            if (c.card_id == balance.raid.interruptWireId) interrupt(target?.monster_index ?: 0, castId = c.cast_id)
+            else if (card != null) cast(card, monster = target?.monster_index, heroSlot = target?.hero_slot, castId = c.cast_id)
+            else if (balance.loot.any { it.wireId == c.card_id }) useItem(c.card_id, target?.hero_slot, castId = c.cast_id)
+        }
+        e.catch_result?.let { answerCatch(it.success, it.accuracy) }
+        e.continue_room?.let { continueRoom(it.room_index) }
+        e.item_claim?.let { claimLoot(it.item_id) }
+    }
+
+    /**
+     * The nearest open table: one whose host this phone is connected to directly (else any host it can
+     * reach), the most recently updated. Joins it by its code.
+     */
+    private fun joinNearest() {
+        if (ditto == null) return
+        scope.launch(Dispatchers.IO) {
+            try {
+                val graph = PresenceGraphJson.parse(NativeDitto.presenceGraphJson())
+                val local = graph.localPeer.peerKey
+                val direct = (listOf(graph.localPeer) + graph.remotePeers).flatMap { p -> p.connections }
+                    .flatMap { c -> when (local) { c.peer1 -> listOf(c.peer2); c.peer2 -> listOf(c.peer1); else -> emptyList() } }.toSet()
+                val reachable = graph.remotePeers.map { it.peerKey }.toSet()
+                val raw = NativeDitto.execute(
+                    "SELECT * FROM tables WHERE _id.eventId = :eventId AND status = 'open'",
+                    mapToJsonObject(mapOf("eventId" to EVENT_ID)).toString(),
+                )
+                val arr = JSONArray(raw)
+                val tables = ArrayList<JSONObject>(arr.length())
+                for (i in 0 until arr.length()) {
+                    arr.optJSONObject(i)?.let { tables += it }
+                }
+                // A table in its lobby first: skip hosts that turned us away in the last 30 s (raid in
+                // progress) while there's another; then direct links, then the newest.
+                val now = SystemClock.elapsedRealtime()
+                fun refused(host: String) = refusedBy[host]?.let { now - it < 30_000 } ?: false
+                val best = tables
+                    .filter { it.optString("hostPeerKey") in reachable && it.optString("joinCode").length == 4 }
+                    .sortedWith(
+                        compareBy<JSONObject> { refused(it.optString("hostPeerKey")) }
+                            .thenByDescending { it.optString("hostPeerKey") in direct }
+                            .thenByDescending { it.optString("updatedAt") },
+                    )
+                    .firstOrNull() ?: return@launch
+                if (_state.value.phase != TablePhase.Idle) return@launch
+                setCode(best.optString("joinCode"))
+                join()
+            } catch (t: Throwable) {
+                Log.w(StreamHub.TAG, "bot: no nearest table yet (${t.message})")
+            }
+        }
+    }
+
+    /** The player's own choice from the network sheet: saved, and applied to Ditto now. */
+    fun setLocalTransports(set: TransportSet) {
+        _state.update { it.copy(transportsSetByHost = false) }
+        dittoService.saveTransports(set)
+        dittoService.setTransports(set)
+    }
+
+    fun setLocalTransports(mode: TransportMode) {
+        _state.update { it.copy(transportsSetByHost = false) }
+        dittoService.setTransports(mode)
+    }
+
+    @Volatile private var hostLostSinceMs: Long? = null
+
+    /**
+     * Safety net for the demo: a table switch to a mode this phone can't use (P2P Wi-Fi on
+     * Android with an Apple host) must not strand it. Back to ALL after 8 s without the host.
+     */
+    private fun checkHostReachable() {
+        val s = _state.value
+        val host = s.hostPeerKey
+        val hub = hub
+        if (!s.transportsSetByHost || host == null || hub == null) { hostLostSinceMs = null; return }
+        val reachable = hub.state.value.peers.any { it.peerKey == host && StreamTopic.CTRL in it.openTopics }
+        if (reachable) { hostLostSinceMs = null; return }
+        val now = SystemClock.elapsedRealtime()
+        val since = hostLostSinceMs ?: now.also { hostLostSinceMs = it }
+        if (now - since >= REVERT_AFTER_MS && dittoService.status.value.transportSet != dittoService.savedTransports()) {
+            Log.i(StreamHub.TAG, "host unreachable for ${REVERT_AFTER_MS / 1000} s after a table switch; transports back to this phone's own setting")
+            _state.update { it.copy(transportsSetByHost = false) }
+            hostLostSinceMs = null
+            dittoService.setTransports(dittoService.savedTransports()) // back to the player's own choice
+        }
+    }
+
+    fun setCode(raw: String) {
+        val cleaned = raw.uppercase().filter { it in 'A'..'Z' }.take(4)
+        _state.update { it.copy(code = cleaned) }
+    }
+
+    /** [join] was called before Ditto started (a launch switch): join as soon as it has. */
+    private var joinWhenReady = false
+
+    fun join() {
+        if (ditto == null) { joinWhenReady = true; return }
+        val code = _state.value.code
+        if (code.length != 4) return
+        prefs.edit().putString("lastJoinCode", code).apply()
+        observerId?.let { NativeDitto.cancelObserver(it) }
+        observerId = null
+        tableCandidates = null
+        _state.update { it.copy(phase = TablePhase.LookingUp(code)) }
+        try {
+            observerId = NativeDitto.registerObserver(
+                "SELECT * FROM tables WHERE _id.eventId = :eventId AND joinCode = :code AND status = 'open'",
+                mapToJsonObject(mapOf("eventId" to EVENT_ID, "code" to code)).toString(),
+            ) { _, jsonArray ->
+                try {
+                    val arr = JSONArray(jsonArray)
+                    val docs = ArrayList<JSONObject>(arr.length())
+                    for (i in 0 until arr.length()) {
+                        val obj = arr.optJSONObject(i) ?: continue
+                        if (obj.optString("hostPeerKey").isNotEmpty()) docs += obj
+                    }
+                    // Each table with its event name and table label (System Configuration; "" = none).
+                    val options = docs.map {
+                        TableOption(
+                            TableChoice.Candidate(it.optString("hostPeerKey"), it.optString("updatedAt")),
+                            TableEvent.of(it.optString("eventName"), it.optString("tableLabel")),
+                        )
+                    }
+                    if (code == _state.value.code) tableCandidates = code to options
+                    applyChoice(code, options)
+                } catch (t: Throwable) {
+                    Log.e(StreamHub.TAG, "tables observer failed", t)
+                }
+            }
+        } catch (t: Throwable) {
+            _state.update { it.copy(error = "Lookup failed: ${t.message}") }
+        }
+    }
+
+    /** Leave the table (lobby "Leave" button): close the streams and start fresh. */
+    fun leave() {
+        observerId?.let { NativeDitto.cancelObserver(it) }
+        observerId = null
+        tableCandidates = null
+        // Left mid-run: that run keeps its code; the next one gets a fresh code.
+        synchronized(claimBook) { claimBook.leftRun() }
+        runNoted = false
+        myRunStats = null
+        hub?.disconnect()
+        _state.update {
+            it.copy(
+                hostPeerKey = null,
+                phase = TablePhase.Idle,
+                raid = null,
+                roomIndex = null,
+                lastResult = null,
+                lastHurt = null,
+                pendingCatch = null,
+                transportsSetByHost = false,
+                pops = emptyList(),
+                results = null,
+                difficulty = null,
+                difficultySetByHost = false,
+                specialRun = "",
+                roomWing = "",
+                hostEvent = TableEvent(),
+                lastTargeted = null,
+                interruptPending = false,
+                roomResults = null,
+                powerRefill = null,
+                runClaim = null,
+            )
+        }
+        synchronized(interruptGate) { interruptGate.reset() }
+        synchronized(continueGate) { continueGate.reset() }
+        syncContinue()
+        merger.reset()
+    }
+
+    /** One open table with the code being joined: the document's host and date, and its event name and label. */
+    private data class TableOption(val candidate: TableChoice.Candidate, val event: TableEvent)
+
+    /** The open tables with the code being joined, from the join observer (code, tables), for [repickTable]. */
+    @Volatile private var tableCandidates: Pair<String, List<TableOption>>? = null
+    @Volatile private var lastChoiceNote: String? = null
+
+    /**
+     * The current host's `rr_ctrl` as [TableChoice.pick] needs it: whether it was open at the last choice, and when it
+     * last closed (null: never open, i.e. still joining). Reset when the host changes.
+     */
+    private data class CtrlTrack(val host: String, val wasOpen: Boolean, val closedAtMs: Long?)
+    private var ctrlTrack: CtrlTrack? = null
+
+    /** The observer (Ditto's thread) and the watchdog both choose; one at a time, so a switch can't run twice. */
+    private val choiceLock = Any()
+
+    /** Choose among [options] and act on it: the chosen table's event name and label, then [found]. */
+    private fun applyChoice(code: String, options: List<TableOption>) = synchronized(choiceLock) {
+        val best = chooseHost(code, options.map { it.candidate }) ?: return@synchronized
+        // The chosen host's event name and table label follow its document (also when the watchdog switches host).
+        val event = options.firstOrNull { it.candidate.host == best }?.event
+        if (event != null && code == _state.value.code && event != _state.value.hostEvent) _state.update { it.copy(hostEvent = event) }
+        found(best, code)
+    }
+
+    /**
+     * The host to join among the open tables with [code]: the current host while its `rr_ctrl` is open or closed for
+     * under [TableChoice.HOLD_MS], then one in presence
+     * ([TableChoice]). A `tables` document outlives its host app, so the newest one can name a host that's gone,
+     * and a connect to it fails with `Rejected(InvalidTarget)` for good. Call under [choiceLock].
+     */
+    // SKILL-FINDING SF-019: the data-streams skill doesn't list Rejected(InvalidTarget) (no route to that peer key); check presence before trusting a table's host.
+    private fun chooseHost(code: String, candidates: List<TableChoice.Candidate>): String? {
+        val reachable = try {
+            PresenceGraphJson.parse(NativeDitto.presenceGraphJson()).remotePeers.map { it.peerKey }.toSet()
+        } catch (_: Throwable) { emptySet() }
+        val s = _state.value
+        val current = s.hostPeerKey.takeIf { s.code == code }
+        val now = SystemClock.elapsedRealtime()
+        val ctrlOpen = current != null && hub?.state?.value?.peers?.any { it.peerKey == current && StreamTopic.CTRL in it.openTopics } == true
+        // rr_ctrl decides, not presence (it lags a quit host by many seconds) and not the phase (rereview N1).
+        val track = ctrlTrack?.takeIf { it.host == current } ?: current?.let { CtrlTrack(it, wasOpen = false, closedAtMs = null) }
+        ctrlTrack = when {
+            track == null -> null
+            ctrlOpen -> track.copy(wasOpen = true, closedAtMs = null)
+            track.wasOpen -> track.copy(wasOpen = false, closedAtMs = now) // it just closed: the hold window starts now
+            else -> track
+        }
+        val closedAt = ctrlTrack?.closedAtMs
+        val best = TableChoice.pick(candidates, reachable, current, ctrlOpen = ctrlOpen, ctrlClosedAtMs = closedAt, nowMs = now)
+        // One line per change: which host, and the other tables with this code (diagnostics for a stale table).
+        val label = { key: String ->
+            val short = key.take(17)
+            val name = hub?.shortName(key) ?: short
+            if (name == short) short else "$name [$short]"
+        }
+        val kept = if (best != null && best == current && candidates.none { it.host == current }) "; → ${label(best)} kept (no document for this code)" else ""
+        val note = "table $code: ${candidates.size} open document(s); " + candidates.sortedByDescending { it.updatedAt }.joinToString("; ") { c ->
+            "${if (c.host == best) "→ " else ""}${label(c.host)} ${if (c.host in reachable) "in presence" else "not in presence"}, updated ${c.updatedAt}"
+        } + kept + if (best == current && !ctrlOpen && closedAt != null) " (current host: rr_ctrl closed; kept ${TableChoice.HOLD_MS / 1000} s from the close, then while no other host is in presence)" else ""
+        if (note != lastChoiceNote) { lastChoiceNote = note; Log.i(StreamHub.TAG, note) }
+        return best
+    }
+
+    /** Every second: the presence-based choice again, so a phone aimed at a gone host moves when the real one shows up. */
+    private fun repickTable() {
+        val (code, options) = tableCandidates ?: return
+        if (code != _state.value.code || options.isEmpty()) return
+        applyChoice(code, options)
+    }
+
+    private fun found(host: String, code: String) {
+        val current = _state.value
+        if (code != current.code || host == current.hostPeerKey) return
+        _state.update { it.copy(hostPeerKey = host, phase = TablePhase.Connecting(host)) }
+        hub?.connect(host)
+        startAimLoop()
+    }
+
+    fun aim(x: Float, y: Float, card: Int = 1) {
+        aimCard = card
+        aimPoint = x.coerceIn(0f, 1f) to y.coerceIn(0f, 1f)
+    }
+
+    fun endAim() {
+        aimPoint = null
+        stopsToSend = 3 // rr_live is unreliable: repeat the "stopped" frame
+    }
+
+    private fun startAimLoop() = synchronized(choiceLock) {
+        if (aimJob != null) return@synchronized
+        aimJob = scope.launch {
+            var angle = 0.0
+            while (isActive) {
+                delay(66) // ~15 Hz
+                if (autoAim) {
+                    angle += 0.12
+                    aim((0.5 + 0.3 * cos(angle)).toFloat(), (0.5 + 0.3 * sin(angle)).toFloat())
+                }
+                sendAimTick()
+            }
+        }
+    }
+
+    private fun sendAimTick() {
+        val hub = hub ?: return
+        val host = _state.value.hostPeerKey ?: return
+        val point = aimPoint
+        val aim = when {
+            point != null -> Aim(card_id = aimCard, x = point.first, y = point.second)
+            stopsToSend > 0 -> { stopsToSend--; Aim(card_id = 0) }
+            else -> return
+        }
+        hub.send(Envelope(aim = aim), host, StreamTopic.LIVE)
+    }
+
+    companion object {
+        const val EVENT_ID = "dev"
+
+        /** A class's player-facing name: the one fallback for player labels ([PlayerLabel.classTitle]). */
+        fun className(balance: Balance, classId: String): String =
+            PlayerLabel.classTitle(classId, balance.classes.firstOrNull { it.id == classId }?.name)
+
+        fun elementOf(e: com.ditto.runeraid.proto.Element): Element? = when (e) {
+            com.ditto.runeraid.proto.Element.ELEMENT_PHYSICAL -> Element.PHYSICAL
+            com.ditto.runeraid.proto.Element.ELEMENT_FIRE -> Element.FIRE
+            com.ditto.runeraid.proto.Element.ELEMENT_ICE -> Element.ICE
+            com.ditto.runeraid.proto.Element.ELEMENT_HOLY -> Element.HOLY
+            com.ditto.runeraid.proto.Element.ELEMENT_POISON -> Element.POISON
+            else -> null
+        }
+
+        private const val REVERT_AFTER_MS = 8_000L
+        private const val BOT_TICK_MS = 33L
+        private const val BOT_RETRY_MS = 6_000L
+
+        fun heroClassOf(classId: String): HeroClass = when (classId) {
+            "mage" -> HeroClass.HERO_CLASS_MAGE
+            "cleric" -> HeroClass.HERO_CLASS_CLERIC
+            "rogue" -> HeroClass.HERO_CLASS_ROGUE
+            else -> HeroClass.HERO_CLASS_WARRIOR
+        }
+
+        fun classIdOf(c: HeroClass): String = when (c) {
+            HeroClass.HERO_CLASS_MAGE -> "mage"
+            HeroClass.HERO_CLASS_CLERIC -> "cleric"
+            HeroClass.HERO_CLASS_ROGUE -> "rogue"
+            else -> "warrior"
+        }
+
+        fun comboTitle(c: Combo): String? = when (c) {
+            Combo.COMBO_SHATTER -> "SHATTER!"
+            Combo.COMBO_STEAM_BURST -> "STEAM BURST!"
+            Combo.COMBO_TOXIC_FLARE -> "TOXIC FLARE!"
+            Combo.COMBO_JUDGMENT -> "JUDGMENT!"
+            else -> null
+        }
+    }
+}

@@ -2,6 +2,18 @@ import RRFormat
 import SpriteKit
 import SwiftUI
 
+/// Coordinates in the approved SpriteKit office painting, measured from the lower left.
+enum OfficeScene {
+    static let size = CGSize(width: 480, height: 360)
+    static let actorCenter = CGPoint(x: 240, y: 190)
+    static let spriteOffsetY: CGFloat = 4
+
+    static func scale(in field: CGSize) -> CGFloat {
+        // Crop the painting with the actor. Limit extreme viewports so his full pose remains visible.
+        min(max(field.width / size.width, field.height / size.height), field.height / 300, field.width / 150)
+    }
+}
+
 /// Host battle scene, designed at 480×360 and scaled to fit. Gray boxes for now; pixel art
 /// replaces them later (docs/05-art-direction.md). Untextured sprites and bitmap-style labels keep
 /// it crisp at any scale; real textures will use `.nearest` filtering.
@@ -132,7 +144,7 @@ final class RaidScene: SKScene {
         var order = Array(0..<count) // order[i] = which x a monster takes
         if count == 3, let b = monsters.firstIndex(where: \.boss), b != 1 { order.swapAt(b, 1) }
         // An animated boss alone (Adam Fish) is drawn at its own size (220), standing lower: his feet go behind the lineup.
-        if count == 1, MonsterAnimations.hasAnimation(wireID: monsters[0].wireID) { return ([CGPoint(x: 240, y: 186)], 1) }
+        if count == 1, MonsterAnimations.hasAnimation(wireID: monsters[0].wireID) { return ([CGPoint(x: OfficeScene.actorCenter.x, y: OfficeScene.actorCenter.y - OfficeScene.spriteOffsetY)], 1) }
         let points = (0..<count).map { CGPoint(x: row[min(order[$0], row.count - 1)], y: y) }
         return (points, bossRoom || count >= 3 ? 0.78 : 1)
     }
@@ -559,7 +571,7 @@ private final class MonsterNode: SKNode {
             let side: CGFloat = animSide > 0 ? animSide : (m.boss ? 150 * 1.4 : (m.elite ? 150 : 124))
             sprite.texture = texture
             sprite.size = CGSize(width: side, height: side)
-            sprite.position = CGPoint(x: 0, y: 4)
+            sprite.position = CGPoint(x: 0, y: OfficeScene.spriteOffsetY)
             spriteRest = sprite.position
             sprite.isHidden = false
             // Every monster's weakness glow is the outline copies (a solid silhouette a few units out), never a scaled
@@ -676,7 +688,7 @@ private final class MonsterNode: SKNode {
         let size = CGSize(width: CGFloat(crop.w) * k, height: CGFloat(crop.h) * k)
         // The crop's place on the canvas (top-left origin), around the canvas centre at (0, 4).
         let rest = CGPoint(x: (CGFloat(crop.x) + CGFloat(crop.w) / 2 - CGFloat(a.canvas) / 2) * k,
-                           y: 4 + (CGFloat(a.canvas) / 2 - CGFloat(crop.y) - CGFloat(crop.h) / 2) * k)
+                           y: OfficeScene.spriteOffsetY + (CGFloat(a.canvas) / 2 - CGFloat(crop.y) - CGFloat(crop.h) / 2) * k)
         if sprite.action(forKey: "shake") == nil { sprite.position = rest }
         spriteRest = rest
         sprite.texture = texture
