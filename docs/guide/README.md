@@ -1,5 +1,9 @@
 # Rune Raid — how it works (as built)
 
+The Android player is now `android-cocos/app`. Historical references in the guide to Compose
+classes and `android/app` describe the baseline at Git revision `2158818`. Current Android
+build and installation instructions are in [01 — Repo and build](01-repo-and-build.md).
+
 The design docs one level up (`01`–`08`) describe what we set out to build. **This guide describes what the code does today**, with file paths, so a person or an AI agent can find their way around and change things safely. When code and guide disagree, the code wins — fix the guide.
 
 Start with [00-architecture.md](00-architecture.md).

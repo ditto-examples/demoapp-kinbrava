@@ -54,38 +54,8 @@ import kotlin.random.Random
 //   accepted end open (SF-017), so a half-open rr_live must be closed here or the phone's reconnects fail with
 //   Rejected(ConnectionRejected) forever.
 
-enum class StreamTopic(val wire: String, val reliability: DittoReliability) {
-    CTRL("rr_ctrl", DittoReliability.Reliable),
-    LIVE("rr_live", DittoReliability.Unreliable),
-}
-
-enum class HubRole { HOST, PLAYER, ARENA }
-
-data class HubPeer(
-    val peerKey: String,
-    val deviceName: String,
-    val openTopics: Set<StreamTopic>,
-    val rttMs: Int?,
-    val rttMedianMs: Int?,
-    /** The last 60 round trips (one per second), oldest first, for the live graph. */
-    val rttHistory: List<Int>,
-    /** Direct Ditto connections between us and this peer. Empty = routed via another peer. */
-    val transports: List<String>,
-    val receivedPerSec: Map<StreamTopic, Int>,
-)
-
-data class MeshLink(val a: String, val b: String, val type: String)
-
-/** A decoded message for the app (Ping/Pong are handled inside the hub). */
-data class HubMessage(val peerKey: String, val topic: StreamTopic, val envelope: Envelope)
-
-data class HubState(
-    val peers: List<HubPeer> = emptyList(),
-    val mesh: List<MeshLink> = emptyList(),
-    val localName: String = "",
-    val events: List<String> = emptyList(),
-    val rttLogPath: String = "",
-)
+private val StreamTopic.reliability: DittoReliability
+    get() = if (reliable) DittoReliability.Reliable else DittoReliability.Unreliable
 
 class StreamHub(
     private val ditto: Ditto,

@@ -46,7 +46,7 @@ disown || true
 
 # The phone rejoins a known code by itself; the am start covers a phone that is at another table or idle.
 sleep 3
-adb shell am start -n com.ditto.runeraid/com.ditto.runeraid.android.MainActivity --es joinCode "$CODE" "$@" >/dev/null
+adb shell am start -n com.ditto.runeraid.player/com.ditto.runeraid.cocos.MainActivity --es joinCode "$CODE" "$@" >/dev/null
 
 for i in $(seq 1 120); do
   if grep -q "room 1 started" "$LOG" 2>/dev/null; then

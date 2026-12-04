@@ -13,7 +13,7 @@
 drop table if exists rr_app;
 create perfetto table rr_app as
 with by_name as (
-  select upid from process where name like 'com.ditto.runeraid%'
+  select upid from process where name = 'com.ditto.runeraid.player'
   union select t.upid from thread t join process p using(upid) where t.tid = p.pid and t.name like '%ditto.runeraid%'
 ),
 by_compose as (

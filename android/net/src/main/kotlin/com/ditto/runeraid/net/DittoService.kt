@@ -21,25 +21,6 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.io.File
 
-/** What the diagnostics lines show. */
-data class DittoStatus(
-    val sdkVersion: String = Ditto.VERSION,
-    val mode: String = "",
-    val started: Boolean = false,
-    val syncActive: Boolean = false,
-    val dataStreamsEnabled: Boolean = false,
-    val localPeerKey: String = "",
-    val remotePeers: List<String> = emptyList(),
-    val transportMode: TransportMode = TransportMode.ALL,
-    /** What's on right now (the player's sheet, or the host's table-wide switch). */
-    val transportSet: TransportSet = TransportSet.ALL,
-    /** Radios Ditto started with on this device (the sheet greys out the rest). */
-    val transportsAvailable: TransportSet = TransportSet.ALL,
-    val error: String? = null,
-    /** This install's random 4-character device code (shown as "#K7Q2"; in presence metadata `code`). */
-    val deviceCode: String = "",
-)
-
 /**
  * Owns the single Ditto instance at application scope (Ditto kotlin-sdk skill:
  * "One Ditto instance, owned at application scope").
@@ -64,7 +45,7 @@ class DittoService(
         }
     }
 
-    private val _status = MutableStateFlow(DittoStatus(deviceCode = deviceCode))
+    private val _status = MutableStateFlow(DittoStatus(sdkVersion = Ditto.VERSION, deviceCode = deviceCode))
     val status: StateFlow<DittoStatus> = _status.asStateFlow()
 
     @Volatile
@@ -274,14 +255,6 @@ class DittoService(
 
     companion object {
         const val TAG = "RuneRaid"
-        const val DEVICE_CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
+        const val DEVICE_CODE_ALPHABET = DittoConstants.DEVICE_CODE_ALPHABET
     }
 }
-
-/** Ditto credentials; the app fills them from BuildConfig (ditto.properties, git-ignored). */
-data class DittoSettings(
-    val databaseId: String,
-    val connectUrl: String,
-    val developmentToken: String,
-    val offlineLicense: String,
-)

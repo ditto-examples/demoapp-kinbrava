@@ -1,0 +1,424 @@
+package com.ditto.runeraid.cocos;
+
+import android.app.AlertDialog;
+import android.content.Intent;
+import android.content.pm.ActivityInfo;
+import android.graphics.Color;
+import android.graphics.drawable.ColorDrawable;
+import android.os.Build;
+import android.os.Bundle;
+import android.text.InputFilter;
+import android.text.InputType;
+import android.util.Log;
+import android.view.KeyEvent;
+import android.view.View;
+import android.view.Window;
+import android.view.WindowInsets;
+import android.view.WindowManager;
+import android.view.inputmethod.EditorInfo;
+import android.widget.EditText;
+import android.widget.LinearLayout;
+
+import com.ditto.runeraid.net.GameModeKind;
+import org.cocos2dx.lib.Cocos2dxActivity;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+
+/** Cocos2d-x host activity for Rune Raid (Kinbrava Mesh). */
+public final class MainActivity extends Cocos2dxActivity {
+    private static final String TAG = "RuneRaid";
+    private static final int REQUEST_SYNC_PERMISSIONS = 4101;
+    private static final String KEY_REPLAY_STARTED = "cocosReplayStarted";
+
+    private SceneAccessibility accessibility;
+    private boolean replayStarted;
+    private int safeLeft;
+    private int safeTop;
+    private int safeRight;
+    private int safeBottom;
+    private AlertDialog activeInputDialog;
+
+    private native void nativeSetSafeArea(int left, int top, int right, int bottom, int gestureTop);
+
+    /** Called by the Kotlin bridge on the main thread; C++ consumes it at a frame boundary. */
+    public native void nativeRenderReplay(String json, boolean behindSettings);
+
+    /** Clears only renderer state after an explicit leave. */
+    public native void nativeClearReplay();
+
+    /** Let Android's Activity handle KEYCODE_BACK so back-unwind works across all screens and overlays. */
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        if (event.getKeyCode() == KeyEvent.KEYCODE_BACK) {
+            if (event.getAction() == KeyEvent.ACTION_UP && !event.isCanceled()) {
+                onBackPressed();
+            }
+            return true;
+        }
+        return super.dispatchKeyEvent(event);
+    }
+
+    /** The production shell keeps Android's bars; the Cocos base activity's immersive mode would change the viewport. */
+    @Override
+    protected void hideVirtualButton() {
+        // Deliberately not calling super.
+    }
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        LaunchExtras extras = LaunchExtras.fromIntent(getIntent());
+        boolean networkMode = PocNetworkingLauncher.hasExclusiveLaunchMode(getIntent());
+        String requestedReplay = extras.getArenaReplay();
+        String validReplay = CocosReplayBridge.supports(requestedReplay) ? requestedReplay : null;
+        if (savedInstanceState != null) {
+            replayStarted = savedInstanceState.getBoolean(KEY_REPLAY_STARTED, false);
+        }
+        if (networkMode && validReplay != null) {
+            throw new IllegalArgumentException("Choose only one native Ditto smoke or replay mode");
+        }
+        PocNetworkingLauncher.onBeforeSuperCreate(getIntent());
+        if (!extras.getShowSplash()) {
+            RuneRaidApp app = RuneRaidApp.from(this);
+            if (app != null) {
+                app.setSplashShown(true);
+            }
+        }
+        super.setEnableVirtualButton(false);
+        super.onCreate(savedInstanceState);
+        if (!isTaskRoot()) {
+            finish();
+            return;
+        }
+        // The Cocos GL surface paints every pixel; dropping the window background avoids an extra GPU overdraw pass.
+        getWindow().setBackgroundDrawable(null);
+        WindowManager.LayoutParams attributes = getWindow().getAttributes();
+        attributes.layoutInDisplayCutoutMode =
+                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+        getWindow().setAttributes(attributes);
+        accessibility = new SceneAccessibility(this, getGLSurfaceView());
+        mFrameLayout.addView(accessibility);
+        // The legacy IME proxy sits behind the surface. Our dialogs and mesh editor have their own inputs.
+        getGLSurfaceView().getCocos2dxEditText().setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        getGLSurfaceView().setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        installWindowBack();
+        installSafeAreaListener();
+
+        CocosReplayBridge.attach(this);
+        boolean ordinaryPlayer = !networkMode || PocNetworkingLauncher.isLiveArenaMode(getIntent());
+        if (savedInstanceState == null || (ordinaryPlayer && !CocosReplayBridge.hasPlayerNavigation())) {
+            applyLaunchExtras(extras);
+            PocNetworkingLauncher.onCreate(this, getIntent());
+            if (validReplay != null) {
+                replayStarted = true;
+                CocosReplayBridge.start(validReplay, this);
+            }
+        } else {
+            refreshGameMode();
+        }
+        updateReplayViewport();
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle outState) {
+        super.onSaveInstanceState(outState);
+        outState.putBoolean(KEY_REPLAY_STARTED, replayStarted);
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        if (intent == null || intent.getExtras() == null || intent.getExtras().isEmpty()) {
+            return;
+        }
+        setIntent(intent);
+        List<String> keys = new ArrayList<>(intent.getExtras().keySet());
+        Collections.sort(keys);
+        Log.i(TAG, "launch switches from a new intent: " + keys);
+        LaunchExtras extras = LaunchExtras.fromIntent(intent);
+        applyLaunchExtras(extras);
+        PocNetworkingLauncher.onNewIntent(this, intent);
+        String requestedReplay = extras.getArenaReplay();
+        if (CocosReplayBridge.supports(requestedReplay) && !replayStarted) {
+            replayStarted = true;
+            CocosReplayBridge.start(requestedReplay, this);
+        }
+        CocosReplayBridge.attach(this);
+        updateReplayViewport();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (accessibility != null) accessibility.setResumed(true);
+        CocosReplayBridge.setPlayerVisible(true);
+        refreshGameMode();
+        CocosReplayBridge.attach(this);
+        updateReplayViewport();
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) {
+            refreshGameMode();
+        }
+    }
+
+    @Override
+    protected void onPause() {
+        if (accessibility != null) accessibility.setResumed(false);
+        CocosReplayBridge.setPlayerVisible(false);
+        CocosReplayBridge.endAim();
+        super.onPause();
+    }
+
+    // Android 13+ dispatches gesture navigation directly to the window. The GL
+    // view's key listener alone only sees legacy back buttons on older releases.
+    private android.window.OnBackInvokedCallback windowBack;
+
+    private void installWindowBack() {
+        if (Build.VERSION.SDK_INT >= 33) {
+            windowBack = this::onBackPressed;
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                    android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, windowBack);
+        }
+    }
+
+    @Override
+    @SuppressWarnings("deprecation")
+    public void onBackPressed() {
+        if (CocosReplayBridge.handleBackPressed()) {
+            return;
+        }
+        super.onBackPressed();
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (Build.VERSION.SDK_INT >= 33 && windowBack != null) {
+            getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(windowBack);
+            windowBack = null;
+        }
+        if (activeInputDialog != null) {
+            activeInputDialog.dismiss();
+            activeInputDialog = null;
+        }
+        if (isFinishing()) {
+            PocNetworkingLauncher.onFinish(getIntent());
+            CocosReplayBridge.closeNavigation();
+        }
+        CocosReplayBridge.detach(this);
+        super.onDestroy();
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == REQUEST_SYNC_PERMISSIONS) {
+            PocNetworkingLauncher.onPermissionsResult(this);
+        }
+    }
+
+    public void requestSyncPermissions() {
+        List<String> missing = PocNetworkingLauncher.missingPermissions(this);
+        if (missing.isEmpty()) {
+            PocNetworkingLauncher.onPermissionsResult(this);
+            return;
+        }
+        requestPermissions(missing.toArray(new String[0]), REQUEST_SYNC_PERMISSIONS);
+    }
+
+    public void setPortraitLock(boolean holdPortrait) {
+        int want = holdPortrait
+                ? ActivityInfo.SCREEN_ORIENTATION_USER_PORTRAIT
+                : ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED;
+        if (getRequestedOrientation() != want) {
+            setRequestedOrientation(want);
+            Log.i(TAG, "orientation: " + (holdPortrait ? "portrait held" : "free"));
+        }
+    }
+
+    public void setKeepScreenOn(boolean keepOn) {
+        View surface = getGLSurfaceView();
+        if (surface != null) {
+            surface.setKeepScreenOn(keepOn);
+        }
+        if (keepOn) {
+            getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        } else {
+            getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        }
+    }
+
+    public void showTextInputDialog(
+            final String fieldId,
+            final String title,
+            final String initialText,
+            final String hint,
+            final int maxLength,
+            final boolean allCaps) {
+        if (isFinishing() || isDestroyed()) {
+            return;
+        }
+        if (activeInputDialog != null) {
+            activeInputDialog.dismiss();
+            activeInputDialog = null;
+        }
+
+        final EditText input = new EditText(this);
+        input.setText(initialText != null ? initialText : "");
+        input.setHint(hint != null ? hint : "");
+        input.setSingleLine(true);
+        input.setImeOptions(EditorInfo.IME_ACTION_DONE);
+        input.setTextColor(Color.parseColor("#F2EAD8"));
+        input.setHintTextColor(Color.parseColor("#B9AED0"));
+        input.setBackgroundColor(Color.parseColor("#14101C"));
+        int pad = Math.round(14f * getResources().getDisplayMetrics().density);
+        input.setPadding(pad, pad, pad, pad);
+
+        List<InputFilter> filters = new ArrayList<>();
+        if (maxLength > 0) {
+            filters.add(new InputFilter.LengthFilter(maxLength));
+        }
+        if (allCaps) {
+            filters.add(new InputFilter.AllCaps());
+            input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        } else {
+            input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_WORDS);
+        }
+        input.setFilters(filters.toArray(new InputFilter[0]));
+        input.setSelection(input.getText().length());
+
+        LinearLayout container = new LinearLayout(this);
+        container.setOrientation(LinearLayout.VERTICAL);
+        container.setPadding(pad, pad / 2, pad, pad / 2);
+        container.addView(input);
+
+        final boolean[] committed = {false};
+        AlertDialog dialog = new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle(title != null && !title.isEmpty() ? title : "Enter text")
+                .setView(container)
+                .setPositiveButton("OK", (d, which) -> {
+                    committed[0] = true;
+                    CocosReplayBridge.onTextInputResult(fieldId, input.getText().toString(), true);
+                })
+                .setNegativeButton("Cancel", (d, which) -> d.cancel())
+                .create();
+
+        dialog.setOnCancelListener(d -> {
+            if (!committed[0]) {
+                CocosReplayBridge.onTextInputResult(fieldId, initialText != null ? initialText : "", false);
+            }
+        });
+        dialog.setOnDismissListener(d -> {
+            if (activeInputDialog == dialog) {
+                activeInputDialog = null;
+            }
+        });
+        input.setOnEditorActionListener((v, actionId, event) -> {
+            if (actionId == EditorInfo.IME_ACTION_DONE) {
+                committed[0] = true;
+                CocosReplayBridge.onTextInputResult(fieldId, input.getText().toString(), true);
+                dialog.dismiss();
+                return true;
+            }
+            return false;
+        });
+
+        Window window = dialog.getWindow();
+        if (window != null) {
+            window.setBackgroundDrawable(new ColorDrawable(Color.parseColor("#21192E")));
+            window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
+        }
+        activeInputDialog = dialog;
+        dialog.show();
+        input.requestFocus();
+    }
+
+    private void applyLaunchExtras(LaunchExtras extras) {
+        CocosReplayBridge.setEffectsChoice(extras.getEffects());
+        CocosReplayBridge.applyLaunchExtras(extras);
+        refreshGameMode();
+
+        if (extras.getEglRecreate()) {
+            if (getIntent() != null) {
+                getIntent().removeExtra("cocosEglRecreate");
+            }
+            getWindow().getDecorView().postDelayed(() -> {
+                if (!isFinishing() && !isDestroyed()) {
+                    Log.i(TAG, "forcing activity and EGL recreation");
+                    recreate();
+                }
+            }, 4000);
+        }
+    }
+
+    private void refreshGameMode() {
+        RuneRaidApp app = RuneRaidApp.from(this);
+        if (app != null) {
+            GameModeKind mode = app.getGameMode().refresh();
+            CocosReplayBridge.setGameMode(mode);
+            app.getGameMode().setGameplayState(false);
+            return;
+        }
+        int mode = 0; // GameManager.GAME_MODE_UNSUPPORTED
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            android.app.GameManager gm = getSystemService(android.app.GameManager.class);
+            if (gm != null) {
+                mode = gm.getGameMode();
+            }
+        }
+        CocosReplayBridge.setGameMode(mode);
+    }
+
+    private void updateReplayViewport() {
+        // Use the actual GL surface, the same pixel space as Cocos Director, rather than a potentially
+        // different decor-view size during inset, multi-window, or surface transitions.
+        View surface = getGLSurfaceView();
+        if (surface == null) return;
+        int width = surface.getWidth() - safeLeft - safeRight;
+        int height = surface.getHeight() - safeTop - safeBottom;
+        if (width <= 0 || height <= 0) return;
+        CocosReplayBridge.setViewport(
+                width,
+                height,
+                getResources().getDisplayMetrics().density,
+                getResources().getConfiguration().fontScale);
+    }
+
+    private void installSafeAreaListener() {
+        View decor = getWindow().getDecorView();
+        decor.setOnApplyWindowInsetsListener((view, windowInsets) -> {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                android.graphics.Insets insets = windowInsets.getInsets(
+                        WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+                safeLeft = insets.left;
+                safeTop = insets.top;
+                safeRight = insets.right;
+                safeBottom = insets.bottom;
+                nativeSetSafeArea(safeLeft, safeTop, safeRight, safeBottom,
+                        windowInsets.getInsets(WindowInsets.Type.mandatorySystemGestures()).top);
+            } else {
+                safeLeft = windowInsets.getSystemWindowInsetLeft();
+                safeTop = windowInsets.getSystemWindowInsetTop();
+                safeRight = windowInsets.getSystemWindowInsetRight();
+                safeBottom = windowInsets.getSystemWindowInsetBottom();
+                int gestureTop = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+                        ? windowInsets.getMandatorySystemGestureInsets().top : safeTop;
+                nativeSetSafeArea(safeLeft, safeTop, safeRight, safeBottom, gestureTop);
+            }
+            updateReplayViewport();
+            return windowInsets;
+        });
+        decor.addOnLayoutChangeListener((view, left, top, right, bottom,
+                                         oldLeft, oldTop, oldRight, oldBottom) -> updateReplayViewport());
+        View surface = getGLSurfaceView();
+        if (surface != null) {
+            surface.addOnLayoutChangeListener((view, left, top, right, bottom,
+                                               oldLeft, oldTop, oldRight, oldBottom) -> updateReplayViewport());
+        }
+        decor.requestApplyInsets();
+    }
+}

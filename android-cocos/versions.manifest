@@ -1,0 +1,18 @@
+# Stage 1 pinned inputs. Native/generated dependencies remain under ignored build/ directories.
+cocos2dx.repository=https://github.com/cocos2d/cocos2d-x.git
+cocos2dx.ref=v4
+cocos2dx.sha=7a5282a301a13e467bdcc3466d3cd3883862aadf
+cocos2dx.dependencies.version=metal-support-22
+cocos2dx.dependencies.url=https://github.com/cocos2d/cocos2d-x-3rd-party-libs-bin/archive/metal-support-22.zip
+cocos2dx.dependencies.sha256=721c0588f10c7e445d4b4103efcf3869203fffa9bf7836deb3c6bb51b2f8a764
+ditto.stack.sha=201d6ef7f3876e4776f8f94cb784f9986b3792d2
+ditto.android.aar.sha256=a0cff10251ff777870f89f0ab6fb3b8452dbd8ac0fb22229ed370edd9b44ef18
+ditto.android.arm64.dittoffi.sha256=f39377861ea4309ec7f4a8bcbc980f9b1d0f062b891c7e1ec0cfffef8ad28cb8
+ditto.android.transports.sha256=a5054f4eb837b5bffe162db82907d23885a1c659f8ca6b8fb2ac0a6342d5854a
+ditto.android.rustls.sha256=b476d2138dcd44c112bda813903f24673ecbe58df50dab57c5c7bc2da1e2c6ed
+ditto.android.util.sha256=dffd8c3605b97fd7e57577fd7c04b46fb955597e6cc59d62b327008e597b8f73
+ditto.android.cinterop.sha256=a2fe63f3ea8a96747d7a6e87814e228e3c5f6c6122a1f96ecf23cf06d645bba5
+android.ndk=27.3.13750724
+android.cmake=3.22.1
+android.buildTools=36.0.0
+android.abi=arm64-v8a

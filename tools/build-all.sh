@@ -30,8 +30,15 @@ run shared-jvmTest        ./gradlew :shared:jvmTest
 run proto-fixtures-check  swift run --package-path tools/fixturegen fixturegen --check
 run proto-swift-test      swift test --package-path apple/Packages/RRProto
 run proto-kotlin-test     ./gradlew :android:proto:test
-run android-debug         ./gradlew :android:app:assembleDebug
-run android-release       ./gradlew :android:app:assembleRelease
+android_player() {
+  local variant=$1
+  shift
+  python3 android-cocos/tools/bootstrap.py --kotlin-only --android-x86-64 &&
+    ./gradlew "$@" ":android-cocos:app:assembleKotlinDitto${variant}"
+}
+
+run android-debug         android_player Debug :android:core:test :android-cocos:app:testKotlinDittoDebugUnitTest
+run android-release       android_player Release
 
 # --- Apple: both apps × iOS simulator, iOS device, macOS ---
 # SKILL-FINDING SF-009: ARCHS=arm64 must be on the command line, not only in the project.

@@ -3,6 +3,476 @@
 Where the Rune Raid prototype stands, for the next agent session (Claude Code on the Mac).
 Read `AGENTS.md` first, then this file, then `docs/07-prototype-plan.md` (Phase 0 checklist).
 
+## Android Cocos player UI (2026-12-02, branch `android-cplusplus`)
+
+- The Android CI job, build-all script and setup guide now build the Kotlin-networked Cocos
+  player. Its side-by-side ID is `com.ditto.runeraid.player`. The earlier
+  `com.ditto.runeraid.cocos.kotlin` experiment on two lab devices had incompatible signatures.
+  The new ID installed alongside existing apps. The default APK covers ARM64, ARMv7, x86 and
+  x86_64. All 16 shared libraries passed the 16 KB alignment check. All 164 packaged assets
+  matched the prior APK byte for byte after moving Android art and fonts to
+  `android/player-resources/`. The Compose UI module has been retired. Revision
+  `2158818` retains the buildable reference player. All 18 instrumentation tests passed separately
+  on Pixel 6a and Pixel 10a. Lab artifacts are in `build/parity/cutover/`.
+- Pixel 10 and Pixel 6a completed all three Easy rooms against the physical iPad host using scripted
+  card drags with bot mode off. Both the Android and iPad Top Teams screens showed Fern · Rhea
+  with 3,764 points.
+- On December 3, the physical iPad Pro scanned the Fold5’s prize QR and opened Briar’s unclaimed
+  Ditto Office raid. The host now starts camera capture on appearance, resumes after interruptions,
+  and displays camera failures in the scan view.
+- The physical iPad and an isolated macOS host independently claimed the same prize from the
+  three-player Easy raid. The iPad still showed it as unclaimed after the isolated Mac had
+  written its claim. Reconnecting the two hosts over LAN displayed CLAIMED TWICE with both
+  entries on the iPad.
+
+- The preceding side-by-side Kotlin Ditto build used **Kinbrava Cocos**
+  (`com.ditto.runeraid.cocos.kotlin`) and **Kinbrava Mesh** (`com.ditto.runeraid`) both
+  launched independently on the physical Pixel 6a and Pixel 10. Their Android UIDs and local
+  player stores are separate. Legacy signing certificates are only relevant to the optional
+  in-place upgrade. The APK and device results are in `build/parity/side-by-side/`.
+
+- Ordinary launches now show the timed, skippable branded splash and the Cocos Main screen. The
+  menu uses the six entries defined by this revision of `MainMenu`. Short landscape windows split
+  the brand and scrolling buttons. Resize and fold events redraw against the current surface and
+  its safe insets. The spellbook keeps its draft while the window changes size.
+- Raid join now shows the branded header, host code, live join status, hero shelf and spellbook
+  actions. Short landscape uses independently scrolling host and hero columns. On the Pixel 6a
+  emulator, checked opening the spellbook, Back, and launching with a saved hero and join code.
+  Compared the empty shelf with the PR's iPhone simulator in both orientations. Captures:
+  `build/parity/raid-join-comparison.png`. Routine UI checks use virtual devices until the
+  full performance passes. The Pixel Fold AVD retained Raid through cover
+  rotation and unfolding; opening the spellbook and using Android Back worked on both displays.
+- Physical UI smoke test on Pixel 6, Pixel 3a XL, Galaxy S20+ (SM-G986U, wireless ADB)
+  and Pixel Tablet: opened Raid and the spellbook in portrait, rotated with the book open, and
+  used Back to reach Raid and Main in landscape. On the tablet, corrected portrait row height
+  to match the SwiftUI book and checked selecting a second-row face after rotation.
+  All four Android devices completed the offline Arena replay with the same outcome at 28.5 s.
+  The iPad Pro 11-inch (M4) host published LABX. Xcode reached the iPhone 13 Pro but lacked
+  a current provisioning profile for the player. Local captures are in `build/parity/lab-requested/`.
+- Navigation now reaches the Raid and Arena lobbies, hero creation/editing, and initial settings,
+  leaderboard and peer views. Create/join and results return are wired to the existing Arena
+  session. Once a host welcomes the player, Raid shows its seated lobby, fight, room scoreboard,
+  treasure, continue and final results. Card and potion taps and drags, interrupts, heal catches and
+  difficulty votes use the existing Kotlin TableClient. The final prize card waits for the synced
+  record before revealing the code and QR. System Configuration can start or stop a Raid bot,
+  choose its class, skill and table, and edit the event. The one-launch autoplay uses the same bot.
+- Device tests publish local table states to the real Cocos scene, rotate the surface, capture
+  each phase, and distinguish a pending prize from a QR confirmed by a fixture record. Pixel 6,
+  Pixel 3a XL, Galaxy S20+ and Pixel Tablet ran the suite. Cover and inner layouts ran on the API
+  35 Pixel Fold emulator. SwiftUI comparisons use the same two heroes and an iPhone simulator.
+  Test evidence is in `build/parity/raid-fixtures/` and `build/parity/raid-table/`. Pixel 6a
+  emulator touch tests exercised bot settings, launch-only autoplay, and event naming.
+- Animated monster sheets use the existing Kotlin MonsterAnimator to choose the clip and frame.
+  Cocos draws each cropped pose at its position in the original canvas. The hidden boss's
+  wind-up, reduced-motion pose, freeze and thaw were checked using consecutive GL captures;
+  per-device timestamps and changed-pixel counts are in `boss-motion/frames.csv` beside the
+  screen captures.
+- Two full three-room Raids ran against a physical iPad Pro 11-inch (M4). In the first, a Pixel 6
+  bot and a manually controlled Pixel Tablet cleric reached the boss and lost. Casting Heal spent
+  power and replaced the card, Continue advanced the rooms, and the tablet's prize QR decoded
+  after the host record synced. In the second, a landscape Galaxy S20+ and a SwiftUI iPhone
+  simulator played together and won with 5,449 points. Closing the S20+'s live stream during
+  combat triggered a reconnect in 327 ms while the control stream stayed up. The warrior dealt
+  447 damage, continued after both intermediate rooms, and displayed a QR matching the saved claim.
+  Captures are local under `build/parity/live-rcqa/`. The iPad was returned to LABX.
+- Raid results now use the SwiftUI score columns, seat colors, ready indicators and whole-run
+  labels. In short landscape windows, the rankings and prize/continue controls scroll independently.
+  On the S20+, scrolling the prize panel left the ranking rows stationary. Confirmed fixture prize
+  codes scanned in both orientations, and pending codes stayed hidden. The ready check and
+  victory crown were verified on the S20+ in both orientations.
+- On the Android victory and room scoreboards, each numeric column now aligns to its right edge.
+  A leader's star sits beside the measured number, including thousands separators. The physical
+  Pixel 6a and Pixel Tablet verified single-digit leaders, ties and long scores in both orientations.
+  On the Fold5 cover, the star left 9 pixels before `1,689` and 8 pixels before `1,234,567`.
+  All eleven Raid screen tests passed on the Pixel 10a, including a pixel check for the gap.
+  See `build/parity/victory-stars/phone/portrait-victory-stars.jpg` for the before-and-after.
+- The Cocos leaderboard opens from Main, Settings, or the launch switch. It shows up to ten
+  entries per board with score, rank, portrait and details. On the S20+, the event filter showed
+  the correct empty state, All Time showed synced damage, healing and Arena wins, and both routes
+  returned to their originating screen. A deterministic ranked dataset checked the ten-row limit,
+  event filtering and bot exclusion on the Pixel Fold emulator's cover and inner displays.
+  Captures are in `build/parity/leaderboard/`.
+- My Codes opens from Settings or the `--es stats codes` launch switch. It follows the selected
+  hero's local history and the synced Raid/Arena records. Registered codes support QR expand/hide
+  and long-press copy. Pending codes stay hidden. On the physical Pixel Tablet, Rowan's completed
+  Raid against the iPad host produced a scannable saved code. Copy and the QR matched the saved
+  claim. Fern had empty history; returning to Rowan showed the earlier result. The S20+ passed
+  navigation and the synthetic Arena, pending and claimed-twice fixture. The same QR scanned
+  on the cover and inner displays of the Pixel Fold emulator. Local captures and the SwiftUI
+  empty-state references are in `build/parity/my-codes/`.
+- Settings now draws the Network, Player, Event, Prizes, Clear Players, Effects and Extras panels
+  in Cocos. Radio selections use the existing Kotlin transport controller on dismissal. On the S20+,
+  a Wi-Fi-only draft survived rotation; attempting to turn off the last radio left Wi-Fi enabled.
+  Closing applied the choice, and a cold launch restored it. On a physical Pixel Tablet joined to
+  LABX, the iPad host card showed live RTT, a changing graph and receive rates through rotation.
+  Closing Settings returned to the seated lobby. A confirmed Clear Players returned
+  the disposable Fold emulator to hero creation and removed both test heroes and their local
+  prize history while preserving event settings. Cancel preserved the data. Settings captures
+  are in `build/parity/settings/`.
+- The Cocos Presence Viewer draws the live mesh with transport-specific edges, hero portraits,
+  host and device pills, search, peer and sync details, and animated focus. It supports peer drag,
+  camera pan and pinch zoom. On the physical S20+ the keyboard searched live hosts and pinch
+  reached 200%. On the Pixel Tablet a seated hero changed to a device pill after leaving LABX.
+  Both orientations were checked against the SwiftUI simulator. The Pixel Fold emulator retained
+  the selected peer and query across a cover/inner display change. IME text matched the rendered
+  text on both devices. As in the compact iPhone reference, open search results can cover the
+  focus banner. Clear the query to reveal it. Captures are in `build/parity/mesh/`.
+- TalkBack can focus and activate Cocos controls, including the hero shelf, spellbook, Settings,
+  mesh peers, combat cards and targets. The S20+ opened Settings by touch exploration and double-tap,
+  then scrolled in landscape. On the Pixel Tablet an accessibility action selected Cleave, targeted
+  Adam Fish, landed damage, drew a replacement, and returned to Join after the Raid against the iPad.
+  The Pixel Fold emulator verified focus, scroll, selected and disabled controls, and the native
+  host-code dialog on the cover and inner displays. Device evidence is in `build/parity/accessibility/`.
+- Raid and Arena now use SwiftUI’s 150 ms ease-out for selecting and deselecting cards. The
+  bottom edge rises 14 dp and the card grows to 1.06×. Drag releases use the 200 ms spring.
+  Raid hand replacements and HP bars, including the Arena opponent’s bar, ease over 200 ms.
+  Raid damage uses the attacking monster’s color. The flash fades over 500 ms and the number
+  rises 40 dp and fades by 1.2 s. Room results and the next fight appear directly. These timings
+  apply with Full effects. Reduced keeps the immediate card pose and simpler hit feedback.
+- The iPhone simulator reference measured 147 ms for Raid selection, 145 ms for Arena selection
+  and 200 ms for Arena opponent HP. In the Pixel Fold emulator recording the Raid card rose in
+  152 ms, a health bar moved in 188 ms, and a released drag reached its original pixel position
+  in 225 ms. Both displays passed portrait and landscape Raid checks. The Arena replay reached
+  the defeat screen across inner → cover → inner. On first launch with the recorder running,
+  the Arena game surface was black through 4.2 s. A process relaunch showed the countdown by 1 s.
+- A physical Pixel Tablet warrior cleared all three rooms against the physical iPad host.
+  The recording covers selection, a canceled drag, casts, damage, both intermediate results,
+  and both room changes. The live run preceded a final cleanup for canceled Arena gestures
+  and stale Raid flashes. The tablet then passed the selection/deselection PixelCopy test on
+  the final APK. Local recordings and timing data are in `build/parity/combat-motion/` and
+  `build/parity/motion/fold/`. The iPad returned to LABX.
+- The final Android instrumentation suite passed all seven tests on both the physical Fold5
+  and Pixel 10a. The Arena regression checked the resting and selected card bounds across
+  a fresh state update, cast on an opponent, and checked the return to the resting bounds.
+  The Pixel 3a XL passed Raid’s frame regression. Its Arena accessibility test timed out
+  finding the menu, and wireless ADB disconnected during diagnosis. The Pixel 6 stayed at
+  the lock screen during its Raid test.
+- Arena card taps select attacks and support cards. Target taps and upward flicks submit the cast
+  to the shared rules, including when power is low. Rotating during a drag ends the aim. The
+  existing 2v2 preview now draws both opponents and the visible party through rotation. A physical
+  Pixel Tablet matched the layout of the SwiftUI iPad preview in portrait and landscape. The
+  corrected Arena backdrop fills the whole window after rotating. Screenshots and comparisons
+  are in `build/parity/arena-claims/`. The SwiftUI 2v2 preview also uses local fixtures.
+  All seven instrumentation tests passed on the final Pixel 10 build.
+- Arena results show a pending prize until the matching synced record arrives. A live Fold5
+  versus Pixel 10 match wrote both results, and the prize on the Pixel 10 scanned. Fixture captures
+  on both phones yielded a QR only after confirmation. The same panel handles already-claimed
+  and unranked results through the existing My Codes model.
+- The opt-in Cocos update preserves the Compose package, launcher, backup settings and local store.
+  An offline emulator upgraded a seeded Compose v1 install to Cocos v2 and reopened the original
+  launcher with the same two heroes, selected hero, identity, claim history and registered prize.
+  The installed UID and all three synced collection counts were preserved. A physical Pixel 6a
+  ran the ARMv7 release process and reached the expected Arena defeat at 28.5 s. See
+  `android-cocos/tools/check_compose_upgrade.py` and `build/parity/upgrade/`.
+- The upgrade APK and app bundle now cover all four Compose ABIs. The Intel 64-bit build
+  uses the pinned Android NDK to compile the 17 archives missing from Cocos v4. All 16 ELF
+  libraries in the APK passed the 16 KB checks. Bundletool validated the production-ID bundle
+  and its generated ABI splits passed the same checks. The ARM64, ARMv7 and 32-bit Intel
+  libraries matched the previous release rehearsal byte for byte. Build and split evidence
+  is in `build/parity/four-abi/`. A clean download and build passed, as did offline verification.
+  A fresh arm64 emulator installed the four-ABI debug update over Compose with the host stopped
+  and networking disabled. Both heroes, the selected hero, device identity, package UID and the
+  registered prize survived. See `build/parity/four-abi/offline-upgrade/result.txt`.
+- An isolated Android 11 x86_64 guest ran the same signed release in both Intel modes. Android
+  selected a 64-bit process for x86_64 and a 32-bit process when forced to x86. Both rendered
+  the Arena battle and reached the expected defeat at 28.5 s. An ordinary x86_64 launch opened
+  Settings and returned to Main using Android Back. The 32-bit launch exceeded the shell's wait
+  timeout under software emulation before rendering normally. See `build/parity/x86-runtime/`.
+- The four-ABI release ran on a physical Pixel 6a. Settings survived rotation and Back, the Arena
+  replay finished at 28.5 s, and the phone cleared the Ditto Office boss with the physical iPad
+  host over Wi-Fi. The Pixel 10a opened Settings in portrait before another lab session took
+  the phone. The iPad returned to LABX with four open seats. Screenshots and logs are in
+  `build/parity/four-abi-lab/`.
+- The Pixel 6a and Pixel 10a each completed two 180-second live Arena matches on the release
+  build, one per Game Mode, using Auto effects. At 60 Hz, the Pixel 6a sustained 59.94 fps in
+  Standard and 59.92 in Performance. The Pixel 10a sustained 60.02 fps in both. Across all four
+  runs the 95th-percentile frame interval was 16.71–16.85 ms. Thermal status was normal at the
+  beginning and end of each run. The deterministic offline replay also finished at 28.5 s on both.
+  Per-device data and measurement details are in `build/parity/sustained-arena/candidate/`.
+- The PR's signed SwiftUI player ran on the physical iPhone 13 Pro alongside the Cocos Pixel 6a
+  against the physical iPad Pro 11-inch host. Both phone bots cast attacks in the one-room
+  Ditto Office Raid. Both phones and the host reported defeat, 0/1 rooms and 1,300 points.
+  The host recorded two bot seats and zero prize codes.
+- Comparing that run's screenshots exposed missing empty belt slots, unframed cast feedback,
+  and differences in cards, hero tiles and defeat results. The Cocos combat panel now grows to
+  fill portrait height. The hand shows cost, rules text and target tags. Party and You tiles
+  lay out the portrait beside health and power. The belt follows the shared slot count,
+  supports selecting duplicate potions by slot, and validates the slot again on drop.
+  Defeat displays the pixel skull, room total, score and a compact Leave button.
+- In a second Raid, two manually controlled phones and two host bots registered 1,500 points,
+  0/1 rooms and two prize codes. On the iPhone 13 Pro, dragging Smite onto the boss dealt
+  36 damage. On the Pixel 6a, Flame Brand replaced the card and spent four power; Shield Wall
+  targeted the player. On each phone, the result QR matched that hero's new entry in My Codes.
+  `build/parity/signed-iphone-raid/combat-comparison.png` pairs combat captures from that run.
+- The final Cocos build shows each class's named resource and offers Watch and Leave when a
+  hero dies. Watch dismisses the choices while the player follows the remaining party.
+  All four Raid device tests passed on the physical Pixel Tablet, including portrait and landscape
+  captures of a fallen hero, spectating and defeat. Hardware captures verified ACTION, MANA and
+  HOLY LIGHT for the four classes. In a separate test, the tablet received a fixture of a connected
+  dead player. Tapping Watch kept the client connected and the party visible. Tapping Leave from
+  a fresh death prompt cleared the table and returned to Raid join. The test drove real touchscreen
+  events, Cocos controls, navigation and the Kotlin client with synthetic incoming state.
+  Captures are in `build/parity/raid-tablet-death-final/` and `build/parity/raid-tablet-death-taps/`.
+- The final release also joined a live Raid on the physical Pixel 6a. During 30.47 seconds in
+  Standard Game Mode at 60 Hz, SurfaceFlinger presented the Cocos layer at 59.69 fps. The p95
+  interval was 16.85 ms, and 9 of 1,819 intervals exceeded 1.5 refresh periods. The live death
+  prompt appeared before the party wiped. A later run displayed the mage resource and reconnected
+  after a Wi-Fi stream timeout and player relaunch. The iPad host returned to LABX with four seats open.
+- Raid now uses a single two-row message frame for warnings, the heal catch and status text.
+  It shares Kotlin's message priority with Compose. The countdown, Interrupt and independently
+  tappable or swipeable heal meter can coexist without moving the hand or the monster panel.
+  Cocos displays the downed, spectator, selected-card and refused-drop messages in the same frame.
+  Fresh SwiftUI portrait and landscape captures are under `build/parity/raid-message/apple/`.
+  SwiftUI's portrait idle hint adds 22 pt above the monster compared with a single warning in the
+  reference fixture. Cocos keeps that height fixed across idle and warning to preserve target positions.
+- The Pixel 6a in Standard Game Mode reproduced a still Adam Fish during live combat. Auto used the
+  reduced decorative effects tier, which had also pinned the boss to the first idle cell. Auto now
+  plays the idle blink and all four ability sprite sheets using the existing Kotlin pose clock.
+  An explicit Reduced effects choice keeps the still pose. Freezing an ability holds its wind-up pose.
+  A mixed physical Raid with the iPad Pro 11 host and SwiftUI iPhone 13 Pro captured the Android
+  chop, held pose and return to idle in `build/parity/raid-panel-phone/pixel6a-karate-chop.gif`.
+  The Pixel 6a also captured a natural idle blink. Both phones finished the raid in victory at 4,675 points.
+  A Pixel 10a fixture sampled only the boss pixels and verified the idle blink, Karate Chop,
+  Always Rock, Vulcan Salute, Executive Recovery, freeze and thaw. The timestamp sent to the Kotlin
+  pose clock uses an explicit 64-bit JNI argument on every Android ABI.
+- The Cocos Raid screen now lifts and drags the bot's actual card or potion to its live target.
+  It draws the same touch indicator as SwiftUI and uses the shared bot's press and release times.
+  Standard Game Mode with Auto effects now shows damage and healing numbers rising over their
+  targets. Own attack results and hero HP changes use points. Other observed monster HP changes,
+  including recovery, use the percentages the host sends. Explicit Reduced holds the numbers still.
+- The SwiftUI, Cocos and Compose players now scale and position Adam with the Office backdrop.
+  All use the SpriteKit host's composition: a 220-unit canvas centered at (240, 190) in its
+  480×360 scene. In the 576×432 source background, the idle sprite extends from y≈77 to y≈332.
+  Both Android players place damage and healing beside or above the full set of animation poses.
+  Rotation and folding change the crop of the room as a whole. The physical iPhone 14, Pixel 6a,
+  Pixel Tablet, and Fold5 (cover, inner portrait and inner landscape) matched the iPad Pro host's
+  head and foot positions to within one source pixel. The iPad host, iPhone 14, Cocos Fold5 and
+  Compose tablet finished a mixed raid at 6,350 points.
+- On the physical iPad Pro 11 host, the Pixel Tablet cleric, Pixel 6a warrior, iPhone 14 mage and
+  iPhone 11 rogue defeated Adam twice. The first run reproduced the missing card motion despite
+  77 cleric casts and 83 warrior casts. In the corrected 7,175-point run the Pixel 6a recorded Cleave
+  crossing its empty hand slot toward Adam, and the tablet recorded cleric card travel in landscape.
+  Both the orange −10 over Adam and the green +36 on the warrior rose in successive frames.
+  The warrior interrupted Executive Recovery. A separate physical Pixel 10a fixture changed Adam's
+  HP from 40% to 56% and captured the green +16% rising over his sprite.
+  Recordings and the paired number crops are in `build/parity/adam-casts/`.
+- Compared Adam's crossed-arm pose on the Pixel 6a, Pixel Tablet and SwiftUI iPhone 14. The thin
+  peach highlight along his left shirt shoulder is present in the shared idle sheet and on both
+  platforms. Cocos had uniformly darkened the Office wall and floor. Raid backdrops now retain
+  their original colors above the midpoint and shade the floor to 55% black like SwiftUI.
+  All 299 sampled shoulder pixels on the Pixel 6a retained their RGB values across the lighting
+  change. The fixed-pose comparison is in `build/parity/adam-line/shoulder-comparison.png`.
+- The Cocos Raid HUD shows the pixel crown and BOSS tag, the monster-colored HP border, weakness,
+  freeze, poison, mark and defeat. The 1.4× boss width in mixed monster rows follows SwiftUI.
+  Shields sit on hero portraits. The local hero has protection chips, teammates have guard/taunt
+  icons, and the charge target carries TARGET! until the target changes or goes down. The bot tag
+  stays next to the hero's name. Semantic descriptions include the same states.
+- Verified on the physical Pixel 6a and Pixel Tablet in both orientations; all eight Raid screen
+  instrumentation tests passed on the Pixel 10a. Six Pixel Fold emulator layouts covered both
+  displays and narrow covers. At 320dp a long boss name can use two lines to remain legible.
+  The Fold5 lock screen prevented a physical badge check during this pass. Visual evidence is in
+  `build/parity/combat-badges/` and `build/parity/badges-fold/boss-fold-four-layouts.jpg`.
+- Wide Raid fights now place the room header above the monsters and anchor the hand and You card
+  to the bottom of the right column. Short windows place the belt beside You. Taller windows stack
+  the belt above You and arrange teammates two per row. Changing party size, dying or choosing Watch
+  preserves the footer. The room clock advances between snapshots; five room-title taps or one BOT
+  tap open System Configuration.
+- The physical Pixel 6a and SwiftUI iPhone 14 displayed the same Always Rock warning at 1.8 s.
+  Both and the Pixel Tablet finished the Adam fight on the iPad Pro 11-inch host at 7,675 points.
+  The Pixel 6a and tablet also passed cross-column drops, both Settings shortcuts, Interrupt, Catch,
+  Watch and rotation. All eight Raid screen tests passed on Pixel 10a. The Pixel Fold emulator
+  covered unfolding, refolding and narrow-cover portrait behavior. The physical Fold5 was locked.
+  See `build/parity/short-landscape/apple/physical-landscape.png` and
+  `build/parity/short-fight-fold/candidate-fold-four-layouts.jpg`.
+- The Raid hand draws each card at display resolution with cropped artwork, its element's name
+  banner, Pixelify rules text and an overlaid cost gem and tag. Below the card's cost the whole
+  face uses 25% saturation and 55% opacity, and TalkBack includes “not enough power.” The card
+  remains selectable and draggable while the hero is up. The You meter and hand advance together
+  from the host's last power reading and refill rate. Between rooms the display holds that reading.
+- The Pixel 6a and Pixel Tablet verified zero, mixed and full power in portrait and landscape,
+  including a return to full color without another room snapshot. All nine Raid screen tests
+  passed on the physical Pixel 10a, including a pixel-color and accessibility regression.
+  The SwiftUI iPhone 14 comparison captured two 3-cost cards changing together as mana fell
+  from 3 to 2. On the Pixel Fold emulator the card faces and hit targets survived unfolding,
+  refolding and going Home and back. The 320dp, 344dp and standard covers showed all four cost
+  gems. The Fold5 was locked during that pass; its later hardware check is recorded below. Captures are under `build/parity/low-power/`,
+  including `pixel6a-power-threshold.jpg` and `apple/pows/iphone14-2-to-3-mana.png`.
+- The final release defeated Adam for 6,250 points with a physical iPad Pro host, SwiftUI iPhone
+  14, Cocos Pixel 6a and Pixel Tablet. In an 18.8-second combat sample the Pixel 6a in Standard
+  mode averaged 60.03 fps (p95 frame interval 16.83 ms). The tablet in Performance mode averaged
+  60.01 fps over 18.7 seconds (p95 16.69 ms).
+- Raid cards now show the elemental color around their silhouette when a living monster has the
+  matching active weakness. A frozen primary monster gives physical attacks an ice glow. Selecting
+  or dragging the card, or the bot pressing it, takes precedence with a broader gold glow. When the
+  press ends, the current hint returns. The shadow includes the cost gem and tag and remains
+  visible behind a translucent low-power card. SwiftUI rendering references and device captures
+  are under `build/parity/raid-hand-glow/`.
+- The unlocked physical Galaxy Z Fold5 verified low power and the new shadows on its 904×2316
+  cover and 1812×2176 inner display. Android's posture override switched the real active panel
+  during a fight; the hinge sensor stayed open. The cover retains portrait during combat. Inner
+  portrait and landscape, low-power refill, native drags, refolding and all four cost gems passed.
+  A cover screenshot exposed a cropped gold edge on the leftmost card. The scroll viewport now
+  extends into the side padding while the cards keep their touch bounds. See
+  `fold/gutter-cover-glow-states.jpg` in the same evidence directory.
+- The Pixel 6a and Pixel Tablet verified all five elemental colors, shatter and gold selection
+  in portrait and landscape. Comparisons with the compiled SwiftUI card showed a small difference
+  in the fade at the outer edge. At 12 dp from the selected card, the Pixel 6a's measured gold
+  opacity was 0.14 and SwiftUI measured 0.11 at 12 pt. All ten Raid screen tests passed on Pixel 10a.
+- The physical iPhone 14, Galaxy Z Fold5, Pixel 6a and Pixel Tablet defeated Adam on the iPad
+  host at 6,900 points. During 25.9 seconds of combat the Fold5 inner display presented 120.01 fps
+  (p95 interval 8.33 ms). The Pixel 6a and Pixel Tablet each averaged about 60 fps in 19-second
+  combat samples. Results and recordings are under `build/parity/raid-hand-glow/`.
+- Arena and Raid now share the Cocos card face. Arena caches the visible faces across duel updates.
+  The primary opponent's active weakness colors matching cards. Tapping or dragging overrides that
+  hint with gold. Low power desaturates and dims the entire face, including the gem and artwork.
+  A tap selection stays armed when a different card is dragged to cast. Resizing during a drag ends aim.
+  Each card exposes a single TalkBack target with its name, cost, rules and low-power status.
+- The physical Pixel 6a and Pixel Tablet verified power thresholds, weakness changes and casts in
+  portrait and landscape. The Galaxy Z Fold5 verified them on its cover and inner displays and
+  canceled active aims without casting during Android posture changes. The physical SwiftUI iPhone
+  14 showed Poison Dagger resting, selected, low on power and dragged. Captures are in
+  `build/parity/arena-hand/`. Both accessibility tests and all eleven Raid screen tests passed
+  on the Pixel 10a.
+- The Arena lobby now shares the Raid hero shelf. Saved heroes show their portrait, class, name
+  and selection marker. Tapping a hero animates the selection in place over 150 ms. Holding a hero
+  opens their spellbook. The shelf centers the selected hero on entry and retains its position
+  when nearby matches change. Match invitations show the creator, class, portrait, match ID and
+  compatibility below the create buttons. As in SwiftUI, creating a live 2v2 match is unavailable.
+- The Galaxy Z Fold5 kept the selected hero across both displays in portrait and landscape. A
+  120 fps recording of a tap showed the selection fade reaching 98% in about 142 ms. From the
+  nearby match list, the Fold5 joined a physical SwiftUI iPhone 14. Both devices showed Rhea
+  winning the Sky Bridge duel at 300/300 HP with Briar at 0/250. All three accessibility tests
+  and eleven Raid screen tests passed on the Pixel 10 and 10a. The Pixel 10 also passed the mesh
+  screen test. The Pixel 6a exposed a short-landscape touch bug. Vertical drags starting on
+  a hero or a create button now reach the nearby matches. On the fixed build the Fold5 scrolled to
+  a second iPhone invitation in cover landscape and cast attacks in the Mushroom Grove duel.
+  Both devices reported Rhea at 208/300 HP and Briar at 0/250. The Fold5 and iPhone also completed
+  a four-seat Office raid on the physical iPad Pro. Adam defeated the party at 5,425 points.
+  Screenshots and recordings are in `build/parity/arena-shelf/`.
+- Five taps within a rolling three seconds now open System Configuration from the Kinbrava
+  Mesh logo in either lobby, the seated Raid header, and the active Arena match header. The Raid
+  fight room title uses the same timing. On the physical SwiftUI iPhone 14, taps one through five
+  spanning 3.201 seconds kept the seated lobby open. Tap six opened settings when taps two
+  through six spanned 2.249 seconds. Android exposes the logo as one TalkBack target.
+- Close and Android Back return to the originating lobby or current match phase. The Pixel 10
+  and 10a passed all four accessibility tests and eleven Raid tests. The Arena test opens settings
+  from a waiting match, advances the match while settings is open, then returns and casts a card.
+  The Pixel 10 also passed the mesh screen test. On the Pixel 6a, Back restored the partly entered
+  host code and the exact horizontal bounds of three browsed hero cards. During a four-player
+  Office raid, the physical Fold5 and SwiftUI iPhone 14 each opened settings from the boss room
+  title, returned to combat and defeated Adam on the iPad Pro host for 6,775 points.
+  The Pixel Tablet kept Arena invitation HHHN open through Close and Back. The Pixel 6a joined
+  while Settings was open, and the tablet showed the opponent’s live connection there.
+  Device captures are in `build/parity/lobby-shortcut/`.
+- The Cocos System Configuration sheet slides over the current lobby or match. Compact portrait
+  places the grabber below Android’s mandatory gesture inset. Compact landscape fills the window.
+  A large window shows a centered form up to 580 × 660 dp, measured on the SwiftUI iPad Pro.
+  The list scrolls independently. A short pull restores the form. Releasing a long pull saves
+  the settings through the same path as Close and Android Back. TalkBack focus stays in the sheet.
+  The Fold5 cover recorded a 480 ms opening slide at 120 Hz. The SwiftUI iPad recording measured
+  483 ms. A physical Fold5 and Pixel 6a both exposed a conflict between the original grabber
+  position and Android's mandatory system gestures. The Galaxy S20+ also passed the regression
+  that swipes through the OS input dispatcher. A release launch with system animations disabled
+  returned from the sheet to Main. The Pixel 6a and Pixel Tablet retained the selected hero and edited event
+  name after swipe dismissal in both orientations. The Pixel 10 and 10a each passed the five
+  accessibility tests and eleven Raid tests. Captures are in `build/parity/settings-sheet/`.
+- System Configuration now uses the shaped Pixelify Sans Bold title and Regular SDK version on
+  the same baseline. The portrait title measured 245.3 dp on Pixel 6a and 245.0 dp on Pixel Tablet,
+  compared with 245.7 pt on the SwiftUI iPhone. On the Fold5 cover the two labels fit with a
+  9.9 dp gap. At large text sizes a narrow window can place the version on a second row.
+  Screenshots and typography regression results are in `build/parity/settings-title/`.
+- Live Arena snapshots now redraw the board beneath System Configuration. On the physical
+  Pixel Tablet, a screenshot regression samples both sides of the open sheet as an opponent
+  joins. It failed against the previous APK and passed against the fix. Closing the sheet then
+  exposed the live hand and the test cast Backstab through the same match driver. Results are
+  in `build/parity/arena-backdrop/`.
+- A physical SwiftUI iPhone 14 joined separate Arena matches advertised by a Fold5 and a Pixel
+  Tablet while each Android player had System Configuration open. The board redrew behind the
+  sheet on both. The Fold5 kept the sheet on its cover and rotated inner display, and the tablet
+  kept it through rotation. After Back, each Android player cast Backstab on Rhea. Both peers
+  showed 14 damage and 286/300 HP. Each Android player reached Defeat and the iPhone reached
+  Victory. Screenshots and the tablet recording are in `build/parity/arena-peer-sheet/`.
+- Rehearsed the Compose v1 → Cocos v2 upgrade again on a disposable arm64 emulator. A human
+  Compose hero played a raid against an iPad simulator, received a registered prize, and selected
+  Reduced effects in Settings. With networking disabled, installing the candidate over Compose
+  retained both heroes, selection, identity, Android UID, saved settings and the same visible
+  prize. This used matching debug signatures and the rehearsal package ID. The checker now
+  compares optional event, effects, bot and last-join settings for older installs as well.
+- The primary Arena opponent's red HP gauge now animates on its own Cocos draw node. Its
+  previous gold damage trail remained visible after the red fill settled. In a physical
+  Pixel Tablet versus iPhone 14 match, the updated gauge showed just the moving red fill.
+  Sampling the middle 80% of the visible width change gave 134 ms on the tablet and 125 ms
+  in the SwiftUI iPhone simulator recording. These are single hits with different damage
+  amounts. The recordings and sampled frames are in `build/parity/production-motion/`.
+- Checked release APK updates under the real `com.ditto.runeraid` ID on a disposable emulator.
+  The Mac-signed Compose and Cocos releases retained the UID, two heroes and Reduced effects
+  offline. APKs copied from the lab show two earlier signing certificates. The Pixel 6, 6a,
+  10, 10a and Fold5 share one, and the Pixel Tablet and S20+ share the other. Android rejected
+  the Mac-signed update over a copy from each group. Preserving the installed player data
+  during a rollout requires signing for the corresponding group. The SM-X400 and A51 had no
+  installation under that ID at inspection. All tests used copies of the distributed APKs.
+- Xcode signed the player and host with the lab team's development credentials. The full build
+  script passed all 12 steps, including iOS hardware and macOS builds. All 18 Raid balance gates
+  passed. The separate Cocos four-ABI Kotlin Ditto release passed APK and ELF 16 KB alignment
+  checks. Cross-platform captures and logs are local under `build/parity/signed-iphone-raid/`.
+- Menu captures in `build/parity/` compare a SwiftUI iPhone simulator build of the PR with physical
+  Android phones in portrait and landscape. The Pixel 3a XL, Galaxy A51, Pixel 6a and Pixel 10a
+  displayed the menu; the Galaxy Z Fold5 displayed it on cover and inner screens. On the Pixel 10a,
+  tested opening Arena and the spellbook, rotating
+  while the book was open, and using system Back twice to return to the Main screen.
+- The Galaxy A51 (SM-A515U) and Galaxy S20+ ran the current Cocos release on Android 13.
+  Both completed the Arena replay at 28.5 seconds with the expected 0/250 versus 30/300 HP.
+  Both passed Arena selection and casting. The A51 exposed a cold-start race in the Adam
+  recovery test. Waiting for the native menu before publishing its Office fixture passed on
+  cold starts in both A51 orientations, on the Pixel 10a and on the Galaxy Z Fold5.
+  Both Samsung phones won a 7,225-point Office raid with an iPhone 14 and iPad Pro host.
+  The A51 averaged 59.72 fps over
+  17.87 seconds in portrait and 59.83 fps over 17.68 seconds in landscape. The S20+ averaged
+  60.18 fps over 14.72 seconds in landscape. The 95th-percentile frame intervals were 16.84,
+  16.85 and 16.70 ms respectively. Logs and screenshots are in `build/parity/samsung-check/`.
+- On the SM-X400 (Android 17), tapping Arena on the cold-launch menu opened the lobby. The
+  signed release completed the reference Arena replay at 28.5 seconds in portrait and landscape.
+  Touch and accessibility checks covered card selection, targeted casts and canceling a drag on
+  rotation. Adam’s rising +16% heal cleared his sprite in both orientations. Measured against
+  the original Office backdrop, his head and soles matched the iPad host within one source pixel.
+  The tablet and SwiftUI iPhone 14 won a 7,500-point raid on the iPad Pro host. During 16.7-second
+  combat samples the tablet presented 89.56 fps in each orientation. The 95th-percentile frame
+  interval was 11.37 ms in portrait and 11.35 ms in landscape. Screenshots, frame timestamps
+  and test results are in `build/parity/samsung-check/x400/`.
+- Three short portrait runs of the signed `kotlinDitto` release with the deterministic Arena replay
+  and full effects sampled SurfaceFlinger presentation times for about four seconds of live replay
+  per run. FPS ranges: Pixel 3a XL 56.7–58.5, SM-A515U 59.1–59.6, Pixel 6a 59.7, Pixel 10a 60.0.
+  One Pixel 3a XL run reached 33.27 ms at p95. These short samples cover the offline replay.
+  Per-run values are in `build/parity/offline-arena-release.csv`.
+- The installed physical iPhone 14 has an additional Tournament menu entry absent from the checked-out
+  SwiftUI and shared sources. Tournament is separate work. PR #6 is the agreed parity reference. The `cppDitto` build requires its pinned SDK artifacts.
+
+## Android Cocos2d-x/C++ POC (2026-11-25, branch `android-cplusplus`)
+
+- **Scope:** the target is Android running C++. C++ interoperates with the unchanged Kotlin Android
+  player; Swift/SpriteKit is only the visual and behavioral reference. There is no C++↔Swift gate,
+  no Apple code change, and no Apple-device requirement. Production Android remains unchanged apart
+  from the existing inert `rogue_mage_v1` replay hook.
+- **Passed:** Task 2 document interoperability and Task 3 thin protocol-8 C++↔Kotlin Arena matches on
+  the physical Pixel Tablet and Galaxy Z Fold5, with C++ in both peer-key roles (`CP1E` lower/connect,
+  `CP1G` higher/accept). C++ carries opaque Wire `Envelope` bytes only; Kotlin/`shared` owns all game,
+  HLC, witness, ending, and record rules. Both sides derived identical death stamps and complementary
+  outcomes and wrote exactly one non-claimable result per hero, with no claims. Final Task 3 POC APK
+  SHA-256: `d2572333f90809fbf365d83264b2ec431a87039fc112b20ac6141410f5af273a`.
+- **Recovery passed:** clean lower-key reconnect `RC7C` and ungraceful higher-key disappearance `RU7A`
+  passed on the physical Pixel Tablet C++ POC and unchanged Fold5 Kotlin app. Both retained one
+  `rr_ctrl`, reopened `rr_live` once with two active streams, and wrote exactly two complementary
+  confirmed results with no claims. `RU7A` observed 44 stale messages and one stale close rejected by
+  generation. Recovery POC APK SHA-256:
+  `9f9c1afd8d4a6952114a0de3f5af5f38ffbd1e22c80f8f92f7e89d70b10f367a`.
+- **Stages 3, 4 & Stage 5 (Pixel 10a + Pixel Tablet) complete (2026-11-26/27):**
+  - **Stage 3/4:** persisted emoji/non-ASCII identity and event/bot prefs, 3-peer forced TCP relay (`RFCW90F7G4B`→`192.168.0.16:4040`→`5C091JEA328801` across `runs`, `arenaResults`, `claims`), shared `Leaderboard.arenaWins` with bot exclusion, `ends.<playerId>` fallback (`FBC1`, `FBK1`), crossing double-KO (`DK01`, `DK02`), 2 s / 10 s `dqlDelay` fault injection (`DQ02`, `DQ10`), 180 s timeout (`T180`), `rr_live` conflation (`WVND`), `rr_ctrl` overflow recovery (`CRUC`), refused duplicate streams (`streamRaceTest`), host ASAN/UBSAN (`callbacks=3`), and a 20-match / 53-stream-cycle mixed-SDK soak (`20/20 PASS`, `pidSame=yes`, `+27.1 MB` PSS) all passed.
+  - **Stage 5 (pooled release, Pixel 10a + Pixel Tablet + Galaxy Z Fold5):** `ArenaShellScene.cpp` pooling + `AppDelegate.cpp` `isCocosDirectorReady()` guard. On Pixel 10a `standard/full`, Cocos (Arms B/C) hits `60.0–60.1 fps` / `0.00%` SF jank / `0` App Deadline Missed (`1199/1199` On-time Present) vs Arm A `2.25%` gfxinfo jank / `6` App Deadline Missed / `3` Dropped Frames. Live `transports=lan` Pixel 10a ↔ Pixel Tablet: Arm C `58.4–59.5 fps`, `0.04–0.12%` SF jank, `1198/1199` On-time Present (`0` App Deadline Missed, `0` Dropped Frames), RTT p50/p95 `16–17 / 21–29 ms` (vs Arm A `13–15 / 20–75 ms`, `6` App Deadline Missed), `CALLBACK_TO_PUBLISH` p50 `4.42–4.73 ms`. On **Galaxy Z Fold5 (`RFCW90F7G4B`)** post-pool: Inner (`1812x2176`, `120 Hz`) & Cover (`904x2316`, `120 Hz`) both hit `119.7–119.8 fps` / `0.03%–0.07%` SF jank; Perfetto 20 s Fold5 Inner cut Arm C `onDrawFrame` `p90/p99` from `15.51 / 19.88 ms` to `6.26 / 7.73 ms` (`-59.6% / -61.1%`, under `8.33 ms`) and `GLThread` CPU `-21.4%`; live 120 Hz `transports=lan` Fold5 ↔ Pixel Tablet hit `120.0 fps` / `0.02%` SF jank (`REXU`, Arm C, `RTT p50/p95 = 13/28 ms`) and `120.0 fps` / `0.00%` SF jank (`VHYT`, Arm B, `RTT p50/p95 = 13/22 ms`). User visually approved the parity sheets (`build/ditto-cpp-replay/visual-approval/`). Device HWASAN (`UDYC`) passed with `0` errors/tombstones, and a 30-min `effects=full` / `standard` soak (`1823 s`) completed 8 cold restarts + 66 continuous `onNewIntent` cycles (`0` crashes, `0` new tombstones, `60.0 fps` / `0.00%` SF jank, `+38.0 MB` PSS).
+  - **Stage 2 enhanced-animation workload (measured separately, 2026-11-27):** Implemented behind `CocosEffectsChoice`/`CocosGameMode`, `CocosEventBuffer` (16-entry / 2500 ms `seq` ring), `KotlinEventTracker`, and an interruptible `fxRoot` layer in `ArenaShellScene.cpp` with unchanged shared gameplay timing. Signed 16 KB release baselines (`build/ditto-cpp-perf/stage2-enhanced/` & `s20plus-stage2/`) hold `60.0 fps` / `0.00%–0.13%` SF jank on Pixel 10a, `59.1–60.1 fps` / `0.06%–0.27%` on Pixel Tablet, `119.6–119.8 fps` / `0.03%–0.07%` on Fold5 inner/cover, and `60.1 fps` / `0.06%` on **Galaxy S20+** (`SM-G986U`, Android 13 / API 33, `1.40%–1.86%` HWUI jank on Arm A; `GameManager` `UNSUPPORTED` uses `--es effects full`). 20 s Perfetto `std-full` traces report `1,199/1,199` On-time Present (`0` App Deadline Missed) on Pixel 10a, `2,393` `onDrawFrame` calls (`119.7 fps`) on Fold5 inner, and `1,195` `onDrawFrame` calls / `1,204/1,204` SF `On-time Present` on Galaxy S20+. Live `effects=full` matches completed across Pixel 10a Arm C (`YWHP`, `KWYK`, `CERJ`), Fold5 Arm C (`JTAC`), Fold5 Arm B (`ADFW`), Galaxy S20+ Arm C over `P2PWiFi` (`VHAH`: `WIN`, `replayVerified=true`, `RTT p50/p95/p99 = 46/109/199 ms`, `0` crashes/tombstones), plus interactive tap-lift/drag/target-ring verification (`HCTD`).
+  - **Clean Maven consumer streams (`003`, 2026-11-27):** Exact unchanged consumer APK (`f007a90c...`) passed reliable Tablet↔Pixel 10a (`5 × 4096 B`), unreliable Tablet↔Pixel 10a (`5 × 1024 B`, `max_send_size=1410`), and reliable Tablet↔Fold5 (`5 × 4096 B`); `003` marked resolved (transient 2026-11-25 network/environment event).
+  - **POC Go/No-Go Recommendation (Deliverable 7):** See `docs/ditto-cpp-datastreams/poc-recommendation.md` (Conditional GO on Cocos + C++ Ditto `Arm C` with `Arm B` control retained until `002` 16 KB alignment lands upstream).
+  - **Deferred / not verified on hardware:** low-end Pixel 6/6a (not attached). Details: `docs/ditto-cpp-datastreams/next-tasks.md` and `stage1b-android-build.md`.
+
 ## Player Main screen and mode lobbies (2026-11-24, branch `new-main-screen`)
 
 - **Main screen (both player apps):** after the splash, a centred column over a backdrop: Kinbrava Mesh wordmark, emblem, six buttons with pixel art (DEMO, RAID W/HOST, ARENA PVP, LEADERBOARDS, SETTINGS, PRESENCE VIEWER), the device code and the Ditto credit. DEMO does nothing yet; LEADERBOARDS opens the existing leaderboard. Rules and text are twins (`MainMenu`, tested on both).

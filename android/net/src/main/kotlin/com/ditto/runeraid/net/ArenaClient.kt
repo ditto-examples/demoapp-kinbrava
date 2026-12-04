@@ -71,65 +71,11 @@ class ArenaClient(
     private val scope: CoroutineScope,
     private val table: TableClient,
 ) {
-    sealed interface Phase {
-        data object Lobby : Phase
-        data class Waiting(val matchId: String) : Phase
-        data class Connecting(val matchId: String) : Phase
-        data class Countdown(val untilMs: Long) : Phase
-        data object Live : Phase
-        data class Finished(val result: ArenaResult) : Phase
-    }
-
-    /**
-     * An open match. [rules]: the document's `rules` (the creator's balance version; null when missing, an older build).
-     * [joinable] is [ArenaRules.joinable] against this phone's balance: the lobby greys the others out as "needs update"
-     * and [join] refuses them.
-     */
-    data class LobbyMatch(val matchId: String, val creatorName: String, val creatorClass: String, val creatorPortrait: Int,
-                          val rules: Int? = null, val joinable: Boolean = true)
-
-    data class Opponent(
-        val playerId: String,
-        val peerKey: String,
-        val name: String,
-        val classId: String,
-        val portraitId: Int,
-        val hp: Int = 0,
-        val maxHp: Int = 1,
-        val glow: Element? = null,
-        val knockedOut: Boolean = false,
-        val shielded: Boolean = false,
-        val incomingCard: Int = 0,
-        val incomingAtMs: Long = 0,
-    )
-
-    data class UiState(
-        val phase: Phase = Phase.Lobby,
-        val openMatches: List<LobbyMatch> = emptyList(),
-        val opponent: Opponent? = null,
-        val me: ArenaHeroView? = null,
-        val lastResult: TableClient.CastFeedback? = null,
-        val lastHitTaken: TableClient.CastFeedback? = null,
-        val liveSinceMs: Long? = null,
-        val error: String? = null,
-        /** This phone's prize code for the match just played (null for a bot); the result screen shows it once the record holds it. */
-        val claim: com.ditto.runeraid.stats.LocalClaim? = null,
-        /**
-         * The match document's `seed` (1…1,000,000, written by [create]); both phones read the same one, so
-         * `ArenaStage.forSeed` gives them the same arena. 0 until the document is read, when it has no seed (an older
-         * client), and after [leave]. Swift twin: `ArenaClient.seed`.
-         */
-        val seed: Int = 0,
-        /**
-         * More opponents after [opponent], and your teammates (you are [me], always last in the party). Real matches are
-         * 1v1 and leave both empty; only the `--es arenaMock 2v2` look-only mock fills them ([ArenaMock]).
-         */
-        val otherOpponents: List<Opponent> = emptyList(),
-        val teammates: List<Teammate> = emptyList(),
-    )
-
-    /** A teammate in the party area (2v2; today only [ArenaMock]). */
-    data class Teammate(val name: String, val classId: String, val portraitId: Int, val hp: Int, val maxHp: Int, val powerMilli: Int)
+    typealias Phase = ArenaPhase
+    typealias LobbyMatch = ArenaLobbyMatch
+    typealias Opponent = ArenaOpponent
+    typealias UiState = ArenaUiState
+    typealias Teammate = ArenaTeammate
 
     private val _state = MutableStateFlow(UiState())
     val state: StateFlow<UiState> = _state.asStateFlow()
@@ -296,7 +242,7 @@ class ArenaClient(
 
     fun create() {
         val ditto = ditto ?: return
-        if (_state.value.phase != Phase.Lobby) return
+        if (_state.value.phase != ArenaPhase.Lobby) return
         val id = (1..4).map { "ACDEFHJKMNPRTUVWXY".random() }.joinToString("")
         write(
             mapOf(
@@ -309,12 +255,12 @@ class ArenaClient(
             ),
         )
         enterMatch(id)
-        _state.update { it.copy(phase = Phase.Waiting(id)) }
+        _state.update { it.copy(phase = ArenaPhase.Waiting(id)) }
     }
 
     fun join(match: LobbyMatch) {
         val ditto = ditto ?: return
-        if (_state.value.phase != Phase.Lobby || !match.joinable) return // "needs update": a different rules version
+        if (_state.value.phase != ArenaPhase.Lobby || !match.joinable) return // "needs update": a different rules version
         // Upsert only my own key: `players` is a MAP, so the creator's key survives the merge.
         write(
             mapOf(
@@ -323,8 +269,11 @@ class ArenaClient(
             ),
         )
         enterMatch(match.matchId)
-        _state.update { it.copy(phase = Phase.Connecting(match.matchId)) }
+        _state.update { it.copy(phase = ArenaPhase.Connecting(match.matchId)) }
     }
+
+    /** The deterministic replay's ticker: [startReplay] starts it, [leave] stops it. */
+    private val replayRunner = ArenaReplayRunner(scope, _state, ::now, balance, log = { Log.i(StreamHub.TAG, it) })
 
     /** The look-only mock's ticker: [startMock] starts it, [leave] stops it. */
     private val mockRunner = ArenaMockRunner(scope, _state, ::now) { balance.arena.matchMs }
@@ -333,13 +282,23 @@ class ArenaClient(
     val mock: Boolean get() = mockRunner.running
 
     /**
+     * The `--es arenaReplay rogue_mage_v1` Stage 0 benchmark hook. Unknown ids and repeated intents during a match do
+     * nothing. The replay uses shared rules and the normal Compose screen, but has no Arena streams, records or claims.
+     * The app's process-wide DittoService still starts as usual; this is a render/UI baseline, not a network baseline.
+     */
+    fun startReplay(id: String) {
+        if (id != com.ditto.runeraid.replay.ArenaReplay.ID || _state.value.phase != ArenaPhase.Lobby) return
+        replayRunner.start()
+    }
+
+    /**
      * The `--es arenaMock 2v2` test switch (for one launch, never saved): the duel screen at once with static mock state
      * ([ArenaMock.state2v2]), for looking at only. No networking: casts and aims go nowhere. The power and HP tick
      * slowly so it looks alive, until [leave] stops the ticker ([ArenaMockRunner]).
      */
     fun startMock(kind: String) {
         // Never over a real match: a second `--es arenaMock 2v2` intent mid-match does nothing (Swift: `phase == .lobby`).
-        if (kind != "2v2" || _state.value.phase != Phase.Lobby) return
+        if (kind != "2v2" || _state.value.phase != ArenaPhase.Lobby) return
         mockRunner.start(ArenaMock.state2v2(now(), table.state.value.classId, balance))
     }
 
@@ -348,7 +307,7 @@ class ArenaClient(
         when (mode) {
             "create" -> scope.launch { while (ditto == null) delay(200); create() }
             "join" -> scope.launch {
-                while (_state.value.phase == Phase.Lobby) {
+                while (_state.value.phase == ArenaPhase.Lobby) {
                     _state.value.openMatches.firstOrNull { it.joinable }?.let { join(it); return@launch }
                     delay(500)
                 }
@@ -358,15 +317,16 @@ class ArenaClient(
 
     @Synchronized
     fun leave() {
-        // The mock's ticker first: a real match later in this process must never get mock ticks.
+        // Test tickers first: a real match later in this process must never get replay or mock updates.
+        replayRunner.stop()
         mockRunner.stop()
         lingerJob?.cancel(); lingerJob = null
         matchObserver?.close(); matchObserver = null
         stopStreams()
         val phase = _state.value.phase
         // Leaving while still waiting for their end: this phone's record is "no result" (theirs may still be decided).
-        if (phase == Phase.Live && ends.mine != null) finish(ArenaResult.DRAW, confirmed = false)
-        if (phase is Phase.Waiting) write(mapOf("_id" to mapOf("eventId" to EVENT_ID, "matchId" to phase.matchId), "status" to "cancelled"))
+        if (phase == ArenaPhase.Live && ends.mine != null) finish(ArenaResult.DRAW, confirmed = false)
+        if (phase is ArenaPhase.Waiting) write(mapOf("_id" to mapOf("eventId" to EVENT_ID, "matchId" to phase.matchId), "status" to "cancelled"))
         hero = null; bot = null; matchId = null; resultsWritten = false; pending.clear(); seenCasts.clear()
         clock = HlcClock(); ends = EndTracker(true); endSentMs = 0L; unconfirmed = false; koBlow = null
         witness = null; heroStartMs = 0L; logSeq = 0; endAtMs = 0L; endLogSeq = 0; docEnd = null; suddenDone = false
@@ -440,8 +400,8 @@ class ArenaClient(
         val ditto = ditto ?: return
         val id = matchId ?: return
         if (_state.value.opponent != null) return
-        val wasWaiting = _state.value.phase is Phase.Waiting
-        _state.update { it.copy(opponent = opponent, phase = Phase.Connecting(id)) }
+        val wasWaiting = _state.value.phase is ArenaPhase.Waiting
+        _state.update { it.copy(opponent = opponent, phase = ArenaPhase.Connecting(id)) }
         if (wasWaiting) write(mapOf("_id" to mapOf("eventId" to EVENT_ID, "matchId" to id), "status" to "live"))
         smallerKey = ArenaRules.iConnect(ditto.presence.graph.localPeer.peerKey, opponent.peerKey)
         ends = EndTracker(smallerKey)
@@ -483,9 +443,9 @@ class ArenaClient(
 
     @Synchronized
     private fun beginCountdown() {
-        if (_state.value.phase !is Phase.Connecting) return
+        if (_state.value.phase !is ArenaPhase.Connecting) return
         val countdown = balance.arena.countdownMs
-        _state.update { it.copy(phase = Phase.Countdown(now() + countdown)) }
+        _state.update { it.copy(phase = ArenaPhase.Countdown(now() + countdown)) }
         jobs += scope.launch {
             delay(countdown)
             synchronized(this@ArenaClient) {
@@ -495,7 +455,7 @@ class ArenaClient(
                 // An opponent class this build doesn't know can't be replayed: its claims are taken as they come.
                 witness = _state.value.opponent?.classId?.takeIf { id -> balance.classes.any { it.id == id } }?.let { ArenaWitness(balance, it) }
             }
-            _state.update { it.copy(phase = Phase.Live, liveSinceMs = now()) }
+            _state.update { it.copy(phase = ArenaPhase.Live, liveSinceMs = now()) }
             var n = 0
             while (isActive) {
                 delay(66) // ~15 Hz aim; state on 2 of 3 ticks (~10 Hz)
@@ -528,7 +488,7 @@ class ArenaClient(
             if (aimCard == 0) stopsToSend--
             hub.send(Envelope(arena_aim = ArenaAim(card_id = aimCard, progress = aimProgress)), opponent.peerKey, StreamTopic.LIVE)
         }
-        if (_state.value.phase == Phase.Live) {
+        if (_state.value.phase == ArenaPhase.Live) {
             val timeUp = now() - (_state.value.liveSinceMs ?: now()) >= balance.arena.matchMs
             // My hero's match ends when it is knocked out or the clock runs out; the result needs their end too.
             val since = _state.value.liveSinceMs
@@ -597,7 +557,7 @@ class ArenaClient(
     private fun theyEnded(dead: Boolean, stamp: Hlc?, hpPerMille: Int, atMs: Long, theirLogSeq: Int, fromStream: Boolean) {
         if (ends.theirs != null) {
             // A repeat after my result: they are still waiting, so they missed my end.
-            if (fromStream && _state.value.phase is Phase.Finished) sendEnd()
+            if (fromStream && _state.value.phase is ArenaPhase.Finished) sendEnd()
             return
         }
         val t = now()
@@ -625,7 +585,7 @@ class ArenaClient(
         val hero = hero ?: return
         val opponent = _state.value.opponent ?: return
         val phase = _state.value.phase
-        if (phase != Phase.Live && !(phase is Phase.Finished && unconfirmed)) return
+        if (phase != ArenaPhase.Live && !(phase is ArenaPhase.Finished && unconfirmed)) return
         // Their end from the document, when the stream hasn't brought it (with their whole log) after a moment.
         docEnd?.let { d ->
             if (ends.theirs == null && (hub == null || now() - d.seenMs >= DOC_END_AFTER_MS)) {
@@ -634,13 +594,13 @@ class ArenaClient(
                 return // theyEnded resolves
             }
         }
-        if (phase == Phase.Live) {
+        if (phase == ArenaPhase.Live) {
             // Their end reached me while I was still playing: my hero's match ends here too.
             if (hero.knockedOut) endMine(dead = true) else if (ends.theirs != null) endMine(dead = false)
         }
         when (val verdict = ends.verdict(now())) {
             EndVerdict.Waiting -> if (ends.mine != null && now() - endSentMs >= ArenaEndRules.RESEND_MS) sendEnd()
-            EndVerdict.NoAnswer -> if (phase == Phase.Live) {
+            EndVerdict.NoAnswer -> if (phase == ArenaPhase.Live) {
                 unconfirmed = true
                 Log.i(StreamHub.TAG, "arena $matchId: no end from ${opponent.name} after ${ArenaEndRules.GIVE_UP_MS} ms; mine ${ends.mine}")
                 _state.update { it.copy(lastResult = TableClient.CastFeedback(0, "No result: lost the connection to ${opponent.name}", false, false, seq = nextFeedbackSeq.getAndIncrement())) }
@@ -677,10 +637,10 @@ class ArenaClient(
         val hero = hero ?: return
         val opponent = _state.value.opponent ?: return
         val id = matchId ?: return
-        val first = _state.value.phase == Phase.Live
-        if (!first && _state.value.phase !is Phase.Finished) return
+        val first = _state.value.phase == ArenaPhase.Live
+        if (!first && _state.value.phase !is ArenaPhase.Finished) return
         val mine = hero.view(now())
-        _state.update { it.copy(phase = Phase.Finished(result), me = mine) }
+        _state.update { it.copy(phase = ArenaPhase.Finished(result), me = mine) }
         if (first) {
             // The streams stop shortly after the result, not at "Back to the lobby" (FINISH_LINGER_MS says why the pause).
             lingerJob?.cancel()
@@ -690,7 +650,7 @@ class ArenaClient(
                 // Under the same lock as leave/found/finish, and only for this match's hub: a newer match (leave, then
                 // create or join within the pause) keeps its own.
                 synchronized(this@ArenaClient) {
-                    if (matchId == id && hub === finishedHub && _state.value.phase is Phase.Finished) stopStreams()
+                    if (matchId == id && hub === finishedHub && _state.value.phase is ArenaPhase.Finished) stopStreams()
                 }
             }
         }
@@ -782,7 +742,7 @@ class ArenaClient(
             val hit = synchronized(this) {
                 val t = now()
                 witness?.theyCast(cast.log_seq, cast.at_ms.toLong() and 0xFFFFFFFFL, cast.cast_id, cast.card_id, t)
-                if (_state.value.phase != Phase.Live || ends.mine != null) return // my hero's match is over: nothing lands any more
+                if (_state.value.phase != ArenaPhase.Live || ends.mine != null) return // my hero's match is over: nothing lands any more
                 val matchNow = matchNowMs()
                 cast.hlc?.let { clock.merge(Hlc.fromWire(it.ms, it.counter).within(matchNow, ArenaEndRules.STAMP_WINDOW_MS), matchNow) }
                 val hit = hero.receiveHit(cast.card_id, cast.multiplier, t)
@@ -854,7 +814,7 @@ class ArenaClient(
         val opponent = _state.value.opponent ?: return
         // Under the client's lock: the order of my log is the order my hero changed.
         synchronized(this) {
-            if (_state.value.phase != Phase.Live || ends.mine != null) return // my hero's match is over
+            if (_state.value.phase != ArenaPhase.Live || ends.mine != null) return // my hero's match is over
             val t = now()
             when (hero.prepareCast(card.wireId, t)) {
                 CastStatus.OK -> if (!hero.sendsToOpponent(card.wireId)) {

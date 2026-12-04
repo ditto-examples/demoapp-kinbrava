@@ -13,6 +13,14 @@ Full detail: [repo and build](../../../docs/guide/01-repo-and-build.md) · [tool
 
 Then, for finished work: `./gradlew :shared:simulate` (balance gates), install the final build on the **physical** lab devices (iPad host, iPhone 14, Galaxy Z Fold5, Pixel 10a) and play a run on them. Simulators and the emulator are fine (and fastest) for UI work while building, but they can't test Bluetooth, P2P Wi-Fi/AWDL, radio range or real touch, so the last pass is always on hardware. Report what ran where and list anything seen only on a simulator as "not verified on hardware". Leave the iPad host on plain `RR_HOST_CODE=LABX` and no test state (bot mode, test heroes, switches) on any device. Policy: `AGENTS.md` §How we test.
 
+The default Android player uses Cocos2d-x and shared Kotlin game rules. For offline UI parity work, use
+`python3 android-cocos/tools/bootstrap.py --kotlin-only --android-x86-64`, then
+`./gradlew :android-cocos:app:assembleKotlinDittoDebug :android-cocos:app:testKotlinDittoDebugUnitTest`.
+During the Cocos UI port, compare the PR #6 SwiftUI simulator build with the Android phone
+emulator in portrait and landscape. Fold and unfold the foldable emulator while the screen is open.
+The local API 35 AVDs are `Kinbrava_Pixel_6a` and `Kinbrava_Pixel_Fold`. Use the physical
+lab for full performance and final device checks. The normal-launch menu and spellbook are reachable by touch. See [android-cocos/README.md](../../../android-cocos/README.md).
+
 ## Command cheat sheet (repo root)
 
 | Task | Command |
@@ -22,13 +30,13 @@ Then, for finished work: `./gradlew :shared:simulate` (balance gates), install t
 | Message tests | `swift test --package-path apple/Packages/RRProto` · `./gradlew :android:proto:test` |
 | Ditto-free Swift tests (number text, gates, settings) | `swift test --package-path apple/Packages/RRNet --filter RRFormatTests` |
 | Android net unit tests (gates, settings) | `./gradlew :android:net:testDebugUnitTest` |
-| Fight-screen layout regressions (not in build-all) | `tools/rrnet-view-tests.sh` (iOS: a hand of 4 cards fits 390 pt, `apple/Packages/RRNetViewTests`) · `./gradlew :android:app:testDebugUnitTest` (Android: a new card in a hand slot shows its own picture, headless Compose) |
-| Android | `./gradlew :android:app:assembleDebug` · `:android:app:installDebug` · `:android:app:assembleRelease` |
+| Fight-screen layout regressions (not in build-all) | `tools/rrnet-view-tests.sh` (iOS: a hand of 4 cards fits 390 pt, `apple/Packages/RRNetViewTests`) · `./gradlew :android-cocos:app:testKotlinDittoDebugUnitTest` (Android Cocos snapshot tests) |
+| Android | `./gradlew :android-cocos:app:assembleKotlinDittoDebug` · `:android-cocos:app:installKotlinDittoDebug` · `:android-cocos:app:assembleKotlinDittoRelease` |
 | Apple (any) | `xcodebuild -project apple/RuneRaid.xcodeproj -scheme RuneRaidHost\|RuneRaidPlayer -destination '<dest>' -skipPackagePluginValidation -derivedDataPath build/DerivedData ARCHS=arm64 CODE_SIGN_IDENTITY=- build` |
 
 Destinations: `generic/platform=iOS Simulator`, `generic/platform=iOS`, `platform=macOS`, or `id=<UDID>`. Products: `build/DerivedData/Build/Products/{Debug,Debug-iphonesimulator,Debug-iphoneos}/RuneRaid{Host,Player}.app`.
 
-Ids: host `com.ditto.runeraid.host`, player `com.ditto.runeraid.player`, Android `com.ditto.runeraid` / `com.ditto.runeraid.android.MainActivity`.
+Ids: host `com.ditto.runeraid.host`, player `com.ditto.runeraid.player`, Android `com.ditto.runeraid.player` / `com.ditto.runeraid.cocos.MainActivity`.
 
 Test runs and the results screen: after every cleared room all phones show CONTINUE (bots tap it after a reading time, `RR_AUTOPLAY=1` / `RR_HOST_BOTS`); a human who never taps just waits out the 10 s timeout, or the host taps its own CONTINUE. Protocol is 8 (the Arena's kill order): every device at a table or in an Arena match needs the same build generation.
 
@@ -61,6 +69,7 @@ Apple env vars (Mac: set on the binary in `Contents/MacOS/`; simulator: `SIMCTL_
 | `RR_ARENA_MOCK=2v2` / `--es arenaMock 2v2` | Arena: open the duel at once with look-only 2v2 mock state (opponents Vex and Mara, teammate Gorin, you; no networking; power and HP tick), for this launch, never saved (`ArenaMock`, `ArenaClient.startMock` on both; Apple doesn't change the saved RAID / ARENA choice); your hand is your class's Arena deck; the arena is lava_bridge unless `RR_ARENA_STAGE` / `--es arenaStage` says otherwise |
 | `RR_ARENA_SUDDEN=20` / `--es arenaSudden 20` | Arena test, this launch only: my hero is knocked out 20 s into the match (`ArenaHero.testKnockOut`). One phone: a lone knockout. Both phones plus `RR_ARENA_DELAY`: a double knockout; read `arena <id> ends: mine …, theirs … → win\|lose` on both (opposite results, the earlier stamp loses) |
 | `RR_ARENA_DELAY=1000` / `--es arenaDelay 1000` | Arena test, this launch only: every Arena rr_ctrl message reaches this phone 1 s late (a slow link), so two knockouts a moment apart cross in flight |
+| `--es arenaReplay rogue_mage_v1` | Android-only Stage 0 deterministic Arena parity replay through the existing Compose UI; fixed Rook/Vex script and golden defeat at 28.5 s. No Arena streams, records, claims, protobuf traffic, or saved hero changes; process-wide DittoService still starts. See `android-cocos/REPLAY.md` |
 | `RR_RENAME_AFTER=20:Beta` | rename hero after 20 s |
 | `RR_TRANSPORTS=ble\|lan\|p2p\|all` | start with only these transports |
 | `RR_TCP_LISTEN=4040` | TCP listener (for the Android emulator) |
@@ -71,7 +80,7 @@ Apple env vars (Mac: set on the binary in `Contents/MacOS/`; simulator: `SIMCTL_
 | `RR_ORIENTATION=landscape\|portrait` | iPhone: turn the window once at launch (works while the Mac is locked; iPads ignore it) |
 | `RR_USE_SERVER=1` | force server mode (breaks Data Streams, SF-011) |
 
-Android: `adb shell am start -n com.ditto.runeraid/com.ditto.runeraid.android.MainActivity` + `--es joinCode ABCD --es classId mage --es hero Name --ez autoPlay true --ez autoAim true --es arena create|join --es arenaStage lava_bridge --es arenaMock 2v2 --es transports ble|lan|p2p|all --es tcpConnect 10.0.2.2:4040`.
+Android: `adb shell am start -n com.ditto.runeraid.player/com.ditto.runeraid.cocos.MainActivity` + `--es joinCode ABCD --es classId mage --es hero Name --ez autoPlay true --ez autoAim true --es arena create|join --es arenaStage lava_bridge --es arenaMock 2v2 --es transports ble|lan|p2p|all --es tcpConnect 10.0.2.2:4040`.
 
 ## Multi-device recipe (one Mac)
 
@@ -83,8 +92,8 @@ RR_HOST_CODE=ABCD RR_AUTOSTART=1 RR_TCP_LISTEN=4040 "$P/Debug/RuneRaidHost.app/C
 xcrun simctl install <UDID> "$P/Debug-iphonesimulator/RuneRaidPlayer.app"
 SIMCTL_CHILD_RR_JOIN_CODE=ABCD SIMCTL_CHILD_RR_HERO=Alpha SIMCTL_CHILD_RR_AUTOPLAY=1 \
   xcrun simctl launch --console <UDID> com.ditto.runeraid.player
-./gradlew :android:app:installDebug
-adb shell am start -n com.ditto.runeraid/com.ditto.runeraid.android.MainActivity \
+./gradlew :android-cocos:app:installKotlinDittoDebug
+adb shell am start -n com.ditto.runeraid.player/com.ditto.runeraid.cocos.MainActivity \
   --es tcpConnect 10.0.2.2:4040 --es hero Beta --es joinCode ABCD --ez autoPlay true
 ```
 
@@ -99,7 +108,7 @@ Test runs also leave `runs`, `arenaResults` and `claims` records in the mesh (ev
 ## Demo bots
 
 - **Phones open on the Main screen** (plain launch): tap RAID W/HOST or ARENA PVP for a lobby; SETTINGS and PRESENCE VIEWER are only there. A remembered join code only fills the CODE field. `RR_JOIN_CODE` / `joinCode`, `RR_ARENA` / `arena`, the Arena mock, `RR_AUTOPLAY` / `autoPlay` and a saved bot go straight to play. LEAVE and "Back to the lobby" land on that mode's lobby, which has a back arrow to the Main screen (Android: system Back too). Rule: `MainMenu` (RRFormat / android/net).
-- **System Configuration (the host's cog; SETTINGS on a phone's Main screen) replaces most demo switches:** host difficulty (PLAYERS VOTE / EASY / NORMAL / HARD, from the next run if one is on), event name + table label, host bots; phones HUMAN / BOT (skill, class, nearest or code), event name, CLEAR PLAYERS FROM DEVICE. CLEAR PLAYERS also gives the phone a fresh player id and forgets its join code. Saved per device (UserDefaults / SharedPreferences); `RR_DIFFICULTY`, `RR_AUTOPLAY`, `RR_EVENT`, `RR_TABLE_LABEL` (and the Android extras) still work and win for one launch without being saved. Before a lab test that clears players or changes settings, back up the app's prefs (Android: `adb shell run-as com.ditto.runeraid cat shared_prefs/runeraid.xml`; iOS device: `devicectl device copy from --domain-type appDataContainer --domain-identifier com.ditto.runeraid.player --source Library/Preferences/com.ditto.runeraid.player.plist`) and restore them after.
+- **System Configuration (the host's cog; SETTINGS on a phone's Main screen) replaces most demo switches:** host difficulty (PLAYERS VOTE / EASY / NORMAL / HARD, from the next run if one is on), event name + table label, host bots; phones HUMAN / BOT (skill, class, nearest or code), event name, CLEAR PLAYERS FROM DEVICE. CLEAR PLAYERS also gives the phone a fresh player id and forgets its join code. Saved per device (UserDefaults / SharedPreferences); `RR_DIFFICULTY`, `RR_AUTOPLAY`, `RR_EVENT`, `RR_TABLE_LABEL` (and the Android extras) still work and win for one launch without being saved. Before a lab test that clears players or changes settings, back up the app's prefs (Android: `adb shell run-as com.ditto.runeraid.player cat shared_prefs/runeraid.xml`; iOS device: `devicectl device copy from --domain-type appDataContainer --domain-identifier com.ditto.runeraid.player --source Library/Preferences/com.ditto.runeraid.player.plist`) and restore them after.
 - Phone bot mode: System Configuration → PLAYER → BOT (5 taps on the brand in a lobby header also open it); or `RR_AUTOPLAY=1` / `--ez autoPlay true` for one launch (Good, `RR_CLASS`/`classId`, `RR_JOIN_CODE`/`joinCode` or the nearest table). Remembered until HUMAN.
 - Host bots: "+ ADD BOT" in the host's main view or System Configuration → GAME, or `RR_HOST_BOTS`. The physical iPad can't be tapped from the Mac: use `RR_AUTOSTART=1` + `RR_HOST_BOTS` and let one phone's Hello start the raid (stop other players first).
 - Simulator: `./gradlew :shared:simulate` (≈ 20 s) → `docs/balance-sim.md` (generated; don't hand-edit): 200 whole runs per party size × difficulty × skill, and a gate table (parties 2–4: Easy ≤ 180 s, Good ≥ 90 %, Masher ≤ 50 %; Normal 240–360 s, Good ≥ 85 %, Masher ≤ 25 %; Hard 420–480 s, Expert ≥ 80 %, Good ≥ 60 %, Masher ≤ 5 %). `--balance <json>` simulates another balance file, `--runs <n>` changes the runs per setup and `--seed-offset <n>` plays other seeds (tuning; pass them with `--args="<report path> --balance … --runs …"`). `BalanceGatesTest` (in `:shared:jvmTest`, ≈ 6 s) checks the same gates on an independent 60-run sample, so a balance change that breaks a gate fails the build.
@@ -129,7 +138,7 @@ Layouts follow `PlayerLayout` (wide / tight / short = wide and tight, by size): 
 - **Android portrait hold:** a fight on a window whose shorter side is under 380 dp (Fold5 cover) asks for portrait (`ScreenFit.lockPortrait`; logcat `orientation: …`). A Fold AVD's display ignores orientation requests (large screen): `adb shell wm set-ignore-orientation-request false` to see it, `true` to restore.
 - **iOS rotation in DeviceHub:** its device window has a **Rotate Right** button (press it via System Events, like `tools/foldables/duo_fold.js`). DeviceHub, `duo_fold.js` and `axe hinge`/`axe rotate` all fail while the Mac is locked ("Motion sample reports invalid angle"), and a new Duo simulator must be opened in DeviceHub once before `axe` can turn it.
 - **Physical Fold5:** `adb shell cmd device_state state 0` (cover) / `state 3` (inner, leave it here) / `state reset`; displays `4630947175568309891` inner, `4630946481096930692` cover.
-- **Game Mode (Android):** set it with `adb shell cmd game mode performance|standard com.ditto.runeraid` (performance = full effects, standard = reduced; the app re-reads it on resume and when its window gets focus back, e.g. after the Game Booster panel closes), record the mode found and put it back (standard); `--es effects auto|full|reduced` forces the level for one launch. Measure in both modes: [02 §Android animation performance](../../../docs/guide/02-tools-testing-and-art.md).
+- **Game Mode (Android):** set it with `adb shell cmd game mode performance|standard com.ditto.runeraid.player` (performance = full effects, standard = reduced; the app re-reads it on resume and when its window gets focus back, e.g. after the Game Booster panel closes), record the mode found and put it back (standard); `--es effects auto|full|reduced` forces the level for one launch. Measure in both modes: [02 §Android animation performance](../../../docs/guide/02-tools-testing-and-art.md).
 - **Android animation performance:** measure a release APK signed with the debug key (gfxinfo/meminfo/logcat per 40 s window, heap across fights by relaunching only the host): recipe and budgets in [02 §Android animation performance](../../../docs/guide/02-tools-testing-and-art.md).
 
 - **iPhone Duo:** Xcode 27's DeviceHub (not Simulator.app) folds it: `osascript -l JavaScript tools/foldables/duo_fold.js Open|Closed`. Screenshot `--display=1` (cover) or `--display=3` (inner).
@@ -138,7 +147,7 @@ Layouts follow `PlayerLayout` (wide / tight / short = wide and tight, by size): 
 ## Logs and latency
 
 - Apple stdout lines start with `[RuneRaid]` (peer key, transports, `hub(<role>): …` stats every 5 s). Android: `adb logcat -s RuneRaid`.
-- RTT CSVs: `Documents/latency/` (Apple), `files/latency/` (Android: `adb shell run-as com.ditto.runeraid cat files/latency/<f> > <f>`), Mac `~/Library/Containers/com.ditto.runeraid.<host|player>/Data/Documents/latency`. Summarize: `tools/latency/summarize.py rtt-*.csv --markdown`; results go in `docs/latency.md`.
+- RTT CSVs: `Documents/latency/` (Apple), `files/latency/` (Android: `adb shell run-as com.ditto.runeraid.player cat files/latency/<f> > <f>`), Mac `~/Library/Containers/com.ditto.runeraid.<host|player>/Data/Documents/latency`. Summarize: `tools/latency/summarize.py rtt-*.csv --markdown`; results go in `docs/latency.md`.
 
 ## Art recipe (PixelLab)
 
@@ -157,7 +166,6 @@ Apps load art via `Portraits`, `MonsterArt`, `BackgroundArt`, `CardArt`, `UIArt.
 | `unsupported Swift architecture` / x86_64 errors on generic Simulator or macOS | Pass `ARCHS=arm64` on the `xcodebuild` line; the project setting doesn't reach SwiftPM packages (SF-009) |
 | xcodebuild stops on plugin trust | Add `-skipPackagePluginValidation` (swift-protobuf plugin) |
 | Gradle pre-build phase fails in Xcode | Xcode can't see a JDK: set `JAVA_HOME` (JDK 17) |
-| R8 `Missing class` in `assembleRelease` | Keep the `-dontwarn` rules in `android/app/proguard-rules.pro` (SF-006) |
 | AndroidX needs a newer compileSdk | compileSdk stays 37 (SF-007) |
 | Streams never connect: `MissingIdentity`, `Rejected(PeerNotFound\|HandshakeFailed)` | Server mode. Set an offline license on every device; don't use `RR_USE_SERVER` / `dittoUseServer` (SF-011) |
 | Mac apps don't sync | Check the target's `ENABLE_*` sandbox settings (network in/out, Bluetooth) match the entitlements |

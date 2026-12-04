@@ -38,6 +38,11 @@ Android `ui/mainstudio/presence`). It always shows the **full mesh** — don't a
 
 The search icon (magnifying glass) is a button: it and Return run `submitSearch()`. On the host, `MeshGraphView(onSecretSearch:)` (via `meshGraphCover(…) { table.secretSearch($0) }` in `HostLobbyView`) gets the text first; `adam_fish` (trimmed, any case: `SecretEntry`) in the lobby closes the viewer and makes the next run Ditto Office. Phones pass no handler. Android's presence search is unchanged (no secret there).
 
+The Cocos player uses the same Android core model, radial layout, search and connection styles.
+Its snapshot adapter lives in `CocosMeshScreen.kt` and its retained Cocos renderer in `MeshPage.cpp`.
+Open it with the Android launch extra `--ez mesh true`. Check the native search font with the
+keyboard open and dismissed, and verify that focus and search survive display changes.
+
 ## Recipes
 
 **Add a metadata field:** add it to `PlayerMetadata.dictionary` (Swift) and `PlayerMetadata.toMap()` (Kotlin); parse it in `MeshPeer.parse` and the Android snapshot builder; show it in `MeshPeerCard` and `PeerDetailCard`; update this skill and the guide table.

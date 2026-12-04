@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # measure.sh <label> <seconds> [trace]
 #
-# One measurement window of the running Rune Raid app (com.ditto.runeraid) on a phone:
+# One measurement window of the running Rune Raid app (com.ditto.runeraid.player) on a phone:
 #   - before: install state, `cmd package compile -m speed-profile -f` when the app isn't compiled that way yet,
 #     `cmd game mode`, thermal status and the active refresh rate (all printed and kept in the summary);
 #   - reset gfxinfo, then sleep for <seconds>, or with `trace` record a Perfetto trace (tools/perf/jank.pftxt with
@@ -15,7 +15,7 @@ set -euo pipefail
 LABEL="${1:?usage: measure.sh <label> <seconds> [trace]}"
 SECS="${2:?usage: measure.sh <label> <seconds> [trace]}"
 MODE="${3:-}"
-PKG=com.ditto.runeraid
+PKG=com.ditto.runeraid.player
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 OUT="$ROOT/build/perf"
 TOOLS="$OUT/tools"

@@ -57,6 +57,16 @@ class RecordDocsTest {
     }
 
     @Test
+    fun arenaWriteJsonKeepsOptionalNullsForConflictUpdates() {
+        val written = RecordDocs.arenaWriteJson(arena)
+        assertEquals(
+            ARENA_JSON.replace("\"deviceCode\":\"PH01\",", "\"deviceCode\":\"PH01\",\"eventName\":null,"),
+            written,
+        )
+        assertEquals(arena, RecordDocs.arenaFromJson(written))
+    }
+
+    @Test
     fun documentMapsCarryTheCompositeIdAndLeaveOutNones() {
         val doc = RecordDocs.runDocument(run)
         assertEquals(mapOf("hostCode" to "ABCD", "runId" to "run-1"), doc["_id"])

@@ -4,7 +4,7 @@ How to drive the apps in test runs, read their logs, measure latency, make and i
 
 ## Test-run switches
 
-Apple switches are environment variables (Xcode scheme environment, `SIMCTL_CHILD_<NAME>` for `xcrun simctl launch`, `devicectl device process launch -e '{"RR_…":"…"}'` or `DEVICECTL_CHILD_<NAME>` for devices, or plain env when you run a Mac app's binary). The shared schemes set none. Android switches are intent extras on `adb shell am start -n com.ditto.runeraid/com.ditto.runeraid.android.MainActivity …`, read in `MainActivity.onCreate`. They are also read in `onNewIntent` when the app is already running (the activity is `singleTop`; `am start` prints "intent has been delivered to currently running top-most instance"). Before that change, a running app dropped them and kept its saved bot mode's table. A `joinCode` equal to the table the phone is already at is ignored.
+Apple switches are environment variables (Xcode scheme environment, `SIMCTL_CHILD_<NAME>` for `xcrun simctl launch`, `devicectl device process launch -e '{"RR_…":"…"}'` or `DEVICECTL_CHILD_<NAME>` for devices, or plain env when you run a Mac app's binary). The shared schemes set none. Android switches are intent extras on `adb shell am start -n com.ditto.runeraid.player/com.ditto.runeraid.cocos.MainActivity …`, read in `MainActivity.onCreate`. They are also read in `onNewIntent` when the app is already running (the activity is `singleTop`; `am start` prints "intent has been delivered to currently running top-most instance"). Before that change, a running app dropped them and kept its saved bot mode's table. A `joinCode` equal to the table the phone is already at is ignored.
 
 ### Apple (environment)
 
@@ -63,6 +63,7 @@ All paths are under `apple/Packages/RRNet/Sources/RRNet/` unless shown.
 | `--es arena create\|join` | Arena mode; create, or join the first open match | `MainActivity.kt` |
 | `--es arenaStage <id>` | Same as `RR_ARENA_STAGE` | `MainActivity.kt`, `ArenaStage.pick` |
 | `--es arenaMock 2v2` | Opens the Arena duel at once with look-only 2v2 mock state: two opponents (Vex, Mara), a teammate (Gorin) above you, your hand from your class's Arena deck, "Gorin hit Vex with Smite: 12"; no networking, casts go nowhere; power and HP tick. For this launch, never saved. Arena lava_bridge unless `--es arenaStage` is given. Real matches stay 1v1 | `MainActivity.kt`, `ArenaMock` (android/net), `ArenaClient.startMock` |
+| `--es arenaReplay rogue_mage_v1` | Android-only Stage 0 deterministic 1v1 parity replay: Rook (rogue) vs Vex (mage), fixed seed/casts/aims, normal countdown and Compose Arena UI, golden local defeat at 28,500 ms. No Arena streams, match/result documents, claims, protobuf traffic, or saved hero changes; process-wide DittoService still starts. Unknown ids and repeated intents during a match are inert. Contract: `android-cocos/REPLAY.md` | `shared/.../replay/ArenaReplay.kt`, `ArenaReplayRunner`, `ArenaClient.startReplay` |
 | `--es transports ble\|lan\|p2p\|all` | Start with only these transports (`TransportMode.fromArg`) | `MainActivity.kt`, `android/net/.../TransportMode.kt` |
 | `--es tcpConnect 10.0.2.2:4040` | Force a TCP peer (`TRANSPORTS_DISCOVERED_PEERS`, type `force`) | `MainActivity.kt`, `DittoService.connectTcp` |
 | `--es dropLive 20:close\|abandon\|dup\|orphan` | Same as `RR_DROP_LIVE` | `MainActivity.kt`, `StreamHub.setTestDrop` |
@@ -88,8 +89,8 @@ SIMCTL_CHILD_RR_AUTOPLAY=1 SIMCTL_CHILD_RR_SNAPSHOT=1 \
   xcrun simctl launch --console <UDID> com.ditto.runeraid.player
 
 # 3. Player on the Android emulator, straight to the Mac host
-./gradlew :android:app:installDebug
-adb shell am start -n com.ditto.runeraid/com.ditto.runeraid.android.MainActivity \
+./gradlew :android-cocos:app:installKotlinDittoDebug
+adb shell am start -n com.ditto.runeraid.player/com.ditto.runeraid.cocos.MainActivity \
   --es tcpConnect 10.0.2.2:4040 --es hero Beta --es classId rogue --es joinCode ABCD --ez autoPlay true
 ```
 
@@ -134,19 +135,19 @@ By default Android shows "swipe up to continue" when you fold, and the app is pa
 
 **Landscape.** iPhone simulator: the **Rotate Right** button in the device's DeviceHub window (there is no Orientation menu in Xcode 27's DeviceHub). Android: `adb shell wm user-rotation lock 1` (`lock 0` for portrait, `free` to follow the sensor; `settings put system user_rotation 1` alone didn't turn a Pixel 9 Pro Fold AVD). To try the lab phones' sizes on one AVD: `adb shell wm size 1080x2424` (Pixel 10a), `904x2316` (Fold5 cover), `1812x2176` (Fold5 inner), each with `wm density 420`, and `wm size reset; wm density reset` after. A Fold AVD's display ignores apps' orientation requests (it's a large screen), so to see the Fold5 cover's portrait hold in a fight run `adb shell wm set-ignore-orientation-request false` (and `true` after).
 
-**Physical Galaxy Z Fold5.** `adb shell cmd device_state state 0` folds it to the cover screen and `state 3` opens it; `state reset` hands control back to the hinge. The app keeps running across the change. Leave it OPENED (3) after a test. Its two displays are `4630947175568309891` (inner) and `4630946481096930692` (cover) for `screencap -d`. Re-check that the Bluetooth and Nearby permissions are still granted after reinstalling: `dumpsys package com.ditto.runeraid | grep granted`.
+**Physical Galaxy Z Fold5.** `adb shell cmd device_state state 0` folds it to the cover screen and `state 3` opens it; `state reset` hands control back to the hinge. The app keeps running across the change. Leave it OPENED (3) after a test. Its two displays are `4630947175568309891` (inner) and `4630946481096930692` (cover) for `screencap -d`. Re-check that the Bluetooth and Nearby permissions are still granted after reinstalling: `dumpsys package com.ditto.runeraid.player | grep granted`.
 
 **Rotation needs an unlocked Mac.** DeviceHub, `duo_fold.js`, `axe hinge` and `axe rotate` on the Duo all fail while the Mac's screen is locked ("Motion sample reports invalid angle or velocity"). A fresh Duo simulator also needs to be opened once in DeviceHub before `axe` can turn it.
 
 ## Android animation performance (physical phones)
 
-**Game Mode first.** The app is a game (`android:appCategory="game"`, `res/xml/game_mode_config.xml`: performance and battery modes supported, OEM downscaling and FPS override off), and its effects follow the mode: full effects only in performance mode, reduced in every other (guide 06, "Effects level"). Set the mode for a test with `adb shell cmd game mode performance|standard|battery com.ditto.runeraid` (`cmd game list-modes com.ditto.runeraid` lists them; the app reads it again on resume and when its window gets focus back (pull the notification shade down and up to test that path with the app in front), logcat `game mode: STANDARD -> PERFORMANCE` and `effects: FULL …`). Record `cmd game mode` output first and put it back afterwards (standard is the default). **Measurements are taken in both modes** (performance = full effects, standard = reduced), and each window records which. `--es effects full|reduced` forces the level for one launch without changing the mode.
+**Game Mode first.** The app is a game (`android:appCategory="game"`, `res/xml/game_mode_config.xml`: performance and battery modes supported, OEM downscaling and FPS override off), and its effects follow the mode: full effects only in performance mode, reduced in every other (guide 06, "Effects level"). Set the mode for a test with `adb shell cmd game mode performance|standard|battery com.ditto.runeraid.player` (`cmd game list-modes com.ditto.runeraid.player` lists them; the app reads it again on resume and when its window gets focus back (pull the notification shade down and up to test that path with the app in front), logcat `game mode: STANDARD -> PERFORMANCE` and `effects: FULL …`). Record `cmd game mode` output first and put it back afterwards (standard is the default). **Measurements are taken in both modes** (performance = full effects, standard = reduced), and each window records which. `--es effects full|reduced` forces the level for one launch without changing the mode.
 
 The budgets are in the Ditto Office spec (`docs/superpowers/specs/2026-11-20-ditto-office-adam-design.md`): janky frames ≤ 5 % and no frame-time regression against a normal room on the same device, no `Choreographer` "Skipped frames" while clips play, heap growth ≤ 40 MB and no growth across fights, input responsive, and RTT not worse during clips.
 
 1. **Measure a release build, signed with the debug key.** Debug builds are well over budget on the Fold5 with or without animation. Sign with `zipalign -p 4` then `apksigner sign --ks ~/.android/debug.keystore --ks-pass pass:android --ks-key-alias androiddebugkey`, and `adb install -r`; it installs over the debug build and keeps the prefs. Put the debug build back afterwards.
 2. **Per window** (40 s works well):
-   - `dumpsys gfxinfo com.ditto.runeraid reset`, then play;
+   - `dumpsys gfxinfo com.ditto.runeraid.player reset`, then play;
    - read `dumpsys gfxinfo` (janky %, 50/90/95/99th percentiles, "Slow UI thread") and `dumpsys meminfo` (Java, Native, Graphics, TOTAL PSS);
    - `logcat -T '<start time>'` for the app pid: `Skipped N frames`, the phone hub's `stats … median N ms` (RTT) and `silent for 3 s` (a reconnect).
 3. **Heap across fights:** keep the phone app running and relaunch only the host for each fight (the phones rejoin the same code by themselves). The animation sheets live in Graphics; after a fight they're released and Graphics drops by about 25 MB.
@@ -179,7 +180,7 @@ What it shows:
 - **No frame-time hints reach the app.** `dumpsys performance_hint` says hint sessions are supported, but the only session is SystemUI's. HWUI's `sendCpuLoadResetHint` runs every frame with no session behind it.
 - **Every frame repaints the whole 1812×2176 window**, including when the only change is a `graphicsLayer { alpha }` property (checked with a throwaway probe on a static screen: no `AndroidOwner:draw`, still full-window damage). Property-only changes are cheaper on the main thread (0.63 against 0.89 ms for a `drawBehind` colour change), not on the RenderThread.
 - Traced windows read much worse than untraced ones (21–37 % against 13–16 % idle), so gate gfxinfo on untraced windows only.
-- **GPU time per frame, by component** (added in the PvP Arena work, fix round 5): `dumpsys gfxinfo com.ditto.runeraid framestats` right after a window gives the last 120 frames with µs timings; GPU time is `GpuCompleted − SwapBuffers` (what gfxinfo's whole-ms GPU percentiles bin). That is precise enough to bisect a screen by turning one part off per launch. Two findings that apply to every screen: a full-window **gradient as the first drawing** stops the frame from starting with a clear (the GPU loads the old frame into every tile, about 0.5 ms a frame at idle clocks), so draw an opaque solid first (`FightBackground`); and the dithered gradient's own fill costs about 0.6 ms a frame over the inner screen, which is why the Arena's background is flat (`ArenaBackgroundColor`).
+- **GPU time per frame, by component** (added in the PvP Arena work, fix round 5): `dumpsys gfxinfo com.ditto.runeraid.player framestats` right after a window gives the last 120 frames with µs timings; GPU time is `GpuCompleted − SwapBuffers` (what gfxinfo's whole-ms GPU percentiles bin). That is precise enough to bisect a screen by turning one part off per launch. Two findings that apply to every screen: a full-window **gradient as the first drawing** stops the frame from starting with a clear (the GPU loads the old frame into every tile, about 0.5 ms a frame at idle clocks), so draw an opaque solid first (`FightBackground`); and the dithered gradient's own fill costs about 0.6 ms a frame over the inner screen, which is why the Arena's background is flat (`ArenaBackgroundColor`).
 
 **After, 2026-11-22** (the whole fight-performance plan, Tasks 1–8; measured in Task 9). Same phone, setup and method as the baseline: release APK signed with the debug key, `speed-profile`, thermal 0 in every window, inner screen 120 Hz, Ditto Office fight against the Mac test host.
 
@@ -250,7 +251,7 @@ Every `StreamHub` pings its peer once a second on the reliable `rr_ctrl` topic a
 
 | Device | File location | Pull it |
 | --- | --- | --- |
-| Android | `files/latency/rtt-<role>-<device>-<start>.csv` | `adb shell run-as com.ditto.runeraid ls files/latency`, then `… cat files/latency/<file> > <file>` |
+| Android | `files/latency/rtt-<role>-<device>-<start>.csv` | `adb shell run-as com.ditto.runeraid.player ls files/latency`, then `… cat files/latency/<file> > <file>` |
 | iPhone / iPad | `Documents/latency/` | `xcrun devicectl device copy from --device <UDID> --domain-type appDataContainer --domain-identifier com.ditto.runeraid.player --source Documents/latency --destination ./rtt` |
 | Mac | `~/Library/Containers/com.ditto.runeraid.<host\|player>/Data/Documents/latency` | Finder |
 
@@ -306,7 +307,7 @@ Each set lives in `art/<set>/<set>.json`: shared `style`, `model`, size, `seed`,
 
 It deletes old PNGs in each target folder before copying.
 
-| Set | Apple (`apple/Packages/RRNet/Sources/RRNet/Resources/`) | Android (`android/app/src/main/`) |
+| Set | Apple (`apple/Packages/RRNet/Sources/RRNet/Resources/`) | Android (`android/player-resources/`) |
 | --- | --- | --- |
 | portraits | `Portraits/portrait_NN.png` + `portraits.json` (id, name) | `assets/portraits/` same |
 | monsters (all `MONSTER_SETS`) | `Monsters/monster_<wireId>.png` (wire ids from `balance/balance.json`, e.g. 301, 335, 341–349, 351–361, and 362 Adam Fish's idle frame; 38 files) | `assets/monsters/` same |
