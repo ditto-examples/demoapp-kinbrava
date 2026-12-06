@@ -57,6 +57,7 @@ Apple env vars (Mac: set on the binary in `Contents/MacOS/`; simulator: `SIMCTL_
 | `RR_AUTOPLAY=1`, `RR_AUTOAIM=1` | Raid: bot mode (Good) / Arena: auto-play; circle the aim dot |
 | `RR_HOST_BOTS=warrior:good,cleric:expert` | host: seat host bots at launch |
 | `RR_DIFFICULTY=easy\|normal\|hard\|vote` | host: System Configuration's difficulty for this launch, not saved (`RaidRoom.setHostDifficulty`): phone votes, leavers and back-to-lobby resets don't change a fixed pick. Unset = the saved setting (default: the players' vote). `RR_AUTOSTART` only fires on a phone's Hello, so a bots-only table needs START ROOM tapped (`axe tap --label "START ROOM"`; on an iPad the host starts with the sidebar hidden, so tap the sidebar button first); `RR_AUTOSTART=3` waits for 3 seats |
+| `RR_EFFECTS=auto\|full\|reduced` | phone and host: System Configuration's GRAPHICS for this launch, not saved (twin of Android's `--es effects`). Auto = full effects unless Low Power Mode or a serious thermal state; Reduce Motion always reduces |
 | `RR_DITTO_OFFICE=1` | host: every run from this launch is Ditto Office (Adam Fish, one room); asked for again in each lobby, never saved |
 | `RR_EVENT=Name`, `RR_TABLE_LABEL=Table 4` | event labels for this launch (host; players `RR_EVENT` / `--es event`), not saved |
 | `RR_CONFIG=1` | open System Configuration at launch (`--ez config true`); handy on the Duo simulator, which axe can't tap |

@@ -735,10 +735,11 @@ internal class PlayerNavigation(
         section("CLEAR PLAYERS")
         note("For shared booth devices: removes every hero on this phone, the selected hero and its saved prize codes, leaves the table or Arena match and turns bot mode off. Network and event settings stay.")
         controls("buttons", cell("CLEAR PLAYERS FROM DEVICE", "clearPlayers"))
-        section("EFFECTS")
+        section("GRAPHICS")
         val effect = table.settings.effective.value.effects
         note("GAME MODE · ${CocosReplayBridge.gameModeName()} · ${if (CocosReplayBridge.isReducedEffects()) "Reduced" else "Full"} effects")
-        controls("picks", *EffectsChoice.entries.map { cell(it.name, "effects/${it.name}", selected = it == effect) }.toTypedArray())
+        val hints = mapOf(EffectsChoice.AUTO to "fits the device", EffectsChoice.FULL to "every effect", EffectsChoice.REDUCED to "calmer, saves power")
+        controls("picks", *EffectsChoice.entries.map { cell(it.name, "effects/${it.name}", hints[it] ?: "", selected = it == effect) }.toTypedArray())
         note("Auto follows Game Mode. Reduced effects keep every number and warning visible.")
 
         section("EXTRAS")

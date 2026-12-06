@@ -163,6 +163,41 @@ struct EventFields: View {
     }
 }
 
+/// GRAPHICS: AUTO, FULL or REDUCED, applied and saved at once (`setEffects`), with what is in force now and why
+/// (`GraphicsSetting.statusLine`, refreshed when Low Power Mode, the thermal state or Reduce Motion change). Android's twin
+/// is the SETTINGS page's GRAPHICS section (`PlayerNavigation.kt`).
+struct GraphicsSection: View {
+    let note: String
+    let current: EffectsChoice
+    let onPick: (EffectsChoice) -> Void
+    @State private var status = ""
+
+    private static let hints: [EffectsChoice: String] = [.auto: "fits the device", .full: "every effect", .reduced: "calmer, saves power"]
+
+    var body: some View {
+        ConfigSection(title: "GRAPHICS") {
+            Text(note).font(.px(.caption2)).foregroundStyle(Palette.muted)
+            HStack(spacing: 8) {
+                ForEach(EffectsChoice.allCases, id: \.self) { c in
+                    ConfigPick(selected: current == c, title: c.title, hint: Self.hints[c] ?? "") {
+                        onPick(c)
+                        status = GraphicsSetting.statusLine
+                    }
+                }
+            }
+            Text(status).font(.px(.caption, .bold)).foregroundStyle(Palette.muted)
+                .onAppear { status = GraphicsSetting.statusLine }
+                .onReceive(NotificationCenter.default.publisher(for: .NSProcessInfoPowerStateDidChange).receive(on: RunLoop.main)) { _ in
+                    status = GraphicsSetting.statusLine
+                }
+                .onReceive(NotificationCenter.default.publisher(for: ProcessInfo.thermalStateDidChangeNotification).receive(on: RunLoop.main)) { _ in
+                    status = GraphicsSetting.statusLine
+                }
+            Text("Reduced effects keep every number and warning visible.").font(.px(.caption2)).foregroundStyle(Palette.muted)
+        }
+    }
+}
+
 // MARK: Phones
 
 /// The phone's System Configuration: Network, Player (human or bot), Event, CLEAR PLAYERS FROM DEVICE,
@@ -191,6 +226,7 @@ struct PlayerConfigSheet: View {
     @State private var code: String
     @State private var confirmClear = false
     @State private var applied = false
+    @State private var effects: EffectsChoice
 
     init(client: TableClient, status: DittoStatus, peer: HubPeer?, peerRole: String, onStartBot: @escaping (BotSettings) -> Void,
          onClearPlayers: @escaping () -> Void, onOpenMesh: @escaping () -> Void, onOpenCodes: @escaping () -> Void,
@@ -201,6 +237,7 @@ struct PlayerConfigSheet: View {
         opened = status.transportSet
         _choice = State(initialValue: status.transportSet)
         _event = State(initialValue: client.settings.effective.event)
+        _effects = State(initialValue: client.settings.effective.effects)
         let bot = client.bot
         _botOn = State(initialValue: bot != nil)
         _level = State(initialValue: bot?.level ?? .good)
@@ -221,6 +258,8 @@ struct PlayerConfigSheet: View {
                 TransportToggles(status: status, choice: $choice)
                 if let peer { PeerCard(peer: peer, title: "\(peerRole) · \(peer.deviceName)") }
             }
+            GraphicsSection(note: "How many effects the duel shows. Auto uses every effect unless Low Power Mode, a hot device or Reduce Motion call for fewer.",
+                            current: effects) { c in effects = c; client.setEffects(c) }
             ConfigSection(title: "PLAYER") { player }
             ConfigSection(title: "EVENT") {
                 Text("Optional. The event name goes on your Arena matches. At a table, the host's event is used.")
@@ -373,6 +412,8 @@ struct HostConfigSheet: View {
                 }
                 TransportToggles(status: bootstrap.status, choice: $choice)
             }
+            GraphicsSection(note: "How many effects the booth's live match shows. Auto uses every effect unless Low Power Mode, a hot device or Reduce Motion call for fewer.",
+                            current: table.settings.effective.effects) { table.setEffects($0) }
             ConfigSection(title: "GAME") {
                 ConfigLabel("DIFFICULTY")
                 HStack(spacing: 8) {

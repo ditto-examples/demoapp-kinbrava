@@ -323,6 +323,13 @@ public final class TableClient {
         guard event != settings.effective.event else { return }
         settings.update { $0.event = event }
     }
+
+    /// GRAPHICS from the System Configuration screen: saved and applied at once (the duel re-reads its level). Compared
+    /// with what is saved and what is in force, so a tap that equals a one-launch `RR_EFFECTS` still gets saved.
+    public func setEffects(_ choice: EffectsChoice) {
+        if choice != settings.saved.effects || choice != settings.effective.effects { settings.update { $0.effects = choice } }
+        GraphicsSetting.choice = choice
+    }
     /// Set when the raid is over (lost, or ended by the host) until the host goes back to the lobby.
     public private(set) var results: RaidResults?
     /// This phone's prize code for the run that just ended (its row kept on this phone), until the lobby; nil for a
@@ -426,6 +433,7 @@ public final class TableClient {
             defaults.set(id, forKey: "playerID")
             playerID = id
         }
+        GraphicsSetting.choice = settings.effective.effects
     }
 
     public func attach(bootstrap: DittoBootstrap, catalog: RaidCatalog) {

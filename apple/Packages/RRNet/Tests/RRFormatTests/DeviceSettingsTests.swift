@@ -52,6 +52,40 @@ struct DeviceSettingsTests {
         #expect(store.saved.event.eventName == nil)
     }
 
+    @Test func graphicsChoiceSavesAndSwitches() throws {
+        let d = freshDefaults()
+        // Settings saved before GRAPHICS existed read as AUTO.
+        d.set(Data(#"{"event":{"enabled":true,"name":"Expo"}}"#.utf8), forKey: PhoneSettings.key)
+        var phone = SettingsStore(defaults: d, key: PhoneSettings.key, fallback: PhoneSettings())
+        #expect(phone.effective.effects == .auto)
+        phone.update { $0.effects = .reduced }
+        #expect(SettingsStore(defaults: d, key: PhoneSettings.key, fallback: PhoneSettings()).effective.effects == .reduced)
+        // RR_EFFECTS wins for one launch and isn't saved; a bad value is ignored.
+        let switched = SettingsStore(defaults: d, key: PhoneSettings.key, fallback: PhoneSettings()) {
+            PhoneSettings.applyLaunchSwitches(&$0, environment: ["RR_EFFECTS": " FULL "])
+        }
+        #expect(switched.effective.effects == .full && switched.saved.effects == .reduced)
+        var host = HostSettings()
+        HostSettings.applyLaunchSwitches(&host, environment: ["RR_EFFECTS": "fancy"])
+        #expect(host.effects == .auto)
+        HostSettings.applyLaunchSwitches(&host, environment: ["RR_EFFECTS": "reduced"])
+        #expect(host.effects == .reduced)
+    }
+
+    @Test func graphicsLevelRule() {
+        // Reduce Motion always reduces.
+        for c in EffectsChoice.allCases { #expect(EffectsChoice.reduced(c, reduceMotion: true, lowPower: false, hot: false)) }
+        // FULL and REDUCED force it, whatever the device says.
+        #expect(!EffectsChoice.reduced(.full, reduceMotion: false, lowPower: true, hot: true))
+        #expect(EffectsChoice.reduced(.reduced, reduceMotion: false, lowPower: false, hot: false))
+        // AUTO: full unless Low Power Mode or heat.
+        #expect(!EffectsChoice.reduced(.auto, reduceMotion: false, lowPower: false, hot: false))
+        #expect(EffectsChoice.reduced(.auto, reduceMotion: false, lowPower: true, hot: false))
+        #expect(EffectsChoice.reduced(.auto, reduceMotion: false, lowPower: false, hot: true))
+        #expect(EffectsChoice.autoReason(lowPower: true, hot: true) == "Low Power Mode")
+        #expect(EffectsChoice.allCases.map(\.title) == ["AUTO", "FULL", "REDUCED"], "the same words as Android's picks")
+    }
+
     @Test func eventLabelsAreTrimmedAndOnlyShownWhenOn() {
         var e = EventSettings(enabled: false, name: "DevCon", tableLabel: "Table 4")
         #expect(e.eventName == nil && e.table == nil)

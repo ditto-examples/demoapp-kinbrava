@@ -52,7 +52,8 @@ data class TableEvent(val eventName: String? = null, val tableLabel: String? = n
 /**
  * How much decorative motion the fight shows (docs/superpowers/specs/2026-11-22-android-fight-performance-design.md,
  * "Decided 1"): [AUTO] follows Game Mode (full effects only in performance mode), [FULL] and [REDUCED] force it, for demos
- * and A/B measurement. Android only (the Apple apps have no Game Mode).
+ * and A/B measurement. The SETTINGS page shows it as GRAPHICS. Swift twin: `EffectsChoice` in RRFormat (same names;
+ * there AUTO is full unless Low Power Mode, heat or Reduce Motion call for less, as Apple has no Game Mode).
  */
 enum class EffectsChoice {
     AUTO, FULL, REDUCED;

@@ -76,7 +76,7 @@ All paths are under `apple/Packages/RRNet/Sources/RRNet/` unless shown.
 | `--es hero Name` | Select the saved hero with this name (and `--es classId`'s class, when given), or create it with a random portrait; the same rule as `RR_HERO` (`HeroSwitch`) | `MainActivity.kt`, `HeroSwitch.kt` |
 | `--ez autoPlay true` | Raid: bot mode on for this launch, not saved (Good; class from `classId`, table from `joinCode` or the nearest one). Arena: auto-play; **together with `--es tourney …`** (phase 4) the phone auto-casts its tournament match and Raid bot mode is not started (`TournamentWiring.startsRaidBot`) | `PlayerNavigation.kt` (`startBot`), `TournamentWiring` |
 | `--es event Name` | Event mode on with this name, for this launch (not saved) | `MainActivity.kt`, `TableClient.launchEvent` |
-| `--es effects auto\|full\|reduced` | The effects for this launch, not saved (Auto follows Game Mode: full only in performance mode; guide 06) | `MainActivity.kt`, `TableClient.launchEffects`, `EffectsChoice.fromArg` |
+| `--es effects auto\|full\|reduced` | The effects for this launch, not saved (Auto follows Game Mode: full only in performance mode; guide 06). Apple twin: `RR_EFFECTS=auto\|full\|reduced` (Auto: full unless Low Power Mode or heat) | `MainActivity.kt`, `TableClient.launchEffects`, `EffectsChoice.fromArg` |
 | `--ez config true` | Open System Configuration at launch | `MainActivity.kt` |
 | `--es stats codes\|leaderboard` | Open MY CODES or the LEADERBOARD at launch | `MainActivity.kt` |
 | `--ez autoAim true` | Circle the aim dot | `MainActivity.kt` |

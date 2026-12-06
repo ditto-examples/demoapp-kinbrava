@@ -200,6 +200,7 @@ public final class TableHost {
         let env = ProcessInfo.processInfo.environment
         settings = SettingsStore(key: HostSettings.key, fallback: HostSettings()) { HostSettings.applyLaunchSwitches(&$0, environment: env) }
         rules.setHostDifficulty(settings.effective.difficulty.raid)
+        GraphicsSetting.choice = settings.effective.effects
         sharedEvent = TableEvent(settings.effective.event)
         runEvent = sharedEvent
         applyDittoOfficeSwitch()
@@ -275,6 +276,13 @@ public final class TableHost {
 
     /// The host's difficulty (System Configuration): PLAYERS VOTE, or a fixed pick that overrides the votes.
     /// It never changes a run in progress: the rules hold it until the table is back in the lobby.
+    /// GRAPHICS from the System Configuration screen (the booth's live match): saved and applied at once.
+    public func setEffects(_ choice: EffectsChoice) {
+        if choice != settings.saved.effects || choice != settings.effective.effects { settings.update { $0.effects = choice } }
+        GraphicsSetting.choice = choice
+        AppLog.log("graphics: \(choice.title)")
+    }
+
     public func setDifficultyChoice(_ choice: DifficultyChoice) {
         settings.update { $0.difficulty = choice }
         rules.setHostDifficulty(choice.raid)
