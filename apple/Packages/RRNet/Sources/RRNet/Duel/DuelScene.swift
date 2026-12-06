@@ -140,7 +140,9 @@ final class DuelScene: SKScene {
         super.init(size: CGSize(width: 1, height: 1))
         scaleMode = .resizeFill
         anchorPoint = CGPoint(x: 0, y: 1) // (0, 0) is the top-left corner; y runs negative downwards
-        backgroundColor = .clear
+        // Opaque, in the screen's own flat colour (every duel sits on `ArenaBackground`), so the view under it is never
+        // blended with the SwiftUI screen (iOS draws it through `DuelRenderView`, an opaque Metal view).
+        backgroundColor = SKColor(ArenaBackground.color)
         isUserInteractionEnabled = true
         addChild(content)
         fxOverlay.zPosition = 60
