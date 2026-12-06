@@ -3,7 +3,7 @@ import Testing
 import RRFormat
 
 /// The DQL `TournamentSync` runs: the same strings and arguments as the Kotlin twin's `TourneyQueriesTest`
-/// (android/net). Change both together.
+/// (android/core). Change both together.
 struct TourneyQueriesTests {
     static let now: Int64 = 1_700_086_400_000
     static let since: Int64 = 1_700_000_000_000

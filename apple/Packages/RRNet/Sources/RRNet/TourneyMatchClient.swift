@@ -28,6 +28,12 @@ import RRFormat
 /// on `core.targets`), the 2v2 numbers for card costs and full HP (`twoVTwoCatalog`, `twoVTwoFullHp`) and auto-play
 /// (`makeTeamPick`, the shared `ArenaBot` with `Balance.forTwoVTwo()`); a tap casts at `core.defaultTarget`; assist and
 /// guarded-hit lines and the team result come from the shared text (`hitLine`, `teamName`).
+///
+/// Booth ping (plan 2026-12-04 Task 4): `link` runs the same hub in the core's quiet link mode (`linking`) while
+/// `TournamentClient`'s `TourneyLinkGate` says so, so the iPad booth can draw this phone's ping. Link mode is never
+/// `running` or `watching`: nothing on screen changes. After a refusal (`.linkRefused`) the hub closes, and once
+/// `linkDue` (30 s) the ticker says hello again on a new hub. `start` and `watch` take the hub over from link mode;
+/// `stop` ends it too. The core's clock and `link`'s `nowMs` are the same (`StreamHub.nowMs`).
 @MainActor
 @Observable
 public final class TourneyMatchClient: DuelModel {
@@ -36,10 +42,16 @@ public final class TourneyMatchClient: DuelModel {
     /// The decisions (observable: the screen follows its step and state).
     public let core: TourneyMatchClientCore
     public var step: Step { core.step }
+    /// Task 10: the duel's effects reset for another match and between watching and fighting (`DuelModel.fxMatchKey`).
+    public var fxMatchKey: String? { watching ? "watch:" + (core.feed?.matchID ?? "") : "fight:" + (core.matchID ?? "") }
     /// Started and not stopped: this phone's match is on screen.
     public private(set) var running = false
     /// Phase 5: watching a tournament's matches (`watch`), until `start`, `stop`.
     public private(set) var watching = false
+    /// Booth ping: in link mode (`link`), refused or not, until `stopLink`, `stop`, `start` or `watch`. Never `running`.
+    public private(set) var linking = false
+    /// The link's player and hero (a retry after a refusal says the same hello).
+    @ObservationIgnored private var linkWho: (playerID: Data, heroID: String)?
     public private(set) var hub: StreamHub?
     public private(set) var tournamentID: String?
     public private(set) var hostPeerKey: String?
@@ -112,6 +124,7 @@ public final class TourneyMatchClient: DuelModel {
             AppLog.log("tourney match (phone): YOU'RE UP in \(matchID): connecting to the host")
         }
         watching = false
+        endLinkMode()
         seatInfoFor = nil
         lastWatchPhase = nil
         lastWatchStep = nil
@@ -149,11 +162,51 @@ public final class TourneyMatchClient: DuelModel {
             hitSeen = 0
         }
         watching = true
+        endLinkMode()
         self.tournamentID = tournamentID
         let hash = TourneyMatchClientCore.helloCodeHash(autoPlay: autoPlay, hex: codeHash())
         core.watch(tournamentID: tournamentID, playerID: playerID, heroID: heroID, codeHash: hash)
         helloBox.set(core.helloEnvelope)
         connect(hostPeerKey)
+    }
+
+    /// Booth ping: the quiet link to `tournamentID`'s host (`TourneyLinkGate` `.start`; or again for another tournament
+    /// or host). Ignored while a match or watch runs. Nothing on screen changes.
+    public func link(tournamentID: String, hostPeerKey: String, playerID: Data, heroID: String) {
+        guard !running, !watching else { return }
+        if !linking || tournamentID != self.tournamentID {
+            AppLog.log("tourney match (phone): link \(tournamentID): connecting to the host for the booth's ping")
+        }
+        linking = true
+        linkWho = (playerID, heroID)
+        self.tournamentID = tournamentID
+        core.link(tournamentID: tournamentID, playerID: playerID, heroID: heroID, nowMs: StreamHub.nowMs())
+        helloBox.set(core.helloEnvelope)
+        connect(hostPeerKey)
+    }
+
+    /// Booth ping: the link ends (`TourneyLinkGate` `.stop`: the screen went, the tournament ended or this phone is no
+    /// entrant any more). The hub closes; the host drops the link once its peer snapshot no longer lists the stream.
+    public func stopLink() {
+        guard linking else { return }
+        AppLog.log("tourney match (phone): link \(tournamentID ?? "") ended")
+        endLinkMode()
+        core.stop()
+        closeHub()
+        tournamentID = nil
+    }
+
+    private func endLinkMode() {
+        linking = false
+        linkWho = nil
+    }
+
+    /// The hub and its consumer and ticker go.
+    private func closeHub() {
+        ticker?.cancel(); ticker = nil
+        consumer?.cancel(); consumer = nil
+        hub?.close(); hub = nil
+        hostPeerKey = nil
     }
 
     /// The hub to the host (a new peer key reconnects) and the ticker.
@@ -179,6 +232,7 @@ public final class TourneyMatchClient: DuelModel {
     /// (nothing is sent), then the ladder. `shown` is what was shown before; `seats` names the opponent.
     public func showCorrected(_ shown: TourneyMatchGate.Shown, result: TourneyResult, seats: TourneyPhoneMatch?) {
         guard !running, !watching, let mySlot = shown.mySlot else { return }
+        stopLink() // the link's hub goes: the corrected result shows with none
         // Never a hub: `hostPeerKey` stays nil, so the ticker's `ensureHub` has no host to open one to.
         hostPeerKey = nil
         running = true
@@ -202,19 +256,17 @@ public final class TourneyMatchClient: DuelModel {
     /// WATCHING / Back (the hub closes; the host frees the spectator place once its peer snapshot drops the stream, up to
     /// `snapshotGraceMs` (3 s) after a fresh welcome).
     public func stop() {
-        guard running || watching else { return }
+        guard running || watching else { stopLink(); return }
         AppLog.log(watching ? "tourney match (phone): stopped watching \(tournamentID ?? "")"
                             : "tourney match (phone): stopped \(core.matchID ?? "")")
         running = false
         watching = false
+        endLinkMode()
         seatInfoFor = nil
         lastWatchPhase = nil
         lastWatchStep = nil
         core.stop()
-        ticker?.cancel(); ticker = nil
-        consumer?.cancel(); consumer = nil
-        hub?.close(); hub = nil
-        hostPeerKey = nil
+        closeHub()
         tournamentID = nil
         bot = nil
         seatInfo = nil
@@ -233,7 +285,8 @@ public final class TourneyMatchClient: DuelModel {
     @ObservationIgnored public var shown: TourneyMatchGate.Shown?
 
     private func ensureHub() {
-        guard hub == nil, running || watching, let host = hostPeerKey else { return }
+        // A refused link waits for `linkDue` with no hub (the tick says hello again then).
+        guard hub == nil, running || watching || (linking && core.step != .linkRefused), let host = hostPeerKey else { return }
         lastHubTryMs = StreamHub.nowMs()
         guard let ditto = bootstrap?.ditto else {
             AppLog.log("tourney match (phone): Ditto isn't running; still connecting (tried again in 2 s)", level: .error)
@@ -264,7 +317,11 @@ public final class TourneyMatchClient: DuelModel {
     }
 
     private func tick() {
-        guard running || watching else { return }
+        guard running || watching || linking else { return }
+        if linking {
+            linkTick()
+            return
+        }
         if hub == nil, StreamHub.nowMs() - lastHubTryMs >= 2_000 { ensureHub() }
         if let hub, let host = hostPeerKey {
             core.link(ctrlOpen: hub.state.peers.first { $0.peerKey == host }?.openTopics.contains(.ctrl) ?? false)
@@ -289,6 +346,30 @@ public final class TourneyMatchClient: DuelModel {
             }
             stop()
             onDone?()
+        }
+    }
+
+    /// Booth ping, link mode: refused (`NONE`, full or not) → the hub closes; 30 s later (`linkDue`) the same hello again
+    /// on a new hub. Otherwise the hub is kept open (tried again every 2 s without Ditto) and quiet.
+    private func linkTick() {
+        let now = StreamHub.nowMs()
+        if core.step == .linkRefused {
+            if hub != nil {
+                AppLog.log("tourney match (phone): link \(tournamentID ?? "") refused by the host; trying again in 30 s")
+                let host = hostPeerKey
+                consumer?.cancel(); consumer = nil
+                hub?.close(); hub = nil
+                hostPeerKey = host
+            }
+            guard core.linkDue(nowMs: now), let tid = tournamentID, let who = linkWho else { return }
+            core.link(tournamentID: tid, playerID: who.playerID, heroID: who.heroID, nowMs: now)
+            helloBox.set(core.helloEnvelope)
+            ensureHub()
+            return
+        }
+        if hub == nil, now - lastHubTryMs >= 2_000 { ensureHub() }
+        if let hub, let host = hostPeerKey {
+            core.link(ctrlOpen: hub.state.peers.first { $0.peerKey == host }?.openTopics.contains(.ctrl) ?? false)
         }
     }
 
@@ -379,6 +460,19 @@ public final class TourneyMatchClient: DuelModel {
 
     public var lastHitTaken: CastFeedback? { watching ? nil : core.lastHitTaken.map(feedback) }
     public var lastResult: CastFeedback? { watching ? nil : core.lastResult.map(feedback) }
+
+    /// Task 8: the duel's effect inputs, fighting and watching: the core's hits and partner cards (`fxHits`), named from the
+    /// catalog, and (fighting) my cast the host refused for want of power as NO POWER (`DuelFxInput.tourney`). The slots
+    /// are the wire's.
+    public var fxInputs: [DuelFxInput] {
+        let catalog = catalog
+        return DuelFxInput.tourney(hits: core.fxHits, castFeedback: core.lastResult, watching: watching, mySlot: core.mySlot,
+                                   name: { catalog?.card($0)?.name }, element: { catalog?.card($0)?.element?.rawValue })
+    }
+
+    /// Task 8: the effects' anchors: my slot and the opponent's on the wire (fighting), side A's and side B's first (watching).
+    public var mySlot: Int { watching ? 0 : core.mySlot ?? 0 }
+    public var opponentSlot: Int { watching ? 1 : core.opponentSlot ?? 1 }
 
     /// The Message card's line, worded as the Arena's (`ArenaClient.handle` / `cast`). Phase 7: a partner card, and a hit a
     /// Guard Ally took, read the shared lines (`Watch.assistLine`, `Watch.hitLine` with the aimed hero).

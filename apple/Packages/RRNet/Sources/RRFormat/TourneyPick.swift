@@ -23,7 +23,7 @@ extension Tourney {
         }
 
         /// The lobby's RUNNING tournaments this phone is an entrant of (`kept`'s `mineRunning`, the match client's
-        /// tournament); a done, cancelled or registration one never counts. Twin of android/net `TourneyPick.mineRunning`.
+        /// tournament); a done, cancelled or registration one never counts. Twin of android/core `TourneyPick.mineRunning`.
         public static func mineRunning(_ items: [(id: String, mine: Bool, stage: Tourney.Status)]) -> Set<String> {
             Set(items.filter { $0.mine && $0.stage == .running }.map(\.id))
         }
@@ -37,7 +37,7 @@ extension Tourney {
         /// is let go while anything is listed. `mineRunning`: the listed RUNNING tournaments this phone is an entrant of
         /// (D1 M2, phase 4): while there is one, a kept closed pick that is not one of them is let go, so `selected`
         /// returns the phone's own running tournament (a called match must be on screen); a listed pick (a tap on another
-        /// card) is never let go. Twin of android/net `TourneyPick.kept`.
+        /// card) is never let go. Twin of android/core `TourneyPick.kept`.
         public static func kept(picked: String?, left: String?, closed: Set<String>, before: [String], listed: [String],
                                 mineRunning: Set<String>) -> String? {
             let fresh = listed.contains { !before.contains($0) }
@@ -135,7 +135,7 @@ extension Tourney {
     /// This phone's entry writes for one tournament run one after another, in the order they were asked for (fix5 N3).
     /// Every write is a full `INSERT … ON ID CONFLICT DO UPDATE` of the same document and is retried after 1 s and 2 s,
     /// so without the chain a REGISTER whose first try failed could land after the WITHDRAW of CLEAR PLAYERS that
-    /// followed it, and bring the entry back to life with nobody to withdraw it. Twin: android/net `WriteChain`.
+    /// followed it, and bring the entry back to life with nobody to withdraw it. Twin: android/core `WriteChain`.
     @MainActor
     public final class WriteChain {
         private var last: [String: Task<Void, Never>] = [:]

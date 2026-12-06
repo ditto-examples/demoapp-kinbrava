@@ -16,10 +16,21 @@ final class PixelLabel: SKLabelNode {
     private var restyling = false
 
     // `RaidScene.render()` assigns text and colour to every label each frame: only a real change redraws.
-    override var text: String? { didSet { if text != oldValue { restyle() } } }
+    #if DEBUG
+    /// Tests only (`DuelSceneTests`): every assignment of `text` or `fontColor` from outside, changed or not.
+    nonisolated(unsafe) static var assignments = 0
+    #endif
+
+    override var text: String? { didSet { countAssignment(); if text != oldValue { restyle() } } }
     override var fontName: String? { didSet { if fontName != oldValue { restyle() } } }
     override var fontSize: CGFloat { didSet { if fontSize != oldValue { restyle() } } }
-    override var fontColor: SKColor? { didSet { if fontColor != oldValue { restyle() } } }
+    override var fontColor: SKColor? { didSet { countAssignment(); if fontColor != oldValue { restyle() } } }
+
+    private func countAssignment() {
+        #if DEBUG
+        if !restyling { Self.assignments += 1 }
+        #endif
+    }
 
     private func restyle() {
         guard !restyling else { return }

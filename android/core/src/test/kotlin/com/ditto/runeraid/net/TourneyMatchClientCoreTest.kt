@@ -20,6 +20,7 @@ import com.ditto.runeraid.proto.TourneyState
 import com.ditto.runeraid.proto.TourneyWelcome
 import com.ditto.runeraid.rules.Balance
 import com.ditto.runeraid.rules.CastStatus
+import com.ditto.runeraid.tournament.TourneyStatus
 import com.ditto.runeraid.tournament.WatchAssist
 import com.ditto.runeraid.tournament.WatchHit
 import okio.ByteString
@@ -985,6 +986,28 @@ class TourneyMatchClientCoreTest {
     }
 
     /**
+     * Final review: the document's result shows first and the matching FINISHED arrives 2 s later. The result keeps its
+     * first clock (it leaves the screen at the original 4 s, not 4 s after FINISHED), and the late FINISHED is logged
+     * once. Swift twin: `aLateFinishedKeepsTheDocumentsResultClock`, the same steps.
+     */
+    @Test fun aLateFinishedKeepsTheDocumentsResultClock() {
+        val wire = Wire()
+        val core = started(wire, slot = 1)
+        core.receive(match(TourneyPhase.TOURNEY_PHASE_LIVE, msLeft = 180_000, meSecond = true), live = false)
+        core.documentResult("r1m0", 1)
+        assertTrue(wire.logs.any { "from the document (before FINISHED)" in it })
+        wire.nowMs += 2_000; core.tick()
+        core.receive(match(TourneyPhase.TOURNEY_PHASE_FINISHED, winner = 1, meSecond = true), live = false)
+        assertEquals(TourneyMatchStep.Finished(won = true), core.step)
+        assertEquals(1, wire.logs.count { "FINISHED arrived after the document" in it })
+        core.receive(match(TourneyPhase.TOURNEY_PHASE_FINISHED, winner = 1, meSecond = true), live = false)
+        assertEquals(1, wire.logs.count { "FINISHED arrived after the document" in it })
+        wire.nowMs += 2_100; core.tick()
+        assertTrue(core.resultDone)
+        assertFalse(core.showingResult)
+    }
+
+    /**
      * [TourneyMatchClientCore.documentResult] changes nothing when the same result was already shown (phase 6: a different
      * one corrects it, [aCorrectedResultShowsTheChangedLine]), for another match, before any seat, or while watching.
      */
@@ -1768,5 +1791,239 @@ class TourneyMatchClientCoreTest {
         core.receive(watched(TourneyPhase.TOURNEY_PHASE_LIVE, msLeft = 120_000), live = false)
         core.receive(watchedState(), live = true)
         assertNull(core.myPowerMilliAt(wire.nowMs + 50, 1, 10))
+    }
+
+    // ---- Link mode (booth ping, Task 2) ----
+    // A registered phone on its Tournament screen keeps a quiet link to the iPad ([TourneyLinkGate], the core's link mode),
+    // so the booth can draw its ping. Swift twin: the same tests and vectors in `TourneyMatchClientCoreTests`.
+
+    private fun linkedWelcome() = Envelope(tourney_welcome = TourneyWelcome(role = TourneyRole.TOURNEY_ROLE_LINKED))
+
+    @Test fun theGateStartsALinkForAnEntrantOnTheScreen() {
+        val g = TourneyLinkGate
+        assertEquals(TourneyLinkGate.Action.START, g.decide(screenActive = true, entrant = true, tournamentId = "t1", matchOrWatchRunning = false, linked = false))
+        // Already linked: nothing to do.
+        assertEquals(TourneyLinkGate.Action.NONE, g.decide(screenActive = true, entrant = true, tournamentId = "t1", matchOrWatchRunning = false, linked = true))
+    }
+
+    @Test fun leavingTheScreenStopsTheLinkAndReturningStartsIt() {
+        val g = TourneyLinkGate
+        assertEquals(TourneyLinkGate.Action.STOP, g.decide(screenActive = false, entrant = true, tournamentId = "t1", matchOrWatchRunning = false, linked = true))
+        assertEquals(TourneyLinkGate.Action.NONE, g.decide(screenActive = false, entrant = true, tournamentId = "t1", matchOrWatchRunning = false, linked = false))
+        assertEquals(TourneyLinkGate.Action.START, g.decide(screenActive = true, entrant = true, tournamentId = "t1", matchOrWatchRunning = false, linked = false))
+        // With the core: stop drops link mode; a new link says hello again.
+        val wire = Wire()
+        wire.nowMs = 0
+        val core = makeCore(wire)
+        core.link("t1", me, "hero-1", nowMs = 0)
+        core.receive(linkedWelcome(), live = false)
+        assertTrue(core.isLinking)
+        core.stop()
+        assertFalse(core.isLinking)
+        assertEquals(TourneyMatchStep.Connecting, core.step)
+        wire.nowMs = 5_000
+        core.link("t1", me, "hero-1", nowMs = 5_000)
+        assertEquals(4, wire.hellos.size)
+        assertTrue(core.isLinking)
+    }
+
+    @Test fun aMatchOrWatchTakesTheHubOver() {
+        val g = TourneyLinkGate
+        assertEquals(TourneyLinkGate.Action.NONE, g.decide(screenActive = true, entrant = true, tournamentId = "t1", matchOrWatchRunning = true, linked = true))
+        assertEquals(TourneyLinkGate.Action.NONE, g.decide(screenActive = true, entrant = true, tournamentId = "t1", matchOrWatchRunning = true, linked = false))
+        // With the core: my match called while linked → fighter on the same hub (hello watch: false), link mode ends.
+        val wire = Wire()
+        val core = makeCore(wire)
+        core.link("t1", me, "hero-1", nowMs = wire.nowMs)
+        core.receive(linkedWelcome(), live = false)
+        core.start("t1", "r1m0", me, "hero-1", ByteString.EMPTY, botMode = false)
+        assertFalse(core.isLinking)
+        assertEquals(TourneyMatchStep.Connecting, core.step)
+        assertEquals(4, wire.hellos.size)
+        core.receive(welcome(TourneyRole.TOURNEY_ROLE_FIGHTER), live = false)
+        assertEquals(TourneyMatchStep.Ready, core.step)
+        assertEquals(1, wire.readies.size)
+    }
+
+    @Test fun noTournamentOrNotAnEntrantNeverLinks() {
+        val g = TourneyLinkGate
+        assertEquals(TourneyLinkGate.Action.NONE, g.decide(screenActive = true, entrant = true, tournamentId = null, matchOrWatchRunning = false, linked = false))
+        assertEquals(TourneyLinkGate.Action.NONE, g.decide(screenActive = true, entrant = false, tournamentId = "t1", matchOrWatchRunning = false, linked = false))
+    }
+
+    @Test fun aLinkEndsWhenTheTournamentEnds() {
+        val g = TourneyLinkGate
+        assertEquals(TourneyLinkGate.Action.STOP, g.decide(screenActive = true, entrant = true, tournamentId = null, matchOrWatchRunning = false, linked = true))
+        assertEquals(TourneyLinkGate.Action.STOP, g.decide(screenActive = true, entrant = false, tournamentId = "t1", matchOrWatchRunning = false, linked = true))
+    }
+
+    @Test fun aLinkedWelcomeIsQuiet() {
+        val wire = Wire()
+        val core = makeCore(wire)
+        core.link("t1", me, "hero-1", nowMs = wire.nowMs)
+        assertEquals(TourneyMatchStep.Connecting, core.step)
+        assertEquals(2, wire.hellos.size)
+        assertEquals(setOf(false, true), wire.hellos.map { it.second }.toSet())
+        assertTrue(wire.helloBodies().all { !it.watch && it.tournament_id == "t1" && it.player_id == me && it.hero_id == "hero-1" })
+        val h = core.helloEnvelope.tourney_hello!!
+        assertTrue(!h.watch && h.tournament_id == "t1")
+        core.receive(linkedWelcome(), live = false)
+        assertEquals(TourneyMatchStep.Linked, core.step)
+        assertTrue(core.feed == null && core.mySlot == null)
+        // Quiet: no Ready, no hello again, not on a repeat link, nor over a minute of ticks; a stray match message changes nothing.
+        val sent = wire.sent.size
+        core.link("t1", me, "hero-1", nowMs = wire.nowMs)
+        repeat(60) { wire.nowMs += 1_000; core.tick() }
+        core.receive(match(TourneyPhase.TOURNEY_PHASE_CALLED), live = false)
+        assertEquals(sent, wire.sent.size)
+        assertEquals(TourneyMatchStep.Linked, core.step)
+        assertFalse(core.linkDue(wire.nowMs))
+    }
+
+    @Test fun aRefusedLinkRetriesAfter30s() {
+        val wire = Wire()
+        wire.nowMs = 0
+        val core = makeCore(wire)
+        core.link("t1", me, "hero-1", nowMs = 0)
+        core.receive(noneWelcome(full = true), live = false)
+        assertEquals(TourneyMatchStep.LinkRefused, core.step)
+        assertEquals(30_000L, TourneyMatchClientCore.LINK_RETRY_MS)
+        assertEquals(30_000L, core.linkRetryAtMs)
+        assertFalse(core.linkDue(29_999))
+        assertTrue(core.linkDue(30_000))
+        // The core says nothing by itself (the shell closed the hub); the shell links again when due.
+        wire.nowMs = 30_000; core.tick()
+        assertEquals(2, wire.hellos.size)
+        core.link("t1", me, "hero-1", nowMs = 30_000)
+        assertEquals(4, wire.hellos.size)
+        assertEquals(TourneyMatchStep.Connecting, core.step)
+        assertFalse(core.linkDue(30_000))
+        // A plain NONE (not an entrant) is refused the same way.
+        core.receive(noneWelcome(full = false), live = false)
+        assertEquals(TourneyMatchStep.LinkRefused, core.step)
+        assertEquals(60_000L, core.linkRetryAtMs)
+    }
+
+    @Test fun anUnsolicitedRefusalWhileLinkedRetriesAfter30s() {
+        val wire = Wire()
+        wire.nowMs = 0
+        val core = makeCore(wire)
+        core.link("t1", me, "hero-1", nowMs = 0)
+        core.receive(linkedWelcome(), live = false)
+        assertEquals(TourneyMatchStep.Linked, core.step)
+        // The host went Bluetooth-only and pushes NONE + full with no hello asked.
+        wire.nowMs = 5_000
+        core.receive(noneWelcome(full = true), live = false)
+        assertEquals(TourneyMatchStep.LinkRefused, core.step)
+        assertFalse(core.linkDue(34_999))
+        assertTrue(core.linkDue(35_000))
+        assertEquals(2, wire.hellos.size)
+    }
+
+    /**
+     * Final review M2: in link mode a FIGHTER or SPECTATOR welcome (the host still seats me: my last match's `played`
+     * write hasn't landed) is a refusal with the 2 s hello retry, not ignored. Swift twin: the same vectors.
+     */
+    @Test fun aFighterOrSpectatorWelcomeWhileLinkingRetriesAfter2s() {
+        val wire = Wire()
+        wire.nowMs = 0
+        val core = makeCore(wire)
+        core.link("t1", me, "hero-1", nowMs = 0)
+        wire.nowMs = 1_000
+        core.receive(welcome(TourneyRole.TOURNEY_ROLE_FIGHTER), live = false)
+        assertEquals(TourneyMatchStep.LinkRefused, core.step)
+        assertFalse(core.linkDue(2_999))
+        assertTrue(core.linkDue(3_000))
+        // The shell links again; this time the host answers SPECTATOR: the same short retry.
+        wire.nowMs = 3_000
+        core.link("t1", me, "hero-1", nowMs = 3_000)
+        assertEquals(4, wire.hellos.size)
+        wire.nowMs = 3_500
+        core.receive(spectatorWelcome(), live = false)
+        assertEquals(TourneyMatchStep.LinkRefused, core.step)
+        assertFalse(core.linkDue(5_499))
+        assertTrue(core.linkDue(5_500))
+        // Then LINKED: linked, no retry pending.
+        core.link("t1", me, "hero-1", nowMs = 5_500)
+        core.receive(linkedWelcome(), live = false)
+        assertEquals(TourneyMatchStep.Linked, core.step)
+        assertFalse(core.linkDue(60_000))
+        assertTrue(core.isLinking)
+    }
+
+    /**
+     * Task 4: which tournament the shell links to. One of mine still in registration or running (the frozen bracket),
+     * the selected one first; never a done or cancelled one, and never one I'm not in. Swift twin: the same vectors.
+     */
+    @Test fun theLinkTargetIsMyOpenOrRunningTournament() {
+        val G = TourneyLinkGate
+        assertNull(G.target(emptyList(), selected = null))
+        assertNull(G.target(listOf(Triple("t1", false, TourneyStatus.REGISTRATION), Triple("t2", false, TourneyStatus.RUNNING)), selected = "t1"))
+        assertNull(G.target(listOf(Triple("t1", true, TourneyStatus.DONE), Triple("t2", true, TourneyStatus.CANCELLED)), selected = "t1"))
+        assertEquals("t2", G.target(listOf(Triple("t1", false, TourneyStatus.REGISTRATION), Triple("t2", true, TourneyStatus.REGISTRATION)), selected = "t1"))
+        assertEquals("t1", G.target(listOf(Triple("t1", true, TourneyStatus.RUNNING), Triple("t2", true, TourneyStatus.REGISTRATION)), selected = null))
+        assertEquals("t2", G.target(listOf(Triple("t1", true, TourneyStatus.RUNNING), Triple("t2", true, TourneyStatus.REGISTRATION)), selected = "t2"))
+    }
+
+    // Task 5 (spritekit duel and hit effects): `fxHits` lists every hit, poison tick and assist. Swift twin: same names, same inputs.
+
+    @Test fun everyHitAndAssistIsNumberedInOrder() {
+        val core = started(Wire())
+        core.receive(match(TourneyPhase.TOURNEY_PHASE_LIVE, msLeft = 180_000), live = false)
+        core.receive(hitOf(1, 0, 7, damage = 12), live = false)
+        core.receive(hitOf(0, 1, 8, damage = 5), live = false)
+        core.receive(assist(0, 0, 105, healed = 20), live = false)
+        assertEquals(3, core.fxHits.size)
+        val seqs = core.fxHits.map { it.seq }
+        assertEquals(seqs.sorted(), seqs)
+        assertEquals(3, seqs.toSet().size)
+        assertEquals(listOf(7, 8, 105), core.fxHits.map { it.hit.card })
+        assertTrue(core.fxHits[2].assist != null && core.fxHits[0].assist == null)
+        assertNull(core.fxHits[0].hit.aimed)
+        assertEquals(core.lastHitTaken?.seq?.toInt(), core.fxHits[0].seq)
+    }
+
+    @Test fun partnersHitOnOpponentIsKept() {
+        val core = live4(Wire())
+        core.receive(hit(1, 2, damage = 9), live = false)
+        assertEquals(1, core.fxHits.size)
+        assertTrue(core.fxHits[0].hit.caster == 1 && core.fxHits[0].hit.target == 2 && core.fxHits[0].hit.damage == 9)
+        assertNull(core.lastResult)
+        assertNull(core.lastHitTaken)
+    }
+
+    @Test fun poisonTickOnOpponentIsKept() {
+        val core = live4(Wire())
+        core.receive(hitOf(3, 2, 101, damage = 4, poison = true), live = false)
+        assertEquals(1, core.fxHits.size)
+        val h = core.fxHits[0].hit
+        assertTrue(h.poison && !h.selfCast && h.target == 2 && h.caster == 3)
+        assertNull(core.lastHitTaken)
+    }
+
+    @Test fun fxHitsKeepTheNewest32() {
+        val core = live4(Wire())
+        for (i in 1..40) core.receive(hit(1, 2, card = 100 + i), live = false)
+        assertEquals(32, core.fxHits.size)
+        assertEquals(109, core.fxHits.first().hit.card)
+        assertEquals(140, core.fxHits.last().hit.card)
+    }
+
+    @Test fun fxHitsClearOnNewCountdown() {
+        val core = live4(Wire())
+        core.receive(hit(1, 2), live = false)
+        assertEquals(1, core.fxHits.size)
+        core.receive(match4(TourneyPhase.TOURNEY_PHASE_COUNTDOWN, msLeft = 3_000, order = listOf(me, mate, oppA, oppB)), live = false)
+        assertTrue(core.fxHits.isEmpty())
+    }
+
+    @Test fun watchingFillsFxHits() {
+        val core = watching(Wire())
+        core.receive(watched(TourneyPhase.TOURNEY_PHASE_CALLED), live = false)
+        core.receive(hitOf(1, 0, 7, damage = 12), live = false)
+        core.receive(assist(0, 1, 206, power = 3), live = false)
+        assertEquals(listOf(7, 206), core.fxHits.map { it.hit.card })
+        assertEquals(listOf(1, 2), core.fxHits.map { it.seq })
+        assertTrue(core.fxHits[1].assist != null)
     }
 }

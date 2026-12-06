@@ -3,6 +3,7 @@
 package com.ditto.runeraid.net
 
 import android.os.SystemClock
+import android.os.Trace
 import android.util.Log
 import com.ditto.kotlin.Ditto
 import com.ditto.kotlin.DittoAcceptor
@@ -107,6 +108,8 @@ class StreamHub(
 
     // The receive callback runs on the connection's driver thread: trySend and return.
     private val inbound = Channel<Inbound>(capacity = 1024, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+    /** Game messages received (the `rr.hubRx` trace counter). */
+    private val rxCount = java.util.concurrent.atomic.AtomicLong()
     private val _messages = MutableSharedFlow<HubMessage>(extraBufferCapacity = 256, onBufferOverflow = BufferOverflow.DROP_OLDEST)
     val messages: SharedFlow<HubMessage> = _messages.asSharedFlow()
 
@@ -436,7 +439,12 @@ class StreamHub(
                 }
                 rttLog?.append(item.peer, shortName(item.peer), rtt, route)
             }
-            else -> _messages.tryEmit(HubMessage(item.peer, item.topic, envelope))
+            else -> {
+                // Perf (Cocos parity Task 7): one trace counter sample per game message as it arrives on the receive
+                // thread, where an update's latency starts (tools/perf/duel.sql). A no-op unless app tracing is on.
+                if (Trace.isEnabled()) Trace.setCounter("rr.hubRx", rxCount.incrementAndGet())
+                _messages.tryEmit(HubMessage(item.peer, item.topic, envelope))
+            }
         }
     }
 
@@ -600,8 +608,9 @@ class StreamHub(
          * 10: PvP Tournament matches (Tourney* messages 50–58).
          * 11: PvP Tournament watching (TOURNEY_ROLE_SPECTATOR, TourneyHello.watch, TourneyWelcome.full).
          * 12: PvP Tournament 2v2 (TourneySeat.team, TourneyWelcome.team, TourneyOutcome.winner_team, TourneyHeroState.guarded, TourneyAssist, TourneyHit.aimed_slot).
+         * 13: tournament booth ping (TourneyRole.LINKED).
          */
-        const val PROTOCOL_VERSION = 12
+        const val PROTOCOL_VERSION = 13
         private const val SILENCE_LIMIT_MS = 3_000L
         /**
          * One stream quiet while its peer still talks on the other topic ([StreamLiveness]). 5 s = 4 lost Pings in a

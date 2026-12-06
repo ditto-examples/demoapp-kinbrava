@@ -351,7 +351,10 @@ extension RaidCatalog {
                          freezes: c.freezeMs > 0, shatters: c.shatters, targetsAll: c.targetsAll,
                          target: RaidCardTarget(kotlinName: c.target.name),
                          summary: CardText.shared.summary(card: c, heal: balance.heal), targetHint: CardText.shared.targetHint(card: c), cardID: c.id,
-                         revive: c.revive, healCatch: c.healCatch)
+                         revive: c.revive, healCatch: c.healCatch,
+                         // The effects' self-card pick (DuelFxInput.selfCast, Kotlin DuelFxInput.selfCast).
+                         shields: c.blockMs > 0 || c.dodgeMs > 0 || c.guardMs > 0 || c.tauntMs > 0,
+                         selfHealPct: Int(c.selfHealPct + c.soloHealPct + c.partyHealPct), siphon: c.siphon)
             },
             classes: balance.classes.map { RaidClass(id: $0.id, name: $0.name, powerName: $0.powerName, role: $0.role) },
             monsterNames: Dictionary(uniqueKeysWithValues: balance.monsters.map { (UInt32($0.wireId), $0.name) }),
@@ -734,7 +737,8 @@ final class SharedTourneyHostRules: TourneyHostRules {
             title: b.title, countLine: b.countLine, teamsLine: b.teamsLine, solosLine: b.solosLine, steps: b.steps,
             rows: b.rows.map { r in
                 TourneyHostRow(id: r.playerId, name: r.name, classID: r.classId, portraitID: Int(r.portraitId), bot: r.bot,
-                               teamLine: r.teamLine, overLimit: r.overLimit, className: r.className)
+                               teamLine: r.teamLine, overLimit: r.overLimit, className: r.className,
+                               teamID: r.teamId, teamName: r.teamName)
             },
             canStart: b.canStart, startLine: b.startLine)
     }
@@ -749,7 +753,7 @@ final class SharedTourneyHostRules: TourneyHostRules {
             rounds: l.rounds.map { r in
                 TourneyLadderRound(title: r.title, matches: r.matches.map { m in
                     TourneyLadderMatch(id: m.id, a: m.a, b: m.b, winner: m.winner.map { $0 == .a ? .a : .b }, next: m.next, mine: m.mine, live: m.live, tag: m.tag,
-                                       line: m.line)
+                                       line: m.line, sideA: m.sideA, sideB: m.sideB)
                 })
             })
     }
@@ -758,7 +762,8 @@ final class SharedTourneyHostRules: TourneyHostRules {
         guard let t = parse(data).tournaments.first(where: { $0.tournamentId == tournamentID }) else { return [] }
         return Ladder.shared.hostRows(t: t, balance: balance).map { r in
             TourneyHostRow(id: r.playerId, name: r.name, classID: r.classId, portraitID: Int(r.portraitId), bot: r.bot,
-                           teamLine: r.teamLine, overLimit: r.overLimit, className: r.className)
+                           teamLine: r.teamLine, overLimit: r.overLimit, className: r.className,
+                           teamID: r.teamId, teamName: r.teamName)
         }
     }
 
@@ -852,6 +857,13 @@ final class SharedTourneyHostRules: TourneyHostRules {
     }
 
     func teamName(_ names: [String]) -> String { TeamName.shared.of(names: names) }
+
+    func matchNumber(_ matchID: String) -> Int? { Ladder.shared.matchNumber(matchId: matchID).map { $0.intValue } }
+
+    func championsLine(_ data: TourneyData, tournamentID: String) -> String? {
+        parse(data).tournaments.first(where: { $0.tournamentId == tournamentID })
+            .flatMap { Ladder.shared.championsLine(t: $0, text: Registration.shared.hostText) }
+    }
 
     func call(_ data: TourneyData, tournamentID: String) -> Tourney.Result? {
         bracket(data, tournamentID).flatMap { Self.result(RRShared.Match.shared.call(t: $0)) }
@@ -1008,7 +1020,11 @@ final class SharedTourneyHostRules: TourneyHostRules {
             changeResult: x.changeResult, changeConfirm: x.changeConfirm, changeKeep: x.changeKeep,
             resumeTitle: x.resumeTitle, resume: x.resume, resuming: x.resuming,
             won: Registration.shared.phoneText.won, against: Registration.shared.phoneText.against,
-            teamWins: x.teamWins, teamWinsByForfeit: x.teamWinsByForfeit)
+            teamWins: x.teamWins, teamWinsByForfeit: x.teamWinsByForfeit,
+            pingNotLinked: x.pingNotLinked, pingBluetooth: x.pingBluetooth, pingBusy: x.pingBusy, pingBot: x.pingBot,
+            pingLegend: x.pingLegend, watchingStrip: x.watchingStrip, waitingForPartner: x.waitingForPartner,
+            championsTitle: x.championsTitle, championsLine: x.championsLine, matchTitle: x.matchTitle,
+            bracketWin: x.bracketWin, championTitle: x.championTitle)
     }()
 
     func launchLine(_ state: TournamentHost.LaunchState) -> String? {

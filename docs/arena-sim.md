@@ -241,8 +241,8 @@ Today's numbers on both engines, the same wide timing. Instant bots agree only w
 | Rogue | 0.34 | 0.34 | +0.00 | yes |
 
 ## Tuning notes (hand-written)
-**2026-12-01: the 2v2 numbers (phase 7, Task 2; balance version 8, no bump: `twoVTwo` is read only by host-run 2v2
-matches, never by the phones' Arena, so `version`, which gates the phones' 1v1 Arena, stays).** The new "2v2" section
+**2026-12-01: the 2v2 numbers (phase 7, Task 2; balance version 8: it went 7 → 8 in phase 7 with the 2v2 decks (Task 1), and `twoVTwo`
+itself needed no bump of its own, since only host-run 2v2 matches read it, never the phones' Arena).** The new "2v2" section
 and its gate (`ArenaSimTest.twoVTwoKeepsEveryClassInRange`: every class 0.40–0.60; `noTeamCompositionDominates`: no
 composition above 0.70; 60 matches per matchup on seed offset 1.7e10). Before the sim, four rules fixes from Task 1's
 review changed 2v2 play: an "all" card skips a guard an earlier strike of the cast knocked out; a Revive clears guards

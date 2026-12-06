@@ -339,7 +339,13 @@ class RegistrationTest {
         assertEquals("1 team ready · 1 solo player (paired at the start)", b.teamsLine)
         assertEquals("Solos: 1 Cleric", b.solosLine)
         val row = b.rows.first()
-        assertEquals(HostRow("c", "Cara", "mage", 3, false, "Team: Cara & Pell", false, "Mage"), row)
+        assertEquals(HostRow("c", "Cara", "mage", 3, false, "Team: Cara & Pell", false, "Mage",
+            teamId = row.teamId, teamName = "Cara & Pell"), row)
+        // Booth tiles (plan 2026-12-04 Task 6): both members carry the same team, the demoted third none.
+        assertEquals(listOf("Cara & Pell", "Cara & Pell", ""), b.rows.map { it.teamName })
+        assertTrue(b.rows[0].teamId.isNotEmpty())
+        assertEquals(b.rows[0].teamId, b.rows[1].teamId)
+        assertEquals("", b.rows[2].teamId)
     }
 
     @Test fun hostBoardOneVOneAndEmptyTwoVTwo() {
@@ -523,6 +529,27 @@ class RegistrationTest {
         assertEquals("Remove Vex from the tournament?", Registration.removeTitle("Vex"))
         assertEquals("Remove Vex from the tournament?", Registration.removeTitle("  Vex "))
         assertEquals("Remove this player from the tournament?", Registration.removeTitle(" "))
+    }
+
+    @Test fun hostTextHasTheBoothPingWords() {
+        val x = Registration.hostText
+        assertEquals("not linked", x.pingNotLinked)
+        assertEquals("Bluetooth only: no ping", x.pingBluetooth)
+        assertEquals("no ping (busy)", x.pingBusy)
+        assertEquals("BOT", x.pingBot)
+        assertEquals("Ping, round trip to this iPad, last 60 s", x.pingLegend)
+        assertEquals("WATCHING ({n} of {cap})", x.watchingStrip)
+        assertEquals("WAITING FOR A PARTNER", x.waitingForPartner)
+        assertEquals("CHAMPIONS", x.championsTitle)
+        assertEquals("CHAMPION", x.championTitle, "one champion (1v1) is not plural")
+        assertEquals("{team} beat {other} in the final", x.championsLine)
+    }
+
+    @Test fun watchingStripFillsCountAndCap() {
+        assertEquals("MATCH {n}", Registration.hostText.matchTitle)
+        assertEquals("WIN", Registration.hostText.bracketWin)
+        assertEquals("WATCHING (2 of 4)", Registration.watchingStripLine(2, 4))
+        assertEquals("WATCHING (0 of 0)", Registration.watchingStripLine(0, 0))
     }
 
     @Test fun theHostScreenWords() {

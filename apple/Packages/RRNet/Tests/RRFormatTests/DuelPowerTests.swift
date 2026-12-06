@@ -2,7 +2,7 @@ import RRFormat
 import Testing
 
 // Task 6b round 2: a tournament duel's gauge between the host's States (`DuelPower`): the State's power plus the refill since
-// it arrived, never above the max. Kotlin twin: android/net `DuelPowerTest`, the same vectors.
+// it arrived, never above the max. Kotlin twin: android/core `DuelPowerTest`, the same vectors.
 @Suite struct DuelPowerTests {
     /// stateMilli, stateAtMs, nowMs, refillPerSecond, maxPower → milli.
     private let vectors: [[Int]] = [

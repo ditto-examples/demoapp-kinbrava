@@ -51,6 +51,17 @@ data class DuelUi(
      * 1v1 (the Arena and a 1v1 match), which keep their screen exactly as before.
      */
     val teams: DuelTeams? = null,
+    /**
+     * Task 7: the slots of [me] and [opponent] on the match's wire (the effects name heroes by slot). Fighting: mine and
+     * the opponent's; watching: side A's hero (0) and side B's (1). Null: the Arena's 0 and 1.
+     */
+    val mySlot: Int? = null,
+    val opponentSlot: Int? = null,
+    /**
+     * Final review M3: the newest seq of the effects' hits ([DuelSource.fxHits]), so a hit that changes nothing else on
+     * screen (a 2v2 hit between two other heroes) still makes a new value and wakes the renderer. 0: none (the Arena).
+     */
+    val fxRevision: Long = 0,
 )
 
 /** Phase 7: one hero of a 2v2 match as the duel screen draws it ([name]: the hero name, fallback the class's; never a slot). Swift twin: `DuelHero`. */
@@ -82,6 +93,22 @@ data class DuelTeams(
 ) {
     val all: List<DuelHero> get() = opponents + party
     fun hero(slot: Int): DuelHero? = all.firstOrNull { it.slot == slot }
+}
+
+/**
+ * INCOMING!'s freshness, one rule for every duel screen: an opponent's aimed card shows for [FRESH_MS] after its aim
+ * arrived ([DuelSource.incomingWarning] in the match and Arena clients; the Cocos duel adapter, which also redraws when it
+ * goes stale).
+ */
+object IncomingWarning {
+    const val FRESH_MS = 500L
+
+    /** [card] (0: none) aimed at me at [atMs] still shows at [nowMs]. */
+    fun fresh(card: Int, atMs: Long, nowMs: Long): Boolean = card != 0 && nowMs - atMs <= FRESH_MS
+
+    /** Ms from [nowMs] until a fresh warning stops showing; null when it isn't showing. */
+    fun staleInMs(card: Int, atMs: Long, nowMs: Long): Long? =
+        if (!fresh(card, atMs, nowMs)) null else atMs + FRESH_MS + 1 - nowMs
 }
 
 /** The watched party card's hero (phase 5): its frozen name, portrait and class. Swift twin: `DuelModel.partyLook`. */
@@ -117,4 +144,14 @@ interface DuelSource {
     val refillsPowerLocally: Boolean get() = false
     /** Task 6b round 2: my power at [nowMs] (elapsedRealtime) for the gauge, or null to show [DuelUi.me]'s. */
     fun powerMilliAt(nowMs: Long): Int? = null
+    /**
+     * Task 7: the match's hits and partner cards for the effects (the match client core's `fxHits`, fighting and watching;
+     * newest last). A copy: read it once per screen state. The Arena: none (its client sends [DuelFxInput]s itself).
+     */
+    val fxHits: List<TourneyWatchHit> get() = emptyList()
+    /**
+     * Task 7 fix 1: the match client core's last feedback on my own cast (`lastResult`, numbered in the same order as
+     * [fxHits]); a NO_POWER refusal is the effects' NO POWER. The Arena: none (its client sends NO_POWER inputs itself).
+     */
+    val castFeedback: TourneyClientFeedback? get() = null
 }

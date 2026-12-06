@@ -103,6 +103,16 @@ public final class TournamentClient {
     /// and kept until my next match is up or another tournament shows (`TourneyCorrectionNotice`).
     public var correction: String? { correctionNotice?.line }
     private var correctionNotice: TourneyCorrectionNotice?
+    /// Phase 7 Task 8 (M8): announce each correction once, not on every appearance of the ladder.
+    /// Not observed: `take` changes its `said` side, and observing that would render the ladder once more after each
+    /// announcement. Its `seen` side is mirrored in the observed `correctionSerial`.
+    @ObservationIgnored private var correctionAnnouncer = TourneyCorrectionAnnouncer()
+    /// The corrections seen (`TourneyCorrectionAnnouncer.seen`, observed): the ladder asks `correctionToAnnounce` when it
+    /// changes, so a new correction with the same words as the last is said too.
+    public private(set) var correctionSerial = 0
+    /// The ladder shows the correction line (`correction`): the line VoiceOver should hear now, once per correction; nil
+    /// otherwise (`TourneyCorrectionAnnouncer`).
+    public func correctionToAnnounce() -> String? { correctionAnnouncer.take(correction) }
     /// The documents of the last look (the correction line compares two looks).
     @ObservationIgnored private var lastData: TourneyData?
     /// Phase 6: the last running match of mine the document named `done` (`TourneyMatchGate.Shown.sawDone`: a match
@@ -185,7 +195,15 @@ public final class TournamentClient {
 
     /// STOP WATCHING or Back (phase 5): the ladder shows again; the hub closes, and the host frees the place once its
     /// peer snapshot no longer lists the stream (within about 300 ms, or up to `snapshotGraceMs` (3 s) after a fresh welcome).
+    /// Fix round 1: then the link gate runs again at once (the booth's link comes back without waiting for a document).
     public func stopWatching() {
+        guard watchingID != nil else { return }
+        stopWatchingNow()
+        updateMatch()
+    }
+
+    /// STOP WATCHING without the follow-up look (`updateWatch` is already inside one).
+    private func stopWatchingNow() {
         guard watchingID != nil else { return }
         AppLog.log("tourney: stopped watching \(watchingID ?? "")")
         watchingID = nil
@@ -554,15 +572,49 @@ public final class TournamentClient {
         lastData = data
         let id = ladder == nil ? nil : selectedID
         let line = id.flatMap { rules.correctionLine(before: before, now: data, tournamentID: $0, myPlayerID: playerID) }
-        if let line, let id { AppLog.log("tourney: \(id): \(line)") }
+        if let line, let id {
+            AppLog.log("tourney: \(id): \(line)")
+            correctionAnnouncer.changed()
+            correctionSerial = correctionAnnouncer.seen
+        }
         let next = TourneyCorrectionNotice.next(correctionNotice, line: line, tournamentID: id, up: ladder?.up != nil)
         if next != correctionNotice { correctionNotice = next }
+    }
+
+    /// The match, the watch and the booth-ping link, on every look, screen change and match-client callback.
+    private func updateMatch() {
+        updateMatchAndWatch()
+        updateLink()
+    }
+
+    /// Booth ping (plan 2026-12-04 Task 4): the quiet link to the host of my open or running tournament
+    /// (`TourneyLinkGate.target`) while the Tournament screen shows and no match or watch runs (`TourneyLinkGate.decide`;
+    /// `linked` is link mode, refused or not). A link to another tournament or host starts again. The retry after a
+    /// refusal is the match client's own (`linkDue`, its 100 ms ticker).
+    private func updateLink() {
+        guard let rules, let data = bootstrap?.status.tourneyData else { return }
+        let target = TourneyLinkGate.target(lobby.map { ($0.id, $0.mine, $0.stage) }, selected: selectedID)
+        let host = target.flatMap { rules.hostPeerKey(data, tournamentID: $0) }.flatMap { $0.isEmpty ? nil : $0 }
+        let tid = host == nil ? nil : target
+        let m = matchClient
+        let action = TourneyLinkGate.decide(screenActive: screenActive, entrant: tid != nil, tournamentID: tid,
+                                            matchOrWatchRunning: m.running || m.watching, linked: m.linking)
+        switch action {
+        case .stop: m.stopLink()
+        case .start:
+            m.link(tournamentID: tid!, hostPeerKey: host!, playerID: playerIDData, heroID: hero?.id ?? "")
+        case .none:
+            // Still wanted, but for another tournament or a relaunched host: link again.
+            if m.linking, let tid, let host, tid != m.tournamentID || host != m.hostPeerKey && m.hostPeerKey != nil {
+                m.link(tournamentID: tid, hostPeerKey: host, playerID: playerIDData, heroID: hero?.id ?? "")
+            }
+        }
     }
 
     /// Starts, moves or stops the match client from MY running tournament's `ladder.up` (not the selected card's).
     /// FINISHED / REPLAY stays on screen for its 4 s after the document has moved on (`showingResult`); then the
     /// client stops itself and calls back here.
-    private func updateMatch() {
+    private func updateMatchAndWatch() {
         guard let rules, let data = bootstrap?.status.tourneyData else { return }
         let mine = Tourney.Pick.mineRunning(lobby.map { ($0.id, $0.mine, $0.stage) })
         let target: (id: String, up: TourneyPhoneUp, match: TourneyPhoneMatch)? = screenActive
@@ -653,7 +705,7 @@ public final class TournamentClient {
             if matchClient.watching { matchClient.stop() }
             return
         }
-        guard screenActive, let rules, let data = bootstrap?.status.tourneyData else { stopWatching(); return }
+        guard screenActive, let rules, let data = bootstrap?.status.tourneyData else { stopWatchingNow(); return }
         // The `done` document can arrive before the final's FINISHED: keep watching until it shows (or the host is quiet).
         let watched = matchClient.watching
         let stage = rules.stage(data, tournamentID: id)
@@ -661,7 +713,7 @@ public final class TournamentClient {
                                     phase: watched ? matchClient.core.feed?.phase : nil,
                                     hostQuietMs: watched ? matchClient.core.hostQuietMs : 0) else {
             AppLog.log("tourney: \(id) is not running any more: watching ends")
-            stopWatching()
+            stopWatchingNow()
             return
         }
         guard let host = rules.hostPeerKey(data, tournamentID: id), !host.isEmpty else { return }

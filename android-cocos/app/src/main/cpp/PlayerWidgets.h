@@ -1,0 +1,46 @@
+#pragma once
+// The player pages' shared drawing helpers (defined in PlayerPage.cpp), for the pages kept in their own files
+// (TournamentPage.cpp). Layout and drawing only: every word and rule comes from the Kotlin page JSON.
+#include "SceneAccessibility.h"
+#include "cocos2d.h"
+#include "json/document.h"
+#include "ui/UIButton.h"
+#include "ui/UIScrollView.h"
+#include <string>
+
+namespace player {
+namespace kit {
+enum class ButtonContent { Leading, Center, Sparkles, Plus };
+
+/** A pixel-art sprite [width] wide (and at most [maxHeight] high), added to [parent]. Null when the file is missing. */
+cocos2d::Sprite* picture(cocos2d::Node* parent, const std::string& path, float width, float maxHeight = 0);
+/** Text in the Pixelify face (the system font for non-ASCII text), at [size] points. */
+cocos2d::Label* label(cocos2d::Node* parent, const std::string& text, float size, const cocos2d::Color4B& color,
+                      bool bold = true);
+/** Wrapping text anchored at its top-left corner. */
+cocos2d::Label* leftText(cocos2d::Node* parent, const std::string& value, float size, const cocos2d::Color4B& color,
+                         float x, float top, float width, bool bold);
+/** Scales [text] down to [width] when it is wider. */
+void fit(cocos2d::Label* text, float width);
+sceneaccess::Action playerAction(const std::string& id);
+/** An invisible tap target that picks [action] (and its accessibility control). */
+cocos2d::ui::Button* textHit(cocos2d::Node* parent, const std::string& action, float x, float y, float width,
+                             float height, const std::string& title, bool selected = false, bool enabled = true,
+                             sceneaccess::Action hold = {});
+/** The pixel button frame with its title (and icon). */
+void button(cocos2d::Node* parent, const std::string& text, const std::string& action, const std::string& icon,
+            bool enabled, float x, float y, float w, float font, float height = 56,
+            ButtonContent alignment = ButtonContent::Leading, const std::string& accessibility = "");
+/** The page's vertical scroll view (`page-scroll`), keeping the previous page's [offset]. */
+cocos2d::ui::ScrollView* scroll(cocos2d::Node* parent, float x, float y, cocos2d::Size viewport, float height,
+                                float offset);
+/**
+ * A lobby's header: the back arrow (labelled [backLabel]; none when ![showBack]), the brand (5 taps: System
+ * Configuration) and the mode [title].
+ */
+void joinHeader(cocos2d::Node* parent, float width, float top, float font, const std::string& title,
+                const std::string& backLabel = "Back", bool showBack = true);
+/** The YOUR HEROES shelf. */
+cocos2d::Node* heroShelf(const rapidjson::Value& heroes, float w, float font, cocos2d::ui::ScrollView* previous);
+} // namespace kit
+} // namespace player

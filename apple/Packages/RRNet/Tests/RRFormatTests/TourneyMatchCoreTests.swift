@@ -853,6 +853,16 @@ struct TourneyMatchCoreTests {
         #expect(rig.logs.contains { $0.hasPrefix("tourney match: ") && $0.contains("watching") })
     }
 
+    /// Booth watcher strip (plan 2026-12-04 Task 6): the players watching, each once, sorted.
+    @Test func watcherPlayersListsEachWatchingPlayerOnce() {
+        let rig = Rig()
+        #expect(rig.host.watcherPlayers.isEmpty)
+        rig.hello(playerD, from: peerD, watch: true)
+        rig.hello(playerC, from: peerC, watch: true)
+        rig.hello(playerC, from: peerC, live: true, watch: true)
+        #expect(rig.host.watcherPlayers == [playerC, playerD].sorted())
+    }
+
     @Test func aWatchHelloWithNoMatchOnIsASpectatorWithNoMatch() {
         let rig = Rig(status: .pending)
         rig.hello(playerC, from: peerC, watch: true)
@@ -1179,6 +1189,31 @@ struct TourneyMatchCoreTests {
         rig.run(500)
         #expect(rig.states(to: peerC).isEmpty)
         #expect(rig.matches(to: peerC).isEmpty)
+    }
+
+    /// Task 5: `feed.hits` keeps six, `fxHits` every hit, poison tick and assist of the match (to 32), newest last.
+    @Test func forwardKeepsEveryEventBeyondSix() {
+        let rig = Rig(status: .pending)
+        rig.host.nextMatch()
+        rig.run(50)
+        rig.hello(playerA, from: peerA); rig.ready(from: peerA)
+        rig.hello(playerB, from: peerB); rig.ready(from: peerB)
+        rig.host.startMatch()
+        rig.run(3_200)
+        #expect(rig.host.fxHits.isEmpty)
+        var events: [TourneyRoomEvent] = (0..<8).map { _ in
+            .hit(casterSlot: 0, targetSlot: 1, card: 101, damage: 5, weakness: false, blocked: false, reflected: 0, knockedOut: false)
+        }
+        events.append(.selfCast(slot: 1, card: 201))
+        events.append(.poison(slot: 0, damage: 3))
+        rig.room?.events = events
+        rig.run(50)
+        #expect(rig.host.feed?.hits.count == 6)
+        #expect(rig.host.fxHits.count == 10)
+        let seqs = rig.host.fxHits.map(\.seq)
+        #expect(seqs == seqs.sorted() && Set(seqs).count == 10)
+        #expect(rig.host.fxHits.last?.poison == true && rig.host.fxHits[8].selfCast)
+        #expect(rig.host.feed?.hits.first == rig.host.fxHits.last)
     }
 
     @Test func feedFollowsTheLiveRoom() {
@@ -2444,8 +2479,8 @@ struct TourneyTask6ScreenRuleTests {
         #expect(rig.writes.count == 1)
     }
 
-    /// M5: while a FORFEIT of a live match is saving, a fighter whose phone says hello again is told the phase it was
-    /// in (LIVE), never CALLED; FINISHED follows once the write lands.
+    /// M5: while a FORFEIT of a live match is saving, a fighter whose phone says hello again is never told CALLED; it is
+    /// told the forfeit's outcome-to-be as FINISHED (phase 7 Task 8), and the same FINISHED follows once the write lands.
     @Test func aReWelcomeDuringALiveForfeitSaveIsNotCalled() {
         let rig = Rig()
         rig.goLive()
@@ -2453,10 +2488,74 @@ struct TourneyTask6ScreenRuleTests {
         rig.host.forfeit(team: 0)
         rig.run(500)
         rig.hello(playerB, from: "peer-x")                    // Mara's phone timed out and is back on a new stream
-        #expect(rig.matches(to: "peer-x").last?.phase == .live)
+        // Phase 7 Task 8 (M5): the forfeit's outcome-to-be, not the LIVE it was in at the press.
+        #expect(rig.matches(to: "peer-x").last?.phase == .finished)
         #expect(!rig.matches(to: "peer-x").contains { $0.phase == .called })
         rig.land(true)
         #expect(rig.matches(to: "peer-x").last?.phase == .finished)
+    }
+
+    /// Phase 7 Task 8: CANCEL in the confirm phase (the staff write landed, the document doesn't show it yet) logs that
+    /// the write landed, not that it was dropped before it landed.
+    @Test func stopInTheConfirmPhaseSaysTheWriteLanded() {
+        let rig = Rig()
+        rig.goLive()
+        rig.lagObserver = true
+        rig.host.forfeit(team: 1)
+        rig.run(100)
+        #expect(rig.host.saving != nil)                       // landed, waiting for the document
+        rig.host.stop()
+        #expect(rig.logs.contains { $0.contains("its write landed; stopped before the document showed it") })
+        #expect(!rig.logs.contains { $0.contains("dropped (stopped before its write landed)") })
+    }
+
+    /// Phase 7 Task 8 (M5): a fighter re-welcomed while a FORFEIT saves is sent the forfeit's outcome-to-be: never the
+    /// COUNTDOWN it was in at the press (its `msLeft` frozen at the press), nor a natural FINISHED the forfeit reverses.
+    @Test func aReWelcomeDuringAForfeitSaveGetsTheForfeitOutcome() {
+        // Pressed during the countdown.
+        let rig = Rig()
+        rig.hello(playerA, from: peerA); rig.ready(from: peerA)
+        rig.hello(playerB, from: peerB); rig.ready(from: peerB)
+        rig.host.startMatch()
+        rig.run(1_000)                                        // counting down, about 2 s left
+        rig.holdWrites = true
+        rig.host.forfeit(team: 1)                             // Mara forfeits
+        rig.run(2_000)
+        rig.hello(playerB, from: "peer-x")                    // Mara's phone is back on a new stream
+        let a = rig.matches(to: "peer-x").last
+        #expect(a?.phase == .finished)
+        #expect(a?.outcome.winnerSlot == 0 && a?.outcome.end == .forfeit)
+        #expect(!rig.matches(to: "peer-x").contains { $0.phase == .countdown })
+        rig.land(true)
+        #expect(rig.matches(to: "peer-x").last?.phase == .finished)
+        #expect(rig.matches(to: "peer-x").last?.outcome.winnerSlot == 0)
+
+        // Pressed over a natural end the forfeit reverses (Mara knocked Vex out; staff: Mara forfeits).
+        let ended = Rig()
+        ended.goLive()
+        ended.holdWrites = true
+        ended.room?.result = TourneyRoomResult(winnerTeam: 1, how: .knockout, hpPerMille: [0, 300], damageDealt: [70, 100], endedAtMs: 0)
+        ended.run(100)                                        // the natural result's write is out
+        ended.host.forfeit(team: 1)
+        ended.run(500)
+        ended.hello(playerA, from: "peer-x")                  // Vex's phone is back on a new stream
+        let b = ended.matches(to: "peer-x").last
+        #expect(b?.phase == .finished)
+        #expect(b?.outcome.winnerSlot == 0 && b?.outcome.end == .forfeit)
+        #expect(!ended.matches(to: "peer-x").contains { $0.outcome.end == .knockout })
+
+        // 2v2: side B forfeits; a re-welcomed side-A partner is told side A wins (`winner_team`).
+        let team = Rig(twoVTwo: true)
+        team.goLive2v2()
+        team.holdWrites = true
+        team.host.forfeit(team: 1)
+        team.run(500)
+        team.hello(playerC, from: "peer-x")
+        let c = team.matches(to: "peer-x").last
+        #expect(c?.phase == .finished)
+        #expect(c?.outcome.winnerTeam == 0 && c?.outcome.end == .forfeit)
+        team.land(true)
+        #expect(team.matches(to: "peer-x").last?.outcome.winnerTeam == 0)
     }
 
     /// M6: a CHANGE RESULT of another match stops nothing that runs, so the booth feed of the live match keeps moving.
@@ -2502,3 +2601,368 @@ struct TourneyTask6ScreenRuleTests {
     }
 
 }
+
+// MARK: - Booth ping (plan 2026-12-04 Task 3): the host answers a registered phone's link Hello (Decisions 1–3; Review
+// Focus 3, 4, 5). A link Hello is the plain `TourneyHello` (watch = false) from a player not seated in the active match.
+
+/// `n` entrants beyond the fake bracket's people, with their peers (listed as open in the hub's snapshot).
+private func idleEntrants(_ n: Int, from start: Int = 0x1000) -> [(player: String, peer: String)] {
+    (0..<n).map { i in (String(format: "%04x", start + i), "peer-l\(i)-\(start)") }
+}
+
+private extension Rig {
+    /// The shell's `linkContext`: tournament "t1" with these entrants.
+    func linkEntrants(_ players: Set<String>) {
+        host.linkContext = { TourneyLinkContext(tournamentID: "t1", entrants: players) }
+    }
+}
+
+extension TourneyMatchCoreTests {
+    @Test func anEntrantDuringRegistrationIsLinked() {
+        let rig = Rig(status: .pending)
+        rig.running = false
+        rig.linkEntrants([playerA])
+        rig.hello(playerA, from: peerA)
+        #expect(rig.welcomes(to: peerA).count == 1)
+        #expect(rig.welcomes(to: peerA).last?.role == .linked)
+        #expect(rig.welcomes(to: peerA).last?.full == false)
+        #expect(rig.host.playerOf(peer: peerA) == playerA)
+        #expect(rig.host.linkState(player: playerA) == .linked)
+        #expect(rig.host.linkCount == 1)
+        // Its second topic's Hello is not welcomed again.
+        rig.hello(playerA, from: peerA, live: true)
+        #expect(rig.welcomes(to: peerA).count == 1)
+        #expect(rig.logs.filter { $0.contains("linked") }.count == 1)
+        // A linked peer keeps the loop running (pruning and the Bluetooth rule need its steps).
+        #expect(!rig.host.parked)
+    }
+
+    @Test func aStrangerIsNotLinked() {
+        let rig = Rig(status: .pending)
+        rig.running = false
+        rig.linkEntrants([playerA])
+        rig.hello(playerB, from: peerB)
+        // Fix round 1: its entry may not have reached this host yet, so it waits up to `pendingLinkMs` for it.
+        #expect(rig.welcomes(to: peerB).isEmpty)
+        rig.run(TourneyMatchCore.pendingLinkMs + 50)
+        #expect(rig.welcomes(to: peerB).last?.role == RRTourneyRole.none)
+        #expect(rig.welcomes(to: peerB).last?.full == false)
+        #expect(rig.host.linkState(player: playerB) == .notLinked)
+        #expect(rig.host.playerOf(peer: peerB) == nil)
+        // No context (the default) answers NONE as before.
+        let plain = Rig(status: .pending)
+        plain.hello(playerC, from: peerC)
+        #expect(plain.welcomes(to: peerC).last?.role == RRTourneyRole.none)
+    }
+
+    @Test func theSeventeenthIdleLinkIsRefusedUntilAPlaceFrees() {
+        #expect(TourneyMatchCore.idleLinkCap == 16)
+        let rig = Rig(status: .pending)
+        rig.running = false
+        let people = idleEntrants(17)
+        rig.linkEntrants(Set(people.map(\.player)))
+        for p in people { rig.connected.insert(p.peer) }
+        for p in people.prefix(16) { rig.hello(p.player, from: p.peer) }
+        #expect(rig.host.linkCount == 16)
+        let last = people[16]
+        rig.hello(last.player, from: last.peer)
+        #expect(rig.welcomes(to: last.peer).last?.role == RRTourneyRole.none)
+        #expect(rig.welcomes(to: last.peer).last?.full == true)
+        #expect(rig.host.linkState(player: last.player) == .busy)
+        // A linked player back on a new peer keeps its place at the cap (its old peer is replaced).
+        rig.connected.insert("peer-new0")
+        rig.hello(people[0].player, from: "peer-new0")
+        #expect(rig.welcomes(to: "peer-new0").last?.role == .linked)
+        #expect(rig.host.linkCount == 16)
+        #expect(rig.host.playerOf(peer: people[0].peer) == nil)
+        // One linked phone leaves: its rr_ctrl closes; once the welcome's snapshot grace is over it frees its place.
+        rig.connected.remove(people[1].peer)
+        rig.run(TourneyMatchCore.snapshotGraceMs + 50)
+        #expect(rig.host.linkCount == 15)
+        #expect(rig.host.linkState(player: last.player) == .busy)
+        // The 17th's next Hello (30 s later) is LINKED.
+        rig.hello(last.player, from: last.peer)
+        #expect(rig.welcomes(to: last.peer).last?.role == .linked)
+        #expect(rig.host.linkState(player: last.player) == .linked)
+        #expect(rig.host.linkCount == 16)
+    }
+
+    /// Review Focus 5 (the ruling): linked phones never say hello again, so the host drops them itself.
+    @Test func bluetoothOnlyRefusesAndDropsIdleLinks() {
+        let rig = Rig(status: .pending)
+        rig.running = false
+        var ble = false
+        rig.host.bluetoothOnly = { ble }
+        rig.linkEntrants([playerA, playerC])
+        rig.hello(playerA, from: peerA)
+        #expect(rig.welcomes(to: peerA).last?.role == .linked)
+        let before = rig.welcomes(to: peerA).count
+        // 1. The host goes to Bluetooth only: at its next step every linked peer is told NONE + full, unasked.
+        ble = true
+        rig.run(50)
+        #expect(rig.welcomes(to: peerA).count == before + 1)
+        #expect(rig.welcomes(to: peerA).last?.role == RRTourneyRole.none)
+        #expect(rig.welcomes(to: peerA).last?.full == true)
+        #expect(rig.host.linkCount == 0)
+        #expect(rig.host.linkState(player: playerA) == .bluetooth)
+        rig.run(500)
+        #expect(rig.welcomes(to: peerA).count == before + 1)
+        #expect(rig.logs.filter { $0.contains("Bluetooth only") && $0.contains("link") }.count == 1)
+        // 2. A later Hello is refused while it stays Bluetooth only.
+        rig.hello(playerA, from: peerA)
+        #expect(rig.welcomes(to: peerA).last?.role == RRTourneyRole.none)
+        #expect(rig.welcomes(to: peerA).last?.full == true)
+        #expect(rig.host.linkCount == 0)
+        rig.hello(playerC, from: peerC)
+        #expect(rig.welcomes(to: peerC).last?.full == true)
+        #expect(rig.logs.filter { $0.contains("Bluetooth only") && $0.contains("link") }.count == 1)
+        // 3. Back on all transports: LINKED again.
+        ble = false
+        rig.hello(playerA, from: peerA)
+        #expect(rig.welcomes(to: peerA).last?.role == .linked)
+        #expect(rig.host.linkState(player: playerA) == .linked)
+    }
+
+    /// Review Focus 3.
+    @Test func aLinkedEntrantCalledBecomesAFighterAndFreesItsPlace() {
+        let rig = Rig(status: .pending)
+        rig.linkEntrants([playerA, playerB, playerC])
+        rig.hello(playerA, from: peerA)
+        #expect(rig.welcomes(to: peerA).last?.role == .linked)
+        #expect(rig.host.linkCount == 1)
+        rig.host.nextMatch()
+        #expect(rig.rules.status == .called)
+        rig.hello(playerA, from: peerA)
+        #expect(rig.welcomes(to: peerA).last?.role == .fighter)
+        #expect(rig.host.linkCount == 0)
+        #expect(rig.host.linkState(player: playerA) == .notLinked)
+        #expect(rig.host.playerOf(peer: peerA) == playerA)
+        // A linked entrant who presses WATCH leaves the links too.
+        rig.hello(playerC, from: peerC)
+        #expect(rig.host.linkCount == 1)
+        rig.hello(playerC, from: peerC, watch: true)
+        #expect(rig.welcomes(to: peerC).last?.role == .spectator)
+        #expect(rig.host.linkCount == 0)
+        #expect(rig.host.playerOf(peer: peerC) == playerC)
+    }
+
+    @Test func idleLinksPauseDuringAMatch() {
+        let rig = Rig()
+        rig.linkEntrants([playerA, playerB, playerC])
+        rig.hello(playerC, from: peerC)
+        #expect(rig.welcomes(to: peerC).last?.role == .linked)
+        #expect(!rig.host.pingPaused(peer: peerC))
+        rig.hello(playerA, from: peerA); rig.ready(from: peerA)
+        rig.hello(playerB, from: peerB); rig.ready(from: peerB)
+        rig.host.startMatch()
+        #expect(rig.matches(to: peerA).last?.phase == .countdown)
+        #expect(rig.host.pingPaused(peer: peerC))
+        #expect(!rig.host.pingPaused(peer: peerA))
+        rig.run(3_100)
+        #expect(rig.room != nil)
+        #expect(rig.host.pingPaused(peer: peerC))
+        #expect(!rig.host.pingPaused(peer: peerA))
+        rig.room?.result = TourneyRoomResult(winnerTeam: 1, how: .knockout, hpPerMille: [0, 300], damageDealt: [70, 100], endedAtMs: 0)
+        rig.run(100)
+        #expect(rig.matches(to: peerA).last?.phase == .finished)
+        #expect(!rig.host.pingPaused(peer: peerC))
+        // A paused link is still linked (it was never dropped).
+        #expect(rig.host.linkState(player: playerC) == .linked)
+    }
+
+    @Test func watchersAndFightersDontCountAgainstTheCap() {
+        let rig = Rig()
+        let watchers = idleEntrants(4, from: 0x2000)
+        let idle = idleEntrants(17)
+        rig.rules.entrants.formUnion(watchers.map(\.player))
+        rig.linkEntrants(Set(idle.map(\.player) + watchers.map(\.player) + [playerA, playerB]))
+        for p in watchers + idle { rig.connected.insert(p.peer) }
+        for w in watchers { rig.hello(w.player, from: w.peer, watch: true) }
+        #expect(rig.host.watcherCount == 4)
+        rig.hello(playerA, from: peerA)
+        #expect(rig.welcomes(to: peerA).last?.role == .fighter)
+        for p in idle.prefix(16) { rig.hello(p.player, from: p.peer) }
+        #expect(rig.host.linkCount == 16)
+        #expect(rig.host.watcherCount == 4)
+        rig.hello(idle[16].player, from: idle[16].peer)
+        #expect(rig.welcomes(to: idle[16].peer).last?.full == true)
+        #expect(rig.host.linkState(player: idle[16].player) == .busy)
+        #expect(rig.host.watcherCount == 4)
+    }
+
+    // MARK: Task 4 (the wiring's rulings)
+
+    /// Ruling 3: CANCEL, NEW TOURNAMENT and RAID (`stop()`) leave no link behind: each linked phone is told NONE.
+    @Test func stopDropsTheLinks() {
+        let rig = Rig(status: .pending)
+        rig.running = false
+        rig.linkEntrants([playerA, playerC])
+        rig.hello(playerA, from: peerA)
+        rig.hello(playerC, from: peerC)
+        #expect(rig.host.linkCount == 2)
+        rig.host.stop()
+        #expect(rig.host.linkCount == 0)
+        #expect(rig.welcomes(to: peerA).last?.role == RRTourneyRole.none)
+        #expect(rig.welcomes(to: peerC).last?.role == RRTourneyRole.none)
+        #expect(rig.host.linkState(player: playerA) == .notLinked)
+        #expect(rig.host.playerOf(peer: peerA) == nil)
+        #expect(rig.logs.contains { $0.contains("2 link(s) dropped (stopped)") })
+        // Fix round 1: a link still waiting for its entry is answered NONE by stop() too.
+        rig.hello(playerB, from: peerB)
+        #expect(rig.welcomes(to: peerB).isEmpty)
+        #expect(!rig.host.parked)
+        rig.host.stop()
+        #expect(rig.welcomes(to: peerB).map(\.role) == [RRTourneyRole.none])
+        #expect(rig.host.parked)
+        // Nothing linked: stop says nothing more.
+        let n = rig.welcomes(to: peerA).count
+        rig.host.stop()
+        #expect(rig.welcomes(to: peerA).count == n)
+    }
+
+    /// Ruling 6: a link is kept with the tournament it was made for; another tournament listing the same player drops it.
+    @Test func aLinkForAnotherTournamentIsPruned() {
+        let rig = Rig(status: .pending)
+        rig.running = false
+        rig.linkEntrants([playerA])
+        rig.hello(playerA, from: peerA)
+        #expect(rig.host.linkCount == 1)
+        rig.host.linkContext = { TourneyLinkContext(tournamentID: "t2", entrants: [playerA]) }
+        rig.run(50)
+        #expect(rig.host.linkCount == 0)
+        #expect(rig.welcomes(to: peerA).last?.role == RRTourneyRole.none)
+        #expect(rig.logs.contains { $0.contains("unlinked (no longer an entrant here)") })
+    }
+
+    /// Ruling 4: the shell's context reads the frozen bracket once there is one, else the registration's accepted entries,
+    /// so START (registration → frozen bracket) never leaves a gap that would drop every link.
+    @Test func startKeepsTheLinks() {
+        typealias C = TourneyLinkContext
+        #expect(C.of(tournamentID: nil, frozen: ["a"], accepted: ["a"]) == nil)
+        #expect(C.of(tournamentID: "t1", frozen: [], accepted: ["a", "b"]) == C(tournamentID: "t1", entrants: ["a", "b"]))
+        #expect(C.of(tournamentID: "t1", frozen: ["a", "b"], accepted: []) == C(tournamentID: "t1", entrants: ["a", "b"]))
+        #expect(C.of(tournamentID: "t1", frozen: ["a", "b"], accepted: ["a", "b", "c"]) == C(tournamentID: "t1", entrants: ["a", "b"]))
+        // Nothing readable yet: a context with nobody (never nil while a tournament is shown).
+        #expect(C.of(tournamentID: "t1", frozen: [], accepted: []) == C(tournamentID: "t1", entrants: []))
+
+        let rig = Rig(status: .pending)
+        rig.running = false
+        var frozen: [String] = []
+        var accepted = [playerA, playerC]
+        rig.host.linkContext = { C.of(tournamentID: "t1", frozen: frozen, accepted: accepted) }
+        rig.hello(playerA, from: peerA)
+        rig.hello(playerC, from: peerC)
+        #expect(rig.host.linkCount == 2)
+        let welcomes = rig.welcomes(to: peerA).count
+        // START: the document reads running with its frozen bracket; the board's accepted entries may not read any more.
+        frozen = [playerA, playerC]
+        rig.run(500)
+        accepted = []
+        rig.running = true
+        rig.run(500)
+        #expect(rig.host.linkCount == 2)
+        #expect(rig.welcomes(to: peerA).count == welcomes)
+        #expect(rig.host.linkState(player: playerC) == .linked)
+    }
+
+    /// Ruling 5: every link change moves the observed `linkRevision` (the booth redraws its link states from it).
+    @Test func everyLinkChangeMovesTheRevision() {
+        let rig = Rig(status: .pending)
+        rig.running = false
+        let people = idleEntrants(17)
+        rig.linkEntrants(Set(people.map(\.player)))
+        for p in people { rig.connected.insert(p.peer) }
+        var seen = rig.host.linkRevision
+        func moved() -> Bool {
+            defer { seen = rig.host.linkRevision }
+            return rig.host.linkRevision != seen
+        }
+        rig.hello(people[0].player, from: people[0].peer)
+        #expect(moved())                                                    // linked
+        for p in people.dropFirst().prefix(15) { rig.hello(p.player, from: p.peer) }
+        _ = moved()
+        rig.hello(people[16].player, from: people[16].peer)
+        #expect(moved())                                                    // refused: busy
+        rig.connected.remove(people[1].peer)
+        rig.run(TourneyMatchCore.snapshotGraceMs + 50)
+        #expect(moved())                                                    // dropped (closed)
+        rig.run(TourneyMatchCore.busyForgetMs)
+        #expect(rig.host.linkState(player: people[16].player) == .notLinked)
+        #expect(moved())                                                    // busy forgotten
+        rig.run(500)
+        #expect(!moved())                                                   // nothing changed: no redraw
+        rig.host.stop()
+        #expect(moved())                                                    // stopped
+    }
+
+    // MARK: Fix round 1: a hello that arrives before its entry
+
+    /// The phone links once it reads back its own entry, which can be before the host has it: the host waits for the
+    /// entry (up to `pendingLinkMs`) rather than refusing, so the phone is not sent into its 30 s retry.
+    @Test func anEntrantListedAfterItsHelloIsLinkedWithoutARefusal() {
+        let rig = Rig(status: .pending)
+        rig.running = false
+        var entrants: Set<String> = []
+        rig.host.linkContext = { TourneyLinkContext(tournamentID: "t1", entrants: entrants) }
+        rig.hello(playerA, from: peerA)
+        #expect(rig.welcomes(to: peerA).isEmpty)
+        #expect(!rig.host.parked)                      // the loop keeps running for it
+        #expect(rig.host.linkCount == 0)
+        rig.run(2_000)
+        #expect(rig.welcomes(to: peerA).isEmpty)
+        entrants = [playerA]                           // its entry arrives
+        rig.run(50)
+        #expect(rig.welcomes(to: peerA).map(\.role) == [.linked])
+        #expect(rig.host.linkCount == 1)
+        #expect(rig.host.linkState(player: playerA) == .linked)
+        rig.run(TourneyMatchCore.pendingLinkMs)
+        #expect(rig.welcomes(to: peerA).count == 1)
+    }
+
+    @Test func aPendingLinkIsRefusedAfterTenSeconds() {
+        #expect(TourneyMatchCore.pendingLinkMs == 10_000)
+        let rig = Rig(status: .pending)
+        rig.running = false
+        rig.linkEntrants([playerC])
+        rig.hello(playerA, from: peerA)
+        rig.run(TourneyMatchCore.pendingLinkMs - 100)
+        #expect(rig.welcomes(to: peerA).isEmpty)
+        rig.run(200)
+        #expect(rig.welcomes(to: peerA).map(\.role) == [RRTourneyRole.none])
+        #expect(rig.welcomes(to: peerA).last?.full == false)
+        #expect(rig.host.linkCount == 0)
+        #expect(rig.host.parked)
+        // A pending peer whose stream closed just goes (nothing to answer).
+        rig.hello(playerB, from: peerB)
+        rig.connected.remove(peerB)
+        rig.run(TourneyMatchCore.snapshotGraceMs + 100)
+        #expect(rig.welcomes(to: peerB).isEmpty)
+        #expect(rig.host.parked)
+        // A pending link is promoted under the cap and the Bluetooth rule as a hello would be.
+        rig.host.bluetoothOnly = { true }
+        var entrants: Set<String> = [playerC]
+        rig.host.linkContext = { TourneyLinkContext(tournamentID: "t1", entrants: entrants) }
+        rig.hello(playerA, from: peerA)
+        entrants.insert(playerA)
+        rig.run(50)
+        #expect(rig.welcomes(to: peerA).last?.role == RRTourneyRole.none)
+        #expect(rig.welcomes(to: peerA).last?.full == true)
+    }
+
+    /// A waiting link Hello from a player whose match is then called is settled by its fighter Hello: never linked later.
+    @Test func aPendingLinkEndsWhenThePlayerBecomesAFighter() {
+        let rig = Rig(status: .pending)
+        var entrants: Set<String> = [playerB, playerC]
+        rig.host.linkContext = { TourneyLinkContext(tournamentID: "t1", entrants: entrants) }
+        rig.hello(playerA, from: peerA)
+        #expect(rig.welcomes(to: peerA).isEmpty)
+        rig.host.nextMatch()
+        rig.hello(playerA, from: peerA)
+        #expect(rig.welcomes(to: peerA).last?.role == .fighter)
+        entrants.insert(playerA)
+        rig.run(500)
+        #expect(rig.host.linkCount == 0)
+        #expect(rig.welcomes(to: peerA).filter { $0.role == .linked }.isEmpty)
+    }
+}
+

@@ -32,6 +32,29 @@ TableClient. The results screen displays a scannable prize code once the host re
 Settings support human and bot play, class, skill, join code or nearest table, event naming and
 effects. See [the current parity checklist](../docs/STATUS.md) for outstanding screens and tests.
 
+The `kotlinDitto` player also plays PvP tournaments with a host, at Swift parity through phase 7 Task 6
+([plan](../docs/superpowers/plans/2026-12-03-pvp-tournament-cocos-parity.md)). TOURNAMENT on the Main screen
+opens one page with the lobby (1v1 REGISTER, 2v2 teams and the TEAM CODE dialog), the ladder, YOU'RE UP
+with the call alert, the result card and the watch card. `CocosTournamentScreen.kt` builds it as JSON and
+`TournamentPage.cpp` draws it. The 1v1 and 2v2 duel and the watched duel reuse the Arena's `ArenaShellScene`
+through `CocosDuelAdapter.kt`. The flavor's `KotlinDittoTournament` connects the `CocosTournament` seam to
+`TournamentClient` and `TourneyMatchClient` in `android/net`. The `cppDitto` flavor has no tournament.
+Launch extras `--es tourney register|create|solo|join:CODE`, `--ez tourneyWatch true` and `--ez autoPlay true`
+with `--es tourney` are read only when `MainActivity` is created afresh (`onCreate` with no saved state; a
+running activity's new intent re-runs only Arena intents): force-stop the app first or use `am start -S`. Guide 06
+and guide 09 ("PvP Tournament on the Cocos player") have the details and the known gaps.
+
+The duel's hit effects (pops, bursts, bolts, shake, the HP and power tracks, the pulses and the effect words) come
+from the shared C++17 module [`cpp/fx`](../cpp/README.md), which the Apple apps also use through its C header.
+`app/src/main/cpp/CMakeLists.txt` adds it with `add_subdirectory` and builds `runeraid_cocos` at C++17;
+`ArenaShellScene.cpp` keeps only the drawing (its `DrawNode`s and pooled labels) and calls the C++ API (`rrfx::Engine`,
+`rrfx::pulse`, `rrfx/Motion.h`, which replaced `CombatMotion.h`; `RaidPage` uses it too). It takes the snapshot's
+`fxInputs` (the Arena client's own events, or the tournament cores' `fxHits` through `CocosDuelAdapter`) and the
+side-based `events` that the offline replay and `cppDitto` still send. The Arena replay
+(`--es arenaReplay rogue_mage_v1`) is its regression check. Effect rules and words go in `cpp/fx`, not here (guide 06,
+"The duel scene and hit effects"); the module's own tests run with
+`cmake -S cpp/fx -B build/cpp-fx && cmake --build build/cpp-fx && ctest --test-dir build/cpp-fx`.
+
 To build and exercise the shared renderer using the Kotlin Ditto SDK from Maven:
 
 ```sh

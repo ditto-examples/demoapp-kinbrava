@@ -3,7 +3,9 @@
 #include "cocos2d.h"
 #include "SceneAccessibility.h"
 #include "PlayingCard.h"
-#include "CombatMotion.h"
+#include "rrfx/Fx.h"
+#include "rrfx/Motion.h"
+#include "rrfx/Pulse.h"
 #include "json/document.h"
 #include "ui/UIScale9Sprite.h"
 
@@ -39,42 +41,11 @@ private:
         bool attack = true;
     };
 
-    struct CardSnapAnim {
+    // A dropped card on its way home (rrfx::springBackFactor): which card, where it was let go, and since when.
+    struct CardReturn {
         std::string id;
         cocos2d::Vec2 offset;
         float age;
-    };
-
-    struct FxProjectile {
-        cocos2d::Vec2 start;
-        cocos2d::Vec2 end;
-        cocos2d::Color4B color;
-        float age;
-        float anticipate;
-        float duration;
-        bool fromLocal;
-        std::string cardId;
-    };
-
-    struct FxBurst {
-        cocos2d::Vec2 center;
-        float baseRadius;
-        cocos2d::Color4B color;
-        float age;
-        float duration;
-        int kind; // 0=hit, 1=block, 2=heal, 3=shield, 4=ko, 5=result
-    };
-
-    struct FxPop {
-        std::string text;
-        cocos2d::Vec2 origin;
-        cocos2d::Color4B color;
-        float age = 0.0f;
-        float duration = 1.15f;
-        float scalePeak = 1.15f;
-        float risePx = 34.0f;
-        bool plain = false;
-        float fontSize = 18.0f;
     };
 
     cocos2d::Node* replayRoot = nullptr;
@@ -103,9 +74,28 @@ private:
     cocos2d::Rect opponentRect;
     cocos2d::Rect backRect;
     cocos2d::Node* matchBrand = nullptr;
+    // Task 5: STOP WATCHING under a watched tournament duel. Kept outside replayRoot and rebuilt only when its words or
+    // place change, so a press survives the duel's revisions (as matchBrand).
+    cocos2d::Node* duelFooter = nullptr;
+    std::string duelFooterKey;
+    void updateDuelFooter(const rapidjson::Document& document, const cocos2d::Rect& rect, float font);
     cocos2d::RefPtr<cocos2d::Node> lobbyUnderSettings;
     std::string backLabel, opponentLabel;
-    void castTappedCard(const std::string& id, cocos2d::Vec2 origin);
+    // Task 6 (2v2): every hero a dragged card may land on (the snapshot's `targets`, Kotlin's rects and canTarget). Empty
+    // for the Arena and 1v1, whose one opponent is opponentRect.
+    struct DropTarget {
+        int slot = -1;
+        cocos2d::Rect rect;
+        std::vector<std::string> cards;
+        // Task 7 (Decision 7): TalkBack reads the hero as [label] and offers one action per card ([actions], parallel to
+        // [cards]: "Cast {card} on {name}", the shared words).
+        std::string label;
+        std::vector<std::string> actions;
+        bool accepts(const std::string& card) const;
+    };
+    std::vector<DropTarget> dropTargets;
+    int targetAt(const cocos2d::Vec2& point) const;
+    void castTappedCard(const std::string& id, cocos2d::Vec2 origin, int slot = -1);
     std::vector<CardHit> cards;
     cocos2d::Map<std::string, PlayingCard*> handFaces;
     std::string selectedCard;
@@ -125,15 +115,26 @@ private:
     float fontScale = 1.0f;
     std::string appliedRevision;
 
-    // Stage 2 enhanced FX state (lives outside replayRoot/pools so snapshot updates don't wipe timelines).
+    // The hit effects, HP bars and power gauge (cpp/fx); the scene keeps where things are and draws what it says. Lives
+    // outside replayRoot and the pools so snapshot updates don't wipe the timelines.
+    rrfx::Engine fx_;
     bool reducedEffects = false;
     std::string activeMatchId;
     std::string currentPhase;
     std::string currentResult;
-    long long lastProcessedEventSeq = 0;
-    float fxClock = 0.0f;
     bool fxHasState = false;
     bool fxNeedsClear = false;
+    // Task 7: whose cards are which slots. The Arena: me 0, the opponent 1; a tournament match: the wire's slots (watching:
+    // side A's hero is the "me" card, with no input). The other heroes' anchors (2v2) are collected as their cards draw.
+    int fxMySlot = 0;
+    int fxOppSlot = 1;
+    std::vector<rrfx::Anchor> fxOtherAnchors;
+    // Task 7: the snapshot's two numbered streams (side-based "events" and slot-based "fxInputs") each keep their own last
+    // seq; the engine gets one increasing seq for both. Fix 1 (ruling A): the inputs' first list after a reset only sets
+    // their floor (a scene rebuilt mid-match, a phone that joins late: no stale effects).
+    long long lastEventSeq = 0;
+    rrfx::InputGate fxInputGate;
+    long long nextEngineSeq = 0;
 
     cocos2d::Rect stageRect;
     cocos2d::Rect oppCardRect;
@@ -142,7 +143,6 @@ private:
     cocos2d::Rect oppHpBarRect;
     float oppHpBarRadius = 0.0f;
     cocos2d::DrawNode* opponentHpGauge = nullptr;
-    float oppMaxHp = 1.0f;
     bool oppGlowing = false;
     cocos2d::Color4B oppWeaknessColor = cocos2d::Color4B::WHITE;
     bool oppShielded = false;
@@ -156,48 +156,36 @@ private:
     float localPortraitRadius = 0.0f;
     cocos2d::Rect localHpBarRect;
     float localHpBarRadius = 0.0f;
-    float localHpDisplay = 0.0f;
-    float localHpTrail = 0.0f;
-    float localHpTarget = 0.0f;
-    float localMaxHp = 1.0f;
-    float localTrailHold = 0.0f;
     bool localShielded = false;
     bool localKnockedOut = false;
     bool localPowerActive = false;
     cocos2d::Rect localPowerRect;
     float localPowerGap = 0.0f;
     cocos2d::Color4B localPowerColor = cocos2d::Color4B::WHITE;
-    double localPowerDisplay = 0.0;
-    double localPowerTarget = 0.0;
-    int localMaxPower = 10;
-    int prevWholePower = 0;
-    float powerPipFlash = 0.0f;
+    // What renderBase drew under the fx layer; the fx layer draws the gauge while it differs.
+    double localPowerStatic = 0.0;
     cocos2d::Rect handCenterRect;
     cocos2d::Rect messageRectPx;
 
-    std::vector<CardSnapAnim> cardSnapAnims;
-    std::unordered_map<std::string, combatmotion::Tween> cardLifts;
-    combatmotion::Tween opponentHpMotion;
+    std::vector<CardReturn> cardReturns;
+    std::unordered_map<std::string, rrfx::Tween> cardLifts;
     std::string lastCastCardId;
     cocos2d::Vec2 lastCastOrigin;
     std::chrono::steady_clock::time_point lastCastOriginAt;
-
-    std::vector<FxProjectile> fxProjectiles;
-    std::vector<FxBurst> fxBursts;
-    std::vector<FxPop> fxPops;
-    float shakeAge = 0.0f;
-    float shakeDuration = 0.0f;
-    float shakeAmp = 0.0f;
-    float cardFailShakeAge = 0.0f;
-    float resultTransitionAge = 0.0f;
-    float resultTransitionDuration = 0.0f;
 
     struct PendingRenderSample {
         std::chrono::steady_clock::time_point enqueuedAt;
         std::chrono::steady_clock::time_point applyStart;
         std::chrono::steady_clock::time_point applyEnd;
+        // Task 7 (perf): the snapshot's `sourceNanos` (System.nanoTime(), CLOCK_MONOTONIC like steady_clock) when the
+        // update it shows reached Kotlin; 0 when absent.
+        long long sourceNs = 0;
+        bool sourceFromUpdate = false;
     };
     std::vector<PendingRenderSample> pendingRenderSamples;
+    long long renderSourceNs = 0;
+    bool renderSourceFromUpdate = false;
+    std::vector<long long> sourceToDrawNsSamples;
     std::vector<long long> jniToDrawNsSamples;
     std::vector<long long> queueToApplyNsSamples;
     std::vector<long long> applyNsSamples;
@@ -237,10 +225,8 @@ private:
     void updateFxClipRects();
     void resetFxState();
     bool hasActiveFx() const;
+    void updateFxAnchors();
     void processPresentationEvents(const rapidjson::Document& document);
-    void spawnPop(const std::string& value, const cocos2d::Vec2& origin, const cocos2d::Color4B& ink,
-                  float fontSize, bool plain);
-    void triggerShake(float amplitudeDp, float duration);
-    void renderFxFrame();
+    const rrfx::Frame& renderFxFrame();
     cocos2d::Vec2 resolveCastOrigin(const std::string& cardId, bool fromLocal) const;
 };

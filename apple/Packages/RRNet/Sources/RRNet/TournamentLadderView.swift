@@ -11,6 +11,10 @@ struct TournamentLadderView: View {
     /// Phase 6 (Decision 7): "The booth changed your last result: …" / "The booth will replay your last match."
     /// (`TournamentClient.correction`), under the headline; nil: none.
     var correction: String? = nil
+    /// Phase 7 Task 8 (M8): `TournamentClient.correctionSerial` and `correctionToAnnounce`: VoiceOver hears each
+    /// correction once, not again each time the ladder appears.
+    var correctionSerial = 0
+    var announceCorrection: () -> String? = { nil }
     /// Phase 5: WATCH (shown while the ladder offers it, `canWatch`).
     var onWatch: (() -> Void)? = nil
 
@@ -57,10 +61,12 @@ struct TournamentLadderView: View {
                 ForEach(round.matches) { m in MatchRow(match: m, round: nil, upNext: text.upNext, against: text.against, won: text.won, framed: false) }
             }
         }
-        // Final review M8: VoiceOver hears the booth's correction when the line first appears (or changes), as Android's
-        // polite live region says it; `updatesFrequently` alone announces nothing.
-        .onChange(of: correction, initial: true) { _, line in
-            if let line { AccessibilityNotification.Announcement(line).post() }
+        // Final review M8: VoiceOver hears the booth's correction, as Android's polite live region says it;
+        // `updatesFrequently` alone announces nothing. Phase 7 Task 8: once per correction (the client decides,
+        // `TourneyCorrectionAnnouncer`), so the kept line is not said again when the ladder reappears; `initial` still
+        // says one that arrived while the ladder was off screen.
+        .onChange(of: correctionSerial, initial: true) {
+            if let line = announceCorrection() { AccessibilityNotification.Announcement(line).post() }
         }
     }
 
@@ -162,8 +168,7 @@ struct TourneyWatchScreen: View {
     var body: some View {
         if showsDuel {
             VStack(spacing: 8) {
-                ArenaDuelView(arena: match, table: table, layout: layout, tablet: tablet, watchRow: match.watchRow)
-                    .dynamicTypeSize(...PlayerView.fightTextCap)
+                DuelSceneView(model: match, table: table, layout: layout, tablet: tablet, watchRow: match.watchRow)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 stop
             }

@@ -990,6 +990,26 @@ extension TourneyMatchClientCoreTests {
         #expect(lost.showingResult)
     }
 
+    /// Final review: the document's result shows first and the matching FINISHED arrives 2 s later. The result keeps its
+    /// first clock (it leaves the screen at the original 4 s, not 4 s after FINISHED), and the late FINISHED is logged
+    /// once. Kotlin twin: `aLateFinishedKeepsTheDocumentsResultClock`, the same steps.
+    @Test func aLateFinishedKeepsTheDocumentsResultClock() {
+        let wire = Wire()
+        let core = started(wire, slot: 1)
+        core.receive(match(.live, msLeft: 180_000, meSecond: true), live: false)
+        core.documentResult(matchID: "r1m0", winnerTeam: 1)
+        #expect(wire.logs.contains { $0.contains("from the document (before FINISHED)") })
+        wire.nowMs += 2_000; core.tick()
+        core.receive(match(.finished, winner: 1, meSecond: true), live: false)
+        #expect(core.step == .finished(won: true))
+        #expect(wire.logs.filter { $0.contains("FINISHED arrived after the document") }.count == 1)
+        core.receive(match(.finished, winner: 1, meSecond: true), live: false)
+        #expect(wire.logs.filter { $0.contains("FINISHED arrived after the document") }.count == 1)
+        wire.nowMs += 2_100; core.tick()
+        #expect(core.resultDone)
+        #expect(!core.showingResult)
+    }
+
     /// `documentResult` changes nothing when the same result was already shown (phase 6: a different one corrects it,
     /// `aCorrectedResultShowsTheChangedLine`), for another match, before any seat (no welcome), or while watching.
     @Test func theDocumentsResultIsIgnoredWhenItDoesNotApply() {
@@ -1259,6 +1279,25 @@ extension TourneyMatchClientCoreTests {
         notice = N.next(notice, line: replay, tournamentID: "t1", up: false)
         #expect(notice?.line == replay)
         #expect(N.next(nil, line: nil, tournamentID: "t1", up: false) == nil)
+    }
+
+    /// Phase 7 Task 8 (M8): VoiceOver hears a correction once: not again when the ladder reappears with the same kept
+    /// line (the view's `onChange(initial: true)` asks on every appearance), but again for a new correction, even one
+    /// whose words are the same.
+    @Test func aCorrectionIsAnnouncedOncePerCorrection() {
+        let changed = "The booth changed your last result: Mara beat Vex."
+        var a = TourneyCorrectionAnnouncer()
+        #expect(a.take(nil) == nil)                     // no correction yet
+        a.changed()                                     // the client saw a correction line in a look
+        #expect(a.take(changed) == changed)             // the ladder shows it: said
+        #expect(a.take(changed) == nil)                 // the ladder appears again: not said again
+        #expect(a.take(changed) == nil)
+        a.changed()                                     // the booth changed it once more, same words
+        #expect(a.take(changed) == changed)
+        #expect(a.take(changed) == nil)
+        a.changed()                                     // seen while the ladder was not on screen, gone before it showed
+        #expect(a.take(nil) == nil)
+        #expect(a.take(changed) == nil)                 // a later appearance with an older kept line says nothing new
     }
 
     /// Decision 5: RESTART MATCH during the duel sends CALLED (no re-welcome): back to ready with no tap, the duel's
@@ -1824,5 +1863,240 @@ private func assist(caster: Int, target: Int, card: Int, healed: Int = 0, power:
         core.receive(watched(.live, msLeft: 120_000), live: false)
         core.receive(watchedState(), live: true)
         #expect(core.myPowerMilli(at: wire.nowMs + 50, refillPerSecond: 1, maxPower: 10) == nil)
+    }
+}
+
+// MARK: - Link mode (booth ping, Task 2)
+
+// A registered phone on its Tournament screen keeps a quiet link to the iPad (`TourneyLinkGate`, the core's link mode),
+// so the booth can draw its ping. Kotlin twin: the same tests and vectors in `TourneyMatchClientCoreTest`.
+private func linkedWelcome() -> RREnvelope {
+    var e = RREnvelope()
+    e.tourneyWelcome.role = .linked
+    return e
+}
+
+extension TourneyMatchClientCoreTests {
+    @Test func theGateStartsALinkForAnEntrantOnTheScreen() {
+        typealias G = TourneyLinkGate
+        #expect(G.decide(screenActive: true, entrant: true, tournamentID: "t1", matchOrWatchRunning: false, linked: false) == .start)
+        // Already linked: nothing to do.
+        #expect(G.decide(screenActive: true, entrant: true, tournamentID: "t1", matchOrWatchRunning: false, linked: true) == G.Action.none)
+    }
+
+    @Test func leavingTheScreenStopsTheLinkAndReturningStartsIt() {
+        typealias G = TourneyLinkGate
+        #expect(G.decide(screenActive: false, entrant: true, tournamentID: "t1", matchOrWatchRunning: false, linked: true) == .stop)
+        #expect(G.decide(screenActive: false, entrant: true, tournamentID: "t1", matchOrWatchRunning: false, linked: false) == G.Action.none)
+        #expect(G.decide(screenActive: true, entrant: true, tournamentID: "t1", matchOrWatchRunning: false, linked: false) == .start)
+        // With the core: stop drops link mode; a new link says hello again.
+        let wire = Wire()
+        wire.nowMs = 0
+        let core = makeCore(wire)
+        core.link(tournamentID: "t1", playerID: me, heroID: "hero-1", nowMs: 0)
+        core.receive(linkedWelcome(), live: false)
+        #expect(core.isLinking)
+        core.stop()
+        #expect(!core.isLinking)
+        #expect(core.step == .connecting)
+        wire.nowMs = 5_000
+        core.link(tournamentID: "t1", playerID: me, heroID: "hero-1", nowMs: 5_000)
+        #expect(wire.hellos.count == 4)
+        #expect(core.isLinking)
+    }
+
+    @Test func aMatchOrWatchTakesTheHubOver() {
+        typealias G = TourneyLinkGate
+        #expect(G.decide(screenActive: true, entrant: true, tournamentID: "t1", matchOrWatchRunning: true, linked: true) == G.Action.none)
+        #expect(G.decide(screenActive: true, entrant: true, tournamentID: "t1", matchOrWatchRunning: true, linked: false) == G.Action.none)
+        // With the core: my match called while linked → fighter on the same hub (hello watch: false), link mode ends.
+        let wire = Wire()
+        let core = makeCore(wire)
+        core.link(tournamentID: "t1", playerID: me, heroID: "hero-1", nowMs: wire.nowMs)
+        core.receive(linkedWelcome(), live: false)
+        core.start(tournamentID: "t1", matchID: "r1m0", playerID: me, heroID: "hero-1", codeHash: Data(), botMode: false)
+        #expect(!core.isLinking)
+        #expect(core.step == .connecting)
+        #expect(wire.hellos.count == 4)
+        core.receive(welcome(.fighter), live: false)
+        #expect(core.step == .ready)
+        #expect(wire.readies.count == 1)
+    }
+
+    @Test func noTournamentOrNotAnEntrantNeverLinks() {
+        typealias G = TourneyLinkGate
+        #expect(G.decide(screenActive: true, entrant: true, tournamentID: nil, matchOrWatchRunning: false, linked: false) == G.Action.none)
+        #expect(G.decide(screenActive: true, entrant: false, tournamentID: "t1", matchOrWatchRunning: false, linked: false) == G.Action.none)
+    }
+
+    @Test func aLinkEndsWhenTheTournamentEnds() {
+        typealias G = TourneyLinkGate
+        #expect(G.decide(screenActive: true, entrant: true, tournamentID: nil, matchOrWatchRunning: false, linked: true) == .stop)
+        #expect(G.decide(screenActive: true, entrant: false, tournamentID: "t1", matchOrWatchRunning: false, linked: true) == .stop)
+    }
+
+    @Test func aLinkedWelcomeIsQuiet() {
+        let wire = Wire()
+        let core = makeCore(wire)
+        core.link(tournamentID: "t1", playerID: me, heroID: "hero-1", nowMs: wire.nowMs)
+        #expect(core.step == .connecting)
+        #expect(wire.hellos.count == 2)
+        #expect(Set(wire.hellos.map(\.1)) == [false, true])
+        #expect(wire.helloBodies().allSatisfy { !$0.watch && $0.tournamentID == "t1" && $0.playerID == me && $0.heroID == "hero-1" })
+        guard case .tourneyHello(let h) = core.helloEnvelope.body else { Issue.record("no hello"); return }
+        #expect(!h.watch && h.tournamentID == "t1")
+        core.receive(linkedWelcome(), live: false)
+        #expect(core.step == .linked)
+        #expect(core.feed == nil && core.mySlot == nil)
+        // Quiet: no Ready, no hello again, not on a repeat link, nor over a minute of ticks; a stray match message changes nothing.
+        let sent = wire.sent.count
+        core.link(tournamentID: "t1", playerID: me, heroID: "hero-1", nowMs: wire.nowMs)
+        for _ in 0..<60 { wire.nowMs += 1_000; core.tick() }
+        core.receive(match(.called), live: false)
+        #expect(wire.sent.count == sent)
+        #expect(core.step == .linked)
+        #expect(!core.linkDue(nowMs: wire.nowMs))
+    }
+
+    @Test func aRefusedLinkRetriesAfter30s() {
+        let wire = Wire()
+        wire.nowMs = 0
+        let core = makeCore(wire)
+        core.link(tournamentID: "t1", playerID: me, heroID: "hero-1", nowMs: 0)
+        core.receive(noneWelcome(full: true), live: false)
+        #expect(core.step == .linkRefused)
+        #expect(TourneyMatchClientCore.linkRetryMs == 30_000)
+        #expect(core.linkRetryAtMs == 30_000)
+        #expect(!core.linkDue(nowMs: 29_999))
+        #expect(core.linkDue(nowMs: 30_000))
+        // The core says nothing by itself (the shell closed the hub); the shell links again when due.
+        wire.nowMs = 30_000; core.tick()
+        #expect(wire.hellos.count == 2)
+        core.link(tournamentID: "t1", playerID: me, heroID: "hero-1", nowMs: 30_000)
+        #expect(wire.hellos.count == 4)
+        #expect(core.step == .connecting)
+        #expect(!core.linkDue(nowMs: 30_000))
+        // A plain NONE (not an entrant) is refused the same way.
+        core.receive(noneWelcome(full: false), live: false)
+        #expect(core.step == .linkRefused)
+        #expect(core.linkRetryAtMs == 60_000)
+    }
+
+    @Test func anUnsolicitedRefusalWhileLinkedRetriesAfter30s() {
+        let wire = Wire()
+        wire.nowMs = 0
+        let core = makeCore(wire)
+        core.link(tournamentID: "t1", playerID: me, heroID: "hero-1", nowMs: 0)
+        core.receive(linkedWelcome(), live: false)
+        #expect(core.step == .linked)
+        // The host went Bluetooth-only and pushes NONE + full with no hello asked.
+        wire.nowMs = 5_000
+        core.receive(noneWelcome(full: true), live: false)
+        #expect(core.step == .linkRefused)
+        #expect(!core.linkDue(nowMs: 34_999))
+        #expect(core.linkDue(nowMs: 35_000))
+        #expect(wire.hellos.count == 2)
+    }
+
+    /// Final review M2: in link mode a FIGHTER or SPECTATOR welcome (the host still seats me: my last match's `played`
+    /// write hasn't landed) is a refusal with the 2 s hello retry, not ignored. Kotlin twin: the same vectors.
+    @Test func aFighterOrSpectatorWelcomeWhileLinkingRetriesAfter2s() {
+        let wire = Wire()
+        wire.nowMs = 0
+        let core = makeCore(wire)
+        core.link(tournamentID: "t1", playerID: me, heroID: "hero-1", nowMs: 0)
+        wire.nowMs = 1_000
+        core.receive(welcome(.fighter), live: false)
+        #expect(core.step == .linkRefused)
+        #expect(!core.linkDue(nowMs: 2_999))
+        #expect(core.linkDue(nowMs: 3_000))
+        // The shell links again; this time the host answers SPECTATOR: the same short retry.
+        wire.nowMs = 3_000
+        core.link(tournamentID: "t1", playerID: me, heroID: "hero-1", nowMs: 3_000)
+        #expect(wire.hellos.count == 4)
+        wire.nowMs = 3_500
+        core.receive(spectatorWelcome(), live: false)
+        #expect(core.step == .linkRefused)
+        #expect(!core.linkDue(nowMs: 5_499))
+        #expect(core.linkDue(nowMs: 5_500))
+        // Then LINKED: linked, no retry pending.
+        core.link(tournamentID: "t1", playerID: me, heroID: "hero-1", nowMs: 5_500)
+        core.receive(linkedWelcome(), live: false)
+        #expect(core.step == .linked)
+        #expect(!core.linkDue(nowMs: 60_000))
+        #expect(core.isLinking)
+    }
+
+    /// Task 4: which tournament the shell links to. One of mine still in registration or running (the frozen bracket),
+    /// the selected one first; never a done or cancelled one, and never one I'm not in.
+    @Test func theLinkTargetIsMyOpenOrRunningTournament() {
+        typealias G = TourneyLinkGate
+        #expect(G.target([], selected: nil) == nil)
+        #expect(G.target([("t1", false, .registration), ("t2", false, .running)], selected: "t1") == nil)
+        #expect(G.target([("t1", true, .done), ("t2", true, .cancelled)], selected: "t1") == nil)
+        #expect(G.target([("t1", false, .registration), ("t2", true, .registration)], selected: "t1") == "t2")
+        #expect(G.target([("t1", true, .running), ("t2", true, .registration)], selected: nil) == "t1")
+        #expect(G.target([("t1", true, .running), ("t2", true, .registration)], selected: "t2") == "t2")
+    }
+}
+
+/// Task 5 (spritekit duel and hit effects): `fxHits` lists every hit, poison tick and assist. Kotlin twin: same names, same inputs.
+@Suite struct TourneyMatchClientCoreFxHitsTests {
+    @Test func everyHitAndAssistIsNumberedInOrder() {
+        let core = started(Wire())
+        core.receive(match(.live, msLeft: 180_000), live: false)
+        core.receive(hitOf(caster: 1, target: 0, card: 7, damage: 12), live: false)
+        core.receive(hitOf(caster: 0, target: 1, card: 8, damage: 5), live: false)
+        core.receive(assist(caster: 0, target: 0, card: 105, healed: 20), live: false)
+        #expect(core.fxHits.count == 3)
+        let seqs = core.fxHits.map(\.seq)
+        #expect(seqs == seqs.sorted() && Set(seqs).count == 3)
+        #expect(core.fxHits.map(\.card) == [7, 8, 105])
+        #expect(core.fxHits[2].assist != nil && core.fxHits[0].assist == nil)
+        #expect(core.fxHits[0].aimed == nil)
+        #expect(core.fxHits[0].seq == core.lastHitTaken?.seq)
+    }
+
+    @Test func partnersHitOnOpponentIsKept() {
+        let core = live4(Wire())
+        core.receive(hit(caster: 1, target: 2, damage: 9), live: false)
+        #expect(core.fxHits.count == 1)
+        #expect(core.fxHits[0].caster == 1 && core.fxHits[0].target == 2 && core.fxHits[0].damage == 9)
+        #expect(core.lastResult == nil)
+        #expect(core.lastHitTaken == nil)
+    }
+
+    @Test func poisonTickOnOpponentIsKept() {
+        let core = live4(Wire())
+        core.receive(hitOf(caster: 3, target: 2, card: 101, damage: 4, poison: true), live: false)
+        #expect(core.fxHits.count == 1)
+        #expect(core.fxHits[0].poison && !core.fxHits[0].selfCast && core.fxHits[0].target == 2 && core.fxHits[0].caster == 3)
+        #expect(core.lastHitTaken == nil)
+    }
+
+    @Test func fxHitsKeepTheNewest32() {
+        let core = live4(Wire())
+        for i in 1...40 { core.receive(hit(caster: 1, target: 2, card: 100 + i), live: false) }
+        #expect(core.fxHits.count == 32)
+        #expect(core.fxHits.first?.card == 109)
+        #expect(core.fxHits.last?.card == 140)
+    }
+
+    @Test func fxHitsClearOnNewCountdown() {
+        let core = live4(Wire())
+        core.receive(hit(caster: 1, target: 2), live: false)
+        #expect(core.fxHits.count == 1)
+        core.receive(match4(.countdown, msLeft: 3_000, order: [me, mate, oppA, oppB]), live: false)
+        #expect(core.fxHits.isEmpty)
+    }
+
+    @Test func watchingFillsFxHits() {
+        let core = watching(Wire())
+        core.receive(watched(.called), live: false)
+        core.receive(hitOf(caster: 1, target: 0, card: 7, damage: 12), live: false)
+        core.receive(assist(caster: 0, target: 1, card: 206, power: 3), live: false)
+        #expect(core.fxHits.map(\.card) == [7, 206])
+        #expect(core.fxHits.map(\.seq) == [1, 2])
+        #expect(core.fxHits[1].assist != nil)
     }
 }

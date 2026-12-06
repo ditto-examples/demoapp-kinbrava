@@ -230,6 +230,44 @@ class LadderBracketTest {
         assertEquals("Your next match: the final against P02, up next", Ladder.phone(t0, "p01")!!.line)
     }
 
+    @Test fun eachSideCarriesItsMembersPlayerIdsAndUndecidedSidesNone() {
+        // 1v1: one id per side, the frozen team's member; later rounds empty until a winner goes through.
+        var t = running1v1(8)
+        var h = Ladder.host(t)!!
+        for (lm in h.rounds[0].matches) {
+            val bm = t.matches.first { it.id == lm.id }
+            assertEquals(t.teams.getValue(bm.teamA!!).members, lm.sideA)
+            assertEquals(t.teams.getValue(bm.teamB!!).members, lm.sideB)
+            assertEquals(1, lm.sideA.size); assertEquals(1, lm.sideB.size)
+        }
+        assertEquals(emptyList(), h.rounds[1].matches[0].sideA)
+        assertEquals(emptyList(), h.rounds[2].matches[0].sideB)
+        t = t.applied(Ladder.testAdvance(t, 1, botsWin = false)!!)
+        h = Ladder.host(t)!!
+        val w = t.matches.first { it.id == "r1m0" }.winner!!
+        assertEquals(t.teams.getValue(w).members, h.rounds[1].matches[0].sideA)    // r1m0's winner goes to side A
+        assertEquals(emptyList(), h.rounds[1].matches[0].sideB)                    // r1m1 not played yet
+        // The phone's rounds carry the same ids.
+        assertEquals(h.rounds.map { r -> r.matches.map { it.sideA to it.sideB } },
+            Ladder.phone(t, "p01")!!.rounds.map { r -> r.matches.map { it.sideA to it.sideB } })
+        // 2v2: both members of each team, in team order.
+        var u = running2v2(8)
+        val h2 = Ladder.host(u)!!
+        for (lm in h2.rounds[0].matches) {
+            val bm = u.matches.first { it.id == lm.id }
+            assertEquals(t2members(u, bm.teamA!!), lm.sideA)
+            assertEquals(t2members(u, bm.teamB!!), lm.sideB)
+            assertEquals(2, lm.sideA.size)
+        }
+        assertEquals(emptyList(), h2.rounds.last().matches[0].sideA)
+        u = u.applied(Ladder.testAdvance(u, -1, botsWin = false)!!)
+        val fin = Ladder.host(u)!!.rounds.last().matches[0]
+        val champ = Ladder.bracketOf(u)!!.champion!!
+        assertEquals(t2members(u, champ), if (fin.winner == Side.A) fin.sideA else fin.sideB)
+    }
+
+    private fun t2members(t: TourneyDoc, team: String) = t.teams.getValue(team).members
+
     @Test fun twoVTwoSaysYourPartnerAndYourTeam() {
         val names = mapOf("p01" to "Vex", "p02" to "Gorin", "p03" to "Mara", "p04" to "Tess")
         val t = running2v2(8, names = names + mapOf("p05" to "Rue", "p06" to "Sol", "p07" to "Ula", "p08" to "Wim"))
@@ -469,8 +507,21 @@ class LadderBracketTest {
             val team = t.teams.values.first { r.playerId in it.members }
             assertEquals("Team: ${team.name}", r.teamLine)
             assertTrue(team.name.contains(" & "))
+            // Booth tiles (plan 2026-12-04 Task 6): the frozen team's id and name.
+            assertEquals(team.id, r.teamId)
+            assertEquals(team.name, r.teamName)
         }
+        assertTrue(Ladder.hostRows(running1v1(8), Balance.default).all { it.teamId == "" && it.teamName == "" })
         assertTrue(rows.none { it.teamLine.contains("paired at the start") || it.teamLine == "Solo" })
+    }
+
+    @Test fun matchNumberIsThePlaceInItsRound() {
+        assertEquals(1, Ladder.matchNumber("r1m0"))
+        assertEquals(2, Ladder.matchNumber("r2m1"))
+        assertEquals(8, Ladder.matchNumber("r1m7"))
+        for (bad in listOf("", "r1", "m0", "r0m0", "r1m", "x1m0", "r1m01", "r1m-1", "r1m0x")) assertNull(Ladder.matchNumber(bad), bad)
+        // Every match id a bracket makes reads back as its index + 1.
+        for (m in running1v1(16).matches) assertEquals(m.index + 1, Ladder.matchNumber(m.id))
     }
 
     @Test fun noHostRowsWithoutABracket() {
@@ -587,5 +638,22 @@ class LadderBracketTest {
         other.forEach { assertTrue(Ladder.phone(called, it)!!.canWatch) }
         mine.forEach { assertFalse(Ladder.phone(called, it)!!.canWatch) }
         assertEquals(m.id, Ladder.phone(called, mine[1])!!.up?.matchId)          // both members are up
+    }
+
+    @Test fun championsLineNamesTheFinal() {
+        val names = mapOf("p01" to "Kai", "p02" to "Vex")
+        val run1 = running1v1(2, names = names)
+        assertNull(Ladder.championsLine(run1))
+        val done1 = run1.applied(Ladder.testAdvance(run1, -1, botsWin = false)!!)
+        assertEquals(TourneyStatus.DONE, done1.status)
+        assertEquals("Kai beat Vex in the final", Ladder.championsLine(done1))
+        val names2 = mapOf("p01" to "Kai", "p02" to "Juno", "p03" to "Vex", "p04" to "Mara")
+        val run2 = running2v2(4, names = names2)
+        val done2 = run2.applied(Ladder.testAdvance(run2, -1, botsWin = false)!!)
+        val final = done2.matches.single { it.feedsMatch == null }
+        val win = done2.teams.getValue(final.winner!!).name
+        val lose = done2.teams.getValue(if (final.winner == final.teamA) final.teamB!! else final.teamA!!).name
+        assertEquals("$win beat $lose in the final", Ladder.championsLine(done2))
+        assertTrue(win.contains(" & ") && lose.contains(" & "), win)
     }
 }

@@ -69,4 +69,10 @@ struct FixtureTests {
         #expect(try !load("TourneyHit").tourneyHit.hasAimedSlot)
         #expect(try load("TourneyState_Fighter").tourneyState.heroes.allSatisfy { !$0.guarded })
     }
+
+    /// Protocol 13 (booth ping): a phone that only keeps a link open to the iPad gets role LINKED and no match.
+    @Test func linkedWelcomeSurvives() throws {
+        let w = try load("TourneyWelcome_Linked").tourneyWelcome
+        #expect(w.role == .linked && w.matchID == "" && !w.full)
+    }
 }

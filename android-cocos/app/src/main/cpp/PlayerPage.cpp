@@ -1,5 +1,7 @@
 #include "SceneAccessibility.h"
 #include "PlayerPage.h"
+#include "PlayerWidgets.h"
+#include "TournamentPage.h"
 #include "RoundedPanel.h"
 #include "DashedStroke.h"
 #include "PrizeQr.h"
@@ -15,11 +17,15 @@
 USING_NS_CC;
 using cocos2d::ui::Button;
 using cocos2d::ui::ScrollView;
+namespace player {
+namespace kit {
+// File-local (not in PlayerWidgets.h): internal linkage.
 namespace {
 constexpr auto bridge = "com/ditto/runeraid/cocos/CocosReplayBridge";
 const Color4B gold(255, 205, 93, 255), muted(185, 179, 195, 255);
+} // namespace
 
-Sprite* picture(Node* parent, const std::string& path, float width, float maxHeight = 0) {
+Sprite* picture(Node* parent, const std::string& path, float width, float maxHeight) {
     auto item = Sprite::create(path);
     if (!item)
         return nullptr;
@@ -33,7 +39,7 @@ Sprite* picture(Node* parent, const std::string& path, float width, float maxHei
     return item;
 }
 
-Label* label(Node* parent, const std::string& text, float size, const Color4B& color, bool bold = true) {
+Label* label(Node* parent, const std::string& text, float size, const Color4B& color, bool bold) {
     const float density = JniHelper::callStaticFloatMethod(bridge, "displayDensity");
     const char* face = bold ? "pixelify_sans_bold.ttf" : "pixelify_sans_regular.ttf";
     // Use Android font fallback for Unicode names, including combining characters and joined emoji.
@@ -46,8 +52,7 @@ Label* label(Node* parent, const std::string& text, float size, const Color4B& c
     return item;
 }
 
-enum class ButtonContent { Leading, Center, Sparkles, Plus };
-
+namespace {
 void sparkle(DrawNode* draw, float x, float y, float radius) {
     const Vec2 points[] = {{x, y + radius}, {x + radius * .28f, y + radius * .28f},
                            {x + radius * .78f, y}, {x + radius * .28f, y - radius * .28f},
@@ -55,14 +60,15 @@ void sparkle(DrawNode* draw, float x, float y, float radius) {
                            {x - radius * .78f, y}, {x - radius * .28f, y + radius * .28f}};
     for (int i = 0; i < 8; ++i) draw->drawTriangle(Vec2(x, y), points[i], points[(i + 1) % 8], Color4F(gold));
 }
+} // namespace
 
 sceneaccess::Action playerAction(const std::string& id) {
     return [id] { JniHelper::callStaticVoidMethod(bridge, "pick", id); };
 }
 
 void button(Node* parent, const std::string& text, const std::string& action, const std::string& icon,
-            bool enabled, float x, float y, float w, float font, float height = 56,
-            ButtonContent alignment = ButtonContent::Leading, const std::string& accessibility = "") {
+            bool enabled, float x, float y, float w, float font, float height,
+            ButtonContent alignment, const std::string& accessibility) {
     const Size size(w, height);
     auto hit = Button::create();
     hit->ignoreContentAdaptWithSize(false);
@@ -126,6 +132,7 @@ void button(Node* parent, const std::string& text, const std::string& action, co
     hit->addClickEventListener([action](Ref*) { JniHelper::callStaticVoidMethod(bridge, "pick", action); });
 }
 
+namespace {
 struct Brand {
     Node* node;
     float height;
@@ -161,6 +168,7 @@ void footer(Node* parent, float x, float top, const std::string& code, float fon
     if (logo)
         logo->setPosition(Vec2(x + (width + 8) / 2, y));
 }
+} // namespace
 
 ScrollView* scroll(Node* parent, float x, float y, Size viewport, float height, float offset) {
     auto area = ScrollView::create();
@@ -176,8 +184,8 @@ ScrollView* scroll(Node* parent, float x, float y, Size viewport, float height, 
     return area;
 }
 Button* textHit(Node* parent, const std::string& action, float x, float y, float width, float height,
-                const std::string& title, bool selected = false, bool enabled = true,
-                sceneaccess::Action hold = {}) {
+                const std::string& title, bool selected, bool enabled,
+                sceneaccess::Action hold) {
     auto hit = Button::create();
     hit->ignoreContentAdaptWithSize(false);
     hit->setContentSize(Size(width, height));
@@ -204,12 +212,15 @@ Label* leftText(Node* parent, const std::string& value, float size, const Color4
     return line;
 }
 
-void joinHeader(Node* parent, float width, float top, float font, const std::string& title) {
-    auto back = textHit(parent, "back", 20, top - 20, 40, 40, "Back");
-    auto arrow = DrawNode::create(3);
-    arrow->drawLine(Vec2(23, 28), Vec2(15, 20), Color4F(gold));
-    arrow->drawLine(Vec2(15, 20), Vec2(23, 12), Color4F(gold));
-    back->addChild(arrow);
+void joinHeader(Node* parent, float width, float top, float font, const std::string& title,
+                const std::string& backLabel, bool showBack) {
+    if (showBack) {
+        auto back = textHit(parent, "back", 20, top - 20, 40, 40, backLabel);
+        auto arrow = DrawNode::create(3);
+        arrow->drawLine(Vec2(23, 28), Vec2(15, 20), Color4F(gold));
+        arrow->drawLine(Vec2(15, 20), Vec2(23, 12), Color4F(gold));
+        back->addChild(arrow);
+    }
     auto brand = player::brandTarget(playerAction("titleTap"));
     brand->setContentSize(Size(134, 36));
     brand->setPosition(Vec2(115, top - 20));
@@ -224,6 +235,7 @@ void joinHeader(Node* parent, float width, float top, float font, const std::str
     fit(mode, std::max(1.f, width - 190));
 }
 
+namespace {
 Node* hostCard(const rapidjson::Value& join, float w, float font) {
     auto card = Node::create();
     const Color4B paper(242, 235, 217, 255), ok(115, 217, 140, 255), warn(255, 122, 69, 255);
@@ -284,6 +296,7 @@ protected:
             Layout::interceptTouchEvent(event, sender, touch);
     }
 };
+} // namespace
 
 Node* heroShelf(const rapidjson::Value& heroes, float w, float font, ScrollView* previous) {
     auto shelf = ui::Layout::create();
@@ -422,6 +435,12 @@ Node* heroShelf(const rapidjson::Value& heroes, float w, float font, ScrollView*
     return shelf;
 }
 
+} // namespace kit
+} // namespace player
+
+using namespace player::kit;
+
+namespace {
 void arenaLobby(Node* page, const rapidjson::Value& lobby, const std::string& title,
                 float x, float y, float w, float h, float font, float offset, ScrollView* previousStrip) {
     auto header = Node::create();
@@ -1094,7 +1113,7 @@ Node* makePage(const rapidjson::Document& data, Node* previous) {
     w = std::max(1.f, w - 32);
     h = std::max(1.f, h - (shortWindow ? 16 : 32));
     auto bg = LayerColor::create(
-        (data.HasMember("join") || route == "LEADERBOARDS" || route == "CODES") ? Color4B(20, 15, 28, 255) : menu ? Color4B::BLACK : (route == "ARENA" ? Color4B(22, 22, 26, 255) : Color4B(26, 21, 36, 255)),
+        (data.HasMember("join") || route == "LEADERBOARDS" || route == "CODES") ? Color4B(20, 15, 28, 255) : menu ? Color4B::BLACK : (route == "ARENA" || route == "TOURNAMENT" ? Color4B(22, 22, 26, 255) : Color4B(26, 21, 36, 255)),
         screenW, screenH);
     page->addChild(bg);
     if (menu) {
@@ -1113,6 +1132,10 @@ Node* makePage(const rapidjson::Document& data, Node* previous) {
     }
     if (data.HasMember("arenaLobby")) {
         arenaLobby(page, data["arenaLobby"], data["title"].GetString(), x, y, w, h, font, offset, previousStrip);
+        return page;
+    }
+    if (data.HasMember("tournament")) {
+        tournamentPage(page, data["tournament"], data["title"].GetString(), x, y, w, h, font, d, offset, previousStrip);
         return page;
     }
     if (route == "CODES") {

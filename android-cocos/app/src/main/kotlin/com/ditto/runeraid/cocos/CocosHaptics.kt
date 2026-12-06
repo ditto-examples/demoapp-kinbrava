@@ -1,6 +1,8 @@
 package com.ditto.runeraid.cocos
 
 import android.content.Context
+import android.media.RingtoneManager
+import android.util.Log
 import android.os.VibrationEffect
 import android.os.Vibrator
 
@@ -17,6 +19,29 @@ object CocosHaptics {
             val vibrator = context.getSystemService(Vibrator::class.java) ?: return
             vibrator.vibrate(VibrationEffect.createOneShot(ms, VibrationEffect.DEFAULT_AMPLITUDE))
         }
+    }
+
+    /**
+     * The tournament call alert (Decision 6; phase 5, Decision 9): YOU'RE UP for a new match, one 300 ms buzz and the
+     * system notification sound. `TournamentClient.onCallAlert` calls it once per match id, only while the tournament page
+     * shows ([TournamentPageGate]). A phone with no vibrator or no notification sound skips that part. Same as the
+     * retired Compose `playCallAlert`; Swift twin `CallAlert.play()`.
+     */
+    @JvmStatic
+    fun callAlert(context: Context?) {
+        if (context == null) return
+        runCatching {
+            val vibrator = if (android.os.Build.VERSION.SDK_INT >= 31) {
+                context.getSystemService(android.os.VibratorManager::class.java)?.defaultVibrator
+            } else {
+                @Suppress("DEPRECATION") context.getSystemService(Vibrator::class.java)
+            }
+            vibrator?.vibrate(VibrationEffect.createOneShot(300, VibrationEffect.DEFAULT_AMPLITUDE))
+        }.onFailure { Log.w("RuneRaid", "call alert: no vibration (${it.message})") }
+        runCatching {
+            val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+            RingtoneManager.getRingtone(context, uri)?.play()
+        }.onFailure { Log.w("RuneRaid", "call alert: no sound (${it.message})") }
     }
 
     /** Telegraph warning on the local player: two short pulses (`[0, 70, 60, 70]`). */

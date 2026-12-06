@@ -299,7 +299,7 @@ struct PlayingCard: View {
         .offset(y: lifted ? -14 : 0)
         .animation(.easeOut(duration: 0.15), value: lifted)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(card.name), costs \(card.cost), \(card.summary)\(affordable ? "" : ", not enough power")")
+        .accessibilityLabel(DuelText.cardSpoken(card, affordable: affordable))
     }
 
     /// The card's picture (card_<id>), or a stand-in: the kind's colour with the card's glyph.

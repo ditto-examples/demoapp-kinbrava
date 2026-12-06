@@ -44,6 +44,16 @@ sealed class TourneyMatchStep {
     data object Watching : TourneyMatchStep()
     /** Phase 5: the host's spectator places are taken (`TourneyWelcome { role: NONE, full: true }`); hello again every `WATCH_RETRY_MS`. */
     data object WatchFull : TourneyMatchStep()
+    /**
+     * Booth ping (Task 2): link mode, welcomed `LINKED`: the phone stays connected and quiet (the hub's 1 s Ping/Pong keeps
+     * the stream alive). The phone's screens show nothing new for it.
+     */
+    data object Linked : TourneyMatchStep()
+    /**
+     * Booth ping: link mode, refused (`TourneyWelcome { role: NONE }`, full or not, asked or pushed): the shell closes the
+     * hub and links again once `linkDue` (`LINK_RETRY_MS`).
+     */
+    data object LinkRefused : TourneyMatchStep()
 }
 
 /**

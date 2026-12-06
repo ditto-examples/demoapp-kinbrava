@@ -23,6 +23,7 @@ import com.ditto.runeraid.rules.Balance
 import com.ditto.runeraid.rules.CastStatus
 import com.ditto.runeraid.rules.PhoneHero
 import com.ditto.runeraid.rules.TapAim
+import com.ditto.runeraid.tournament.TourneyStatus
 import com.ditto.runeraid.tournament.WatchAssist
 import com.ditto.runeraid.tournament.WatchHit
 import okio.ByteString
@@ -237,6 +238,8 @@ class TourneyMatchClientCore(
     var results: TourneyResultMemory = TourneyResultMemory(); private set
     /** When FINISHED or REPLAY arrived. */
     private var resultAtMs: Long? = null
+    /** The result on screen came from the document ([documentResult]) and no FINISHED has matched it yet. */
+    private var resultFromDocument = false
     /** FINISHED has been on screen [RESULT_MS]: the shell stops and the ladder shows. */
     var resultDone: Boolean = false; private set
     /** Phase 5: in watch mode ([watch]), until [start] or [stop]. */
@@ -246,6 +249,10 @@ class TourneyMatchClientCore(
      * which match (or while connecting / full).
      */
     var feed: TourneyWatchFeed? = null; private set
+    /** Booth ping (Task 2): in link mode ([link]), until [start], [watch] or [stop]. */
+    var isLinking: Boolean = false; private set
+    /** Booth ping: when a refused link may say hello again ([linkDue]); null unless [TourneyMatchStep.LinkRefused]. */
+    var linkRetryAtMs: Long? = null; private set
 
     /** `--ez autoPlay true`: the card to cast now (my hero, the opponent's glowing weakness or null), or null to wait (1v1). */
     var autoPick: ((TourneyHeroSnapshot, String?) -> Int?)? = null
@@ -260,6 +267,13 @@ class TourneyMatchClientCore(
     var aims: Map<Int, TourneyHeroAim> = emptyMap(); private set
     /** Phase 7: the match's partner cards (`TourneyAssist`), newest first, at most [TourneyWatchFeed.MAX_HITS]. */
     var assistLines: List<TourneyWatchHit> = emptyList(); private set
+    /**
+     * Every hit, poison tick and assist of the match (mine, my partner's, the opponents', and the ones I'm not part of), numbered
+     * with the same seq as [lastHitTaken] / [lastResult] (the watch mode's own seq while watching), newest last, at most
+     * [FX_HIT_CAP]. For the effects; cleared where [lastHitTaken] is. Swift twin: `fxHits`, `fxHitCap`.
+     */
+    val fxHits: List<TourneyWatchHit> get() = fxHitList.toList()
+    private val fxHitList = ArrayList<TourneyWatchHit>()
     /** Phase 7: the team the welcome gave (2v2; 0 in 1v1). */
     private var welcomeTeam = 0
     /** Phase 7: the opponent my last cast went at (a tap's attack goes there while it stands). */
@@ -318,7 +332,9 @@ class TourneyMatchClientCore(
         this.playerId = playerId; this.heroId = heroId; this.codeHash = codeHash; this.botMode = botMode
         if (!isWatching && tournamentId == this.tournamentId && matchId == this.matchId) return
         if (isWatching) say("my match $matchId is called while watching: fighter")
+        if (isLinking) say("my match $matchId is called while linked: fighter")
         isWatching = false
+        isLinking = false
         this.tournamentId = tournamentId
         this.matchId = matchId
         resetMatch()
@@ -337,8 +353,39 @@ class TourneyMatchClientCore(
         matchId = null
         resetMatch()
         isWatching = true
+        isLinking = false
         say("watch $tournamentId")
         sayHello()
+    }
+
+    /**
+     * Booth ping (Task 2, plan Decision 3): link mode, the registered phone's quiet link to the host while its Tournament
+     * screen shows and no match or watch runs ([TourneyLinkGate]). Says `TourneyHello { watch: false }` on both topics (and
+     * as every new stream's hello). `LINKED` → [TourneyMatchStep.Linked], and nothing more is sent (the hub's own Ping/Pong
+     * keeps the stream alive). Any NONE (full or not, answered or pushed while linked) → [TourneyMatchStep.LinkRefused]:
+     * the shell closes its hub and calls [link] again once [linkDue] ([LINK_RETRY_MS]; a FIGHTER or SPECTATOR welcome is a
+     * refusal too, retried after [HELLO_RETRY_MS]). Already linking this tournament (and not refused):
+     * nothing is said again. Nothing is shown: the step's new cases never reach the phone's screens.
+     */
+    fun link(tournamentId: String, playerId: ByteString, heroId: String, nowMs: Long) {
+        if (isLinking && tournamentId == this.tournamentId && step != TourneyMatchStep.LinkRefused) return
+        this.playerId = playerId; this.heroId = heroId; this.codeHash = ByteString.EMPTY; this.botMode = false
+        this.tournamentId = tournamentId
+        matchId = null
+        isWatching = false
+        resetMatch()
+        isLinking = true
+        say("link $tournamentId")
+        lastHelloMs = nowMs
+        val e = helloEnvelope
+        send(e, false)
+        send(e, true)
+    }
+
+    /** Booth ping: a refused link's wait ([LINK_RETRY_MS], or [HELLO_RETRY_MS] after a FIGHTER / SPECTATOR welcome) is up (the shell reopens its hub and calls [link]). */
+    fun linkDue(nowMs: Long): Boolean {
+        val at = linkRetryAtMs ?: return false
+        return isLinking && step == TourneyMatchStep.LinkRefused && nowMs >= at
     }
 
     /** Everything goes (the shell closes its hub). */
@@ -346,6 +393,7 @@ class TourneyMatchClientCore(
         tournamentId = null
         matchId = null
         isWatching = false
+        isLinking = false
         resetMatch()
     }
 
@@ -358,6 +406,7 @@ class TourneyMatchClientCore(
         stateAtMs = null
         aims = emptyMap()
         assistLines = emptyList()
+        fxHitList.clear()
         welcomeTeam = 0
         lastOpponent = null
         aimTarget = null
@@ -369,6 +418,7 @@ class TourneyMatchClientCore(
         outcome = null
         results = TourneyResultMemory()
         resultAtMs = null
+        resultFromDocument = false
         resultDone = false
         lastHostMs = now()
         lastPhase = TourneyPhase.TOURNEY_PHASE_UNSPECIFIED
@@ -383,6 +433,7 @@ class TourneyMatchClientCore(
         watchShownResult = null
         heldCall = null
         ctrlSeenOpen = false
+        linkRetryAtMs = null
     }
 
     /** The hello for a new stream on either topic (the hub's `helloProvider`). */
@@ -411,13 +462,20 @@ class TourneyMatchClientCore(
             ctrlSeenOpen = true
         } else if (ctrlSeenOpen) {
             ctrlSeenOpen = false
-            if (step == TourneyMatchStep.Ready || step == TourneyMatchStep.Watching) step = TourneyMatchStep.Connecting
+            if (step == TourneyMatchStep.Ready || step == TourneyMatchStep.Watching || step == TourneyMatchStep.Linked) {
+                step = TourneyMatchStep.Connecting
+            }
         }
     }
 
     // ---- Messages ----
 
     fun receive(envelope: Envelope, live: Boolean) {
+        if (isLinking) {
+            // Link mode: only the welcome counts; the host sends a linked phone nothing else.
+            envelope.tourney_welcome?.let { lastHostMs = now(); linkWelcomed(it) }
+            return
+        }
         if (isWatching) {
             if (isForWatch(envelope, matchId)) lastHostMs = now()
             envelope.tourney_welcome?.let { watchWelcomed(it) }
@@ -503,7 +561,8 @@ class TourneyMatchClientCore(
                 if (step !is TourneyMatchStep.Countdown) {
                     // A fresh duel (also after a REPLAY): the last one's screen state goes.
                     heroes = emptyMap(); stateAtMs = null; lastHitTaken = null; lastResult = null; incomingCard = 0; outcome = null
-                    resultAtMs = null; liveEndsAtMs = null; pending.clear(); aims = emptyMap(); assistLines = emptyList(); lastOpponent = null
+                    resultAtMs = null; liveEndsAtMs = null; pending.clear(); aims = emptyMap(); assistLines = emptyList(); fxHitList.clear(); lastOpponent = null
+                    resultFromDocument = false
                 }
                 countdownEndsAtMs = at + m.ms_left.toUInt().toLong()
                 step = TourneyMatchStep.Countdown(secondsUp(m.ms_left.toUInt().toLong()))
@@ -531,11 +590,16 @@ class TourneyMatchClientCore(
                 val before = results.shown
                 if (before == r && resultDone) return
                 results = results.streamed(r)
-                resultAtMs = at
+                // Final review: the same result again (FINISHED after the document's result, or a repeat) keeps the
+                // result's clock, so it leaves the screen RESULT_MS after it first showed (guide 03: "A late FINISHED
+                // changes nothing on screen").
+                if (before != r || resultAtMs == null) resultAtMs = at
                 resultDone = false
                 val won = myTeam?.let { it == r.winnerTeam } ?: false
                 if (before == null) say("finished $id: ${words(won, r.forfeit)}")
                 else if (before != r) say("finished $id corrected by a later FINISHED: ${words(won, r.forfeit)}")
+                else if (resultFromDocument) say("finished $id: FINISHED arrived after the document")
+                resultFromDocument = false
                 step = TourneyMatchStep.Finished(won, r.forfeit)
             }
             TourneyPhase.TOURNEY_PHASE_REPLAY -> {
@@ -584,10 +648,16 @@ class TourneyMatchClientCore(
     }
 
     private fun hit(h: TourneyHit) {
-        val me = mySlot ?: return
         val caster = h.caster_slot
         val target = h.target_slot
         val aimed = h.aimed_slot
+        val fxSeq = takeSeq()
+        appendFx(TourneyWatchHit(fxSeq.toInt(), WatchHit(
+            caster = caster, target = target, card = h.card_id, damage = h.damage, weakness = h.weakness, blocked = h.blocked,
+            reflected = h.reflected, knockedOut = h.knocked_out, poison = h.poison, selfCast = !h.poison && caster == target,
+            aimed = aimed,
+        )))
+        val me = mySlot ?: return
         val kind = when {
             h.poison -> if (target == me) TourneyClientFeedback.Kind.HitTaken else return
             caster == me && target == me -> TourneyClientFeedback.Kind.SelfCast
@@ -596,16 +666,17 @@ class TourneyMatchClientCore(
             aimed == me -> TourneyClientFeedback.Kind.Guarded // phase 7: my partner's Guard Ally took it for me
             else -> return
         }
-        val f = TourneyClientFeedback(takeSeq(), kind, h.card_id, h.damage, h.weakness, h.blocked, h.reflected, h.knocked_out, h.poison,
+        val f = TourneyClientFeedback(fxSeq, kind, h.card_id, h.damage, h.weakness, h.blocked, h.reflected, h.knocked_out, h.poison,
             caster = caster, target = target, aimed = aimed)
         if (kind == TourneyClientFeedback.Kind.HitTaken) lastHitTaken = f else lastResult = f
     }
 
     /** Phase 7: a partner card in my match. Every one is a line ([assistLines]); mine, or one onto me, is my feedback too. */
     private fun assisted(a: TourneyAssist) {
-        val me = mySlot ?: return
         val w = assistOf(a)
         val seq = takeSeq()
+        appendFx(TourneyWatchHit.of(seq.toInt(), w))
+        val me = mySlot ?: return
         assistLines = (listOf(TourneyWatchHit.of(seq.toInt(), w)) + assistLines).take(TourneyWatchFeed.MAX_HITS)
         if (w.caster != me && w.target != me) return
         lastResult = TourneyClientFeedback(seq, TourneyClientFeedback.Kind.Assist(w), w.card, caster = w.caster, target = w.target)
@@ -622,6 +693,11 @@ class TourneyMatchClientCore(
             TourneyCastStatus.TOURNEY_CAST_NOT_LIVE -> null
         }
         lastResult = TourneyClientFeedback(takeSeq(), TourneyClientFeedback.Kind.Refused(status), card)
+    }
+
+    private fun appendFx(h: TourneyWatchHit) {
+        fxHitList.add(h)
+        if (fxHitList.size > FX_HIT_CAP) fxHitList.subList(0, fxHitList.size - FX_HIT_CAP).clear()
     }
 
     private fun takeSeq(): Long = nextSeq++
@@ -644,9 +720,10 @@ class TourneyMatchClientCore(
         results = results.afterDocument(r)
         if (!results.corrects(r)) return
         val won = me == winnerTeam
-        say(if (results.shown == null) "finished $matchId from the document (no FINISHED from the host): ${words(won, forfeit)}"
+        say(if (results.shown == null) "finished $matchId from the document (before FINISHED): ${words(won, forfeit)}"
             else "finished $matchId corrected from the document: ${words(won, forfeit)}")
         show(r, won)
+        resultFromDocument = true
     }
 
     /**
@@ -834,6 +911,7 @@ class TourneyMatchClientCore(
     /** About 10 times a second: the countdown's seconds, the result's time on screen, hello again after NONE, auto-play. */
     fun tick() {
         val at = now()
+        if (isLinking) return // quiet: a refused link is retried by the shell ([linkDue])
         if (isWatching) { watchTick(at); return }
         val s = step
         val end = countdownEndsAtMs
@@ -929,6 +1007,7 @@ class TourneyMatchClientCore(
                 heldCall = null
             }
             TourneyRole.TOURNEY_ROLE_FIGHTER -> say("welcome: FIGHTER in ${w.match_id} while watching: ignored")
+            TourneyRole.TOURNEY_ROLE_LINKED -> say("welcome: LINKED while watching: ignored") // link mode answers it ([linkWelcomed])
         }
     }
 
@@ -961,6 +1040,7 @@ class TourneyMatchClientCore(
             // Another match: the last one's heroes, hits and clocks go.
             if (current != null) say("watching ${m.match_id}")
             aims = emptyMap() // Task 6: no stale aim line on the new match's heroes
+            fxHitList.clear()
             countdownEndsAtMs = null
             liveEndsAtMs = null
             resultAtMs = null
@@ -1056,6 +1136,7 @@ class TourneyMatchClientCore(
             blocked = h.blocked, reflected = h.reflected, knockedOut = h.knocked_out, poison = h.poison,
             selfCast = !h.poison && h.caster_slot == h.target_slot, aimed = h.aimed_slot,
         ))
+        appendFx(hit)
         feed = f.copy(hits = (listOf(hit) + f.hits).take(TourneyWatchFeed.MAX_HITS))
     }
 
@@ -1064,7 +1145,9 @@ class TourneyMatchClientCore(
         val f = feed
         if (!spectatorWelcomed || f == null) return
         watchHitSeq += 1
-        feed = f.copy(hits = (listOf(TourneyWatchHit.of(watchHitSeq, assistOf(a))) + f.hits).take(TourneyWatchFeed.MAX_HITS))
+        val w = TourneyWatchHit.of(watchHitSeq, assistOf(a))
+        appendFx(w)
+        feed = f.copy(hits = (listOf(w) + f.hits).take(TourneyWatchFeed.MAX_HITS))
     }
 
     /** How long since the host's last message for the watched (or my) match ([TourneyWatchGate]). */
@@ -1120,9 +1203,40 @@ class TourneyMatchClientCore(
         if (step != TourneyMatchStep.Watching && every != null && at - lastHelloMs >= every) sayHello()
     }
 
+    // ---- Link mode (booth ping, Task 2) ----
+
+    private fun linkWelcomed(w: TourneyWelcome) {
+        when (w.role) {
+            TourneyRole.TOURNEY_ROLE_LINKED -> {
+                if (step != TourneyMatchStep.Linked) say("welcome: linked to ${tournamentId ?: "?"}")
+                ctrlSeenOpen = false // a new session: its link is judged afresh
+                linkRetryAtMs = null
+                step = TourneyMatchStep.Linked
+            }
+            TourneyRole.TOURNEY_ROLE_NONE -> {
+                // Refused (the idle cap, the host on Bluetooth only, or not an entrant), also unasked while linked.
+                if (step == TourneyMatchStep.LinkRefused) return
+                linkRetryAtMs = now() + LINK_RETRY_MS
+                say("welcome: link refused${if (w.full) " (full)" else ""}; hello again in ${LINK_RETRY_MS / 1000} s")
+                step = TourneyMatchStep.LinkRefused
+            }
+            else -> {
+                // FIGHTER or SPECTATOR (final review M2): the host still seats me, e.g. my last match's `played` write
+                // hasn't landed. A refusal with a short retry, so the link comes back once the host lists me as linked.
+                if (step == TourneyMatchStep.LinkRefused) return
+                linkRetryAtMs = now() + HELLO_RETRY_MS
+                say("welcome: role ${w.role} while linking: hello again in ${HELLO_RETRY_MS / 1000} s")
+                step = TourneyMatchStep.LinkRefused
+            }
+        }
+    }
+
     private fun say(text: String) = log("tourney match (phone): $text")
 
     companion object {
+        /** The hits [fxHits] keeps. */
+        const val FX_HIT_CAP = 32
+
         /** How long FINISHED / REPLAY stays on screen before the ladder (or, after a REPLAY, the ready line). */
         const val RESULT_MS = 4_000L
         /** After a NONE welcome, hello again this often. */
@@ -1141,6 +1255,8 @@ class TourneyMatchClientCore(
          * spectator the host has dropped; the host answers a hello with its welcome and the match's phase.
          */
         const val WATCH_IDLE_HELLO_MS = 15_000L
+        /** Booth ping (Task 2): a refused link (NONE, full or not) says hello again this long after (the shell reopens the hub). */
+        const val LINK_RETRY_MS = 30_000L
 
         private fun waiting(matchId: String) = TourneyWatchFeed(matchId, TourneyWatchPhase.Waiting, 0, emptyMap(), emptyList())
 
@@ -1274,6 +1390,41 @@ object TourneyMatchGate {
     fun correction(shown: Shown?, document: TourneyResult?): TourneyResult? {
         if (shown == null || shown.mySlot == null || shown.results.shown == null || document == null) return null
         return document.takeIf { shown.results.corrects(it) }
+    }
+}
+
+/**
+ * Booth ping (Task 2, plan Decision 3): whether a registered phone keeps its quiet tournament link to the host
+ * ([TourneyMatchClientCore.link]). Swift twin: RRFormat `TourneyLinkGate`, the same rule.
+ * - START: the Tournament screen shows, this phone is an entrant (an accepted entry of the open registration, or in the
+ *   frozen bracket), there is a tournament id, no match or watch runs, and it is not linked yet.
+ * - STOP: linked (in link mode, refused or not) and any of those turned false. A running match or watch is never STOP: it
+ *   takes the hub over ([TourneyMatchClientCore.start] / [TourneyMatchClientCore.watch] from link mode).
+ * - otherwise NONE.
+ *
+ * The `linked` input means "in link mode, refused or not" ([TourneyMatchClientCore.isLinking]), so leaving the screen
+ * while refused still stops. Link mode is never "running": the shells never show YOU'RE UP or the watch card for it.
+ */
+object TourneyLinkGate {
+    enum class Action { NONE, START, STOP }
+
+    fun decide(screenActive: Boolean, entrant: Boolean, tournamentId: String?, matchOrWatchRunning: Boolean, linked: Boolean): Action {
+        if (matchOrWatchRunning) return Action.NONE
+        val wanted = screenActive && entrant && tournamentId != null
+        if (wanted) return if (linked) Action.NONE else Action.START
+        return if (linked) Action.STOP else Action.NONE
+    }
+
+    /**
+     * Task 4: the tournament the shell links to (the gate's `tournamentId`; null: not an entrant of any). One of the
+     * lobby's tournaments this phone is in (`mine`: a live entry of an open registration, or in the frozen bracket of a
+     * running one), the selected one first, else the first listed (newest); never a done or cancelled one. [items]: (id,
+     * mine, stage) as [TourneyPick.mineRunning]'s.
+     */
+    fun target(items: List<Triple<String, Boolean, TourneyStatus>>, selected: String?): String? {
+        val open = items.filter { it.second && (it.third == TourneyStatus.REGISTRATION || it.third == TourneyStatus.RUNNING) }.map { it.first }
+        if (selected != null && selected in open) return selected
+        return open.firstOrNull()
     }
 }
 

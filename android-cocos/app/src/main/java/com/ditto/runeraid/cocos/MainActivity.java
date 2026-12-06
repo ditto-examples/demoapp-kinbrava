@@ -7,8 +7,10 @@ import android.graphics.Color;
 import android.graphics.drawable.ColorDrawable;
 import android.os.Build;
 import android.os.Bundle;
+import android.text.Editable;
 import android.text.InputFilter;
 import android.text.InputType;
+import android.text.TextWatcher;
 import android.util.Log;
 import android.view.KeyEvent;
 import android.view.View;
@@ -258,7 +260,9 @@ public final class MainActivity extends Cocos2dxActivity {
             final String initialText,
             final String hint,
             final int maxLength,
-            final boolean allCaps) {
+            final boolean allCaps,
+            final boolean codeKeyboard,
+            final String submitAction) {
         if (isFinishing() || isDestroyed()) {
             return;
         }
@@ -271,7 +275,8 @@ public final class MainActivity extends Cocos2dxActivity {
         input.setText(initialText != null ? initialText : "");
         input.setHint(hint != null ? hint : "");
         input.setSingleLine(true);
-        input.setImeOptions(EditorInfo.IME_ACTION_DONE);
+        // The code keyboard's action key is Go: it presses the field's button (JOIN A TEAM), as Compose's ImeAction.Go.
+        input.setImeOptions(codeKeyboard ? EditorInfo.IME_ACTION_GO : EditorInfo.IME_ACTION_DONE);
         input.setTextColor(Color.parseColor("#F2EAD8"));
         input.setHintTextColor(Color.parseColor("#B9AED0"));
         input.setBackgroundColor(Color.parseColor("#14101C"));
@@ -282,11 +287,38 @@ public final class MainActivity extends Cocos2dxActivity {
         if (maxLength > 0) {
             filters.add(new InputFilter.LengthFilter(maxLength));
         }
-        if (allCaps) {
+        if (codeKeyboard) {
+            // Visible password: the letters stay visible and the keyboard shows no suggestion strip (Gboard offered
+            // "MA EH"-style splits of a code otherwise; Compose's KeyboardType.PasswordVisible).
+            input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+                    | InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS);
+            input.setTypeface(android.graphics.Typeface.MONOSPACE);
+        } else if (allCaps) {
             filters.add(new InputFilter.AllCaps());
             input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         } else {
             input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_WORDS);
+        }
+        if (codeKeyboard) {
+            // Each key goes through the page's rule (the shared Registration.typedCode for TEAM CODE): "kh!a t" reads
+            // KHAT. The filter caps the length itself, so no LengthFilter drops a key before it is filtered.
+            filters.clear();
+            input.addTextChangedListener(new TextWatcher() {
+                private boolean busy;
+                @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+                @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
+                @Override public void afterTextChanged(Editable s) {
+                    if (busy) return;
+                    String raw = s.toString();
+                    String filtered = CocosReplayBridge.filterTextInput(fieldId, raw);
+                    if (!filtered.equals(raw)) {
+                        busy = true;
+                        s.replace(0, s.length(), filtered);
+                        busy = false;
+                    }
+                    input.setSelection(s.length());
+                }
+            });
         }
         input.setFilters(filters.toArray(new InputFilter[0]));
         input.setSelection(input.getText().length());
@@ -318,9 +350,13 @@ public final class MainActivity extends Cocos2dxActivity {
             }
         });
         input.setOnEditorActionListener((v, actionId, event) -> {
-            if (actionId == EditorInfo.IME_ACTION_DONE) {
+            boolean enter = event != null && event.getKeyCode() == KeyEvent.KEYCODE_ENTER;
+            if (actionId == EditorInfo.IME_ACTION_DONE || actionId == EditorInfo.IME_ACTION_GO || enter) {
+                // A hardware Enter arrives as a down and an up: act once, on the first.
+                if (committed[0]) return true;
                 committed[0] = true;
                 CocosReplayBridge.onTextInputResult(fieldId, input.getText().toString(), true);
+                if (submitAction != null && !submitAction.isEmpty()) CocosReplayBridge.pick(submitAction);
                 dialog.dismiss();
                 return true;
             }

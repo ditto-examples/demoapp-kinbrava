@@ -59,6 +59,13 @@ import java.io.File
  * numbers), the 2v2 numbers for card costs and full HP ([balance] while the match is 2v2: `Balance.forTwoVTwo()`, as the
  * host's room) and auto-play (the shared [ArenaBot] with those numbers); a tap casts at the core's `defaultTarget`; assist
  * and guarded-hit lines and the team result come from the shared [Watch] text and [TeamName].
+ *
+ * Booth ping (plan 2026-12-04 Task 4): [link] runs the same hub in the core's quiet link mode ([linking]) while
+ * [TournamentClient]'s [TourneyLinkGate] says so, so the iPad booth can draw this phone's ping. Link mode is never [running]
+ * or [watching], and [view] stays the idle one: nothing on screen changes. After a refusal (`LinkRefused`) the hub closes,
+ * and once `linkDue` (30 s) the ticker says hello again on a new hub. [start] and [watch] take the hub over from link mode;
+ * [stop] ends it too. The core's clock and [link]'s `nowMs` are the same (`SystemClock.elapsedRealtime`). Swift twin: the
+ * same in RRNet `TourneyMatchClient`.
  */
 class TourneyMatchClient(
     private val scope: CoroutineScope,
@@ -112,6 +119,12 @@ class TourneyMatchClient(
     var running = false; private set
     /** Phase 5: watching a tournament's matches ([watch]), until [start] or [stop]. */
     var watching = false; private set
+    /** Booth ping: in link mode ([link]), refused or not, until [stopLink], [stop], [start] or [watch]. Never [running]. */
+    var linking = false; private set
+    /** The tournament the link is for (null when not linking). */
+    var linkTournamentId: String? = null; private set
+    /** The link's player and hero (a retry after a refusal says the same hello). */
+    private var linkWho: Pair<ByteArray, String>? = null
     var hub: StreamHub? = null; private set
     var hostPeerKey: String? = null; private set
     /** The match's seats with names and portraits (from the document). */
@@ -147,6 +160,7 @@ class TourneyMatchClient(
         if (wasWatching) Log.i(StreamHub.TAG, "tourney match (phone): YOU'RE UP in $matchId while watching: fighter on the same hub")
         else if (!running) Log.i(StreamHub.TAG, "tourney match (phone): YOU'RE UP in $matchId: connecting to the host")
         watching = false
+        endLinkMode()
         seatInfoFor = null
         lastWatchPhase = null
         lastWatchStep = null
@@ -183,12 +197,57 @@ class TourneyMatchClient(
             lastWatchStep = null
         }
         watching = true
+        endLinkMode()
         // Bots get no code, watching too (M5; Swift does the same).
         val hash = TourneyMatchClientCore.helloCodeHash(autoPlay, codeHash())
         core.watch(tournamentId, playerId.toByteString(), heroId, hash)
         hello = core.helloEnvelope
         connect(hostPeerKey)
         publish()
+    }
+
+    /**
+     * Booth ping: the quiet link to [tournamentId]'s host ([TourneyLinkGate] START; or again for another tournament or
+     * host). Ignored while a match or watch runs. Nothing on screen changes.
+     */
+    fun link(tournamentId: String, hostPeerKey: String, playerId: ByteArray, heroId: String) {
+        if (running || watching) return
+        if (!linking || tournamentId != linkTournamentId) {
+            Log.i(StreamHub.TAG, "tourney match (phone): link $tournamentId: connecting to the host for the booth's ping")
+        }
+        linking = true
+        linkTournamentId = tournamentId
+        linkWho = playerId to heroId
+        core.link(tournamentId, playerId.toByteString(), heroId, now())
+        hello = core.helloEnvelope
+        connect(hostPeerKey)
+    }
+
+    /**
+     * Booth ping: the link ends ([TourneyLinkGate] STOP: the screen went, the tournament ended or this phone is no entrant
+     * any more). The hub closes; the host drops the link once its peer snapshot no longer lists the stream.
+     */
+    fun stopLink() {
+        if (!linking) return
+        Log.i(StreamHub.TAG, "tourney match (phone): link ${linkTournamentId ?: ""} ended")
+        endLinkMode()
+        core.stop()
+        closeHub()
+        publish()
+    }
+
+    private fun endLinkMode() {
+        linking = false
+        linkTournamentId = null
+        linkWho = null
+    }
+
+    /** The hub and its consumer and ticker go. */
+    private fun closeHub() {
+        ticker?.cancel(); ticker = null
+        consumer?.cancel(); consumer = null
+        hub?.close(); hub = null
+        hostPeerKey = null
     }
 
     /** The hub to the host (a new peer key reconnects) and the ticker. */
@@ -216,6 +275,7 @@ class TourneyMatchClient(
     fun showCorrected(shown: TourneyMatchGate.Shown, result: TourneyResult, seats: TourneyPhoneMatch?) {
         val mySlot = shown.mySlot ?: return
         if (running || watching) return
+        stopLink() // the link's hub goes: the corrected result shows with none
         // Never a hub: hostPeerKey stays null, so the ticker's ensureHub has no host to open one to.
         hostPeerKey = null
         running = true
@@ -238,19 +298,17 @@ class TourneyMatchClient(
      * `snapshotGraceMs` (3 s) after a fresh welcome).
      */
     fun stop() {
-        if (!running && !watching) return
+        if (!running && !watching) { stopLink(); return }
         Log.i(StreamHub.TAG, if (watching) "tourney match (phone): stopped watching ${core.tournamentId ?: ""}"
             else "tourney match (phone): stopped ${core.matchId ?: ""}")
         running = false
         watching = false
+        endLinkMode()
         seatInfoFor = null
         lastWatchPhase = null
         lastWatchStep = null
         core.stop()
-        ticker?.cancel(); ticker = null
-        consumer?.cancel(); consumer = null
-        hub?.close(); hub = null
-        hostPeerKey = null
+        closeHub()
         bot = null
         teamBot = null
         seatInfo = null
@@ -269,7 +327,8 @@ class TourneyMatchClient(
     }
 
     private fun ensureHub() {
-        if (hub != null || !(running || watching)) return
+        // A refused link waits for `linkDue` with no hub (the tick says hello again then).
+        if (hub != null || !(running || watching || (linking && core.step != TourneyMatchStep.LinkRefused))) return
         val host = hostPeerKey ?: return
         lastHubTryMs = now()
         val ditto = ditto ?: run {
@@ -296,7 +355,8 @@ class TourneyMatchClient(
     }
 
     private fun tick() {
-        if (!running && !watching) return
+        if (!running && !watching && !linking) return
+        if (linking) { linkTick(); return }
         if (hub == null && now() - lastHubTryMs >= 2_000) ensureHub()
         val hub = hub
         val host = hostPeerKey
@@ -326,6 +386,34 @@ class TourneyMatchClient(
     }
 
     /**
+     * Booth ping, link mode: refused (NONE, full or not) → the hub closes; 30 s later (`linkDue`) the same hello again on a
+     * new hub. Otherwise the hub is kept open (tried again every 2 s without Ditto) and quiet. Swift twin: `linkTick`.
+     */
+    private fun linkTick() {
+        val now = now()
+        if (core.step == TourneyMatchStep.LinkRefused) {
+            if (hub != null) {
+                Log.i(StreamHub.TAG, "tourney match (phone): link ${linkTournamentId ?: ""} refused by the host; trying again in 30 s")
+                consumer?.cancel(); consumer = null
+                hub?.close(); hub = null
+            }
+            val tid = linkTournamentId ?: return
+            val who = linkWho ?: return
+            if (!core.linkDue(now)) return
+            core.link(tid, who.first.toByteString(), who.second, now)
+            hello = core.helloEnvelope
+            ensureHub()
+            return
+        }
+        if (hub == null && now - lastHubTryMs >= 2_000) ensureHub()
+        val hub = hub
+        val host = hostPeerKey
+        if (hub != null && host != null) {
+            core.link(ctrlOpen = hub.state.value.peers.firstOrNull { it.peerKey == host }?.openTopics?.contains(StreamTopic.CTRL) == true)
+        }
+    }
+
+    /**
      * The watched match's names and portraits come from the document; looked up again while missing (the document can lag
      * the host's CALLED).
      */
@@ -348,7 +436,8 @@ class TourneyMatchClient(
     /** The screen's state from the core: published after every message, tick and cast (equal values are dropped). */
     private fun publish() {
         val step = core.step
-        _view.value = View(running, step, watching, if (watching) core.feed?.phase else null, resultLine())
+        // Link mode is never on screen: the idle view (Task 4 ruling 1).
+        _view.value = if (linking) View() else View(running, step, watching, if (watching) core.feed?.phase else null, resultLine())
         _name.value = mySeat?.name
         if (watching) { _duel.value = watchedDuel(); return }
         _duel.value = DuelUi(
@@ -362,8 +451,20 @@ class TourneyMatchClient(
             liveEndsAtMs = core.liveEndsAtMs,
             stage = ArenaStage.forOverride(core.stageId) ?: ArenaStage.forSeed(0),
             teams = teams(),
+            mySlot = core.mySlot,
+            opponentSlot = core.opponentSlot,
+            fxRevision = fxRevision(),
         )
     }
+
+    /** Final review M3: the newest hit's seq ([DuelUi.fxRevision]): a hit alone is a new value of [duel]. */
+    private fun fxRevision(): Long = core.fxHits.lastOrNull()?.seq?.toLong() ?: 0L
+
+    /** Task 7: the core's hits and partner cards for the effects (fighting and watching). */
+    override val fxHits: List<TourneyWatchHit> get() = core.fxHits
+
+    /** Task 7 fix 1: the core's last feedback on my cast (a NO_POWER refusal is the effects' NO POWER). */
+    override val castFeedback: TourneyClientFeedback? get() = core.lastResult
 
     // ---- Phase 7: the 2v2 duel (Task 6) ----
 
@@ -456,6 +557,10 @@ class TourneyMatchClient(
             },
             partyLook = a?.let { DuelPartyLook(it.name, seatInfo?.portraits?.get(it.playerId) ?: it.portraitId.toIntOrNull()?.takeIf { p -> p > 0 } ?: 1, it.heroClass) },
             teams = teams(),
+            // Side A's hero is the party card, side B's the opponent.
+            mySlot = 0,
+            opponentSlot = 1,
+            fxRevision = fxRevision(),
         )
     }
 
@@ -588,7 +693,7 @@ class TourneyMatchClient(
     }
 
     override fun incomingWarning(): CardDef? {
-        if (watching || core.incomingCard == 0 || now() - core.incomingAtMs > 500) return null
+        if (watching || !IncomingWarning.fresh(core.incomingCard, core.incomingAtMs, now())) return null
         return balance.cardByWireId(core.incomingCard)
     }
 

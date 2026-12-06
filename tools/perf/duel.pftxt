@@ -1,0 +1,33 @@
+# Rune Raid Cocos duel trace (tools/perf/duel-window.sh): the SurfaceView's buffer queue (gfx atrace: the app's GLThread
+# onDrawFrame / eglSwapBuffers / queueBuffer slices, SurfaceFlinger's per-layer "BufferTX - <layer>" counter, which rises
+# when the app queues a buffer and falls when SurfaceFlinger latches it), input, scheduling, and the app's own counters
+# (rr.hubRx on each game message received, rr.updToDrawUs or rr.tickToDrawUs, and rr.jniToDrawUs, on each drawn revision). The GL SurfaceView's
+# buffers carry no vsync id, so SurfaceFlinger's FrameTimeline has no row for them; duel.sql reads the queue instead.
+buffers {
+  size_kb: 196608
+  fill_policy: RING_BUFFER
+}
+duration_ms: 30000
+
+data_sources {
+  config {
+    name: "linux.ftrace"
+    ftrace_config {
+      ftrace_events: "sched/sched_switch"
+      ftrace_events: "power/cpu_frequency"
+      atrace_categories: "gfx"
+      atrace_categories: "view"
+      atrace_categories: "input"
+      atrace_apps: "com.ditto.runeraid.player"
+    }
+  }
+}
+
+data_sources {
+  config {
+    name: "linux.process_stats"
+    process_stats_config {
+      scan_all_processes_on_start: true
+    }
+  }
+}

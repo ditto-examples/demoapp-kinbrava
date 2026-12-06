@@ -7,6 +7,12 @@ import RRProto
 /// `TourneyMatchCore` (tested without Ditto, `TourneyMatchCoreTests`); this class wires it to `TableHost.tourneyInbox`,
 /// the hub's sends and open streams, the host clock (`TableHost.nowMs`), AppLog, the 20 Hz loop and `TournamentHost`'s
 /// write path (`write`, which keeps phase 3's CANCEL guards). Its log lines start `tourney match:`.
+///
+/// Booth ping (plan 2026-12-04 Task 4): the table hub's host-only hooks are set here once the hub exists (`installHooks`):
+/// `onRtt` feeds `ping` (`BoothPing`), and `skipPing` reads a lock-guarded copy of the peers `TourneyMatchCore.pingPaused`
+/// names (refreshed after every message and step, on the main actor). `TournamentHost` sets `core.linkContext`. The loop
+/// also runs while any phone is linked (ruling 2), so closed links are pruned and the Bluetooth-only rule is applied
+/// during registration, when no button starts it.
 @MainActor
 @Observable
 public final class TournamentMatchHost {
@@ -14,6 +20,15 @@ public final class TournamentMatchHost {
     @ObservationIgnored private var loop: Task<Void, Never>?
     /// Which loop is current (a cancelled one that ends late must not forget a newer one).
     @ObservationIgnored private var loopNo = 0
+    /// Booth ping: every tournament player's ping graph and link state.
+    public let ping: BoothPing
+    @ObservationIgnored private weak var table: TableHost?
+    /// The hub `installHooks` last hooked (the table's hub is made once Ditto runs, after this engine).
+    @ObservationIgnored private weak var hookedHub: StreamHub?
+    /// The peers whose Pings are held now (`core.pingPaused`), read by the hub's ping tick off the main actor.
+    @ObservationIgnored private let paused = PausedPeers()
+    /// Loop steps since the last booth ping log line.
+    @ObservationIgnored private var stepsSinceLog = 0
 
     /// `tournamentID`: the running tournament (nil otherwise); `write`: `TournamentHost`'s guarded write (true once it
     /// landed); `makeRoom`: a fresh shared `MatchRun` adapter per played match.
@@ -33,7 +48,13 @@ public final class TournamentMatchHost {
             },
             makeRoom: { MainActor.assumeIsolated { makeRoom() } },
             send: { [weak table] envelope, peer, live in
-                MainActor.assumeIsolated { _ = table?.hub?.send(envelope, to: peer, on: live ? .live : .ctrl) }
+                MainActor.assumeIsolated {
+                    let sent = table?.hub?.send(envelope, to: peer, on: live ? .live : .ctrl) ?? false
+                    // Final review: a result the phone never got is worth a line (the phone falls back on the document).
+                    if !sent, case .tourneyMatch(let m)? = envelope.body, m.phase == .finished || m.phase == .replay {
+                        AppLog.log("tourney match: \(m.phase == .finished ? "FINISHED" : "REPLAY") for \(m.matchID) not sent to \(peer) (no open stream, or the send failed)")
+                    }
+                }
             },
             connected: { [weak table] in
                 MainActor.assumeIsolated {
@@ -53,6 +74,36 @@ public final class TournamentMatchHost {
                     return (id, HostRulesBracket(rules: rules, data: data(), tournamentID: id))
                 }
             })
+        ping = BoothPing(core: core)
+        self.table = table
+    }
+
+    /// Sets the table hub's booth-ping hooks once it exists (and again if it is ever replaced).
+    private func installHooks() {
+        guard let hub = table?.hub, hub !== hookedHub else { return }
+        hookedHub = hub
+        hub.onRtt = { [weak self] peer, ms, atMs in
+            Task { @MainActor in self?.ping.record(peer: peer, ms: ms, atMs: atMs) }
+        }
+        let paused = paused
+        hub.skipPing = { paused.contains($0) }
+    }
+
+    /// The peers whose Pings the hub holds now: idle links while a match counts down or is live.
+    private func refreshPaused() {
+        let peers = table?.hub?.state.peers.map(\.peerKey) ?? []
+        paused.set(Set(peers.filter { core.pingPaused(peer: $0) }))
+    }
+
+    /// One line every 10 s while the loop runs: each player's last ping (lab checks; `BoothPing` keeps the graphs).
+    private func logPing() {
+        stepsSinceLog += 1
+        guard stepsSinceLog >= 200 else { return }
+        stepsSinceLog = 0
+        let now = ping.nowMs
+        let lines = ping.players.map { p in "\(p): \(ping.track(player: p)?.latest(nowMs: now).map { "\($0) ms" } ?? "no sample")" }
+        guard !lines.isEmpty || core.linkCount > 0 else { return }
+        AppLog.log("tourney match: booth ping: \(core.linkCount) linked; \(lines.isEmpty ? "no samples" : lines.joined(separator: ", "))")
     }
 
     /// The 20 Hz loop (countdown, room, states, result retries, auto-play) runs only while there is match work: it starts
@@ -68,7 +119,10 @@ public final class TournamentMatchHost {
                 try? await Task.sleep(nanoseconds: 50_000_000)
                 guard let self, !Task.isCancelled else { return }
                 n += 1
+                self.installHooks()
                 self.core.step(sendState: n % 2 == 0)
+                self.refreshPaused()
+                self.logPing()
                 if self.core.parked { break }
             }
             if let self, self.loopNo == no { self.loop = nil }
@@ -136,7 +190,9 @@ public final class TournamentMatchHost {
     }
     /// CANCEL, NEW TOURNAMENT, RAID: the engine drops the match and the loop ends.
     public func stop() {
+        // The core also drops every link (each phone told NONE; Task 4 ruling 3).
         core.stop()
+        refreshPaused()
         loop?.cancel()
         loop = nil
     }
@@ -146,8 +202,14 @@ public final class TournamentMatchHost {
     public func forgetWrites() { core.forgetWrites() }
 
     /// `TableHost.tourneyInbox`.
+    /// Ruling 2: while any phone is linked or waiting to be, the loop runs (it ends by itself once parked: no link, no
+    /// waiting link and no match work).
     public func receive(_ message: HubMessage) {
+        installHooks()
         core.receive(peer: message.peerKey, live: message.topic == .live, envelope: message.envelope)
+        refreshPaused()
+        // Fix round 1: a link Hello waiting for its entry needs the steps too (they link or refuse it).
+        if core.linkCount > 0 || core.pendingLinkCount > 0 { ensureLoop() }
     }
 }
 
@@ -181,4 +243,12 @@ private struct HostRulesBracket: TourneyMatchBracket {
         rules.matchPanel(data, tournamentID: tournamentID, seats: seats, live: live, lastMatchID: lastMatchID, restarted: restarted,
                          saving: saving)
     }
+}
+
+/// The peers whose Pings the host holds now, written on the main actor and read by the hub's ping tick.
+private final class PausedPeers: @unchecked Sendable {
+    private let lock = NSLock()
+    private var peers: Set<String> = []
+    func set(_ new: Set<String>) { lock.withLock { if peers != new { peers = new } } }
+    func contains(_ peer: String) -> Bool { lock.withLock { peers.contains(peer) } }
 }

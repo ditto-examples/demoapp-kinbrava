@@ -1,5 +1,22 @@
 # PvP Tournament phase 7 (2v2 matches) Implementation Plan
 
+> **Status, 2026-12-03 (owner decision).** Main retired the Jetpack Compose Android player. The Android player is now Cocos2d-x (`android-cocos`, flavor `kotlinDitto`). Pure Kotlin lives in `android/core` and the Ditto shells in `android/net`, merged in `ce243e7`.
+>
+> **Done:** Tasks 1–6 and the Task 6b perf work (the smooth power gauge).
+>
+> **Dropped with Compose:** the Android screen parts of Tasks 5, 6 and 6b.
+>
+> **Before Task 7:** run `docs/superpowers/plans/2026-12-03-pvp-tournament-cocos-parity.md`, which brings the Cocos player to Swift parity for tournaments through Task 6.
+>
+> **From Task 7 on:** every "Android", "Compose", "`MainActivity.kt`" or "android/app" mention in this plan means the Cocos player:
+> - `android-cocos/app/src/main/{kotlin,cpp}`;
+> - the `kotlinDitto` flavor;
+> - `android/core` and `android/net`.
+>
+> Work is Swift and Cocos only.
+>
+> **Update, 2026-12-04: Cocos parity is done** (Tasks 1–8 of `docs/superpowers/plans/2026-12-03-pvp-tournament-cocos-parity.md`; `docs/STATUS.md` and guide 09, "PvP Tournament on the Cocos player"). Its Task 9, the lab run, was done the same day with physical phones (Galaxy Z Fold5, Pixel 10a, Pixel 10, iPhone 14, iPhone 11) against an iPad mini **simulator** host, because the physical iPad was locked; the run against the physical iPad host is still to do. A final fix wave followed (`final-fix-report.md`). Then phase 7 resumes at **Task 7**, with Swift and Cocos only (ask the owner before resuming). The Cocos files for the tournament: `CocosTournament.kt`, `CocosTournamentScreen.kt` + `TournamentPage.cpp` (the page), `CocosDuelAdapter.kt` + `ArenaShellScene.cpp` (the duel), `KotlinDittoTournament.kt` (kotlinDitto).
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** A 2v2 tournament plays end to end. The host runs four-hero matches. Each class plays a 2v2 deck with partner cards. Players drag a card onto either opponent or onto their partner. Spectators and the booth follow all four heroes. The host's 2V2 choice is no longer a test switch.

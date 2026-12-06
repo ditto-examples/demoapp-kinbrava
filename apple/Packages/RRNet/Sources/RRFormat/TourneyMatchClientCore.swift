@@ -2,8 +2,8 @@ import Foundation
 import Observation
 import RRProto
 
-/// Where a phone's tournament match stands, as its screen shows it (phase 4). Kotlin twin: android/net
-/// `TourneyMatchClient.Step` (Task 7).
+/// Where a phone's tournament match stands, as its screen shows it (phase 4). Kotlin twin: android/core
+/// `TourneyMatchStep` (`TourneyMatchClient.Step` in android/net; Task 7).
 public enum TourneyMatchStep: Equatable, Sendable {
     /// Saying hello to the host, or told this phone has no seat yet (`TourneyWelcome { role: NONE }`).
     case connecting
@@ -21,10 +21,16 @@ public enum TourneyMatchStep: Equatable, Sendable {
     /// Phase 5: the host's spectator places are taken (`TourneyWelcome { role: NONE, full: true }`); hello again every
     /// `watchRetryMs`.
     case watchFull
+    /// Booth ping (Task 2): link mode, welcomed `LINKED`: the phone stays connected and quiet (the hub's 1 s Ping/Pong
+    /// keeps the stream alive). The phone's screens show nothing new for it.
+    case linked
+    /// Booth ping: link mode, refused (`TourneyWelcome { role: NONE }`, full or not, asked or pushed): the shell closes
+    /// the hub and links again once `linkDue` (`linkRetryMs`).
+    case linkRefused
 }
 
 /// Phase 6: a match result as the phone shows it: the winning team (side; in 1v1 also the winner's slot, phase 7) and
-/// whether a staff FORFEIT decided it. Kotlin twin: android/net `TourneyResult`.
+/// whether a staff FORFEIT decided it. Kotlin twin: android/core `TourneyResult`.
 public struct TourneyResult: Hashable, Sendable {
     public var winnerTeam: Int
     public var forfeit: Bool
@@ -38,7 +44,7 @@ public enum TourneyCardAim: Equatable, Sendable { case opponent, partner, revive
 
 /// Phase 7: the shared target rules the core needs in 2v2 (the player app adapts the shared `ArenaBot` with the 2v2
 /// numbers): a card's `TapAim`, and `ArenaBot.target` over this phone's copy of the heroes (`targetForPhone`; nil unless all
-/// four are known). Kotlin twin: android/net `TourneyTargets` (`SharedTourneyTargets`).
+/// four are known). Kotlin twin: android/core `TourneyTargets` (`SharedTourneyTargets`).
 public protocol TourneyTargets: AnyObject {
     func cardAim(_ card: Int) -> TourneyCardAim?
     func botTarget(heroes: [Int: TourneyHeroSnapshot], slot: Int, card: Int) -> Int?
@@ -57,7 +63,7 @@ public struct TourneyHeroAim: Equatable, Sendable {
 /// last; `superseded`: results the stream's FINISHED showed and a later FINISHED replaced (a natural end, then the staff
 /// forfeit's FINISHED after its write landed). The document's result corrects the screen when it is neither: a booth
 /// correction, or a forfeit whose FINISHED never came. A superseded result read from a document that lags is stale and
-/// changes nothing. Kotlin twin: android/net `TourneyResultMemory`, the same rule.
+/// changes nothing. Kotlin twin: android/core `TourneyResultMemory`, the same rule.
 public struct TourneyResultMemory: Equatable, Sendable {
     public var shown: TourneyResult?
     public var superseded: [TourneyResult]
@@ -84,7 +90,7 @@ public struct TourneyResultMemory: Equatable, Sendable {
 /// Phase 6, Decision 7: the ladder's line about my last match changed by the booth (`PhoneLadder.correctionLine`, through
 /// `TourneyPhoneRules.correctionLine`). The rule only sees a change in the look where it happens, so the line is kept
 /// (`next`) through later looks that see none, until my next match is up or another tournament is shown: said once,
-/// not again on every document change. Kotlin twin: android/net `TourneyCorrectionNotice`.
+/// not again on every document change. Kotlin twin: android/core `TourneyCorrectionNotice`.
 public struct TourneyCorrectionNotice: Equatable, Sendable {
     public var tournamentID: String
     public var line: String
@@ -97,6 +103,28 @@ public struct TourneyCorrectionNotice: Equatable, Sendable {
         if let line { return TourneyCorrectionNotice(tournamentID: tournamentID, line: line) }
         guard let current, current.tournamentID == tournamentID, !up else { return nil }
         return current
+    }
+}
+
+/// Phase 7 Task 8 (M8): VoiceOver hears the correction line once per correction. The line is kept through later looks
+/// (`TourneyCorrectionNotice`) and the ladder asks again each time it appears, so the client counts the corrections it
+/// saw (`changed`, once per look whose rule gave a line) and the ladder takes the line to announce (`take`): the shown
+/// line the first time after a new correction, nil after that (also when none showed for it). iOS only: Android's polite
+/// live region speaks a line only when its text changes.
+public struct TourneyCorrectionAnnouncer: Equatable, Sendable {
+    /// The corrections seen so far (`TournamentClient.correctionSerial`: the ladder asks again when it changes).
+    public private(set) var seen = 0
+    private var said = 0
+    public init() {}
+
+    /// A look gave a correction line (a new correction, even with the same words as the last).
+    public mutating func changed() { seen += 1 }
+
+    /// The ladder shows `line` (nil: no correction shown): what to announce now, at most once per correction.
+    public mutating func take(_ line: String?) -> String? {
+        guard seen > said else { return nil }
+        said = seen
+        return line
     }
 }
 
@@ -212,6 +240,8 @@ public final class TourneyMatchClientCore {
     /// long: say hello again (watch: true), keeping the screen. The host is quiet then, so the silence rule can't tell a
     /// spectator the host has dropped; the host answers a hello with its welcome and the match's phase.
     public static let watchIdleHelloMs: Int64 = 15_000
+    /// Booth ping (Task 2): a refused link (NONE, full or not) says hello again this long after (the shell reopens the hub).
+    public static let linkRetryMs: Int64 = 30_000
 
     public private(set) var step: TourneyMatchStep = .connecting
     public private(set) var tournamentID: String?
@@ -238,6 +268,8 @@ public final class TourneyMatchClientCore {
     public private(set) var results = TourneyResultMemory()
     /// When FINISHED or REPLAY arrived.
     @ObservationIgnored private var resultAtMs: Int64?
+    /// The result on screen came from the document (`documentResult`) and no FINISHED has matched it yet.
+    @ObservationIgnored private var resultFromDocument = false
     /// FINISHED has been on screen `resultMs`: the shell stops and the ladder shows.
     public private(set) var resultDone = false
     /// Phase 5: in watch mode (`watch`), until `start` or `stop`.
@@ -245,6 +277,10 @@ public final class TourneyMatchClientCore {
     /// Phase 5: the watched match as the watch screen shows it (the host's booth feed's shape); nil until the host says
     /// which match (or while connecting / full).
     public private(set) var feed: TourneyWatchFeed?
+    /// Booth ping (Task 2): in link mode (`link`), until `start`, `watch` or `stop`.
+    public private(set) var isLinking = false
+    /// Booth ping: when a refused link may say hello again (`linkDue`); nil unless `.linkRefused`.
+    public private(set) var linkRetryAtMs: Int64?
 
     /// `RR_AUTOPLAY=1`: the card to cast now (my hero, the opponent's glowing weakness or nil), or nil to wait (1v1).
     @ObservationIgnored public var autoPick: ((TourneyHeroSnapshot, _ opponentGlow: String?) -> Int?)?
@@ -257,6 +293,11 @@ public final class TourneyMatchClientCore {
     public private(set) var aims: [Int: TourneyHeroAim] = [:]
     /// Phase 7: the match's partner cards (`TourneyAssist`), newest first, at most `TourneyWatchFeed.maxHits`.
     public private(set) var assistLines: [TourneyWatchHit] = []
+    /// Every hit, poison tick and assist of the match (mine, my partner's, the opponents', and the ones I'm not part of),
+    /// numbered with the same seq as `lastHitTaken` / `lastResult` (the watch mode's own seq while watching), newest last, at
+    /// most `fxHitCap`. For the effects; cleared where `lastHitTaken` is. Kotlin twin: `fxHits`, `FX_HIT_CAP`.
+    public private(set) var fxHits: [TourneyWatchHit] = []
+    public static let fxHitCap = 32
     /// Phase 7: the team the welcome gave (2v2; 0 in 1v1).
     @ObservationIgnored private var welcomeTeam = 0
     /// Phase 7: the opponent my last cast went at (a tap's attack goes there while it stands).
@@ -314,7 +355,9 @@ public final class TourneyMatchClientCore {
         self.playerID = playerID; self.heroID = heroID; self.codeHash = codeHash; self.botMode = botMode
         guard isWatching || tournamentID != self.tournamentID || matchID != self.matchID else { return }
         if isWatching { say("my match \(matchID) is called while watching: fighter") }
+        if isLinking { say("my match \(matchID) is called while linked: fighter") }
         isWatching = false
+        isLinking = false
         self.tournamentID = tournamentID
         self.matchID = matchID
         resetMatch()
@@ -331,8 +374,36 @@ public final class TourneyMatchClientCore {
         matchID = nil
         resetMatch()
         isWatching = true
+        isLinking = false
         say("watch \(tournamentID)")
         sayHello()
+    }
+
+    /// Booth ping (Task 2, plan Decision 3): link mode, the registered phone's quiet link to the host while its
+    /// Tournament screen shows and no match or watch runs (`TourneyLinkGate`). Says `TourneyHello { watch: false }` on
+    /// both topics (and as every new stream's hello). `LINKED` → `.linked`, and nothing more is sent (the hub's own
+    /// Ping/Pong keeps the stream alive). Any NONE (full or not, answered or pushed while linked) → `.linkRefused`: the
+    /// shell closes its hub and calls `link` again once `linkDue`. Already linking this tournament (and not refused):
+    /// nothing is said again. Nothing is shown: the step's new cases never reach the phone's screens.
+    public func link(tournamentID: String, playerID: Data, heroID: String, nowMs: Int64) {
+        guard !(isLinking && tournamentID == self.tournamentID && step != .linkRefused) else { return }
+        self.playerID = playerID; self.heroID = heroID; self.codeHash = Data(); self.botMode = false
+        self.tournamentID = tournamentID
+        matchID = nil
+        isWatching = false
+        resetMatch()
+        isLinking = true
+        say("link \(tournamentID)")
+        lastHelloMs = nowMs
+        let e = helloEnvelope
+        send(e, false)
+        send(e, true)
+    }
+
+    /// Booth ping: a refused link's `linkRetryMs` are up (the shell reopens its hub and calls `link`).
+    public func linkDue(nowMs: Int64) -> Bool {
+        guard isLinking, step == .linkRefused, let at = linkRetryAtMs else { return false }
+        return nowMs >= at
     }
 
     /// Everything goes (the shell closes its hub).
@@ -340,6 +411,7 @@ public final class TourneyMatchClientCore {
         tournamentID = nil
         matchID = nil
         isWatching = false
+        isLinking = false
         resetMatch()
     }
 
@@ -352,6 +424,7 @@ public final class TourneyMatchClientCore {
         stateAtMs = nil
         aims = [:]
         assistLines = []
+        fxHits = []
         welcomeTeam = 0
         lastOpponent = nil
         aimTarget = nil
@@ -363,6 +436,7 @@ public final class TourneyMatchClientCore {
         outcome = nil
         results = TourneyResultMemory()
         resultAtMs = nil
+        resultFromDocument = false
         resultDone = false
         lastHostMs = now()
         lastPhase = .unspecified
@@ -377,6 +451,7 @@ public final class TourneyMatchClientCore {
         watchShownResult = nil
         heldCall = nil
         ctrlSeenOpen = false
+        linkRetryAtMs = nil
     }
 
     /// The hello for a new stream on either topic (the hub's `helloProvider`).
@@ -408,13 +483,18 @@ public final class TourneyMatchClientCore {
             ctrlSeenOpen = true
         } else if ctrlSeenOpen {
             ctrlSeenOpen = false
-            if step == .ready || step == .watching { step = .connecting }
+            if step == .ready || step == .watching || step == .linked { step = .connecting }
         }
     }
 
     // MARK: - Messages
 
     public func receive(_ envelope: RREnvelope, live: Bool) {
+        if isLinking {
+            // Link mode: only the welcome counts; the host sends a linked phone nothing else.
+            if case .tourneyWelcome(let w) = envelope.body { lastHostMs = now(); linkWelcomed(w) }
+            return
+        }
         if isWatching {
             if Self.isForWatch(envelope, matchID: matchID) { lastHostMs = now() }
             switch envelope.body {
@@ -520,7 +600,8 @@ public final class TourneyMatchClientCore {
             if case .countdown = step {} else {
                 // A fresh duel (also after a REPLAY): the last one's screen state goes.
                 heroes = [:]; stateAtMs = nil; lastHitTaken = nil; lastResult = nil; incomingCard = 0; outcome = nil
-                resultAtMs = nil; liveEndsAtMs = nil; pending = [:]; aims = [:]; assistLines = []; lastOpponent = nil
+                resultAtMs = nil; liveEndsAtMs = nil; pending = [:]; aims = [:]; assistLines = []; fxHits = []; lastOpponent = nil
+                resultFromDocument = false
             }
             countdownEndsAtMs = at + Int64(m.msLeft)
             step = .countdown(secondsLeft: Self.secondsUp(Int64(m.msLeft)))
@@ -546,14 +627,20 @@ public final class TourneyMatchClientCore {
             let before = results.shown
             if before == r, resultDone { return }
             results.streamed(r)
-            resultAtMs = at
+            // Final review: the same result again (FINISHED after the document's result, or a repeat) keeps the result's
+            // clock, so it leaves the screen `resultMs` after it first showed (guide 03: "A late FINISHED changes nothing
+            // on screen").
+            if before != r || resultAtMs == nil { resultAtMs = at }
             resultDone = false
             let won = myTeam.map { $0 == r.winnerTeam } ?? false
             if before == nil {
                 say("finished \(id): \(Self.words(won: won, forfeit: r.forfeit))")
             } else if before != r {
                 say("finished \(id) corrected by a later FINISHED: \(Self.words(won: won, forfeit: r.forfeit))")
+            } else if resultFromDocument {
+                say("finished \(id): FINISHED arrived after the document")
             }
+            resultFromDocument = false
             step = .finished(won: won, forfeit: r.forfeit)
         case .replay:
             outcome = m.outcome
@@ -603,9 +690,13 @@ public final class TourneyMatchClientCore {
     }
 
     private func hit(_ h: RRTourneyHit) {
-        guard let me = mySlot else { return }
         let caster = Int(h.casterSlot), target = Int(h.targetSlot)
         let aimed = h.hasAimedSlot ? Int(h.aimedSlot) : nil
+        let fxSeq = takeSeq()
+        appendFx(TourneyWatchHit(seq: fxSeq, caster: caster, target: target, card: Int(h.cardID), damage: Int(h.damage),
+                                 weakness: h.weakness, blocked: h.blocked, reflected: h.reflected, knockedOut: h.knockedOut,
+                                 poison: h.poison, selfCast: !h.poison && caster == target, aimed: aimed))
+        guard let me = mySlot else { return }
         let kind: TourneyClientFeedback.Kind
         if h.poison {
             guard target == me else { return }
@@ -621,7 +712,7 @@ public final class TourneyMatchClientCore {
         } else {
             return
         }
-        let f = TourneyClientFeedback(seq: takeSeq(), kind: kind, card: Int(h.cardID), damage: Int(h.damage), weakness: h.weakness,
+        let f = TourneyClientFeedback(seq: fxSeq, kind: kind, card: Int(h.cardID), damage: Int(h.damage), weakness: h.weakness,
                                       blocked: h.blocked, reflected: h.reflected, knockedOut: h.knockedOut, poison: h.poison,
                                       caster: caster, target: target, aimed: aimed)
         if kind == .hitTaken { lastHitTaken = f } else { lastResult = f }
@@ -629,9 +720,10 @@ public final class TourneyMatchClientCore {
 
     /// Phase 7: a partner card in my match. Every one is a line (`assistLines`); mine, or one onto me, is my feedback too.
     private func assisted(_ a: RRTourneyAssist) {
-        guard mySlot != nil else { return }
         let w = Self.assist(a)
         let seq = takeSeq()
+        appendFx(TourneyWatchHit(seq: seq, assist: w))
+        guard mySlot != nil else { return }
         assistLines.insert(TourneyWatchHit(seq: seq, assist: w), at: 0)
         if assistLines.count > TourneyWatchFeed.maxHits { assistLines.removeLast(assistLines.count - TourneyWatchFeed.maxHits) }
         guard w.caster == mySlot || w.target == mySlot else { return }
@@ -670,6 +762,11 @@ public final class TourneyMatchClientCore {
         lastResult = TourneyClientFeedback(seq: takeSeq(), kind: .refused(status), card: card)
     }
 
+    private func appendFx(_ h: TourneyWatchHit) {
+        fxHits.append(h)
+        if fxHits.count > Self.fxHitCap { fxHits.removeFirst(fxHits.count - Self.fxHitCap) }
+    }
+
     private func takeSeq() -> Int { defer { nextSeq += 1 }; return nextSeq }
 
     /// Task 8 Bug 3: the tournament document says my running match `matchID` was played and `winnerTeam` won (`forfeit`:
@@ -689,9 +786,10 @@ public final class TourneyMatchClientCore {
         guard results.corrects(r) else { return }
         let won = me == winnerTeam
         say(results.shown == nil
-            ? "finished \(matchID) from the document (no FINISHED from the host): \(Self.words(won: won, forfeit: forfeit))"
+            ? "finished \(matchID) from the document (before FINISHED): \(Self.words(won: won, forfeit: forfeit))"
             : "finished \(matchID) corrected from the document: \(Self.words(won: won, forfeit: forfeit))")
         show(r, won: won)
+        resultFromDocument = true
     }
 
     /// Phase 6: the result of my last match changed in the document after this client had stopped (`TourneyMatchGate
@@ -824,7 +922,14 @@ public final class TourneyMatchClientCore {
     @discardableResult
     public func cast(card: Int, target: Int? = nil) -> Bool {
         guard !isWatching, lastPhase == .live, step == .live, mySlot != nil, card > 0 else { return false }
-        let chosen = target.map { !twoVTwo || canTarget(card: card, slot: $0) ? $0 : nil } ?? defaultTarget(card: card)
+        // A tap (nil) aims where `defaultTarget` says; a drop is refused outright when `canTarget` says no (2v2), never
+        // replaced by the default.
+        let chosen: Int?
+        if let dropped = target {
+            chosen = !twoVTwo || canTarget(card: card, slot: dropped) ? dropped : nil
+        } else {
+            chosen = defaultTarget(card: card)
+        }
         guard let target = chosen else {
             lastResult = TourneyClientFeedback(seq: takeSeq(), kind: .refused(.noTarget), card: card)
             return false
@@ -878,6 +983,7 @@ public final class TourneyMatchClientCore {
     /// About 10 times a second: the countdown's seconds, the result's time on screen, hello again after NONE, auto-play.
     public func tick() {
         let at = now()
+        if isLinking { return } // quiet: a refused link is retried by the shell (`linkDue`)
         if isWatching { watchTick(at); return }
         if case .countdown(let s) = step, let end = countdownEndsAtMs {
             let left = Self.secondsUp(max(0, end - at))
@@ -1023,6 +1129,7 @@ public final class TourneyMatchClientCore {
             if feed != nil { say("watching \(m.matchID)") }
             f = TourneyWatchFeed(matchID: m.matchID, phase: .called, msLeft: 0, heroes: [:], hits: [])
             aims = [:] // Task 6: no stale aim line on the new match's heroes
+            fxHits = []
             countdownEndsAtMs = nil
             liveEndsAtMs = nil
             resultAtMs = nil
@@ -1112,11 +1219,13 @@ public final class TourneyMatchClientCore {
     private func watchHit(_ h: RRTourneyHit) {
         guard spectatorWelcomed, var f = feed else { return }
         watchHitSeq += 1
-        f.hits.insert(TourneyWatchHit(seq: watchHitSeq, caster: Int(h.casterSlot), target: Int(h.targetSlot), card: Int(h.cardID),
-                                      damage: Int(h.damage), weakness: h.weakness, blocked: h.blocked, reflected: h.reflected,
-                                      knockedOut: h.knockedOut, poison: h.poison,
-                                      selfCast: !h.poison && h.casterSlot == h.targetSlot,
-                                      aimed: h.hasAimedSlot ? Int(h.aimedSlot) : nil), at: 0)
+        let w = TourneyWatchHit(seq: watchHitSeq, caster: Int(h.casterSlot), target: Int(h.targetSlot), card: Int(h.cardID),
+                                damage: Int(h.damage), weakness: h.weakness, blocked: h.blocked, reflected: h.reflected,
+                                knockedOut: h.knockedOut, poison: h.poison,
+                                selfCast: !h.poison && h.casterSlot == h.targetSlot,
+                                aimed: h.hasAimedSlot ? Int(h.aimedSlot) : nil)
+        appendFx(w)
+        f.hits.insert(w, at: 0)
         if f.hits.count > TourneyWatchFeed.maxHits { f.hits.removeLast(f.hits.count - TourneyWatchFeed.maxHits) }
         feed = f
     }
@@ -1125,7 +1234,9 @@ public final class TourneyMatchClientCore {
     private func watchAssist(_ a: RRTourneyAssist) {
         guard spectatorWelcomed, var f = feed else { return }
         watchHitSeq += 1
-        f.hits.insert(TourneyWatchHit(seq: watchHitSeq, assist: Self.assist(a)), at: 0)
+        let w = TourneyWatchHit(seq: watchHitSeq, assist: Self.assist(a))
+        appendFx(w)
+        f.hits.insert(w, at: 0)
         if f.hits.count > TourneyWatchFeed.maxHits { f.hits.removeLast(f.hits.count - TourneyWatchFeed.maxHits) }
         feed = f
     }
@@ -1185,6 +1296,31 @@ public final class TourneyMatchClientCore {
             sayHello()
         }
         if step != .watching, let every = watchRetryEveryMs, at - lastHelloMs >= every { sayHello() }
+    }
+
+    // MARK: - Link mode (booth ping, Task 2)
+
+    private func linkWelcomed(_ w: RRTourneyWelcome) {
+        switch w.role {
+        case .linked:
+            if step != .linked { say("welcome: linked to \(tournamentID ?? "?")") }
+            ctrlSeenOpen = false // a new session: its link is judged afresh
+            linkRetryAtMs = nil
+            step = .linked
+        case .none:
+            // Refused (the idle cap, the host on Bluetooth only, or not an entrant), also unasked while linked.
+            guard step != .linkRefused else { return }
+            linkRetryAtMs = now() + Self.linkRetryMs
+            say("welcome: link refused\(w.full ? " (full)" : ""); hello again in \(Self.linkRetryMs / 1000) s")
+            step = .linkRefused
+        default:
+            // FIGHTER or SPECTATOR (final review M2): the host still seats me, e.g. my last match's `played` write
+            // hasn't landed. A refusal with a short retry, so the link comes back once the host lists me as linked.
+            guard step != .linkRefused else { return }
+            linkRetryAtMs = now() + Self.helloRetryMs
+            say("welcome: role \(w.role.rawValue) while linking: hello again in \(Self.helloRetryMs / 1000) s")
+            step = .linkRefused
+        }
     }
 
     private func say(_ text: String) { log("tourney match (phone): \(text)") }
@@ -1274,6 +1410,36 @@ public enum TourneyMatchGate {
     public static func correction(_ shown: Shown?, document: TourneyResult?) -> TourneyResult? {
         guard let shown, shown.mySlot != nil, shown.results.shown != nil, let document, shown.results.corrects(document) else { return nil }
         return document
+    }
+}
+
+/// Booth ping (Task 2, plan Decision 3): whether a registered phone keeps its quiet tournament link to the host
+/// (`TourneyMatchClientCore.link`). Kotlin twin: the same rule.
+/// - `.start`: the Tournament screen shows, this phone is an entrant (an accepted entry of the open registration, or in
+///   the frozen bracket), there is a tournament id, no match or watch runs, and it is not linked yet.
+/// - `.stop`: linked (in link mode, refused or not) and any of those turned false. A running match or watch is never
+///   `.stop`: it takes the hub over (`start` / `watch` from link mode).
+/// - otherwise `.none`.
+///
+/// The `linked` input means "in link mode, refused or not" (`TourneyMatchClientCore.isLinking`), so leaving the screen
+/// while refused still stops. Link mode is never "running": the shells never show YOU'RE UP or the watch card for it.
+public enum TourneyLinkGate {
+    public enum Action: Equatable, Sendable { case none, start, stop }
+
+    public static func decide(screenActive: Bool, entrant: Bool, tournamentID: String?, matchOrWatchRunning: Bool, linked: Bool) -> Action {
+        if matchOrWatchRunning { return .none }
+        let wanted = screenActive && entrant && tournamentID != nil
+        if wanted { return linked ? .none : .start }
+        return linked ? .stop : .none
+    }
+
+    /// Task 4: the tournament the shell links to (the gate's `tournamentID`; nil: not an entrant of any). One of the
+    /// lobby's tournaments this phone is in (`mine`: a live entry of an open registration, or in the frozen bracket of a
+    /// running one), the selected one first, else the first listed (newest); never a done or cancelled one.
+    public static func target(_ items: [(id: String, mine: Bool, stage: Tourney.Status)], selected: String?) -> String? {
+        let open = items.filter { $0.mine && ($0.stage == .registration || $0.stage == .running) }.map(\.id)
+        if let selected, open.contains(selected) { return selected }
+        return open.first
     }
 }
 

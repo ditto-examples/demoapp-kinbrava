@@ -22,6 +22,8 @@ import RRProto
 //   (SF-016), and a connect that timed out can leave our accepted end open (SF-017), so a half-open
 //   rr_live must be closed here or the phone's reconnects fail with Rejected(ConnectionRejected) forever.
 // - Strong references to every acceptor and stream.
+// - Host only (booth ping): `onRtt` hands out each rr_ctrl round trip and `skipPing` holds a peer's Pings while it
+//   says so. Parity exception: the Kotlin hub has neither (Android is never a tournament host; plan Decision 4).
 
 public enum StreamTopic: String, CaseIterable, Sendable, Hashable {
     case ctrl = "rr_ctrl"
@@ -85,6 +87,26 @@ public final class StreamHub: @unchecked Sendable {
     /// Player: the Hello sent first on each new stream.
     public var helloProvider: (@Sendable (StreamTopic) -> RREnvelope)?
 
+    /// Host only (booth ping, plan 2026-12-04 Decision 4; no Kotlin twin: Android is never a tournament host): every
+    /// round trip measured on `rr_ctrl` (peer key, ms, `Self.nowMs()` when the Pong came). Called on the hub's worker,
+    /// off the main actor: copy the values out and hop.
+    public var onRtt: (@Sendable (String, Int, Int64) -> Void)? {
+        get { hookLock.withLock { _onRtt } }
+        set { hookLock.withLock { _onRtt = newValue } }
+    }
+    /// Host only (Decision 4): true for a peer the hub must not Ping now (an idle tournament link while a match counts
+    /// down or is live, `TourneyMatchCore.pingPaused`). Its own Pings are still answered, so both ends stay alive. Called
+    /// from the 250 ms ping tick, off the main actor: it must be cheap and thread-safe.
+    public var skipPing: (@Sendable (String) -> Bool)? {
+        get { hookLock.withLock { _skipPing } }
+        set { hookLock.withLock { _skipPing = newValue } }
+    }
+    /// The hooks are set on the main actor while the hub runs and read on its workers: guarded by their own lock (never
+    /// held while a hook runs, so a hook may use the hub).
+    private let hookLock = NSLock()
+    private var _onRtt: (@Sendable (String, Int, Int64) -> Void)?
+    private var _skipPing: (@Sendable (String) -> Bool)?
+
     private struct Key: Hashable { let peer: String; let topic: StreamTopic }
     private struct Inbound: Sendable { let peer: String; let topic: StreamTopic; let data: Data }
 
@@ -138,7 +160,8 @@ public final class StreamHub: @unchecked Sendable {
     /// 10: PvP Tournament matches (Tourney* messages 50–58).
     /// 11: PvP Tournament watching (TOURNEY_ROLE_SPECTATOR, TourneyHello.watch, TourneyWelcome.full).
     /// 12: PvP Tournament 2v2 (TourneySeat.team, TourneyWelcome.team, TourneyOutcome.winner_team, TourneyHeroState.guarded, TourneyAssist, TourneyHit.aimed_slot).
-    public static let protocolVersion: UInt32 = 12
+    /// 13: tournament booth ping (TourneyRole.LINKED).
+    public static let protocolVersion: UInt32 = 13
     static let silenceLimit: TimeInterval = 3
     /// One stream quiet while its peer still talks on the other topic (StreamLiveness). 5 s = 4 lost Pings in a
     /// row; the longest gap measured on any stream in a Bluetooth-only Normal raid was 1.1 s (2026-11-20).
@@ -517,6 +540,8 @@ public final class StreamHub: @unchecked Sendable {
                 return self.transports[item.peer] ?? []
             }
             rttLog?.append(peerKey: item.peer, peerDevice: shortName(item.peer), rttMs: rtt, transports: transports)
+            let onRtt = self.onRtt // read once (lock-guarded)
+            onRtt?(item.peer, rtt, Self.nowMs())
         default:
             messagesOut.yield(HubMessage(peerKey: item.peer, topic: item.topic, envelope: envelope))
         }
@@ -556,10 +581,13 @@ public final class StreamHub: @unchecked Sendable {
     private func sendPings() {
         let now = Self.nowMs()
         let role = pingRole
+        // Peers the host skips now (booth ping): asked once per tick, outside the lock.
+        let skip = skipPing // read once per tick (lock-guarded)
+        let skipped: Set<String> = skip.map { skip in Set(lock.withLock { Set(streams.keys.map(\.peer)) }.filter(skip)) } ?? []
         let due: [Key] = lock.withLock {
             var keys: [Key] = []
             for key in streams.keys {
-                guard let clock = pingClock[key] else { continue }
+                guard let clock = pingClock[key], !skipped.contains(key.peer) else { continue }
                 if pingDue(role: role, topic: key.topic == .ctrl ? .ctrl : .live, nowMs: now, streamOpenedAtMs: clock.openedAtMs, lastPingMs: clock.lastPingMs) {
                     pingClock[key] = (clock.openedAtMs, now)
                     keys.append(key)

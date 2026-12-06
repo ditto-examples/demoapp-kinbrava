@@ -1,5 +1,5 @@
 /// The player apps' Main screen (after the launch splash): its buttons, and which of the top screens shows.
-/// Kotlin twin: `MainMenu` (android/net), same rule, text and test vectors.
+/// Kotlin twin: `MainMenu` (android/core), same rule, text and test vectors.
 ///
 /// Settings (System Configuration) and the Presence Viewer (the mesh graph) open only from the Main screen; the Raid
 /// and Arena lobbies have a way back to it instead.

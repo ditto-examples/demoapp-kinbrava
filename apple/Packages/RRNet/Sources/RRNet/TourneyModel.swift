@@ -24,11 +24,16 @@ public struct TourneyHostRow: Identifiable, Equatable, Sendable {
     public var overLimit: Bool
     /// The class's name ("Hero" for an empty or unknown class, never the id).
     public var className: String
+    /// Booth tiles (plan 2026-12-04 Task 6): in 2v2 the counted team the row plays in (its id, and "Vex & Mara"); "" with
+    /// no counted team and in 1v1 (Kotlin `HostRow.teamId` / `teamName`).
+    public var teamID: String
+    public var teamName: String
 
     public init(id: String, name: String, classID: String, portraitID: Int, bot: Bool, teamLine: String, overLimit: Bool,
-                className: String) {
+                className: String, teamID: String = "", teamName: String = "") {
         self.id = id; self.name = name; self.classID = classID; self.portraitID = portraitID; self.bot = bot
         self.teamLine = teamLine; self.overLimit = overLimit; self.className = className
+        self.teamID = teamID; self.teamName = teamName
     }
 }
 
@@ -74,11 +79,15 @@ public struct TourneyLadderMatch: Identifiable, Equatable, Sendable {
     public var tag: String?
     /// Phase 6: the done match's own line, "{a} beat {b} by forfeit" (shared `LadderMatch.line`); nil otherwise.
     public var line: String?
+    /// Task 7 fix 1: the player ids of side A's / side B's members (one in 1v1, two in 2v2), in team order; empty while the
+    /// side is undecided (Kotlin `LadderMatch.sideA` / `sideB`). The booth looks portraits up by them.
+    public var sideA: [String]
+    public var sideB: [String]
 
     public init(id: String, a: String, b: String, winner: TourneySide?, next: Bool, mine: Bool, live: Bool = false, tag: String? = nil,
-                line: String? = nil) {
+                line: String? = nil, sideA: [String] = [], sideB: [String] = []) {
         self.id = id; self.a = a; self.b = b; self.winner = winner; self.next = next; self.mine = mine
-        self.live = live; self.tag = tag; self.line = line
+        self.live = live; self.tag = tag; self.line = line; self.sideA = sideA; self.sideB = sideB
     }
 }
 
@@ -144,6 +153,18 @@ public struct TourneyHostText: Equatable, Sendable {
     /// Phase 7: the booth banner of a 2v2 match, "{team} win" / "{team} win by forfeit" (`{team}` "Vex & Mara", filled in
     /// by the view; shared `HostText.teamWins` / `teamWinsByForfeit`).
     public var teamWins, teamWinsByForfeit: String
+    /// Protocol 13, the booth's ping graphs and pixel-art screens (shared `HostText`): the ping lines, the legend, the
+    /// watching strip (`{n}` / `{cap}`, see `Registration.watchingStripLine`), the 2v2 slot's wait line and the champions
+    /// screen (`championsLine`: `{team}` / `{other}`, see `Ladder.championsLine`).
+    public var pingNotLinked, pingBluetooth, pingBusy, pingBot, pingLegend: String
+    public var watchingStrip, waitingForPartner, championsTitle, championsLine: String
+    /// Task 6 fix 1: the live stage's "MATCH {n}" (`{n}` from `TourneyHostRules.matchNumber`, shared `HostText.matchTitle`).
+    public var matchTitle: String
+    /// Task 7: the tag on the winning side of a played match on the booth's bracket, "WIN" (shared `HostText.bracketWin`).
+    public var bracketWin: String
+    /// The champion screen's title for one champion (1v1), "CHAMPION" (shared `HostText.championTitle`; 2v2 uses
+    /// `championsTitle`).
+    public var championTitle: String
 
     public init(modeRaid: String, modeTournament: String, format: String, oneVOne: String, twoVTwo: String,
                 open: String, opening: String, entrants: String, bot: String,
@@ -161,7 +182,15 @@ public struct TourneyHostText: Equatable, Sendable {
                 saving: String, stillSaving: String, winsByForfeit: String,
                 changeResult: String, changeConfirm: String, changeKeep: String,
                 resumeTitle: String, resume: String, resuming: String, won: String, against: String,
-                teamWins: String, teamWinsByForfeit: String) {
+                teamWins: String, teamWinsByForfeit: String,
+                pingNotLinked: String, pingBluetooth: String, pingBusy: String, pingBot: String, pingLegend: String,
+                watchingStrip: String, waitingForPartner: String, championsTitle: String, championsLine: String,
+                matchTitle: String, bracketWin: String, championTitle: String) {
+        self.matchTitle = matchTitle; self.bracketWin = bracketWin; self.championTitle = championTitle
+        self.pingNotLinked = pingNotLinked; self.pingBluetooth = pingBluetooth; self.pingBusy = pingBusy
+        self.pingBot = pingBot; self.pingLegend = pingLegend
+        self.watchingStrip = watchingStrip; self.waitingForPartner = waitingForPartner
+        self.championsTitle = championsTitle; self.championsLine = championsLine
         self.won = won; self.against = against
         self.teamWins = teamWins; self.teamWinsByForfeit = teamWinsByForfeit
         self.forfeitConfirm = forfeitConfirm; self.forfeitKeep = forfeitKeep
@@ -304,6 +333,12 @@ public protocol TourneyHostRules: AnyObject {
     func watchLine(_ hit: TourneyWatchHit, casterName: String, targetName: String, cardName: String, aimedName: String?) -> String
     /// Phase 7: a team's name from its heroes' names, "Vex & Mara" (`TeamName.of`).
     func teamName(_ names: [String]) -> String
+    /// Booth (plan 2026-12-04 Task 6 fix 1): a match's 1-based place in its round from its id ("r2m1" → 2), for the
+    /// stage's "MATCH {n}" (`Ladder.matchNumber`); nil for an id not in that form.
+    func matchNumber(_ matchID: String) -> Int?
+    /// Booth (Task 7): the champions screen's line, "{team} beat {other} in the final" (`Ladder.championsLine`, the
+    /// final's winner first); nil until the tournament is done, and while its bracket can't be read whole.
+    func championsLine(_ data: TourneyData, tournamentID: String) -> String?
 }
 
 // MARK: - Match play (phase 4): the snapshots live in RRFormat `TourneyMatchModel.swift` (the match engine's core is there).

@@ -231,6 +231,22 @@ Holds 2 or 4 `ArenaHero`s on the host's clock. `cast(slot, cardId, target, now)`
 
 2v2 adds: a target choice (which opponent, or my partner), partner cards (Heal, Guard Ally, Divine Shield, Mana Gift, Revive at 25 %; `docs/01-game-design.md`), a 2v2 deck per class in `balance.json`, and the end rule (a team is out when both heroes are down).
 
+> **Note, 2026-12-04 (phase 7, 2v2 matches, as built; the plan `docs/superpowers/plans/2026-12-01-pvp-tournament-phase-7.md`, guides 03-06 and 09 have the details).** The calls made for 2v2:
+>
+> **Owner decisions.** 2026-12-01: partner cards are simple, with no catch; the 2v2 decks swap partner cards in, keep the same 4 attacks and are gated in the simulator at 40–60 % per class; targeting is by dragging a card onto a hero. 2026-12-02 (Task 6b): the smooth gauge and an honest gate: the power gauge refills locally between the host's States, and the steady tournament duel is judged by FrameTimeline missed deadlines (guide 06). Task 6 ruling, kept: **aim badges instead of aim lines** (guide 06 forbids a full-screen effects canvas on Android). 2026-12-03: **PvP hit effects are not built** (damage pops, hit flash or shake, sliding HP bars); they come right after phase 7 as their own short phase.
+>
+> 1. **Slots and teams:** slots 0–1 are side A (team 0, its members in `TourneyTeam.members` order), slots 2–3 side B. Every winner, forfeit and correction is a team (`Match.played(winnerTeam)`, `forfeit(loserTeam)`, `correct(team)`); in 1v1 team = side = slot.
+> 2. **Partner cards** land at once on the partner: Heal (`soloHealPct`, 20 % in 2v2), Divine Shield (the next hit within 4 s), Guard Ally (the partner's next attack within 4 s hits the guard at half, with the partner's weakness), Mana Gift (+3, capped), Revive (a knocked-out partner back at `arenaReviveHpPct` 25 %). A partner card at a knocked-out partner (but Revive), Revive at a standing one, an ally card in 1v1 and in 2v2 any non-attack at an opponent are NO_TARGET, nothing paid. "All" cards hit both opponents; Holy Nova's party heal heals the partner too.
+> 3. **2v2 decks** (`arena2v2Deck`): Warrior Second Wind → Guard Ally, Mage Mana Shield → Mana Gift, Cleric adds Revive, Rogue unchanged. Balance version 7 → 8.
+> 4. **2v2 numbers** in a new `twoVTwo` section (`Balance.forTwoVTwo()` on top of `forTournament()`, applied by `ArenaRoom` with 4 heroes): Warrior Arena HP 540, Mage 270, Heal 20 %, Divine Shield cost 4, Revive 25 %.
+> 5. **The gate** (`ArenaSimTest.twoVTwoKeepsEveryClassInRange`, `noTeamCompositionDominates`): every class 0.40–0.60, no composition above 0.70. Report: Warrior .48, Mage .53, Cleric .50, Rogue .50; best composition .68 (thin margin, guide 09).
+> 6. **Bot targets** are one shared rule, `ArenaBot.target`, for host bots and phone auto-play.
+> 7. **Wire, protocol 12:** `TourneySeat.team = 6`, `TourneyWelcome.team = 5`, `TourneyOutcome.winner_team = 5` (−1 = replay; `winner_slot` stays for 1v1), `TourneyHeroState.guarded = 11`, `TourneyHit.aimed_slot = 10` (a guarded hit), new body `TourneyAssist` (envelope 59). A 1v1 match's bytes are unchanged. A cast's `target_slot` is honoured.
+> 8. **Screens:** the phone duel puts both opponents on top and the party column (partner, then me) below, one stacked column; drag onto either opponent, the partner or me; a tap goes to the default target. Spectators see all four heroes. The booth shows two framed teams with AGAINST between them. The host panel has four seat lines and FORFEIT per team ("FORFEIT Vex & Mara"); "Vex & Mara win"; my team's result is "You won!" / "You lost." as in 1v1.
+> 9. **The 2V2 lock is off:** the host's 2V2 choice is open to everyone; `RR_TOURNEY=2v2` only opens a 2v2 registration. `RR_TOURNEY_PLAY=auto`, `RR_TOURNEY_FORFEIT`, `RR_TOURNEY_RESTART` and `RR_TOURNEY_CORRECT` work in 2v2.
+> - **Android** is the Cocos player (Compose was retired on main, 2026-12-03); it reached Swift parity for 2v2 in `docs/superpowers/plans/2026-12-03-pvp-tournament-cocos-parity.md`.
+> - **Not built:** the Arena's own 2v2 (phone to phone); PvP hit effects (next short phase). **Not yet:** records and claim codes (phase 8).
+
 ### Messages (`proto/runeraid/v1/messages.proto`, new, numbers 50+)
 
 Sketch; the exact fields are settled in the phase plan. Fixtures regenerated, protocol version bumped.
@@ -335,7 +351,7 @@ Each phase ends with `tools/build-all.sh` (12 × PASS) and a run on the physical
 
 *2026-11-26 (user decision), phase 1:* "gives the same win rates" is checked as an engine check, not at the bots' fixed beat: with the same numbers and the same varied bot timing, every class's host-run rate is within 0.05 of phone-to-phone (`ArenaSimTest.hostRunEngineMatchesPhoneToPhoneAtTheSameNumbersAndTiming`, replacing `hostRunDuelsKeepTheClassBalance`). A second test gates the Tournament numbers: with human-like bot timing every class wins 0.40–0.60 (`tournamentDuelsKeepEveryClassInRange`). *Superseded 2026-11-26 (later):* both tests above were replaced by the reaction-model gates `ArenaSimTest.phoneArenaUnderTheReactionModelKeepsEveryClassInRange`, `hostRunDuelsUnderTheReactionModelKeepEveryClassInRange` and `theTwoEnginesAgreeUnderTheReactionModel`; see `docs/arena-sim.md`.
 
-Both formats are part of the mode. Registration, teams and the bracket work for 1v1 and 2v2 from phases 2 and 3. 1v1 matches are playable end to end after phase 4; 2v2 matches after phase 7, because they need rules today's Arena never had (partner cards, four heroes). Until phase 7 the host's 2V2 choice is a test switch only, so no conference build can open a 2v2 tournament it can't play.
+Both formats are part of the mode. Registration, teams and the bracket work for 1v1 and 2v2 from phases 2 and 3. 1v1 matches are playable end to end after phase 4; 2v2 matches after phase 7, because they need rules today's Arena never had (partner cards, four heroes). Until phase 7 the host's 2V2 choice was a test switch only, so no conference build could open a 2v2 tournament it couldn't play; since phase 7 it is open to everyone.
 
 ## Left to the builder
 

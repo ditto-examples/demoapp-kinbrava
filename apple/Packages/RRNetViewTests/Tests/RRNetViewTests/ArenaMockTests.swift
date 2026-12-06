@@ -38,9 +38,9 @@ struct ArenaMockTests {
         var weaknessHits: Int { 0 }
     }
 
-    private func client() -> ArenaClient {
+    private func client(cards: [RaidCard] = []) -> ArenaClient {
         let arena = ArenaClient()
-        let catalog = RaidCatalog(cards: [], classes: [RaidClass(id: "cleric", name: "Cleric", powerName: "Faith")],
+        let catalog = RaidCatalog(cards: cards, classes: [RaidClass(id: "cleric", name: "Cleric", powerName: "Faith")],
                                   monsterNames: [:], powerMax: 10, refillPerSecond: 1)
         arena.attach(ditto: nil, catalog: catalog, provider: FakeRules(), playerID: Data([1, 2, 3, 4]))
         return arena
@@ -83,5 +83,67 @@ struct ArenaMockTests {
         arena.startMock("2v2", classID: "cleric")
         #expect(arena.opponent == before)
         arena.leave()
+    }
+
+    /// Task 8: the duel's effect inputs follow the Arena's cast, the reports of hits both ways, a self card and NO POWER, in
+    /// one numbered order, me 0 and the opponent 1 (Kotlin twin: `castHitAndNoPowerAppendFxInputs`). The mock is the live
+    /// client; the steps are the client's own (`fxMyCast` …), which `cast` and the stream handler call.
+    @Test func arenaFxInputsFollowCastAndHit() {
+        let arena = client()
+        arena.startMock("2v2", classID: "cleric")
+        #expect(arena.fxInputs.isEmpty)
+        let bolt = RaidCard(wireID: 2, name: "Firebolt", cost: 2, element: .fire, damage: 14, freezes: false, shatters: false,
+                            targetsAll: false)
+        let drain = RaidCard(wireID: 9, name: "Drain", cost: 2, element: .poison, damage: 8, freezes: false, shatters: false,
+                             targetsAll: false, siphon: true)
+        let ward = RaidCard(wireID: 5, name: "Ward", cost: 1, element: nil, damage: 0, freezes: false, shatters: false, targetsAll: false,
+                            target: .self, shields: true)
+        arena.fxMyCast(bolt)
+        arena.fxMyHit(drain, ArenaHitResult(damage: 12, weakness: true, knockedOut: false))
+        arena.fxTheirCast(bolt, ArenaHitResult(damage: 7, weakness: false, knockedOut: true, blocked: false, reflected: 3))
+        arena.fxSelfCast(ward)
+        arena.fxNoPower(bolt)
+        let model: any DuelModel = arena
+        let inputs = model.fxInputs
+        #expect(inputs.map(\.seq) == [1, 2, 3, 4, 5, 6])
+        #expect(inputs.map(\.source) == [.arenaCast, .arenaHit, .arenaCast, .arenaHit, .selfCast, .noPower])
+        #expect(inputs[0] == DuelFxInput(seq: 1, source: .arenaCast, caster: 0, target: 1, cardID: 2, label: "Firebolt", element: "fire"))
+        #expect(inputs[1].siphon && inputs[1].amount == 12 && inputs[1].weakness)
+        #expect(inputs[2].caster == 1 && inputs[2].target == 0)
+        #expect(inputs[3].knockedOut && inputs[3].reflected == 3 && inputs[3].target == 0)
+        #expect(inputs[4].selfEffect == .shield && inputs[4].caster == 0 && inputs[4].target == 0)
+        #expect(inputs[5].label == "Firebolt")
+        arena.leave()
+        #expect(arena.fxInputs.isEmpty)
+    }
+
+    /// Final review I1 (Kotlin twins: the `arena_note` handler, `ArenaKnockOutEdgeTest`): the opponent's self card from
+    /// their ArenaNote is a self cast by slot 1 on their max HP, and a knockout no input reported (my own reflected blow)
+    /// is one `.knockOut`; a knockout a hit reported adds none. The steps are the ones the stream handler and the `me` /
+    /// `opponent` observers call.
+    @Test func theirNoteAndAnUnreportedKnockOutAddFxInputs() {
+        let wall = RaidCard(wireID: 104, name: "Shield Wall", cost: 3, element: nil, damage: 0, freezes: false, shatters: false,
+                            targetsAll: false, target: .self, shields: true)
+        let bolt = RaidCard(wireID: 2, name: "Firebolt", cost: 2, element: .fire, damage: 14, freezes: false, shatters: false,
+                            targetsAll: false)
+        let arena = client(cards: [wall, bolt])
+        arena.startMock("2v2", classID: "cleric")
+        arena.fxTheirSelfCast(104)
+        arena.fxTheirSelfCast(999) // a card this phone doesn't know: nothing
+        #expect(arena.fxInputs.count == 1)
+        #expect(arena.fxInputs.last == DuelFxInput(seq: 1, source: .selfCast, caster: 1, target: 1, cardID: 104, label: "Shield Wall",
+                                                   selfEffect: .shield))
+        // My own reflected blow knocked me out: no input says so.
+        arena.fxMyHit(bolt, ArenaHitResult(damage: 10, weakness: false, knockedOut: false, blocked: false, reflected: 99))
+        arena.fxKnockOutEdge(ArenaFx.me, was: false, now: true)
+        #expect(arena.fxInputs.last == DuelFxInput(seq: 3, source: .knockOut, caster: 1, target: 0))
+        arena.fxKnockOutEdge(ArenaFx.me, was: true, now: true) // no edge
+        #expect(arena.fxInputs.count == 3)
+        // My hit knocked them out: the report draws the K.O., their state's edge adds none.
+        arena.fxMyHit(bolt, ArenaHitResult(damage: 30, weakness: false, knockedOut: true))
+        arena.fxKnockOutEdge(ArenaFx.opponent, was: false, now: true)
+        #expect(arena.fxInputs.map(\.source) == [.selfCast, .arenaHit, .knockOut, .arenaHit])
+        arena.leave()
+        #expect(arena.fxInputs.isEmpty)
     }
 }

@@ -4,6 +4,7 @@
 #include "SettingsSheet.h"
 #include "RaidPage.h"
 #include "MeshPage.h"
+#include "TournamentPage.h"
 #include "AppDelegate.h"
 
 #include <algorithm>
@@ -15,6 +16,7 @@
 #include <unordered_set>
 
 #include <android/log.h>
+#include <android/trace.h>
 #include <jni.h>
 #include <json/document.h>
 #include <platform/android/jni/JniHelper.h>
@@ -144,43 +146,18 @@ int packedRgb(const Color4B& c) {
     return (c.r << 16) | (c.g << 8) | c.b;
 }
 
+Color4B rgbColor(uint32_t rgb, float alpha = 255.0f) {
+    return Color4B(static_cast<unsigned char>((rgb >> 16) & 0xff), static_cast<unsigned char>((rgb >> 8) & 0xff),
+                   static_cast<unsigned char>(rgb & 0xff),
+                   static_cast<unsigned char>(std::max(0.0f, std::min(255.0f, alpha))));
+}
+
+// The element's colour comes from the effects palette (cpp/fx), the one list both platforms share.
 Color4B elementColor(const std::string& element) {
-    if (element == "fire") return color("FF613D");
-    if (element == "ice") return color("73C7FF");
-    if (element == "poison") return color("73E066");
-    if (element == "physical") return color("CCC7BD");
-    if (element == "holy") return color("FFD75E");
-    return color("CCB8FF");
+    return rgbColor(rrfx::elementColor(rrfx::elementFrom(element)));
 }
 
-std::string groupedInt(int value) {
-    const bool neg = value < 0;
-    const std::string digits = std::to_string(std::abs(value));
-    std::string out;
-    out.reserve(digits.size() + digits.size() / 3 + 1);
-    if (neg) out.push_back('-');
-    for (size_t i = 0; i < digits.size(); ++i) {
-        if (i > 0 && (digits.size() - i) % 3 == 0) out.push_back(',');
-        out.push_back(digits[i]);
-    }
-    return out;
-}
-
-float clamp01(float v) {
-    return std::max(0.0f, std::min(1.0f, v));
-}
-
-float easeOutCubic(float t) {
-    const float u = 1.0f - clamp01(t);
-    return 1.0f - u * u * u;
-}
-
-float easeOutBack(float t) {
-    const float u = clamp01(t) - 1.0f;
-    const float c1 = 1.70158f;
-    const float c3 = c1 + 1.0f;
-    return 1.0f + c3 * u * u * u + c1 * u * u;
-}
+using rrfx::clamp01;
 
 void drawRing(DrawNode* node, const Vec2& center, float radius, float thickness, const Color4B& ink, int segments = 48) {
     if (node == nullptr || radius <= 0.5f || thickness <= 0.2f || ink.a == 0) return;
@@ -364,14 +341,16 @@ void selectReplay(bool selected) {
     method.env->DeleteLocalRef(method.classID);
 }
 
-void castReplay(const std::string& cardId) {
+// Task 6: a cast carries the slot of the hero it was dropped on (2v2's targets), or -1 for a tap or a card flung onto no
+// hero, which Kotlin sends where a tap goes (the Arena's opponent; the tournament core's defaultTarget).
+void castReplay(const std::string& cardId, int slot) {
     JniMethodInfo method;
-    if (!JniHelper::getStaticMethodInfo(method, "com/ditto/runeraid/cocos/CocosReplayBridge", "cast", "(Ljava/lang/String;)V")) {
+    if (!JniHelper::getStaticMethodInfo(method, "com/ditto/runeraid/cocos/CocosReplayBridge", "cast", "(Ljava/lang/String;I)V")) {
         __android_log_print(ANDROID_LOG_ERROR, kLogTag, "cannot find replay cast callback");
         return;
     }
     jstring jCardId = method.env->NewStringUTF(cardId.c_str());
-    method.env->CallStaticVoidMethod(method.classID, method.methodID, jCardId);
+    method.env->CallStaticVoidMethod(method.classID, method.methodID, jCardId, static_cast<jint>(slot));
     if (jCardId != nullptr) method.env->DeleteLocalRef(jCardId);
     if (method.env->ExceptionCheck()) {
         __android_log_print(ANDROID_LOG_ERROR, kLogTag, "replay cast callback failed");
@@ -380,14 +359,16 @@ void castReplay(const std::string& cardId) {
     method.env->DeleteLocalRef(method.classID);
 }
 
-void aimReplay(const std::string& cardId, float progress) {
+// Task 6: an aim carries the slot of the hero under the dragged card, or -1 over none.
+void aimReplay(const std::string& cardId, int slot, float progress) {
     JniMethodInfo method;
-    if (!JniHelper::getStaticMethodInfo(method, "com/ditto/runeraid/cocos/CocosReplayBridge", "aim", "(Ljava/lang/String;F)V")) {
+    if (!JniHelper::getStaticMethodInfo(method, "com/ditto/runeraid/cocos/CocosReplayBridge", "aim", "(Ljava/lang/String;IF)V")) {
         __android_log_print(ANDROID_LOG_ERROR, kLogTag, "cannot find replay aim callback");
         return;
     }
     jstring jCardId = method.env->NewStringUTF(cardId.c_str());
-    method.env->CallStaticVoidMethod(method.classID, method.methodID, jCardId, static_cast<jfloat>(progress));
+    method.env->CallStaticVoidMethod(method.classID, method.methodID, jCardId, static_cast<jint>(slot),
+                                     static_cast<jfloat>(progress));
     if (jCardId != nullptr) method.env->DeleteLocalRef(jCardId);
     if (method.env->ExceptionCheck()) {
         __android_log_print(ANDROID_LOG_ERROR, kLogTag, "replay aim callback failed");
@@ -485,6 +466,17 @@ bool ArenaShellScene::init() {
             const auto queueNs = std::chrono::duration_cast<std::chrono::nanoseconds>(s.applyStart - s.enqueuedAt).count();
             const auto applyNs = std::chrono::duration_cast<std::chrono::nanoseconds>(s.applyEnd - s.applyStart).count();
             jniToDrawNsSamples.push_back(totalNs);
+            const long long drawnNs = std::chrono::duration_cast<std::chrono::nanoseconds>(drawnAt.time_since_epoch()).count();
+            if (s.sourceNs > 0 && drawnNs > s.sourceNs) sourceToDrawNsSamples.push_back(drawnNs - s.sourceNs);
+            // Task 7 (perf): one trace counter sample per drawn revision, stamped at the draw, so a Perfetto window holds
+            // exactly its own revisions (tools/perf/duel.sql). Values in microseconds; no-ops unless app tracing is on.
+            if (ATrace_isEnabled()) {
+                ATrace_setCounter("rr.jniToDrawUs", totalNs / 1000);
+                // rr.updToDrawUs: the source was a received update (duel.sql pairs it with the hub's receive);
+                // rr.tickToDrawUs: the revision's own publish (a clock second, the Arena).
+                if (s.sourceNs > 0 && drawnNs > s.sourceNs)
+                    ATrace_setCounter(s.sourceFromUpdate ? "rr.updToDrawUs" : "rr.tickToDrawUs", (drawnNs - s.sourceNs) / 1000);
+            }
             queueToApplyNsSamples.push_back(queueNs);
             applyNsSamples.push_back(applyNs);
         }
@@ -514,7 +506,7 @@ void ArenaShellScene::flushRenderLatencyLog(const char* reason) {
         ANDROID_LOG_INFO,
         kLogTag,
         "DITTO_COCOS_RENDER_LATENCY reason=%s count=%zu jni_to_draw_ms=(p50=%.2f p95=%.2f p99=%.2f max=%.2f) "
-        "queue_ms=(p50=%.2f p95=%.2f) apply_ms=(p50=%.2f p95=%.2f)",
+        "queue_ms=(p50=%.2f p95=%.2f) apply_ms=(p50=%.2f p95=%.2f) source_to_draw_ms=(p50=%.2f p95=%.2f max=%.2f)",
         reason,
         jniToDrawNsSamples.size(),
         pctMs(jniToDrawNsSamples, 0.50),
@@ -524,8 +516,13 @@ void ArenaShellScene::flushRenderLatencyLog(const char* reason) {
         pctMs(queueToApplyNsSamples, 0.50),
         pctMs(queueToApplyNsSamples, 0.95),
         pctMs(applyNsSamples, 0.50),
-        pctMs(applyNsSamples, 0.95));
-    if (std::string(reason) == "clear") {
+        pctMs(applyNsSamples, 0.95),
+        pctMs(sourceToDrawNsSamples, 0.50),
+        pctMs(sourceToDrawNsSamples, 0.95),
+        pctMs(sourceToDrawNsSamples, 1.0));
+    // Each line covers its own 50 revisions (Task 7 fix round 1: the lines were cumulative since the duel started).
+    {
+        sourceToDrawNsSamples.clear();
         jniToDrawNsSamples.clear();
         queueToApplyNsSamples.clear();
         applyNsSamples.clear();
@@ -543,7 +540,7 @@ void ArenaShellScene::refreshRunningScene() {
         scene->draggingCard.clear();
         scene->aimActive = false;
         scene->dragMoved = false;
-        scene->cardSnapAnims.clear();
+        scene->cardReturns.clear();
     }
     if (auto splash = scene->getChildByName<LaunchSplash*>("launch-splash")) splash->layout();
     scene->appliedRevision.clear();
@@ -678,6 +675,7 @@ Label* ArenaShellScene::acquireLabel(Node* parent, const std::string& value, con
         }
         label = labelPool.at(static_cast<ssize_t>(labelPoolCursor));
         if (label->getParent() != nullptr) label->removeFromParent();
+        label->setUserObject(nullptr); // a reused label is plain text again (Task 7: no stale live region)
         if (label->getLabelEffectType() != LabelEffect::NORMAL) {
             label->disableEffect(LabelEffect::SHADOW);
         }
@@ -1005,6 +1003,7 @@ void ArenaShellScene::renderFallback() {
     removeChildByName("settings-sheet");
     lobbyUnderSettings = nullptr;
     if (matchBrand) matchBrand->setVisible(false);
+    if (duelFooter) duelFooter->setVisible(false);
     resetFxState();
     resetPools();
     if (replayRoot == nullptr) {
@@ -1014,6 +1013,7 @@ void ArenaShellScene::renderFallback() {
         replayRoot->removeAllChildren();
     }
     cards.clear();
+    dropTargets.clear();
     opponentRect = Rect::ZERO;
     backRect = Rect::ZERO;
     selectedCard.clear();
@@ -1043,11 +1043,13 @@ void ArenaShellScene::applyReplayJson(const std::string& json,
         bool record;
         ~RenderSampleGuard() {
             if (record && enqueuedAt.time_since_epoch().count() > 0) {
-                scene->pendingRenderSamples.push_back({
-                    enqueuedAt,
-                    applyStart,
-                    std::chrono::steady_clock::now(),
-                });
+                PendingRenderSample sample;
+                sample.enqueuedAt = enqueuedAt;
+                sample.applyStart = applyStart;
+                sample.applyEnd = std::chrono::steady_clock::now();
+                sample.sourceNs = scene->renderSourceNs;
+                sample.sourceFromUpdate = scene->renderSourceFromUpdate;
+                scene->pendingRenderSamples.push_back(sample);
             }
         }
     } sampleGuard{this, enqueuedAt, applyStart, false};
@@ -1091,6 +1093,7 @@ void ArenaShellScene::applyReplayJson(const std::string& json,
 
 void ArenaShellScene::renderBase(const rapidjson::Document& document, bool& record) {
     if (matchBrand && document.HasMember("page")) matchBrand->setVisible(false);
+    if (duelFooter && document.HasMember("page")) duelFooter->setVisible(false);
     if (document.HasMember("page") && text(document, "page") == "PRESENCE") {
         auto mesh = dynamic_cast<MeshPage*>(playerPage);
         if (!mesh) {
@@ -1150,6 +1153,8 @@ void ArenaShellScene::renderBase(const rapidjson::Document& document, bool& reco
     if (!revision.empty() && revision == appliedRevision) return;
     appliedRevision = revision;
     record = true;
+    renderSourceNs = static_cast<long long>(number(document, "sourceNanos", 0));
+    renderSourceFromUpdate = boolean(document, "sourceFromUpdate", false);
     const float prizeOffset = replayRoot && activeMatchId == text(document, "id")
         ? player::scrollOffset(replayRoot->getChildByName("arena-prize")) : 0.f;
     resetPools();
@@ -1160,8 +1165,19 @@ void ArenaShellScene::renderBase(const rapidjson::Document& document, bool& reco
         replayRoot->removeAllChildren();
     }
     cards.clear();
+    dropTargets.clear();
+    fxOtherAnchors.clear();
     opponentRect = Rect::ZERO;
     backRect = Rect::ZERO;
+    // Task 7: the slots of my card and the primary opponent's (the Arena's 0 and 1 when absent).
+    if (const auto localSide = member(document, "local")) {
+        const int slot = static_cast<int>(number(*localSide, "slot", 0));
+        fxMySlot = slot >= 0 ? slot : 0;
+    }
+    if (const auto opponentSide = member(document, "opponent")) {
+        const int slot = static_cast<int>(number(*opponentSide, "slot", 1));
+        fxOppSlot = slot >= 0 ? slot : 1;
+    }
 
     const auto frameOrigin = Director::getInstance()->getVisibleOrigin();
     const auto frameSize = Director::getInstance()->getVisibleSize();
@@ -1180,6 +1196,7 @@ void ArenaShellScene::renderBase(const rapidjson::Document& document, bool& reco
     context.messageScale = viewport == nullptr ? 1.0f : static_cast<float>(number(*viewport, "messageScale", 1.0));
     density = context.scale;
     fontScale = context.fontScale;
+    fx_.setUnits(density, fontScale);
 
     const auto layout = member(document, "layout");
     if (layout == nullptr) return;
@@ -1196,15 +1213,10 @@ void ArenaShellScene::renderBase(const rapidjson::Document& document, bool& reco
     const bool nextReduced = boolean(document, "reducedEffects", false);
     if (nextReduced != reducedEffects) {
         reducedEffects = nextReduced;
+        // Reduced clears the bolts, bursts, shake, fail shake and shimmer in the engine; the scene drops its returns.
+        fx_.setLevel(reducedEffects ? rrfx::Level::Reduced : rrfx::Level::Full);
         if (reducedEffects) {
-            fxProjectiles.clear();
-            fxBursts.clear();
-            cardSnapAnims.clear();
-            shakeAge = 0.0f;
-            shakeDuration = 0.0f;
-            cardFailShakeAge = 0.0f;
-            resultTransitionAge = 0.0f;
-            resultTransitionDuration = 0.0f;
+            cardReturns.clear();
             if (replayRoot != nullptr) replayRoot->setPosition(Vec2::ZERO);
         }
     }
@@ -1215,16 +1227,11 @@ void ArenaShellScene::renderBase(const rapidjson::Document& document, bool& reco
         resetFxState();
     }
     if (!matchId.empty()) activeMatchId = matchId;
-    if (currentPhase != "FINISHED" && phase == "FINISHED" && !reducedEffects) {
-        resultTransitionAge = 0.0f;
-        resultTransitionDuration = 0.34f;
+    if (currentPhase != "FINISHED" && phase == "FINISHED") {
+        // The result shimmer (full level only; the engine checks).
         const auto mrForResult = context.rect(messageRect);
-        const Color4B burstInk = resultStr == "WIN" ? color("FFD75E")
-            : (resultStr == "LOSE" ? color("FF613D") : color("E0A13B"));
-        fxBursts.push_back({Vec2(mrForResult.getMidX(), mrForResult.getMidY()),
-                            std::max(context.dp(32), mrForResult.size.height * 0.45f),
-                            burstInk, 0.0f, 0.38f, 5});
-        if (fxBursts.size() > 8) fxBursts.erase(fxBursts.begin());
+        fx_.pushResult(resultStr == "WIN" ? 1 : (resultStr == "LOSE" ? -1 : 0), mrForResult.getMidX(),
+                       mrForResult.getMidY(), mrForResult.size.height);
     }
     currentPhase = phase;
     currentResult = resultStr;
@@ -1275,6 +1282,9 @@ void ArenaShellScene::renderBase(const rapidjson::Document& document, bool& reco
         matchBrand->setPosition(Vec2(bounds.getMidX(), bounds.getMidY()));
         matchBrand->setVisible(true);
     } else if (matchBrand) matchBrand->setVisible(false);
+    // Task 5: STOP WATCHING under a watched tournament duel (none for the Arena).
+    updateDuelFooter(document, member(*layout, "footer") ? context.rect(rectDp(member(*layout, "footer"))) : Rect::ZERO,
+                     context.rawFontScale);
     ArenaSceneOps::labelInRect(*this, replayRoot, text(document, "header", "ARENA PVP · NO HOST"),
                                context.rect(rectDp(member(*layout, "header"))),
                                context.shellSp(14), color("FFD75E"), true, TextHAlignment::LEFT,
@@ -1299,11 +1309,14 @@ void ArenaShellScene::renderBase(const rapidjson::Document& document, bool& reco
         if (lines->Size() > 1 && (*lines)[1].IsString()) second = (*lines)[1].GetString();
     }
     const auto firstRect = context.rect(rectDp(member(*layout, "messageFirst")));
-    ArenaSceneOps::sizedLabelInRect(*this, replayRoot, first, firstRect,
+    auto firstLabel = ArenaSceneOps::sizedLabelInRect(*this, replayRoot, first, firstRect,
                                     cachedSteppedFontSize(first, kBoldFont, context.messageSp(9), context.messageSp(15),
                                                           context.messageSp(0.5f), firstRect.size.width, firstRect.size.height,
                                                           context.messageSp(17), 1),
                                     1, context.messageSp(17), color(text(document, "messageFirstColor", "B9AED0")), kBoldFont);
+    // Task 7 (Decision 7): the watched winner line is a polite live region (Kotlin's `announce`); other lines are not.
+    const auto announce = text(document, "announce");
+    if (firstLabel && !announce.empty() && announce == first) sceneaccess::live(firstLabel, "announce", announce);
     const auto secondRect = context.rect(rectDp(member(*layout, "messageSecond")));
     ArenaSceneOps::sizedLabelInRect(*this, replayRoot, second, secondRect,
                                     cachedSteppedFontSize(second, kFont, context.messageSp(9), context.messageSp(15),
@@ -1370,8 +1383,10 @@ void ArenaShellScene::renderBase(const rapidjson::Document& document, bool& reco
                                                  context.rect(rectDp(member(*layout, "stageTitle"))), context.sp(13),
                                                  color("F2EAD8"), true, TextHAlignment::LEFT, TextVAlignment::CENTER, false);
     if (stageLabel != nullptr) stageLabel->enableShadow(Color4B::BLACK, Size(0, -3));
-    if (phase == "LIVE") {
-        auto clockLabel = ArenaSceneOps::labelInRect(*this, backdropGroup, text(document, "clock", "3:00"),
+    // The tournament duel sends no clock while it isn't live (its countdown, a watched match's result).
+    const auto clockText = text(document, "clock", "3:00");
+    if (phase == "LIVE" && !clockText.empty()) {
+        auto clockLabel = ArenaSceneOps::labelInRect(*this, backdropGroup, clockText,
                                                      context.rect(rectDp(member(*layout, "stageClock"))),
                                                      context.sp(18), color("FFD75E"), true, TextHAlignment::RIGHT,
                                                      TextVAlignment::CENTER, false);
@@ -1422,7 +1437,8 @@ void ArenaShellScene::renderBase(const rapidjson::Document& document, bool& reco
                                         cachedSteppedFontSize(classStatusText, kFont, context.sp(large ? 7.5f : 5),
                                                               context.sp(large ? 15 : 12), context.sp(0.5f),
                                                               classTitleRect.size.width, classTitleRect.size.height, 0, 1),
-                                        1, 0, boolean(*opponent, "shielded") ? color("FFD75E") : color("B9AED0"), kFont);
+                                        1, 0, boolean(*opponent, "shielded") || boolean(*opponent, "guarded")
+                                                  ? color("FFD75E") : color("B9AED0"), kFont);
         const auto weaknessStatusText = text(*opponent, "weaknessStatus", "no weakness showing");
         const auto weaknessRect = context.rect(rectDp(member(*opponentLayout, "weakness")));
         const char* weaknessFont = boolean(*opponent, "glowing") ? kBoldFont : kFont;
@@ -1444,10 +1460,9 @@ void ArenaShellScene::renderBase(const rapidjson::Document& document, bool& reco
             oppPortraitRadius = std::min(portraitRect.size.width, portraitRect.size.height) * 0.5f;
             oppHpBarRect = hp;
             oppHpBarRadius = context.dp(3);
-            oppMaxHp = oppMaxVal;
             opponentHpGauge = acquireDrawNode(backdropGroup, 13);
-            opponentHpMotion.target(oppTargetVal,
-                                    !fxHasState || reducedEffects ? 0.f : combatmotion::healthSeconds);
+            updateFxAnchors();
+            fx_.setHp(fxOppSlot, oppTargetVal, oppMaxVal);
             oppGlowing = boolean(*opponent, "glowing");
             oppWeaknessColor = elementColor(text(*opponent, "weakness"));
             oppShielded = boolean(*opponent, "shielded");
@@ -1456,8 +1471,21 @@ void ArenaShellScene::renderBase(const rapidjson::Document& document, bool& reco
             oppIncomingColor = elementColor(text(*opponent, "incomingElement"));
             oppIncomingBadgeRect = Rect::ZERO;
         }
+        if (!primary) {
+            // Task 7 (2v2): this opponent's anchor, by its slot.
+            const int slot = static_cast<int>(number(*opponent, "slot", -1));
+            if (slot >= 0) {
+                rrfx::Anchor a;
+                a.slot = slot;
+                a.layer = rrfx::Layer::Stage;
+                a.x = portraitRect.getMidX();
+                a.y = portraitRect.getMidY();
+                a.radius = std::min(portraitRect.size.width, portraitRect.size.height) * 0.5f;
+                fxOtherAnchors.push_back(a);
+            }
+        }
         drawRoundedBar(primary ? opponentHpGauge : opponentBarBatch, hp,
-                       (primary ? opponentHpMotion.value() : oppTargetVal) / oppMaxVal,
+                       (primary ? fx_.hp(fxOppSlot).shown() : oppTargetVal) / oppMaxVal,
                        color("D94040"), context.dp(3));
         ArenaSceneOps::labelInRect(*this, backdropGroup, text(*opponent, "hpText"),
                                    context.rect(rectDp(member(*opponentLayout, "hpText"))),
@@ -1479,6 +1507,12 @@ void ArenaShellScene::renderBase(const rapidjson::Document& document, bool& reco
                                       std::max(0.0f, badge.size.height - context.dp(2))));
             ArenaSceneOps::labelInRect(*this, backdropGroup, incomingText, badgeText, fontSize, color("14101C"), true,
                                        TextHAlignment::CENTER, TextVAlignment::CENTER, false);
+        }
+        // Task 6 (2v2): a knocked-out opponent is dimmed (Compose's 0.55 alpha), a shade over its card and HP strip.
+        if (boolean(*opponent, "dimmed")) {
+            Rect shaded = panel;
+            shaded.merge(hpStrip);
+            drawRoundedRectangle(acquireDrawNode(backdropGroup, 21), shaded, Color4B(14, 10, 20, 115), radius);
         }
     };
     const auto opponent = member(document, "opponent");
@@ -1539,6 +1573,40 @@ void ArenaShellScene::renderBase(const rapidjson::Document& document, bool& reco
         }
     }
 
+    // Task 6 (2v2): the heroes a dragged card may land on, with the cards each may take (Kotlin's DuelSource.canTarget).
+    if (const auto targets = member(document, "targets")) {
+        if (targets->IsArray()) {
+            for (const auto& value : targets->GetArray()) {
+                DropTarget target;
+                target.slot = static_cast<int>(number(value, "slot", -1));
+                target.rect = context.rect(rectDp(member(value, "rect")));
+                if (const auto ids = member(value, "cards")) {
+                    if (ids->IsArray())
+                        for (const auto& id : ids->GetArray())
+                            if (id.IsString()) target.cards.emplace_back(id.GetString());
+                }
+                target.label = text(value, "label");
+                if (const auto spoken = member(value, "actions")) {
+                    if (spoken->IsArray())
+                        for (const auto& line : spoken->GetArray())
+                            if (line.IsString()) target.actions.emplace_back(line.GetString());
+                }
+                if (target.slot >= 0) dropTargets.push_back(std::move(target));
+            }
+        }
+    }
+
+    // Task 5, watching: no hand; its row says who is watched ("Watching: {a} against {b}"), as Swift's hand(…).
+    const bool spectating = boolean(document, "spectating", false);
+    if (spectating) {
+        const auto row = text(document, "watchRow");
+        const auto rowRect = context.rect(handRect);
+        const Rect padded(rowRect.origin + Vec2(context.dp(8), 0),
+                          Size(std::max(0.0f, rowRect.size.width - context.dp(16)), rowRect.size.height));
+        ArenaSceneOps::sizedLabelInRect(*this, replayRoot, row, padded, context.sp(16), 2, context.sp(20), color("F2EAD8"),
+                                        kBoldFont, TextHAlignment::CENTER, TextVAlignment::CENTER);
+    }
+
     const auto party = context.rect(partyRect);
     this->partyRect = party;
     auto partyGroup = ArenaSceneOps::clippingGroup(*this, replayRoot, party, 1);
@@ -1557,6 +1625,18 @@ void ArenaShellScene::renderBase(const rapidjson::Document& document, bool& reco
             localPortraitRadius = std::min(portraitRect.size.width, portraitRect.size.height) * 0.5f;
             localShielded = boolean(*local, "shielded");
             localKnockedOut = boolean(*local, "knockedOut");
+        } else {
+            // Task 7 (2v2): my partner's anchor (watching: side A's other hero), by its slot.
+            const int slot = static_cast<int>(number(*local, "slot", -1));
+            if (slot >= 0) {
+                rrfx::Anchor a;
+                a.slot = slot;
+                a.layer = rrfx::Layer::Party;
+                a.x = portraitRect.getMidX();
+                a.y = portraitRect.getMidY();
+                a.radius = std::min(portraitRect.size.width, portraitRect.size.height) * 0.5f;
+                fxOtherAnchors.push_back(a);
+            }
         }
         auto partyPortraitRingBatch = acquireDrawNode(partyGroup, 10);
         ArenaSceneOps::circularPortrait(*this, partyGroup, partyPortraitRingBatch,
@@ -1627,18 +1707,8 @@ void ArenaShellScene::renderBase(const rapidjson::Document& document, bool& reco
         if (mine) {
             localHpBarRect = hpBar;
             localHpBarRadius = context.dp(3);
-            localMaxHp = localMaxVal;
-            if (!fxHasState || reducedEffects) {
-                localHpDisplay = localTargetVal;
-                localHpTrail = localTargetVal;
-                localTrailHold = 0.0f;
-            } else if (localTargetVal < localHpTarget) {
-                localTrailHold = 0.14f;
-                if (localHpTrail < localHpDisplay) localHpTrail = localHpDisplay;
-            } else if (localTargetVal > localHpTarget) {
-                localHpTrail = std::max(localHpTrail, localHpDisplay);
-            }
-            localHpTarget = localTargetVal;
+            updateFxAnchors(); // my slot is mine before its bar is set
+            fx_.setHp(fxMySlot, localTargetVal, localMaxVal);
         }
         drawRoundedBar(partyBarsBatch, hpBar,
                        localTargetVal / localMaxVal,
@@ -1646,6 +1716,16 @@ void ArenaShellScene::renderBase(const rapidjson::Document& document, bool& reco
         ArenaSceneOps::labelInRect(*this, partyGroup, hpText, hpTextRect, hpSize, color("F2EAD8"), true,
                                    TextHAlignment::RIGHT, TextVAlignment::CENTER, false);
 
+        // Task 6 (2v2): a knocked-out hero is dimmed (Compose's 0.55 alpha), a shade over its whole card.
+        if (boolean(*local, "dimmed")) {
+            drawRoundedRectangle(acquireDrawNode(partyGroup, 21), memberRect, Color4B(14, 10, 20, 115), context.dp(10));
+        }
+        // A watched hero (Task 5): spectators get no power, so no gauge and no numbers (Swift `ArenaPartyMember.watched`).
+        // My partner in 2v2 (Task 6): its power isn't on the wire, no gauge either.
+        if ((mine && spectating) || !boolean(*local, "showsPower", true)) {
+            if (mine) localPowerActive = false;
+            return;
+        }
         const auto powerInk = color(text(*local, "powerColor", "FF8C33"));
         const auto powerLabel = context.rect(rectDp(member(*partyLayout, "powerLabel")));
         const auto powerPipRect = context.rect(rectDp(member(*partyLayout, "powerPips")));
@@ -1655,7 +1735,10 @@ void ArenaShellScene::renderBase(const rapidjson::Document& document, bool& reco
         const float numberWidth = std::min(content.size.width,
             std::ceil(measureText(powerText, kBoldFont, powerSize).width) + 2.0f);
         const Rect numbers(content.getMaxX() - numberWidth, powerLabel.getMinY(), numberWidth, powerLabel.size.height);
-        const double targetPowerVal = number(*local, "power");
+        // Task 5: the tournament duel's gauge refills locally between the host's States (`powerMilli`, Kotlin's DuelPower).
+        const auto powerMilli = member(document, "powerMilli");
+        const double targetPowerVal = mine && powerMilli && powerMilli->IsNumber() ? powerMilli->GetDouble() / 1000.0
+                                                                                 : number(*local, "power");
         const int maxPowerVal = static_cast<int>(number(*local, "maxPower", 10));
         Rect resolvedPipsRect;
         if (boolean(*partyLayout, "roomy")) {
@@ -1679,16 +1762,10 @@ void ArenaShellScene::renderBase(const rapidjson::Document& document, bool& reco
             localPowerRect = resolvedPipsRect;
             localPowerGap = context.dp(3);
             localPowerColor = powerInk;
-            localMaxPower = maxPowerVal;
-            if (!fxHasState || reducedEffects) {
-                localPowerDisplay = targetPowerVal;
-                prevWholePower = static_cast<int>(std::floor(targetPowerVal));
-            } else {
-                const int whole = static_cast<int>(std::floor(targetPowerVal));
-                if (whole > prevWholePower) powerPipFlash = 0.28f;
-                prevWholePower = whole;
-            }
-            localPowerTarget = targetPowerVal;
+            localPowerStatic = targetPowerVal;
+            // Fold-in 1: the tournament duel refills the gauge in the engine until Kotlin's next revision (a whole
+            // point's change), at the published rate, never past the next whole point. The Arena sends no rate.
+            fx_.setPower(fxMySlot, targetPowerVal * 1000.0, number(document, "powerRefillPerSecond", 0), maxPowerVal);
         }
         drawPowerPips(partyBarsBatch, resolvedPipsRect, targetPowerVal, maxPowerVal, powerInk, context.dp(3));
         ArenaSceneOps::labelInRect(*this, partyGroup, powerText, numbers, powerSize, powerInk, true,
@@ -1707,11 +1784,82 @@ void ArenaShellScene::renderBase(const rapidjson::Document& document, bool& reco
         localShielded = false;
         localKnockedOut = false;
     }
+
+    // Task 6 (2v2): each team's name over its heroes ("Tess & Gorin" over the opponents, mine at the party's top left).
+    if (const auto captions = member(document, "teamCaptions")) {
+        if (captions->IsArray()) {
+            for (const auto& caption : captions->GetArray()) {
+                auto label = ArenaSceneOps::labelInRect(
+                    *this, replayRoot, text(caption, "text"), context.rect(rectDp(member(caption, "rect"))),
+                    context.sp(static_cast<float>(number(caption, "size", 12))), color(text(caption, "color", "F2EAD8")), true,
+                    text(caption, "align") == "center" ? TextHAlignment::CENTER : TextHAlignment::LEFT,
+                    TextVAlignment::CENTER, true);
+                if (label != nullptr && boolean(caption, "shadow")) label->enableShadow(Color4B::BLACK, Size(0, -3));
+            }
+        }
+    }
+    // Task 6 (2v2): the aim indicator, no aim lines (guide 06: no full-screen effects canvas on Android). Each hero aiming
+    // a card is a small portrait on its target's card, ringed in the card's element colour, fainter early in the drag.
+    // Static per revision (Kotlin steps the alpha); not collected for TalkBack (no accessibility key).
+    if (const auto badges = member(document, "aimBadges")) {
+        if (badges->IsArray() && badges->Size() > 0) {
+            auto badgeBatch = acquireDrawNode(replayRoot, 20);
+            for (const auto& badge : badges->GetArray()) {
+                const auto rect = context.rect(rectDp(member(badge, "rect")));
+                const float alpha = clamp01(static_cast<float>(number(badge, "alpha", 1)));
+                Color4B ring = color(text(badge, "ring", "FFD75E"));
+                ring.a = static_cast<unsigned char>(255 * alpha);
+                const float border = context.dp(3);
+                auto clip = ArenaSceneOps::circularPortrait(*this, replayRoot, badgeBatch, text(badge, "portrait"), rect, ring,
+                                                            border, 21);
+                drawCircle(badgeBatch, Vec2(rect.getMidX(), rect.getMidY()),
+                           std::max(0.0f, std::min(rect.size.width, rect.size.height) * 0.5f - border),
+                           Color4B(14, 10, 20, static_cast<unsigned char>(255 * alpha)));
+                if (clip != nullptr)
+                    for (auto child : clip->getChildren()) child->setOpacity(static_cast<uint8_t>(255 * alpha));
+            }
+        }
+    }
     updateDragVisual();
     updateFxClipRects();
     processPresentationEvents(document);
     renderFxFrame();
     fxHasState = true;
+}
+
+void ArenaShellScene::updateDuelFooter(const rapidjson::Document& document, const Rect& rect, float font) {
+    const auto button = member(document, "footer");
+    if (!button || !button->IsObject() || rect.size.width <= 0 || rect.size.height <= 0) {
+        if (duelFooter) duelFooter->setVisible(false);
+        return;
+    }
+    // The page's own button (TournamentPage.cpp's TourneyActionButton) in dp, scaled to the scene's pixels. The font scale
+    // is the snapshot viewport's (the configuration's, as displayFontScale), so no JNI call per revision (fold-in 7); a new
+    // scale is part of the key and rebuilds the button.
+    const std::string title = text(*button, "text"), action = text(*button, "action");
+    const std::string key = title + "|" + action + "|" + std::to_string(int(rect.origin.x)) + "," +
+        std::to_string(int(rect.origin.y)) + "," + std::to_string(int(rect.size.width)) + "," +
+        std::to_string(int(rect.size.height)) + "|" + std::to_string(density) + "|" + std::to_string(font);
+    if (!duelFooter) {
+        duelFooter = Node::create();
+        addChild(duelFooter, 2);
+    }
+    if (key != duelFooterKey) {
+        duelFooterKey = key;
+        duelFooter->removeAllChildren();
+        duelFooter->setScale(density);
+        duelFooter->setPosition(rect.origin);
+        rapidjson::Document spec;
+        spec.SetObject();
+        auto& alloc = spec.GetAllocator();
+        spec.AddMember("text", rapidjson::Value(title.c_str(), alloc), alloc);
+        spec.AddMember("action", rapidjson::Value(action.c_str(), alloc), alloc);
+        spec.AddMember("icon", rapidjson::Value("", alloc), alloc);
+        spec.AddMember("tint", rapidjson::Value("warn", alloc), alloc);
+        spec.AddMember("enabled", true, alloc);
+        player::tournamentActionButton(duelFooter, spec, rect.size.width / density, rect.size.height / density, font);
+    }
+    duelFooter->setVisible(true);
 }
 
 void ArenaShellScene::setSelected(const std::string& id) {
@@ -1759,22 +1907,19 @@ bool ArenaShellScene::onTouchBegan(Touch* touch, Event*) {
 
 void ArenaShellScene::placeCard(const CardHit& hit) {
     const bool dragging = dragMoved && hit.id == draggingCard;
-    auto& lift = cardLifts[hit.id];
-    lift.target(hit.id == selectedCard || dragging ? 1.f : 0.f,
-                reducedEffects ? 0.f : combatmotion::liftSeconds);
-    const float progress = lift.value();
+    const float progress = rrfx::cardLiftProgress(cardLifts[hit.id], hit.id == selectedCard || dragging, fx_.level());
     hit.face->appearance(hit.affordable, false, progress);
-    const float scale = 1 + combatmotion::liftScale * progress;
-    Vec2 position = hit.home + Vec2(0, density * combatmotion::liftPoints * progress +
-                                           hit.rect.size.height * (scale - 1) / 2);
+    const rrfx::CardLift lift = rrfx::liftFor(progress);
+    const float scale = lift.scale;
+    Vec2 position = hit.home + Vec2(0, density * lift.raise + hit.rect.size.height * (scale - 1) / 2);
     bool aboveHand = dragging;
     if (dragging) {
         position += dragCurrent - dragOrigin;
     } else {
-        for (const auto& snap : cardSnapAnims) {
+        for (const auto& snap : cardReturns) {
             if (snap.id != hit.id)
                 continue;
-            position += snap.offset * (1 - combatmotion::spring(snap.age, combatmotion::returnPeriod, 0));
+            position += snap.offset * rrfx::springBackFactor(snap.age);
             aboveHand = true;
             break;
         }
@@ -1844,10 +1989,29 @@ void ArenaShellScene::onTouchMoved(Touch* touch, Event*) {
     dragCurrent = point;
     if (sendAim) {
         aimLastSentTime = now;
-        const float progress = (point.y - dragOrigin.y) / (density * 150.f);
-        aimReplay(draggingCard, clamp01(progress));
+        if (dropTargets.empty()) {
+            const float progress = (point.y - dragOrigin.y) / (density * 150.f);
+            aimReplay(draggingCard, -1, clamp01(progress));
+        } else {
+            // 2v2 (Compose): the aim follows the hero under the finger (Kotlin keeps it only where the card may land);
+            // over no hero it points where a tap would go, half drawn.
+            const int over = targetAt(point);
+            aimReplay(draggingCard, over, over >= 0 ? 1.f : .5f);
+        }
     }
     updateDragVisual();
+    // The 2v2 drop rings are an input cue, not an effect: drawn at every effects level (reduced runs no fx clock).
+    if (reducedEffects && !dropTargets.empty() && dragMoved) renderFxFrame();
+}
+
+bool ArenaShellScene::DropTarget::accepts(const std::string& card) const {
+    return std::find(cards.begin(), cards.end(), card) != cards.end();
+}
+
+int ArenaShellScene::targetAt(const Vec2& point) const {
+    for (const auto& target : dropTargets)
+        if (target.rect.containsPoint(point)) return target.slot;
+    return -1;
 }
 
 void ArenaShellScene::onTouchEnded(Touch* touch, Event*) {
@@ -1872,8 +2036,12 @@ void ArenaShellScene::onTouchEnded(Touch* touch, Event*) {
     const float translation = (point.y - dragOrigin.y) / density;
     const float projected = translation + (std::chrono::steady_clock::now() - dragLastTime < std::chrono::milliseconds(100)
         ? dragVelocityY / density * .499f : 0.f);
+    const bool flung = translation > 90 || projected > 260;
+    // 2v2 (Task 6): dropped on a hero, cast there (Kotlin refuses a hero the card may not land on: "not now"); flung onto
+    // no hero, where a tap would go. The Arena and 1v1: onto the opponent, or flung.
+    const int dropSlot = dropTargets.empty() ? -1 : targetAt(point);
     const bool draggedToCast = dragMoved &&
-        (opponentRect.containsPoint(point) || translation > 90 || projected > 260);
+        (dropTargets.empty() ? opponentRect.containsPoint(point) || flung : dropSlot >= 0 || flung);
     Vec2 cardHome = dragCurrent;
     for (const auto& hit : cards) {
         if (hit.id == id) {
@@ -1893,14 +2061,16 @@ void ArenaShellScene::onTouchEnded(Touch* touch, Event*) {
         return;
     }
     if (!dragMoved) {
-        setSelected(id);
+        // 2v2: a tap casts where the core's defaultTarget says (Decision 9); 1v1 and the Arena pick the card.
+        if (!dropTargets.empty()) castTappedCard(id, resolveCastOrigin(id, true));
+        else setSelected(id);
     } else {
         if (draggedToCast) {
             lastCastCardId = id;
             lastCastOrigin = draggedPos;
             lastCastOriginAt = std::chrono::steady_clock::now();
             // An independent drag does not disarm the card selected by a tap.
-            castReplay(id);
+            castReplay(id, dropSlot);
         } else if (!reducedEffects) {
             returnDraggedCard(id);
         }
@@ -1909,10 +2079,10 @@ void ArenaShellScene::onTouchEnded(Touch* touch, Event*) {
 }
 
 void ArenaShellScene::returnDraggedCard(const std::string& id) {
-    cardSnapAnims.erase(std::remove_if(cardSnapAnims.begin(), cardSnapAnims.end(),
-                                       [&](const CardSnapAnim& snap) { return snap.id == id; }),
-                        cardSnapAnims.end());
-    cardSnapAnims.push_back({id, dragCurrent - dragOrigin, 0.f});
+    cardReturns.erase(std::remove_if(cardReturns.begin(), cardReturns.end(),
+                                     [&](const CardReturn& snap) { return snap.id == id; }),
+                      cardReturns.end());
+    cardReturns.push_back({id, dragCurrent - dragOrigin, 0.f});
 }
 
 void ArenaShellScene::onTouchCancelled(Touch*, Event*) {
@@ -1972,23 +2142,18 @@ void ArenaShellScene::updateFxClipRects() {
 
 void ArenaShellScene::resetFxState() {
     opponentHpGauge = nullptr;
-    lastProcessedEventSeq = 0;
     fxHasState = false;
     cards.clear();
+    dropTargets.clear();
     handFaces.clear();
     cardLifts.clear();
-    cardSnapAnims.clear();
-    fxProjectiles.clear();
-    fxBursts.clear();
-    fxPops.clear();
-    shakeAge = 0.0f;
-    shakeDuration = 0.0f;
-    shakeAmp = 0.0f;
-    cardFailShakeAge = 0.0f;
-    resultTransitionAge = 0.0f;
-    resultTransitionDuration = 0.0f;
-    localTrailHold = 0.0f;
-    powerPipFlash = 0.0f;
+    cardReturns.clear();
+    // Forgets every effect, the last seq, the cast origins and the HP and power tracks (their next value snaps).
+    fx_.reset();
+    lastEventSeq = 0;
+    fxInputGate.reset();
+    nextEngineSeq = 0;
+    fxOtherAnchors.clear();
     if (replayRoot != nullptr) replayRoot->setPosition(Vec2::ZERO);
     if (fxStageDraw != nullptr) fxStageDraw->clear();
     if (fxPartyDraw != nullptr) fxPartyDraw->clear();
@@ -2000,20 +2165,45 @@ void ArenaShellScene::resetFxState() {
 }
 
 bool ArenaShellScene::hasActiveFx() const {
-    if (!fxProjectiles.empty() || !fxBursts.empty() || !fxPops.empty()) return true;
-    if (shakeDuration > 0.0f || cardFailShakeAge > 0.0f || resultTransitionDuration > 0.0f) return true;
+    // The engine: bolts, bursts, pops, the shakes, the shimmer, the HP bars and the gauge (its refill at every level).
+    if (fx_.active()) return true;
     if (!reducedEffects) {
-        if (!cardSnapAnims.empty()) return true;
+        if (!cardReturns.empty()) return true;
         for (const auto& lift : cardLifts)
             if (lift.second.running())
                 return true;
-        if (opponentHpGauge && opponentHpMotion.running()) return true;
-        if (std::fabs(localHpDisplay - localHpTarget) > 0.25f || std::fabs(localHpTrail - localHpDisplay) > 0.25f) return true;
-        if (std::fabs(localPowerDisplay - localPowerTarget) > 0.005 || powerPipFlash > 0.0f) return true;
         if (interactive && (!selectedCard.empty() || !draggingCard.empty())) return true;
         if (oppGlowing || oppIncomingVisible || oppShielded || localShielded) return true;
     }
     return false;
+}
+
+void ArenaShellScene::updateFxAnchors() {
+    // Heroes by slot (decision 3). The Arena: my slot is 0, at my portrait on the party; the primary opponent's is 1, at
+    // its portrait on the stage. A tournament match: the wire's slots, every hero at its own card (Task 7); watching, side
+    // A's hero on the "me" card is "me". Without a portrait, the middle of the party or the stage.
+    rrfx::Anchor mine;
+    mine.slot = fxMySlot;
+    mine.isMe = true;
+    mine.layer = rrfx::Layer::Party;
+    mine.x = localPortraitRadius > 0.0f ? localPortraitCenter.x : partyRect.getMidX();
+    mine.y = localPortraitRadius > 0.0f ? localPortraitCenter.y : partyRect.getMidY();
+    mine.radius = localPortraitRadius;
+    rrfx::Anchor theirs;
+    theirs.slot = fxOppSlot;
+    theirs.layer = rrfx::Layer::Stage;
+    theirs.x = oppPortraitRadius > 0.0f ? oppPortraitCenter.x : stageRect.getMidX();
+    theirs.y = oppPortraitRadius > 0.0f ? oppPortraitCenter.y : stageRect.getMidY();
+    theirs.radius = oppPortraitRadius;
+    std::vector<rrfx::Anchor> anchors{mine, theirs};
+    for (const auto& other : fxOtherAnchors)
+        if (other.slot != fxMySlot && other.slot != fxOppSlot) anchors.push_back(other);
+    fx_.setAnchors(anchors);
+    // NO POWER shows over the hand while there is one (Task 7: else over my portrait).
+    if (!cards.empty() && handCenterRect.size.width > 0.0f && handCenterRect.size.height > 0.0f)
+        fx_.setHandRect(handCenterRect.getMidX(), handCenterRect.getMaxY());
+    else
+        fx_.clearHandRect();
 }
 
 Vec2 ArenaShellScene::resolveCastOrigin(const std::string& cardId, bool fromLocal) const {
@@ -2025,7 +2215,7 @@ Vec2 ArenaShellScene::resolveCastOrigin(const std::string& cardId, bool fromLoca
     if (!cardId.empty() && lastCastCardId == cardId) {
         const auto ageMs = std::chrono::duration_cast<std::chrono::milliseconds>(
             std::chrono::steady_clock::now() - lastCastOriginAt).count();
-        if (ageMs >= 0 && ageMs <= 600) return lastCastOrigin;
+        if (ageMs >= 0 && ageMs <= rrfx::kCastOriginKeepMs) return lastCastOrigin;
     }
     if (!cardId.empty()) {
         for (const auto& hit : cards) {
@@ -2036,170 +2226,100 @@ Vec2 ArenaShellScene::resolveCastOrigin(const std::string& cardId, bool fromLoca
     return localPortraitRadius > 0.0f ? localPortraitCenter : Vec2::ZERO;
 }
 
-void ArenaShellScene::triggerShake(float amplitudeDp, float duration) {
-    if (reducedEffects || amplitudeDp <= 0.0f || duration <= 0.0f) return;
-    const float ampPx = amplitudeDp * density;
-    if (shakeDuration <= 0.0f || ampPx >= shakeAmp) {
-        shakeAmp = ampPx;
-    }
-    shakeAge = 0.0f;
-    shakeDuration = std::max(shakeDuration, duration);
-}
-
-void ArenaShellScene::spawnPop(const std::string& value, const Vec2& origin, const Color4B& ink,
-                               float fontSize, bool plain) {
-    if (value.empty()) return;
-    if (fxPops.size() >= 10) {
-        fxPops.erase(fxPops.begin());
-    }
-    const float scatterX = plain ? 0.0f : static_cast<float>((fxPops.size() % 3) - 1) * density * 10.0f;
-    FxPop pop;
-    pop.text = value;
-    pop.origin = origin + Vec2(scatterX, 0.0f);
-    pop.color = ink;
-    pop.age = 0.0f;
-    pop.duration = 1.15f;
-    pop.scalePeak = plain ? 1.0f : 1.18f;
-    pop.risePx = plain ? 0.0f : density * 34.0f;
-    pop.plain = plain;
-    pop.fontSize = std::max(10.0f, fontSize);
-    fxPops.push_back(std::move(pop));
-}
-
 void ArenaShellScene::processPresentationEvents(const rapidjson::Document& document) {
-    const auto* events = member(document, "events");
-    if (events == nullptr || !events->IsArray() || events->Empty()) return;
+    updateFxAnchors();
 
-    std::vector<const rapidjson::Value*> fresh;
-    long long maxSeq = lastProcessedEventSeq;
-    for (rapidjson::SizeType i = 0; i < events->Size(); ++i) {
-        const auto& ev = (*events)[i];
-        const auto* seqMember = member(ev, "seq");
+    // Decision 3: the side-based events (the offline replay and cppDitto) become effect events by
+    // slot. LOCAL is my anchor's slot, OPPONENT the primary opponent's (the Arena's 0 and 1; a tournament's wire slots).
+    // Each stream keeps its own last seq; the engine gets one increasing seq, and keeps the backlog rule.
+    const auto* events = member(document, "events");
+    if (events != nullptr && events->IsArray() && !events->Empty()) {
+        std::vector<rrfx::Event> mapped;
+        mapped.reserve(events->Size());
+        long long newest = lastEventSeq;
+        long long groupSeq = -1;     // the snapshot's seq of the group being mapped
+        long long engineSeq = 0;     // its engine seq
+        for (rapidjson::SizeType i = 0; i < events->Size(); ++i) {
+            const auto& ev = (*events)[i];
+            const auto* seqMember = member(ev, "seq");
+            if (seqMember == nullptr || !seqMember->IsNumber()) continue;
+            const long long seq = static_cast<long long>(seqMember->GetDouble());
+            if (seq <= lastEventSeq) continue;
+            rrfx::Event e;
+            if (!rrfx::kindFrom(text(ev, "kind"), e.kind)) continue;
+            // Events with one seq stay one group.
+            if (seq != groupSeq) {
+                groupSeq = seq;
+                engineSeq = ++nextEngineSeq;
+            }
+            newest = std::max(newest, seq);
+            e.seq = engineSeq;
+            e.actor = text(ev, "actor") == "LOCAL" ? fxMySlot : fxOppSlot;
+            e.target = text(ev, "target") == "OPPONENT" ? fxOppSlot : fxMySlot;
+            e.element = rrfx::elementFrom(text(ev, "element"));
+            e.amount = static_cast<int>(number(ev, "amount", 0));
+            e.weakness = boolean(ev, "weakness", false);
+            e.siphon = boolean(ev, "siphon", false);
+            e.reflected = static_cast<int>(number(ev, "reflected", 0));
+            e.label = text(ev, "label");
+            // The bolt leaves from the card that was cast (mine) or the opponent's portrait.
+            if (e.kind == rrfx::Kind::Cast && e.actor != e.target && !reducedEffects) {
+                const Vec2 origin = resolveCastOrigin(text(ev, "cardId"), e.actor == fxMySlot);
+                fx_.setCastOrigin(e.actor, origin.x, origin.y, e.seq);
+            }
+            mapped.push_back(std::move(e));
+        }
+        lastEventSeq = newest;
+        if (!mapped.empty()) fx_.pushEvents(mapped);
+    }
+
+    // Task 7: the raw inputs by slot (the Arena client's, or the tournament match's hits and partner cards); the module maps
+    // each to its effects and supplies every word.
+    const auto* inputs = member(document, "fxInputs");
+    const bool hasInputs = inputs != nullptr && inputs->IsArray();
+    // Fix 1 (ruling A): the first list since a reset is the backlog of a match already under way: it sets the floor only.
+    long long newestInput = 0;
+    if (hasInputs) {
+        for (rapidjson::SizeType i = 0; i < inputs->Size(); ++i) {
+            const auto* seqMember = member((*inputs)[i], "seq");
+            if (seqMember != nullptr && seqMember->IsNumber())
+                newestInput = std::max(newestInput, static_cast<long long>(seqMember->GetDouble()));
+        }
+    }
+    if (fxInputGate.prime(newestInput) || !hasInputs) return;
+    for (rapidjson::SizeType i = 0; i < inputs->Size(); ++i) {
+        const auto& value = (*inputs)[i];
+        const auto* seqMember = member(value, "seq");
         if (seqMember == nullptr || !seqMember->IsNumber()) continue;
         const long long seq = static_cast<long long>(seqMember->GetDouble());
-        if (seq > lastProcessedEventSeq) {
-            fresh.push_back(&ev);
-            if (seq > maxSeq) maxSeq = seq;
+        if (!fxInputGate.admit(seq)) continue;
+        rrfx::Input in;
+        if (!rrfx::sourceFrom(text(value, "source"), in.source)) continue;
+        in.seq = ++nextEngineSeq;
+        in.caster = static_cast<int>(number(value, "caster", -1));
+        in.target = static_cast<int>(number(value, "target", -1));
+        in.aimed = static_cast<int>(number(value, "aimed", -1));
+        in.label = text(value, "label");
+        in.element = rrfx::elementFrom(text(value, "element"));
+        in.amount = static_cast<int>(number(value, "amount", 0));
+        in.weakness = boolean(value, "weakness", false);
+        in.blocked = boolean(value, "blocked", false);
+        in.knockedOut = boolean(value, "knockedOut", false);
+        in.poison = boolean(value, "poison", false);
+        in.siphon = boolean(value, "siphon", false);
+        in.reflected = static_cast<int>(number(value, "reflected", 0));
+        rrfx::selfEffectFrom(text(value, "selfEffect"), in.selfEffect);
+        in.healed = static_cast<int>(number(value, "healed", 0));
+        in.power = static_cast<int>(number(value, "power", 0));
+        in.revived = boolean(value, "revived", false);
+        in.shielded = boolean(value, "shielded", false);
+        in.guarded = boolean(value, "guarded", false);
+        // The Arena's bolt leaves at the cast: from the card I cast, or the opponent's portrait (decision 5).
+        if (in.source == rrfx::Source::ArenaCast && in.caster != in.target && !reducedEffects) {
+            const Vec2 origin = resolveCastOrigin(text(value, "cardKey"), in.caster == fxMySlot);
+            fx_.setCastOrigin(in.caster, origin.x, origin.y, in.seq);
         }
-    }
-    if (fresh.empty()) return;
-    lastProcessedEventSeq = maxSeq;
-
-    // Skip intermediate catch-up backlog so newer authoritative state isn't buried under stale FX.
-    const size_t startIndex = fresh.size() > 4 ? fresh.size() - 2 : 0;
-    const Vec2 oppTarget = oppPortraitRadius > 0.0f
-        ? oppPortraitCenter
-        : Vec2(stageRect.getMidX(), stageRect.getMidY());
-    const Vec2 localTarget = localPortraitRadius > 0.0f
-        ? localPortraitCenter
-        : Vec2(partyRect.getMidX(), partyRect.getMidY());
-    const float oppR = std::max(density * 20.0f, oppPortraitRadius);
-    const float localR = std::max(density * 20.0f, localPortraitRadius);
-
-    for (size_t i = startIndex; i < fresh.size(); ++i) {
-        const auto& ev = *fresh[i];
-        const std::string kind = text(ev, "kind");
-        const std::string actor = text(ev, "actor");
-        const std::string target = text(ev, "target");
-        const std::string cardId = text(ev, "cardId");
-        const std::string elem = text(ev, "element");
-        const int amount = static_cast<int>(number(ev, "amount", 0));
-        const bool weakness = boolean(ev, "weakness", false);
-        const bool siphon = boolean(ev, "siphon", false);
-        const int reflected = static_cast<int>(number(ev, "reflected", 0));
-        const std::string label = text(ev, "label");
-
-        const bool fromLocal = actor == "LOCAL";
-        const bool targetsOpp = target == "OPPONENT";
-        const Vec2 targetCenter = targetsOpp ? oppTarget : localTarget;
-        const float targetR = targetsOpp ? oppR : localR;
-        const Color4B elemInk = elem.empty() ? color("CCB8FF") : elementColor(elem);
-
-        if (kind == "CAST") {
-            if (actor != target) {
-                if (!reducedEffects) {
-                    const Vec2 origin = resolveCastOrigin(cardId, fromLocal);
-                    if (fxProjectiles.size() >= 6) fxProjectiles.erase(fxProjectiles.begin());
-                    fxProjectiles.push_back({origin, targetCenter, elemInk, 0.0f, 0.05f, 0.22f, fromLocal, cardId});
-                }
-            } else if (!label.empty()) {
-                const Vec2 popOrigin = (fromLocal ? localTarget : oppTarget) + Vec2(0.0f, targetR * 0.6f);
-                spawnPop(label, popOrigin, color("FFD75E"), density * fontScale * 14.0f, reducedEffects);
-            }
-        } else if (kind == "HIT") {
-            fxProjectiles.erase(
-                std::remove_if(fxProjectiles.begin(), fxProjectiles.end(),
-                               [&](const FxProjectile& p) { return p.fromLocal == fromLocal; }),
-                fxProjectiles.end());
-            if (!reducedEffects) {
-                if (fxBursts.size() >= 8) fxBursts.erase(fxBursts.begin());
-                fxBursts.push_back({targetCenter, targetR, elemInk, 0.0f, weakness ? 0.34f : 0.25f, 0});
-                triggerShake(weakness ? 7.5f : 3.5f, weakness ? 0.22f : 0.14f);
-                if (siphon) {
-                    const Vec2 actorPortrait = fromLocal ? localTarget : oppTarget;
-                    const float actorR = fromLocal ? localR : oppR;
-                    if (fxBursts.size() >= 8) fxBursts.erase(fxBursts.begin());
-                    fxBursts.push_back({actorPortrait, actorR * 0.9f, color("73D98C"), 0.0f, 0.26f, 2});
-                }
-            }
-            if (amount > 0) {
-                std::string popText = "-" + groupedInt(amount);
-                if (weakness) popText += " x3!";
-                const Color4B popInk = weakness ? color("FFD75E") : color("FF613D");
-                const float popSp = weakness ? 20.0f : 17.0f;
-                const float settleY = reducedEffects ? targetR * 0.7f : targetR * 0.45f;
-                spawnPop(popText, targetCenter + Vec2(0.0f, settleY), popInk, density * fontScale * popSp, reducedEffects);
-            }
-            if (reflected > 0) {
-                const Vec2 actorPortrait = fromLocal ? localTarget : oppTarget;
-                const float actorR = fromLocal ? localR : oppR;
-                spawnPop("REFLECT -" + groupedInt(reflected), actorPortrait + Vec2(0.0f, actorR * 0.5f),
-                         color("FFD75E"), density * fontScale * 13.0f, reducedEffects);
-            }
-        } else if (kind == "BLOCK") {
-            fxProjectiles.erase(
-                std::remove_if(fxProjectiles.begin(), fxProjectiles.end(),
-                               [&](const FxProjectile& p) { return p.fromLocal == fromLocal; }),
-                fxProjectiles.end());
-            if (!reducedEffects) {
-                if (fxBursts.size() >= 8) fxBursts.erase(fxBursts.begin());
-                fxBursts.push_back({targetCenter, targetR, color("73C7FF"), 0.0f, 0.26f, 1});
-                triggerShake(2.0f, 0.10f);
-            }
-            spawnPop(label.empty() ? "BLOCKED!" : label,
-                     targetCenter + Vec2(0.0f, targetR * 0.55f),
-                     color("73C7FF"), density * fontScale * 16.0f, reducedEffects);
-        } else if (kind == "HEAL") {
-            if (!reducedEffects) {
-                if (fxBursts.size() >= 8) fxBursts.erase(fxBursts.begin());
-                fxBursts.push_back({targetCenter, targetR, color("73D98C"), 0.0f, 0.30f, 2});
-            }
-            const std::string popText = label.empty() ? ("+" + groupedInt(amount)) : label;
-            spawnPop(popText, targetCenter + Vec2(0.0f, targetR * 0.55f),
-                     color("73D98C"), density * fontScale * 17.0f, reducedEffects);
-        } else if (kind == "SHIELD") {
-            if (!reducedEffects) {
-                if (fxBursts.size() >= 8) fxBursts.erase(fxBursts.begin());
-                fxBursts.push_back({targetCenter, targetR, color("FFD75E"), 0.0f, 0.28f, 3});
-            }
-            spawnPop(label.empty() ? "SHIELD" : label,
-                     targetCenter + Vec2(0.0f, targetR * 0.55f),
-                     color("FFD75E"), density * fontScale * 15.0f, reducedEffects);
-        } else if (kind == "KO") {
-            if (!reducedEffects) {
-                if (fxBursts.size() >= 8) fxBursts.erase(fxBursts.begin());
-                fxBursts.push_back({targetCenter, targetR * 1.15f, color("FF613D"), 0.0f, 0.42f, 4});
-                triggerShake(9.0f, 0.28f);
-            }
-            spawnPop("K.O.!", targetCenter + Vec2(0.0f, targetR * 0.25f),
-                     color("FFD75E"), density * fontScale * 22.0f, reducedEffects);
-        } else if (kind == "FAIL") {
-            if (!reducedEffects) cardFailShakeAge = 0.18f;
-            const Vec2 handOrigin(handCenterRect.size.width > 0 ? handCenterRect.getMidX() : localTarget.x,
-                                  handCenterRect.size.height > 0 ? handCenterRect.getMaxY() - density * 12.0f : localTarget.y + localR);
-            spawnPop(label.empty() ? "NO POWER" : label, handOrigin,
-                     color("FF9E45"), density * fontScale * 15.0f, reducedEffects);
-        }
+        fx_.push(in);
     }
 }
 
@@ -2216,220 +2336,158 @@ void ArenaShellScene::update(float dt) {
     }
 
     fxNeedsClear = true;
-    fxClock += clampedDt;
+    const bool opponentBarMoved = fx_.hp(fxOppSlot).animating();
+    fx_.step(dt); // clamps dt to 0.05 itself
 
     if (!reducedEffects) {
         for (auto& entry : cardLifts)
             entry.second.advance(dt);
-        for (auto& snap : cardSnapAnims)
+        for (auto& snap : cardReturns)
             snap.age += dt;
-        cardSnapAnims.erase(
-            std::remove_if(cardSnapAnims.begin(), cardSnapAnims.end(),
-                           [](const CardSnapAnim& snap) { return snap.age >= combatmotion::returnSettled; }),
-            cardSnapAnims.end());
+        cardReturns.erase(std::remove_if(cardReturns.begin(), cardReturns.end(),
+                                         [](const CardReturn& snap) { return snap.age >= rrfx::returnSettled; }),
+                          cardReturns.end());
         for (const auto& hit : cards)
             placeCard(hit);
 
-        const float hpEase = 1.0f - std::exp(-18.0f * clampedDt);
-        const float trailEase = 1.0f - std::exp(-7.0f * clampedDt);
-        if (opponentHpGauge && opponentHpMotion.running()) {
-            opponentHpMotion.advance(dt);
+        const auto& opponentHp = fx_.hp(fxOppSlot);
+        if (opponentHpGauge && (opponentBarMoved || opponentHp.animating())) {
             opponentHpGauge->clear();
-            drawRoundedBar(opponentHpGauge, oppHpBarRect, opponentHpMotion.value() / oppMaxHp,
-                           color("D94040"), oppHpBarRadius);
-        }
-
-        if (std::fabs(localHpDisplay - localHpTarget) > 0.25f) {
-            localHpDisplay += (localHpTarget - localHpDisplay) * hpEase;
-        } else {
-            localHpDisplay = localHpTarget;
-        }
-        if (localTrailHold > 0.0f) {
-            localTrailHold = std::max(0.0f, localTrailHold - clampedDt);
-        } else if (localHpTrail > localHpDisplay + 0.25f) {
-            localHpTrail += (localHpDisplay - localHpTrail) * trailEase;
-        } else {
-            localHpTrail = localHpDisplay;
-        }
-
-        const double powerEase = 1.0 - std::exp(-14.0 * clampedDt);
-        if (std::fabs(localPowerDisplay - localPowerTarget) > 0.005) {
-            localPowerDisplay += (localPowerTarget - localPowerDisplay) * powerEase;
-        } else {
-            localPowerDisplay = localPowerTarget;
-        }
-        if (powerPipFlash > 0.0f) {
-            powerPipFlash = std::max(0.0f, powerPipFlash - clampedDt);
+            drawRoundedBar(opponentHpGauge, oppHpBarRect, opponentHp.shown() / opponentHp.max(),
+                           rgbColor(rrfx::palette::hpRed), oppHpBarRadius);
         }
     }
 
-    for (auto it = fxProjectiles.begin(); it != fxProjectiles.end();) {
-        it->age += clampedDt;
-        if (it->age >= it->anticipate + it->duration) it = fxProjectiles.erase(it);
-        else ++it;
-    }
-
-    for (auto it = fxBursts.begin(); it != fxBursts.end();) {
-        it->age += clampedDt;
-        if (it->age >= it->duration) it = fxBursts.erase(it);
-        else ++it;
-    }
-
-    for (auto it = fxPops.begin(); it != fxPops.end();) {
-        it->age += clampedDt;
-        if (it->age >= it->duration) it = fxPops.erase(it);
-        else ++it;
-    }
-
-    Vec2 rootOffset = Vec2::ZERO;
-    if (shakeDuration > 0.0f) {
-        shakeAge += clampedDt;
-        if (shakeAge >= shakeDuration) {
-            shakeAge = 0.0f;
-            shakeDuration = 0.0f;
-            shakeAmp = 0.0f;
-        } else {
-            const float decay = 1.0f - (shakeAge / shakeDuration);
-            const float amp = shakeAmp * decay;
-            rootOffset.x += std::sin(shakeAge * 68.0f) * amp;
-            rootOffset.y += std::cos(shakeAge * 54.0f) * amp * 0.65f;
-        }
-    }
-    if (cardFailShakeAge > 0.0f) {
-        cardFailShakeAge = std::max(0.0f, cardFailShakeAge - clampedDt);
-        if (cardFailShakeAge > 0.0f) {
-            const float ox = std::sin(cardFailShakeAge * 90.0f) * density * 4.0f * (cardFailShakeAge / 0.18f);
-            for (const auto& hit : cards) {
-                if (hit.node != nullptr && hit.id != draggingCard) {
-                    hit.node->setPositionX(hit.node->getPositionX() + ox);
-                }
+    const rrfx::Frame& frame = renderFxFrame();
+    // NO POWER's card shake, on every card but the dragged one (placeCard put them home this frame).
+    if (frame.cardFailOffsetX != 0.0f) {
+        for (const auto& hit : cards) {
+            if (hit.node != nullptr && hit.id != draggingCard) {
+                hit.node->setPositionX(hit.node->getPositionX() + frame.cardFailOffsetX);
             }
         }
     }
-    if (replayRoot != nullptr) replayRoot->setPosition(rootOffset);
-
-    if (resultTransitionDuration > 0.0f) {
-        resultTransitionAge += clampedDt;
-        if (resultTransitionAge >= resultTransitionDuration) {
-            resultTransitionAge = 0.0f;
-            resultTransitionDuration = 0.0f;
-        }
-    }
-
-    renderFxFrame();
+    if (replayRoot != nullptr) replayRoot->setPosition(Vec2(frame.shakeX, frame.shakeY));
 }
 
-void ArenaShellScene::renderFxFrame() {
+const rrfx::Frame& ArenaShellScene::renderFxFrame() {
     ensureFxLayer();
     fxStageDraw->clear();
     fxPartyDraw->clear();
     fxOverlayDraw->clear();
+    const rrfx::Frame& frame = fx_.frame();
+    const double clock = fx_.clock();
+    const rrfx::Level level = fx_.level();
+    auto styleOf = [&](rrfx::PulseKind kind, uint32_t baseRgb = 0, bool hovered = false, bool allowed = false) {
+        return rrfx::pulse(kind, clock, level, baseRgb, hovered, allowed);
+    };
 
     if (fxHasState) {
-        // 1. Stage-clipped opponent animations: HP easing + damage trail, weakness pulse, shield rim,
-        // incoming pulse, valid target ring, and hit/block/heal/shield/KO portrait bursts.
-        if (!reducedEffects && oppGlowing && oppPortraitRadius > 0.0f) {
-            const float pulse = 0.5f + 0.5f * std::sin(fxClock * 5.2f);
-            Color4B halo = oppWeaknessColor;
-            halo.a = static_cast<unsigned char>(90 + 110 * pulse);
-            drawRing(fxStageDraw, oppPortraitCenter, oppPortraitRadius + density * (6.0f + 3.5f * pulse),
-                     density * 2.5f, halo, 48);
+        // 1. Stage-clipped opponent pulses: weakness halo, shield rim, INCOMING! outline, the 1v1 target ring.
+        if (oppGlowing && oppPortraitRadius > 0.0f) {
+            const auto s = styleOf(rrfx::PulseKind::WeaknessHalo, static_cast<uint32_t>(packedRgb(oppWeaknessColor)));
+            if (s.visible)
+                drawRing(fxStageDraw, oppPortraitCenter, oppPortraitRadius + density * s.pad, density * s.thickness,
+                         rgbColor(s.rgb, s.alpha), 48);
         }
 
-        if (!reducedEffects && oppShielded && oppPortraitRadius > 0.0f) {
-            const float pulse = 0.5f + 0.5f * std::sin(fxClock * 4.4f + 1.0f);
-            Color4B ward = color("73C7FF");
-            ward.a = static_cast<unsigned char>(120 + 95 * pulse);
-            drawRing(fxStageDraw, oppPortraitCenter, oppPortraitRadius + density * 4.0f,
-                     density * 2.4f, ward, 48);
+        if (oppShielded && oppPortraitRadius > 0.0f) {
+            const auto s = styleOf(rrfx::PulseKind::OpponentShield);
+            if (s.visible)
+                drawRing(fxStageDraw, oppPortraitCenter, oppPortraitRadius + density * s.pad, density * s.thickness,
+                         rgbColor(s.rgb, s.alpha), 48);
         }
 
-        if (!reducedEffects && oppIncomingVisible && oppIncomingBadgeRect.size.width > 0.0f) {
-            const float pulse = 0.5f + 0.5f * std::sin(fxClock * 11.0f);
-            Color4B glow = oppIncomingColor;
-            glow.a = static_cast<unsigned char>(85 + 110 * pulse);
-            const float pad = density * (2.0f + 2.0f * pulse);
-            drawRoundedOutline(
-                fxStageDraw,
-                Rect(oppIncomingBadgeRect.origin - Vec2(pad, pad),
-                     oppIncomingBadgeRect.size + Size(2 * pad, 2 * pad)),
-                oppIncomingBadgeRect.size.height * 0.5f + pad,
-                density * 2.0f,
-                glow);
+        if (oppIncomingVisible && oppIncomingBadgeRect.size.width > 0.0f) {
+            const auto s = styleOf(rrfx::PulseKind::Incoming, static_cast<uint32_t>(packedRgb(oppIncomingColor)));
+            if (s.visible) {
+                const float pad = density * s.pad;
+                drawRoundedOutline(fxStageDraw,
+                                   Rect(oppIncomingBadgeRect.origin - Vec2(pad, pad),
+                                        oppIncomingBadgeRect.size + Size(2 * pad, 2 * pad)),
+                                   oppIncomingBadgeRect.size.height * 0.5f + pad, density * s.thickness,
+                                   rgbColor(s.rgb, s.alpha));
+            }
         }
 
-        if (interactive && oppCardRect.size.width > 0.0f) {
+        // Task 6 (2v2): while a card is dragged, every hero it may land on is ringed in gold, the one under the finger
+        // brighter, or in the warning colour where it may not land (a drop there says "not now"). Compose `dropRing`.
+        // An input cue, drawn at every effects level.
+        if (interactive && !dropTargets.empty() && !draggingCard.empty() && dragMoved) {
+            const int over = targetAt(dragCurrent);
+            for (const auto& target : dropTargets) {
+                const auto s = styleOf(rrfx::PulseKind::DropRing, 0, target.slot == over, target.accepts(draggingCard));
+                if (!s.visible) continue;
+                drawRoundedOutline(fxOverlayDraw, target.rect, density * s.radius, density * s.thickness,
+                                   rgbColor(s.rgb, s.alpha));
+            }
+        }
+
+        if (interactive && dropTargets.empty() && oppCardRect.size.width > 0.0f) {
             const bool draggingAttackCard = !draggingCard.empty() && draggingAttack && dragMoved;
             const bool armed = !selectedCard.empty();
             if (draggingAttackCard || (armed && !reducedEffects)) {
                 const bool hovered = draggingAttackCard && opponentRect.containsPoint(dragCurrent);
-                const float pulse = reducedEffects ? 0.5f : (0.5f + 0.5f * std::sin(fxClock * 7.0f));
-                Color4B targetRing = hovered ? color("FFFFFF") : color("FFD75E");
-                targetRing.a = hovered ? 235 : static_cast<unsigned char>(115 + 95 * pulse);
-                const float expand = hovered ? density * 4.0f : density * (2.0f + 2.0f * pulse);
-                drawRoundedOutline(
-                    fxStageDraw,
-                    Rect(oppCardRect.origin - Vec2(expand, expand),
-                         oppCardRect.size + Size(2 * expand, 2 * expand)),
-                    density * 14.0f,
-                    density * (hovered ? 3.0f : 2.2f),
-                    targetRing);
+                const auto s = styleOf(rrfx::PulseKind::TargetRing, 0, hovered, true);
+                const float expand = density * s.pad;
+                drawRoundedOutline(fxStageDraw,
+                                   Rect(oppCardRect.origin - Vec2(expand, expand),
+                                        oppCardRect.size + Size(2 * expand, 2 * expand)),
+                                   density * s.radius, density * s.thickness, rgbColor(s.rgb, s.alpha));
             }
         }
 
         // 2. Party-clipped local animations: HP easing + damage trail, smooth power pips, shield rim.
-        if (!reducedEffects && localHpBarRect.size.width > 0 && localMaxHp > 0) {
-            const bool animatingLocalHp = std::fabs(localHpDisplay - localHpTarget) > 0.25f ||
-                std::fabs(localHpTrail - localHpDisplay) > 0.25f;
-            if (animatingLocalHp) {
-                drawRoundedRectangle(fxPartyDraw, localHpBarRect, Color4B(24, 18, 34, 220), localHpBarRadius);
-                const float trailFrac = clamp01(localHpTrail / localMaxHp);
-                if (trailFrac > 0.0f) {
-                    drawRoundedRectangle(
-                        fxPartyDraw,
-                        Rect(localHpBarRect.origin, Size(localHpBarRect.size.width * trailFrac, localHpBarRect.size.height)),
-                        color("FFD75E"),
-                        localHpBarRadius);
-                }
-                const float dispFrac = clamp01(localHpDisplay / localMaxHp);
-                if (dispFrac > 0.0f) {
-                    drawRoundedRectangle(
-                        fxPartyDraw,
-                        Rect(localHpBarRect.origin, Size(localHpBarRect.size.width * dispFrac, localHpBarRect.size.height)),
-                        color("73D98C"),
-                        localHpBarRadius);
-                }
+        const auto& hp = fx_.hp(fxMySlot);
+        if (!reducedEffects && localHpBarRect.size.width > 0 && hp.animating()) {
+            drawRoundedRectangle(fxPartyDraw, localHpBarRect,
+                                 rgbColor(rrfx::palette::trackDark, rrfx::palette::hpTrackAlpha), localHpBarRadius);
+            const float trailFrac = clamp01(hp.trail() / hp.max());
+            if (trailFrac > 0.0f) {
+                drawRoundedRectangle(
+                    fxPartyDraw,
+                    Rect(localHpBarRect.origin, Size(localHpBarRect.size.width * trailFrac, localHpBarRect.size.height)),
+                    rgbColor(rrfx::palette::gold), localHpBarRadius);
+            }
+            const float dispFrac = clamp01(hp.shown() / hp.max());
+            if (dispFrac > 0.0f) {
+                drawRoundedRectangle(
+                    fxPartyDraw,
+                    Rect(localHpBarRect.origin, Size(localHpBarRect.size.width * dispFrac, localHpBarRect.size.height)),
+                    rgbColor(rrfx::palette::heal), localHpBarRadius);
             }
         }
 
-        if (!reducedEffects && localPowerActive && localPowerRect.size.width > 0.0f &&
-            (std::fabs(localPowerDisplay - localPowerTarget) > 0.005 || powerPipFlash > 0.0f)) {
-            if (localMaxPower > 0) {
-                const float slot = (localPowerRect.size.width - localPowerGap * (localMaxPower - 1)) / localMaxPower;
-                for (int i = 0; i < localMaxPower; ++i) {
+        // Drawn over renderBase's pips while the gauge moves, and while it shows other than they do (a local refill since
+        // the last revision, at every effects level).
+        const auto& power = fx_.power(fxMySlot);
+        const bool gaugeMoved = std::fabs(power.shown() - localPowerStatic) > 0.005;
+        if (localPowerActive && localPowerRect.size.width > 0.0f &&
+            (gaugeMoved || (!reducedEffects && power.animating()))) {
+            const int maxPower = power.max();
+            if (maxPower > 0) {
+                const float slot = (localPowerRect.size.width - localPowerGap * (maxPower - 1)) / maxPower;
+                for (int i = 0; i < maxPower; ++i) {
                     const Rect pip(localPowerRect.getMinX() + i * (slot + localPowerGap),
                                    localPowerRect.getMinY(), slot, localPowerRect.size.height);
-                    drawRectangle(fxPartyDraw, pip, Color4B(24, 18, 34, 235));
+                    drawRectangle(fxPartyDraw, pip, rgbColor(rrfx::palette::trackDark, rrfx::palette::powerTrackAlpha));
                 }
             }
-            drawPowerPips(fxPartyDraw, localPowerRect, localPowerDisplay, localMaxPower, localPowerColor, localPowerGap);
-            if (powerPipFlash > 0.0f && localMaxPower > 0) {
-                const int latestPip = std::max(0, std::min(localMaxPower - 1, prevWholePower - 1));
-                const float slot = (localPowerRect.size.width - localPowerGap * (localMaxPower - 1)) / localMaxPower;
-                const Rect pip(localPowerRect.getMinX() + latestPip * (slot + localPowerGap),
+            drawPowerPips(fxPartyDraw, localPowerRect, power.shown(), maxPower, localPowerColor, localPowerGap);
+            if (power.pipFlash() > 0.0f && maxPower > 0) {
+                const float slot = (localPowerRect.size.width - localPowerGap * (maxPower - 1)) / maxPower;
+                const Rect pip(localPowerRect.getMinX() + power.flashPip() * (slot + localPowerGap),
                                localPowerRect.getMinY(), slot, localPowerRect.size.height);
-                Color4B gleam = color("FFF4C2");
-                gleam.a = static_cast<unsigned char>(190 * clamp01(powerPipFlash / 0.28f));
-                drawRectangle(fxPartyDraw, pip, gleam);
+                drawRectangle(fxPartyDraw, pip,
+                              rgbColor(rrfx::palette::gleam, rrfx::palette::gleamAlpha * power.pipFlash()));
             }
         }
 
-        if (!reducedEffects && localShielded && localPortraitRadius > 0.0f) {
-            const float pulse = 0.5f + 0.5f * std::sin(fxClock * 4.4f);
-            Color4B ward = color("FFD75E");
-            ward.a = static_cast<unsigned char>(120 + 95 * pulse);
-            drawRing(fxPartyDraw, localPortraitCenter, localPortraitRadius + density * 4.0f,
-                     density * 2.4f, ward, 48);
+        if (localShielded && localPortraitRadius > 0.0f) {
+            const auto s = styleOf(rrfx::PulseKind::MyShield);
+            if (s.visible)
+                drawRing(fxPartyDraw, localPortraitCenter, localPortraitRadius + density * s.pad, density * s.thickness,
+                         rgbColor(s.rgb, s.alpha), 48);
         }
 
         // 3. Dragged card aura & aim tether (unclipped overlay).
@@ -2437,28 +2495,27 @@ void ArenaShellScene::renderFxFrame() {
             for (const auto& hit : cards) {
                 if (hit.id == draggingCard) {
                     const Vec2 pos = hit.node->getPosition();
-                    const bool hovered = draggingAttack && opponentRect.containsPoint(dragCurrent);
-                    Color4B aura = hovered ? color("FFFFFF") : color("FFD75E");
-                    aura.a = hovered ? 140 : 95;
-                    const float pad = density * 5.0f;
-                    drawRoundedOutline(
-                        fxOverlayDraw,
-                        Rect(pos.x - hit.rect.size.width * 0.5f - pad,
-                             pos.y - hit.rect.size.height * 0.5f - pad,
-                             hit.rect.size.width + 2 * pad,
-                             hit.rect.size.height + 2 * pad),
-                        density * 8.0f,
-                        density * 2.5f,
-                        aura);
-                    if (draggingAttack && oppPortraitRadius > 0.0f) {
+                    const bool hovered = dropTargets.empty() ? draggingAttack && opponentRect.containsPoint(dragCurrent)
+                                                             : targetAt(dragCurrent) >= 0;
+                    const auto s = styleOf(rrfx::PulseKind::DragAura, 0, hovered);
+                    const float pad = density * s.pad;
+                    drawRoundedOutline(fxOverlayDraw,
+                                       Rect(pos.x - hit.rect.size.width * 0.5f - pad,
+                                            pos.y - hit.rect.size.height * 0.5f - pad,
+                                            hit.rect.size.width + 2 * pad,
+                                            hit.rect.size.height + 2 * pad),
+                                       density * s.radius, density * s.thickness, rgbColor(s.rgb, s.alpha));
+                    // The Arena's tether to its one opponent (Cocos only; 2v2 has rings and badges instead, no aim lines).
+                    if (dropTargets.empty() && draggingAttack && oppPortraitRadius > 0.0f) {
                         const Vec2 target = oppPortraitCenter;
                         const int dots = 5;
                         for (int d = 1; d <= dots; ++d) {
                             const float u = static_cast<float>(d) / (dots + 1);
                             const Vec2 p = pos.lerp(target, u);
-                            Color4B dotInk = hovered ? color("FFD75E") : color("CCB8FF");
-                            dotInk.a = static_cast<unsigned char>((hovered ? 180 : 110) * (0.4f + 0.6f * u));
-                            drawCircle(fxOverlayDraw, p, density * (hovered ? 3.5f : 2.5f), dotInk);
+                            drawCircle(fxOverlayDraw, p, density * (hovered ? 3.5f : 2.5f),
+                                       rgbColor(hovered ? rrfx::palette::gold : rrfx::palette::elementNone,
+                                                static_cast<float>(static_cast<unsigned char>(
+                                                    (hovered ? 180 : 110) * (0.4f + 0.6f * u)))));
                         }
                     }
                     break;
@@ -2466,130 +2523,53 @@ void ArenaShellScene::renderFxFrame() {
             }
         }
 
-        // 4. Cast anticipation & travel/trail projectiles.
-        for (const auto& proj : fxProjectiles) {
-            if (proj.age < proj.anticipate) {
-                const float u = clamp01(proj.age / std::max(0.01f, proj.anticipate));
-                Color4B charge = proj.color;
-                charge.a = static_cast<unsigned char>(210 * (1.0f - u * 0.35f));
-                drawCircle(fxOverlayDraw, proj.start, density * (6.0f + 10.0f * u), charge);
-                Color4B core(255, 255, 255, static_cast<unsigned char>(220 * u));
-                drawCircle(fxOverlayDraw, proj.start, density * 4.5f, core);
-            } else {
-                const float t = clamp01((proj.age - proj.anticipate) / std::max(0.01f, proj.duration));
-                const float arc = std::sin(t * 3.14159265f) * density * 24.0f * (proj.fromLocal ? -1.0f : 1.0f);
-                auto samplePos = [&](float u) {
-                    const Vec2 linear = proj.start.lerp(proj.end, u);
-                    const float curve = std::sin(u * 3.14159265f) * density * 24.0f * (proj.fromLocal ? -1.0f : 1.0f);
-                    return Vec2(linear.x + curve * 0.4f, linear.y);
-                };
-                const Vec2 head = samplePos(t);
-                (void)arc;
-                for (int k = 4; k >= 1; --k) {
-                    const float tu = std::max(0.0f, t - k * 0.06f);
-                    const Vec2 tp = samplePos(tu);
-                    Color4B trail = proj.color;
-                    trail.a = static_cast<unsigned char>(160 * (5 - k) / 5.0f);
-                    drawCircle(fxOverlayDraw, tp, density * (9.0f - k * 1.3f), trail);
-                }
-                Color4B outer = proj.color;
-                outer.a = 235;
-                drawCircle(fxOverlayDraw, head, density * 10.5f, outer);
-                drawCircle(fxOverlayDraw, head, density * 5.0f, Color4B(255, 255, 255, 240));
-            }
-        }
-
-        // 5. Impact / block / heal / shield / KO / victory bursts.
-        for (const auto& burst : fxBursts) {
-            const float u = clamp01(burst.age / std::max(0.01f, burst.duration));
-            const float ease = easeOutCubic(u);
-            if (burst.kind == 0 || burst.kind == 4) { // hit or KO
-                Color4B flash = burst.color;
-                flash.a = static_cast<unsigned char>((burst.kind == 4 ? 190 : 140) * (1.0f - u));
-                drawCircle(fxOverlayDraw, burst.center, burst.baseRadius * (0.75f + 0.35f * ease), flash);
-                Color4B ring = burst.kind == 4 ? color("FFD75E") : burst.color;
-                ring.a = static_cast<unsigned char>(230 * (1.0f - u));
-                drawRing(fxOverlayDraw, burst.center, burst.baseRadius * (0.7f + 0.85f * ease),
-                         density * (burst.kind == 4 ? 4.5f : 3.2f) * (1.0f - 0.5f * u), ring, 40);
-            } else if (burst.kind == 1 || burst.kind == 3) { // block or shield
-                Color4B ward = burst.color;
-                ward.a = static_cast<unsigned char>(220 * (1.0f - u));
-                drawRing(fxOverlayDraw, burst.center, burst.baseRadius * (0.85f + 0.55f * ease),
-                         density * 3.5f, ward, 6);
-                Color4B inner = burst.color;
-                inner.a = static_cast<unsigned char>(90 * (1.0f - u));
-                drawCircle(fxOverlayDraw, burst.center, burst.baseRadius * 0.9f, inner);
-            } else if (burst.kind == 2) { // heal
-                Color4B ring = burst.color;
-                ring.a = static_cast<unsigned char>(200 * (1.0f - u));
-                drawRing(fxOverlayDraw, burst.center + Vec2(0.0f, density * 14.0f * ease),
-                         burst.baseRadius * (0.65f + 0.45f * ease), density * 2.5f, ring, 32);
-                for (int p = -1; p <= 1; ++p) {
-                    const Vec2 pt = burst.center + Vec2(p * burst.baseRadius * 0.45f,
-                                                        density * (8.0f + 26.0f * ease));
-                    Color4B spark = burst.color;
-                    spark.a = static_cast<unsigned char>(210 * (1.0f - u));
-                    drawCircle(fxOverlayDraw, pt, density * 3.0f, spark);
-                }
-            } else if (burst.kind == 5) { // finished result shimmer
-                Color4B shimmer = burst.color;
-                shimmer.a = static_cast<unsigned char>(175 * (1.0f - u));
-                drawRing(fxOverlayDraw, burst.center, burst.baseRadius * (0.6f + 1.1f * ease),
-                         density * 3.0f * (1.0f - 0.4f * u), shimmer, 48);
-            }
+        // 4. The engine's bolts and bursts. Every layer draws on the unclipped overlay, as before: a bolt flies from the
+        // hand to the stage (or back), and a burst may stand past its portrait's panel, so a clipped node would cut them.
+        for (const auto& d : frame.drawables) {
+            if (d.shape == rrfx::Shape::Disc)
+                drawCircle(fxOverlayDraw, Vec2(d.x, d.y), d.radius, rgbColor(d.rgb, d.alpha));
+            else if (d.shape == rrfx::Shape::Ring)
+                drawRing(fxOverlayDraw, Vec2(d.x, d.y), d.radius, d.thickness, rgbColor(d.rgb, d.alpha), d.segments);
         }
     }
 
-    // 6. Floating damage / heal / block / shield / KO / NO POWER pops.
-    for (size_t i = 0; i < fxPops.size(); ++i) {
-        const auto& pop = fxPops[i];
+    // 5. The engine's pops (numbers and words) on the pooled labels.
+    size_t used = 0;
+    for (const auto& d : frame.drawables) {
+        if (d.shape != rrfx::Shape::Text) continue;
         Label* label = nullptr;
-        if (i < static_cast<size_t>(fxPopLabels.size())) {
-            label = fxPopLabels.at(static_cast<ssize_t>(i));
+        if (used < static_cast<size_t>(fxPopLabels.size())) {
+            label = fxPopLabels.at(static_cast<ssize_t>(used));
         } else if (fxPopLabels.size() < 12) {
-            label = Label::createWithTTF("", kBoldFont, pop.fontSize);
+            label = Label::createWithTTF("", kBoldFont, d.textSize);
             if (label != nullptr) {
                 label->setAnchorPoint(Vec2::ANCHOR_MIDDLE);
-                label->enableShadow(Color4B::BLACK, Size(0, -3));
+                // The pops' shadow is the module's (rrfx/Palette.h, single source with SpriteKit).
+                label->enableShadow(rgbColor(rrfx::palette::popShadow), Size(0, density * rrfx::palette::popShadowDy));
                 fxRoot->addChild(label, 20);
                 fxPopLabels.pushBack(label);
             }
         }
         if (label == nullptr) continue;
+        ++used;
 
         const auto& cfg = label->getTTFConfig();
-        if (cfg.distanceFieldEnabled || cfg.fontFilePath != kBoldFont || std::fabs(cfg.fontSize - pop.fontSize) > 0.5f) {
-            label->setTTFConfig(TTFConfig(kBoldFont, pop.fontSize, GlyphCollection::DYNAMIC));
+        if (cfg.distanceFieldEnabled || cfg.fontFilePath != kBoldFont || std::fabs(cfg.fontSize - d.textSize) > 0.5f) {
+            label->setTTFConfig(TTFConfig(kBoldFont, d.textSize, GlyphCollection::DYNAMIC));
         }
-        label->setString(pop.text);
-        label->setTextColor(pop.color);
-
-        const float u = clamp01(pop.age / std::max(0.01f, pop.duration));
-        float scale = 1.0f;
-        float offsetY = 0.0f;
-        float alpha = 1.0f;
-        if (!pop.plain) {
-            const float riseT = easeOutBack(std::min(1.0f, pop.age / 0.24f));
-            offsetY = pop.risePx * clamp01(pop.age / 0.42f);
-            scale = 0.72f + (pop.scalePeak - 0.72f) * riseT;
-            if (pop.age > 0.24f) {
-                const float settle = clamp01((pop.age - 0.24f) / 0.14f);
-                scale = pop.scalePeak + (1.0f - pop.scalePeak) * settle;
-            }
-        }
-        if (u > 0.68f) {
-            alpha = 1.0f - clamp01((u - 0.68f) / 0.32f);
-        }
-        label->setPosition(pop.origin + Vec2(0.0f, offsetY));
-        label->setScale(scale);
-        label->setOpacity(static_cast<unsigned char>(255 * alpha));
+        label->setString(d.text);
+        label->setTextColor(rgbColor(d.rgb));
+        label->setPosition(Vec2(d.x, d.y));
+        label->setScale(d.scale);
+        label->setOpacity(static_cast<unsigned char>(std::max(0.0f, std::min(255.0f, d.alpha))));
         label->setVisible(true);
     }
-    for (size_t i = fxPops.size(); i < static_cast<size_t>(fxPopLabels.size()); ++i) {
+    for (size_t i = used; i < static_cast<size_t>(fxPopLabels.size()); ++i) {
         if (auto* label = fxPopLabels.at(static_cast<ssize_t>(i))) {
             label->setVisible(false);
         }
     }
+    return frame;
 }
 
 extern "C" JNIEXPORT void JNICALL
@@ -2602,13 +2582,13 @@ Java_com_ditto_runeraid_cocos_MainActivity_nativeClearReplay(JNIEnv*, jobject) {
     ArenaShellScene::clearReplayJson();
 }
 
-void ArenaShellScene::castTappedCard(const std::string& id, Vec2 origin) {
+void ArenaShellScene::castTappedCard(const std::string& id, Vec2 origin, int slot) {
     lastCastCardId = id;
     lastCastOrigin = origin;
     lastCastOriginAt = std::chrono::steady_clock::now();
     selectedCard.clear();
     selectReplay(false);
-    castReplay(id);
+    castReplay(id, slot);
     refreshSelection();
 }
 
@@ -2622,6 +2602,7 @@ void ArenaShellScene::accessibilityItems(std::vector<sceneaccess::Item>& items) 
         sceneaccess::collect(mesh ? mesh->accessibleRoot() : playerPage, playerPage->getName(), items);
     } else {
         sceneaccess::collect(matchBrand, "arena", items);
+        if (duelFooter && duelFooter->isVisible()) sceneaccess::collect(duelFooter, "arena", items);
         sceneaccess::collect(replayRoot, "arena", items);
         const std::string prefix = "match/" + activeMatchId + "/";
         if (backRect.size.width > 0) {
@@ -2645,10 +2626,31 @@ void ArenaShellScene::accessibilityItems(std::vector<sceneaccess::Item>& items) 
             item.button = true;
             item.enabled = interactive;
             item.selected = selectedCard == id;
-            item.click = [this, id] { setSelected(id); };
+            // 2v2 (targets present): a tap casts at once where the core sends a tap, as a touch tap does; the heroes'
+            // actions pick a target. 1v1 and the Arena keep tap-to-select, then "Cast on …".
+            if (dropTargets.empty()) item.click = [this, id] { setSelected(id); };
+            else item.click = [this, id] { castTappedCard(id, resolveCastOrigin(id, true), -1); };
             items.push_back(std::move(item));
         }
-        if (interactive && !selectedCard.empty() && opponentRect.size.width > 0) {
+        // Task 7 (Decision 7), 2v2: each hero is read once ([DropTarget::label]) and offers "Cast {card} on {name}" for
+        // every card that may land on it; the action casts there as a drop does.
+        for (const auto& target : dropTargets) {
+            if (target.label.empty()) continue;
+            sceneaccess::Item item;
+            item.key = prefix + "hero/" + std::to_string(target.slot);
+            item.label = target.label;
+            item.bounds = target.rect;
+            item.enabled = interactive;
+            const int slot = target.slot;
+            for (size_t i = 0; i < target.cards.size() && i < target.actions.size(); ++i) {
+                const std::string id = target.cards[i];
+                item.actions.push_back({target.actions[i], [this, id, slot] {
+                    castTappedCard(id, resolveCastOrigin(id, true), slot);
+                }});
+            }
+            items.push_back(std::move(item));
+        }
+        if (interactive && !selectedCard.empty() && opponentRect.size.width > 0 && dropTargets.empty()) {
             sceneaccess::Item item;
             const std::string id = selectedCard;
             item.key = prefix + "target/" + id;

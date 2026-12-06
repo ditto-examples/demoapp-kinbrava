@@ -112,7 +112,10 @@ extension RaidCatalog {
                          freezes: c.freezeMs > 0, shatters: c.shatters, targetsAll: c.targetsAll,
                          target: RaidCardTarget(kotlinName: c.target.name),
                          summary: CardText.shared.summary(card: c, heal: balance.heal), targetHint: CardText.shared.targetHint(card: c), cardID: c.id,
-                         revive: c.revive, healCatch: c.healCatch)
+                         revive: c.revive, healCatch: c.healCatch,
+                         // The effects' self-card pick (DuelFxInput.selfCast, Kotlin DuelFxInput.selfCast).
+                         shields: c.blockMs > 0 || c.dodgeMs > 0 || c.guardMs > 0 || c.tauntMs > 0,
+                         selfHealPct: Int(c.selfHealPct + c.soloHealPct + c.partyHealPct), siphon: c.siphon)
             },
             classes: balance.classes.map { RaidClass(id: $0.id, name: $0.name, powerName: $0.powerName, role: $0.role) },
             monsterNames: Dictionary(uniqueKeysWithValues: balance.monsters.map { (UInt32($0.wireId), $0.name) }),
@@ -533,7 +536,7 @@ final class SharedTourneyPhoneRules: TourneyPhoneRules {
               let l = Ladder.shared.phone(t: t, myPlayerId: myPlayerID, text: Registration.shared.phoneText) else { return nil }
         func match(_ m: LadderMatch) -> TourneyLadderMatch {
             TourneyLadderMatch(id: m.id, a: m.a, b: m.b, winner: m.winner.map { $0 == .a ? .a : .b }, next: m.next, mine: m.mine, live: m.live, tag: m.tag,
-                               line: m.line)
+                               line: m.line, sideA: m.sideA, sideB: m.sideB)
         }
         let state: TourneyLadderState = switch l.state {
         case .in: .inBracket

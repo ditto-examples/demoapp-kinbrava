@@ -133,6 +133,8 @@ public final class TournamentHost {
                     table?.tableTransports == .bluetooth || bootstrap?.status.transportSet == TransportSet(.bluetooth)
                 }
             }
+            // Booth ping (plan 2026-12-04 Task 4): who may stay linked (`linkContext` below).
+            m.core.linkContext = { [weak self] in MainActor.assumeIsolated { self?.linkContext } }
             matches = m
             table.tourneyInbox = { [weak m] in m?.receive($0) }
         }
@@ -210,6 +212,10 @@ public final class TournamentHost {
         return TourneyBooth(feed: feed, seats: seats, stage: ArenaStage.forSeed(seed))
     }
 
+    /// Plan 2026-12-04 Task 11: the booth's hit effects, every hit, poison tick and assist of the shown match in the order
+    /// they happened (`TourneyMatchCore.fxHits`, newest last, at most 32; observed); [] while no engine runs.
+    public var boothFxHits: [TourneyWatchHit] { matches?.core.fxHits ?? [] }
+
     /// Class and card names for the booth view.
     public var catalog: RaidCatalog { table.catalog }
 
@@ -225,6 +231,15 @@ public final class TournamentHost {
                                aimedName: hit.aimed.map(name))
     }
 
+    /// The live stage's round line (plan 2026-12-04 Task 6 fix 1): the ladder's round title of `matchID`, then "MATCH n"
+    /// (shared `HostText.matchTitle`, `Ladder.matchNumber`) when its round has more than one match: "ROUND 1 · MATCH 2";
+    /// the final reads "FINAL" alone. nil while the ladder can't be read or doesn't hold the match.
+    public func stageRoundLine(matchID: String) -> String? {
+        guard let round = ladder?.rounds.first(where: { $0.matches.contains { $0.id == matchID } }) else { return nil }
+        guard round.matches.count > 1, let n = rules.matchNumber(matchID) else { return round.title }
+        return "\(round.title) · \(text.matchTitle.replacingOccurrences(of: "{n}", with: "\(n)"))"
+    }
+
     /// Phase 7: a side's name on the booth, "Vex & Mara" (shared `TeamName.of` over its heroes' names in slot order, each
     /// named by hero name, fallback class).
     public func teamName(_ team: Int, seats: [TourneyMatchSeat]) -> String {
@@ -238,6 +253,13 @@ public final class TournamentHost {
     public var frozenRows: [TourneyHostRow] {
         guard let tournamentID, stage == .running || stage == .done || stage == .resumeOffered else { return [] }
         return rules.hostRows(bootstrap.status.tourneyData, tournamentID: tournamentID)
+    }
+
+    /// The champions screen's line, "Vex & Mara beat Kai & Juno in the final" (shared `Ladder.championsLine`); nil until
+    /// the tournament is done, and while its bracket can't be read whole.
+    public var championsLine: String? {
+        guard let tournamentID, stage == .done else { return nil }
+        return rules.championsLine(bootstrap.status.tourneyData, tournamentID: tournamentID)
     }
 
     /// START's write: `.writing` while in flight, `.failed` after a failed write (`text.startFailed`), `.notFull` when
@@ -738,6 +760,25 @@ public final class TournamentHost {
 
     /// The tournament the match engine serves: this host's, while it runs.
     private var runningID: String? { stage == .running ? tournamentID : nil }
+
+    /// Booth ping (plan Decision 2, Task 4 ruling 4): who may stay linked to this host. The shown tournament while it is
+    /// in registration, running or on the RESUME card; its entrants are the frozen bracket's people once the document has
+    /// one, else the open registration's accepted entries (`TourneyLinkContext.of`), so START never leaves a gap. Asked at
+    /// every engine step and link Hello: cached per tournament, stage and documents version.
+    @ObservationIgnored private var linkContextCache: (key: String, value: TourneyLinkContext?)?
+    private var linkContext: TourneyLinkContext? {
+        let stage = stage
+        let id = stage == .registration || stage == .running || stage == .resumeOffered ? tournamentID : nil
+        let data = bootstrap.status.tourneyData
+        let key = "\(id ?? "-")|\(stage)|\(data.version)"
+        if let c = linkContextCache, c.key == key { return c.value }
+        let value = id.flatMap { id in
+            TourneyLinkContext.of(tournamentID: id, frozen: rules.hostRows(data, tournamentID: id).map(\.id),
+                                  accepted: rules.board(data, tournamentID: id)?.rows.filter { !$0.overLimit }.map(\.id) ?? [])
+        }
+        linkContextCache = (key, value)
+        return value
+    }
     /// Phase 6: the running or finished tournament this host shows (a staff action on the final after it ended).
     private var shownID: String? { stage == .running || stage == .done ? tournamentID : nil }
 

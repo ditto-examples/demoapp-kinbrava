@@ -29,8 +29,7 @@ struct TournamentLobbyView<Shelf: View>: View {
         let match = tournament.matchClient
         if match.running, match.isLive || match.countdownUntil != nil {
             // Phase 4: my match's countdown and duel, on the Arena's duel screen (one column).
-            ArenaDuelView(arena: match, table: table, layout: layout, tablet: tablet)
-                .dynamicTypeSize(...PlayerView.fightTextCap)
+            DuelSceneView(model: match, table: table, layout: layout, tablet: tablet)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         } else if match.watching || tournament.watching, let x = tournament.text {
             // Phase 5: watching a match read-only (Decision 7); STOP WATCHING and Back go back to the ladder.
@@ -69,7 +68,9 @@ struct TournamentLobbyView<Shelf: View>: View {
                 TournamentCard(item: item, selected: item.id == tournament.selectedID) { tournament.selectedID = item.id }
             }
             if let ladder = tournament.ladder {
-                TournamentLadderView(ladder: ladder, text: x, correction: tournament.correction) { tournament.watch() }
+                TournamentLadderView(ladder: ladder, text: x, correction: tournament.correction,
+                                     correctionSerial: tournament.correctionSerial,
+                                     announceCorrection: { tournament.correctionToAnnounce() }) { tournament.watch() }
             } else if tournament.started {
                 // Started, but its bracket can't be read whole: the card's line is all there is to say.
                 EmptyView()
@@ -464,6 +465,9 @@ private struct TourneyMatchCard: View {
                     .fixedSize(horizontal: false, vertical: true)
             case .replay:
                 Text(text.replayed).font(.px(.title3, .bold)).foregroundStyle(Palette.text)
+            // Booth ping link mode is never `running`, so this card is not drawn for it; should it be, it shows nothing.
+            case .linked, .linkRefused:
+                EmptyView()
             // `.watching` / `.watchFull` are the watch screen's (`TourneyWatchScreen`), never this card's.
             case .connecting, .ready, .countdown, .live, .watching, .watchFull:
                 HStack(spacing: 8) {

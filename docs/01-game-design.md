@@ -253,6 +253,25 @@ The balance simulator showed the Raid wasn't a challenge (every party won, mashe
 - When someone drags a card at you, your phone flashes **INCOMING!** in that card's element.
 - 2v2: Heal, Guard Ally, Mana Gift, Divine Shield and Revive go straight to your partner's phone.
 - Each class plays its own PvP deck (`arenaDeck`, below): 6 cards for the Warrior, Cleric and Rogue, 5 for the Mage, always exactly 4 attacks. Warrior and Rogue have an Arena-only self-heal (Second Wind, Bandage).
+
+**2v2 as built (PvP Tournament phase 7, 2026-12-04; host-run tournament matches only).** Owner decisions 2026-12-01: partner cards are simple (no catch, no dive) and land at once on the partner; the 2v2 decks swap partner cards in and keep the same 4 attacks; you target by dragging a card onto a hero (either opponent, your partner or yourself); a tap goes to a default target.
+
+| Class | 2v2 deck (`arena2v2Deck`) | Change from the 1v1 deck |
+| --- | --- | --- |
+| Warrior | Cleave, Shatter Strike, Flame Brand, Shield Bash, Shield Wall, Guard Ally | Second Wind → Guard Ally |
+| Mage | Firebolt, Frost Lance, Scorch, Siphon, Mana Gift | Mana Shield → Mana Gift |
+| Cleric | Smite, Radiant Mark, Holy Nova, Judgment, Heal, Divine Shield, Revive | adds Revive (7 cards) |
+| Rogue | Backstab, Poison Dagger, Exploit, Venom Cloud, Shadowstep, Bandage | unchanged |
+
+- **Heal:** onto your partner, heals them 20 % at once (2v2 number; tapped, it heals you).
+- **Divine Shield** (costs 4 in 2v2): blocks the next hit on you or your partner within 4 s.
+- **Guard Ally** (2): for 4 s your partner's next incoming attack hits you instead, at half damage with their weakness multiplier.
+- **Mana Gift** (3): +3 to your partner's bar, capped.
+- **Revive** (2): only onto a knocked-out partner; back at 25 % HP with a fresh hand and an empty bar.
+- **Holy Nova and Venom Cloud** hit both opponents; Holy Nova's party heal also heals your partner.
+- **Arena HP in 2v2:** Warrior 540, Mage 270 (1v1: 420 and 300); Cleric 300 and Rogue 250 as in 1v1.
+- A team is out when both heroes are down. At the time limit the higher team HP share wins, then more damage dealt, else the match is replayed.
+- Every class wins 0.40–0.60 in the simulator, and no team pairing above 0.70 (`docs/arena-sim.md`, "2v2"). The phone-to-phone Arena is still 1v1 only.
 - **Lobby:** open matches nearby list the creator's hero name, class and match code. A match made by a phone with different rules (another balance version, so different card numbers) is greyed out with "needs update" and can't be joined; update both phones to the same build. Raid is unaffected.
 
 ### Items (first to tap)

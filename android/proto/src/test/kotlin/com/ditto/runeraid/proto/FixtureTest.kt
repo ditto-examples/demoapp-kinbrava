@@ -105,4 +105,13 @@ class FixtureTest {
         assertNull(assertNotNull(decode("TourneyHit").tourney_hit).aimed_slot)
         assertTrue(assertNotNull(decode("TourneyState_Fighter").tourney_state).heroes.none { it.guarded })
     }
+
+    /** Protocol 13 (booth ping): a phone that only keeps a link open to the iPad gets role LINKED and no match. */
+    @Test
+    fun linkedWelcomeSurvives() {
+        val w = assertNotNull(decode("TourneyWelcome_Linked").tourney_welcome)
+        assertEquals(TourneyRole.TOURNEY_ROLE_LINKED, w.role)
+        assertEquals("", w.match_id)
+        assertEquals(false, w.full)
+    }
 }

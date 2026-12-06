@@ -308,7 +308,12 @@ struct HostTournamentControls: View {
 
     private func panelBody(_ p: TourneyHostMatchPanel, _ x: TourneyHostText) -> some View {
         let locked = p.locked || tournament.staffLocked
-        return VStack(alignment: .leading, spacing: 6) {
+        // Task 6 (plan 2026-12-04): the booth's framed card; the buttons, their places and actions are unchanged.
+        return BoothCard(scale: 0.85, padding: 14) { panelLines(p, x, locked: locked) }
+    }
+
+    private func panelLines(_ p: TourneyHostMatchPanel, _ x: TourneyHostText, locked: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
             if let title = p.title {
                 Text(title).font(.px(.callout, .bold)).foregroundStyle(Palette.gold)
                     .fixedSize(horizontal: false, vertical: true)
@@ -336,9 +341,6 @@ struct HostTournamentControls: View {
             }
             staffButtons(p, x, locked: locked)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(8)
-        .background(Color.black.opacity(0.25), in: RoundedRectangle(cornerRadius: 8))
     }
 
     /// Phase 6: the staff buttons under the panel's status line, in a wrapping row. Each asks first.
@@ -692,27 +694,41 @@ struct TourneyIconButton: View {
     }
 }
 
-/// The detail view in PVP TOURNAMENT mode, the booth's display: the title large, how to join in three numbered steps,
-/// the names as they come in (newest last) and the count with its fill line. Before OPEN: "PVP TOURNAMENT" and the
-/// one thing to do. The raid scene is not shown, and keeps its state. Phase 5: while a match counts down, plays or shows
-/// its result (`TournamentHost.booth`), the match big (`HostDuelView`) in place of the bracket.
+/// The detail view in PVP TOURNAMENT mode, the booth's display. Registration: layout B (`BoothRegistrationView`, plan
+/// 2026-12-04 Task 6): the title, how to join in three numbered steps with the count, a tile per team or person with
+/// their ping, over the pixel-art hall. Before OPEN: "PVP TOURNAMENT" and the one thing to do. The raid scene is not
+/// shown, and keeps its state. Phase 5: while a match counts down, plays or shows its result (`TournamentHost.booth`),
+/// the match big (`HostDuelView`, the booth's height) in place of the bracket.
 struct HostTournamentBoardView: View {
     let tournament: TournamentHost
     /// Phase 6: the match whose CHANGE RESULT sheet a bracket tap opened.
     @State private var correcting: CorrectionTarget?
 
     var body: some View {
-        GeometryReader { geo in
-            // Designed for a 700-point-wide, 620-point-tall column; bigger on a big iPad or Mac window, never smaller than
-            // 0.8. The height bounds it too: the iPad's full-width detail (no sidebar at launch) would otherwise scale the
-            // title and steps up so far that the entrant grid starts below the screen.
-            let s = min(1.8, max(0.8, min(geo.size.width / 700, geo.size.height / 620)))
-            ScrollView {
-                content(scale: s)
-                    .padding(.horizontal, 32 * s).padding(.vertical, 28 * s)
-                    .frame(maxWidth: .infinity, minHeight: geo.size.height, alignment: .top)
+        Group {
+            if let board = registrationBoard {
+                BoothRegistrationView(board: board, text: tournament.text, ping: tournament.matches?.ping)
+            } else if let ladder = doneLadder {
+                // Task 7: the champion screen is the done view (in place of the final's result), until NEW TOURNAMENT,
+                // CANCEL or RAID; CHANGE RESULT of the final stays on it.
+                champion(ladder, tournament.text)
+            } else if tournament.booth == nil, let ladder = runningLadder {
+                // Task 7: between matches and while one is only called, the bracket fills the booth.
+                bracket(ladder, tournament.text, lines: panelLines)
+            } else {
+                GeometryReader { geo in
+                    // Designed for a 700-point-wide, 620-point-tall column; bigger on a big iPad or Mac window, never
+                    // smaller than 0.8. The height bounds it too: the iPad's full-width detail (no sidebar at launch)
+                    // would otherwise scale the title up so far that the bracket starts below the screen.
+                    let s = BoothStyle.scale(geo.size)
+                    ScrollView {
+                        content(scale: s, height: geo.size.height - 2 * Self.padV * s, width: geo.size.width - 2 * Self.padH * s)
+                            .padding(.horizontal, Self.padH * s).padding(.vertical, Self.padV * s)
+                            .frame(maxWidth: .infinity, minHeight: geo.size.height, alignment: .top)
+                    }
+                    .scrollBounceBehavior(.basedOnSize)
+                }
             }
-            .scrollBounceBehavior(.basedOnSize)
         }
         .background(Palette.background.ignoresSafeArea())
         .sheet(item: $correcting) { target in
@@ -722,15 +738,64 @@ struct HostTournamentBoardView: View {
 
     /// Phase 6 (Decision 4): every correctable match of the shown bracket is tappable (greyed out of reach while a staff
     /// change saves or CANCEL is being written).
-    private func bracket(_ ladder: TourneyHostLadder, _ x: TourneyHostText, scale s: CGFloat) -> some View {
+    private func bracket(_ ladder: TourneyHostLadder, _ x: TourneyHostText, lines: [String] = []) -> some View {
         let locked = tournament.staffLocked
-        return HostBracketView(ladder: ladder, text: x, scale: s,
+        return HostBracketView(ladder: ladder, rows: tournament.frozenRows, text: x, lines: lines,
                                correctable: { !locked && tournament.correctionSheet(matchID: $0) != nil },
                                onCorrect: { correcting = CorrectionTarget(id: $0) })
     }
 
+    /// Task 7: the champion screen, its winners traced through the frozen bracket, with CHANGE RESULT of the final while
+    /// it can be changed (the same sheet as the sidebar's) and the saving line while a staff change lands.
+    private func champion(_ ladder: TourneyHostLadder, _ x: TourneyHostText) -> some View {
+        let finalID = ladder.rounds.last?.matches.last?.id
+        let canChange = finalID.map { tournament.correctionSheet(matchID: $0) != nil } ?? false
+        let saving = tournament.matches?.saving.map { $0 == .stillSaving ? x.stillSaving : x.saving }
+        return BoothChampionView(
+            champions: BracketPeople(rows: tournament.frozenRows).champions(ladder) ?? [],
+            championName: ladder.championName, line: tournament.championsLine, text: x,
+            twoVTwo: tournament.format == .twoVTwo,
+            onChangeResult: canChange ? { if let finalID { correcting = CorrectionTarget(id: finalID) } } : nil,
+            locked: tournament.staffLocked, saving: saving)
+    }
+
+    /// The finished tournament's ladder (its champion known), shown as the champion screen.
+    private var doneLadder: TourneyHostLadder? {
+        guard tournament.tournamentID != nil, tournament.stage == .done, let ladder = tournament.ladder,
+              ladder.championName != nil else { return nil }
+        return ladder
+    }
+
+    /// The running tournament's ladder (also under the RESUME card).
+    private var runningLadder: TourneyHostLadder? {
+        guard tournament.tournamentID != nil, tournament.stage == .running || tournament.stage == .resumeOffered else { return nil }
+        return tournament.ladder
+    }
+
+    /// The match panel's title and status line (the match called, the one just played), under the next line.
+    private var panelLines: [String] {
+        guard let p = tournament.matches?.panel else { return [] }
+        return [p.title, p.statusLine].compactMap { $0 }
+    }
+
+    static let padH: CGFloat = 24, padV: CGFloat = 18
+
+    /// The open registration's board while no match is shown (layout B).
+    private var registrationBoard: TourneyHostBoard? {
+        guard tournament.booth == nil, tournament.tournamentID != nil, tournament.stage == .registration else { return nil }
+        return tournament.board
+    }
+
+    /// The phones watching the shown match, as rows of the frozen bracket (hero name, portrait); a player the bracket
+    /// doesn't list is left out.
+    private var watcherRows: [TourneyHostRow] {
+        guard let ids = tournament.matches?.core.watcherPlayers, !ids.isEmpty else { return [] }
+        let rows = Dictionary(tournament.frozenRows.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        return ids.compactMap { rows[$0] }
+    }
+
     @ViewBuilder
-    private func content(scale s: CGFloat) -> some View {
+    private func content(scale s: CGFloat, height: CGFloat, width: CGFloat) -> some View {
         let x = tournament.text
         if let booth = tournament.booth {
             // Phase 5 (Decision 8): the match big while it counts down, plays, and shows its result until NEXT MATCH.
@@ -739,36 +804,25 @@ struct HostTournamentBoardView: View {
             VStack(alignment: .leading, spacing: 18 * s) {
                 HostDuelView(feed: booth.feed, seats: booth.seats, stage: booth.stage, catalog: tournament.catalog,
                              line: { tournament.watchLine($0, seats: booth.seats) }, text: x,
-                             teamName: { tournament.teamName($0, seats: booth.seats) }, scale: s)
+                             teamName: { tournament.teamName($0, seats: booth.seats) }, scale: s, height: height, width: width,
+                             roundTitle: tournament.stageRoundLine(matchID: booth.feed.matchID),
+                             ping: tournament.matches?.ping, watchers: { watcherRows },
+                             watchCap: tournament.matches?.core.effectiveWatchCap ?? 0,
+                             fxHits: { tournament.boothFxHits })
                 if booth.feed.phase.isOver, let ladder = tournament.ladder {
-                    bracket(ladder, x, scale: s)
-                }
-            }
-        } else if tournament.tournamentID != nil,
-                  tournament.stage == .running || tournament.stage == .done || tournament.stage == .resumeOffered,
-                  let ladder = tournament.ladder {
-            VStack(alignment: .leading, spacing: 18 * s) {
-                Text(ladder.title).font(.px(size: 34 * s, .heavy)).foregroundStyle(Palette.gold)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityAddTraits(.isHeader)
-                if let next = ladder.nextLine {
-                    Text(next).font(.px(size: 22 * s, .bold)).foregroundStyle(Palette.text)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                // The match in play: its title and the live line (countdown, HP and clock, the winner), from the panel.
-                if let p = tournament.matches?.panel, p.title != nil || p.statusLine != nil {
-                    VStack(alignment: .leading, spacing: 4 * s) {
-                        if let title = p.title {
-                            Text(title).font(.px(size: 26 * s, .heavy)).foregroundStyle(Palette.gold)
-                                .fixedSize(horizontal: false, vertical: true)
+                    // The bracket alone (the title and lines are the live view's), fitted to one screen; a big one
+                    // scrolls sideways only, as tall as it needs, inside this vertical scroll.
+                    let locked = tournament.staffLocked
+                    BoothBracketView(ladder: ladder, rows: tournament.frozenRows, text: x, scale: s,
+                                     correctable: { !locked && tournament.correctionSheet(matchID: $0) != nil },
+                                     onCorrect: { correcting = CorrectionTarget(id: $0) },
+                                     space: CGSize(width: width, height: height))
+                        .padding(.vertical, Self.padV * s)
+                        .background {
+                            BoothBackdrop(art: "bracket").overlay { Color.black.opacity(0.3) }
+                                .padding(.horizontal, -Self.padH * s)
                         }
-                        if let status = p.statusLine {
-                            Text(status).font(.px(size: 22 * s, .bold)).foregroundStyle(Palette.text)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                    }
                 }
-                bracket(ladder, x, scale: s)
             }
         } else if tournament.tournamentID != nil, tournament.stage != .registration, let board = tournament.board {
             // Started or over, but the bracket can't be read whole: the shared title ("… STARTED" / "… OVER") alone,
@@ -776,42 +830,6 @@ struct HostTournamentBoardView: View {
             Text(board.title).font(.px(size: 34 * s, .heavy)).foregroundStyle(Palette.gold)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
-        } else if tournament.tournamentID != nil, let board = tournament.board {
-            VStack(alignment: .leading, spacing: 22 * s) {
-                Text(board.title).font(.px(size: 34 * s, .heavy)).foregroundStyle(Palette.gold)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityAddTraits(.isHeader)
-                VStack(alignment: .leading, spacing: 10 * s) {
-                    ForEach(Array(board.steps.enumerated()), id: \.offset) { i, step in
-                        HStack(spacing: 12 * s) {
-                            Text(verbatim: "\(i + 1)").font(.px(size: 20 * s, .heavy)).foregroundStyle(Palette.background)
-                                .frame(width: 34 * s, height: 34 * s)
-                                .background(Palette.gold, in: Circle())
-                            Text(step).font(.px(size: 20 * s, .bold)).foregroundStyle(Palette.text)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                        .accessibilityElement(children: .combine) // "1, Open Rune Raid on your phone"
-                    }
-                }
-                Text(board.countLine).font(.px(size: 24 * s, .heavy)).foregroundStyle(Palette.gold)
-                    .fixedSize(horizontal: false, vertical: true)
-                if let teams = board.teamsLine, !teams.isEmpty {
-                    Text(teams).font(.px(size: 17 * s, .bold)).foregroundStyle(Palette.text)
-                }
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 190 * s), spacing: 12 * s)], alignment: .leading, spacing: 12 * s) {
-                    ForEach(board.rows) { row in
-                        HStack(spacing: 10 * s) {
-                            PortraitBadge(id: row.portraitID, size: 40 * s)
-                            Text(row.name).font(.px(size: 18 * s, .bold)).lineLimit(1).minimumScaleFactor(0.6)
-                                .foregroundStyle(row.overLimit ? Palette.muted : Palette.text)
-                            Spacer(minLength: 0)
-                        }
-                        .padding(8 * s)
-                        .background(Palette.panel, in: RoundedRectangle(cornerRadius: 10))
-                        .opacity(row.overLimit ? 0.6 : 1)
-                    }
-                }
-            }
         } else {
             VStack(spacing: 16 * s) {
                 Text(x.idleTitle).font(.px(size: 44 * s, .heavy)).foregroundStyle(Palette.gold)

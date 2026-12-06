@@ -229,6 +229,7 @@ enum Fixtures {
             ]
             $0.msLeft = 45_000
         })))
+        add("TourneyWelcome_Linked", envelope(seq: 222, .tourneyWelcome(.with { $0.role = .linked })))
         add("TourneyWelcome_Team", envelope(seq: 217, slot: 3, .tourneyWelcome(.with {
             $0.role = .fighter; $0.slot = 3; $0.matchID = "r1m0"; $0.team = 1
         })))

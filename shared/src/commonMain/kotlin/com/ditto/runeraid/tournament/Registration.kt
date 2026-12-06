@@ -16,11 +16,14 @@ data class RegistrationView(
 /**
  * One row of the host's entrant list. teamLine: "" in 1v1; "Over the limit of 32" on an over-limit row, in 2v2 followed by
  * its team part ("Over the limit of 32 · Team: Aldo & Bree", fix6b). className: the class's name ("Hero" for an empty or
- * unknown class, never the id).
+ * unknown class, never the id). teamId / teamName (booth tiles, plan 2026-12-04 Task 6): in 2v2 the counted team the row
+ * plays in (its id, and "Aldo & Bree"), so the booth draws one tile per team; "" with no counted team (a solo, a code
+ * still waiting for its partner, the waiting list) and in 1v1.
  */
 data class HostRow(
     val playerId: String, val name: String, val classId: String, val portraitId: Int, val bot: Boolean,
     val teamLine: String, val overLimit: Boolean, val className: String,
+    val teamId: String = "", val teamName: String = "",
 )
 
 /** Everything the host's registration screen and booth display show. countLine carries the fill ([Registration.fillLine]). */
@@ -127,6 +130,14 @@ data class HostText(
     val forfeitTeamButton: String, val forfeitTeamTitle: String, val forfeitTeamMessage: String,
     val forfeitTeamFinalMessage: String, val teamWins: String, val teamWinsByForfeit: String,
     val changeTeamWins: String, val changeConfirmTeamWins: String, val changeConfirmTeamFinalWins: String,
+    // The booth's ping graphs and pixel-art screens (protocol 13). [watchingStrip] has {n} / {cap}
+    // ([Registration.watchingStripLine]); [championsLine] has {team} / {other}, hero names in 1v1
+    // ([Ladder.championsLine]). [matchTitle] has {n}, the match's place in its round ([Ladder.matchNumber]): the live
+    // stage's "ROUND 1 · MATCH 2". [bracketWin] tags the winning side of a played match on the booth's bracket.
+    // [championTitle] heads the champion screen for one champion (1v1), [championsTitle] for a team (2v2).
+    val pingNotLinked: String, val pingBluetooth: String, val pingBusy: String, val pingBot: String, val pingLegend: String,
+    val watchingStrip: String, val waitingForPartner: String, val championsTitle: String, val championsLine: String,
+    val matchTitle: String, val bracketWin: String, val championTitle: String,
 )
 
 /** The fixed words of a phone's tournament lobby (player-facing; RRNet `TourneyPhoneText`, android/app twin in Task 8). */
@@ -253,8 +264,10 @@ object Registration {
             v.toPair.size.takeIf { it > 0 }?.let { "$it solo ${plural(it, "player", "players")} (paired at the start)" },
         ).joinToString(" · ")
         val rows = v.accepted.map { en ->
+            val team = if (two) teamOf(v, en.playerId) else null
             HostRow(en.playerId, heroName(en, balance), en.heroClass, en.portraitId, en.bot,
-                if (two) hostTeamLine(v, en, balance) else "", overLimit = false, className = className(en.heroClass, balance))
+                if (two) hostTeamLine(v, en, balance) else "", overLimit = false, className = className(en.heroClass, balance),
+                teamId = team?.id ?: "", teamName = team?.let { teamName(v, it, balance) } ?: "")
         } + v.overLimit.map { en ->
             HostRow(en.playerId, heroName(en, balance), en.heroClass, en.portraitId, en.bot,
                 if (two) hostOverLimitLine(v, en, balance) else OVER_LIMIT, overLimit = true, className = className(en.heroClass, balance))
@@ -597,7 +610,16 @@ object Registration {
         teamWins = "{team} win", teamWinsByForfeit = "{team} win by forfeit",
         changeTeamWins = "{team} WIN", changeConfirmTeamWins = "{team} go through instead.",
         changeConfirmTeamFinalWins = "{team} win the tournament instead.",
+        pingNotLinked = "not linked", pingBluetooth = "Bluetooth only: no ping", pingBusy = "no ping (busy)", pingBot = "BOT",
+        pingLegend = "Ping, round trip to this iPad, last 60 s",
+        watchingStrip = "WATCHING ({n} of {cap})", waitingForPartner = "WAITING FOR A PARTNER",
+        championsTitle = "CHAMPIONS", championsLine = "{team} beat {other} in the final",
+        matchTitle = "MATCH {n}", bracketWin = "WIN", championTitle = "CHAMPION",
     )
+
+    /** The booth strip's "WATCHING (2 of 4)": phones watching now and the watch cap. */
+    fun watchingStripLine(n: Int, cap: Int): String =
+        hostText.watchingStrip.replace("{n}", n.toString()).replace("{cap}", cap.toString())
 
     /** What the host shows while its saved registration is unresolved; null when READY. */
     fun hostLaunchLine(state: HostLaunchState): String? = when (state) {

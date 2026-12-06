@@ -1,7 +1,7 @@
 import Foundation
 
 // The DQL statements `TournamentSync` (RRNet) runs on every device, built by pure functions so both platforms test the
-// exact strings and arguments. Kotlin twin: android/net/…/TourneyQueries.kt (`TourneyQueriesTest`). Change both together.
+// exact strings and arguments. Kotlin twin: android/core/…/TourneyQueries.kt (`TourneyQueriesTest`). Change both together.
 //
 // Why each statement looks the way it does (Ditto skills under test, getditto/agent-skills@75f83fe, SDK 5.2.0):
 // - Subscriptions carry an age cutoff `>= :since`, with `since` = this launch's time − 24 h, fixed for the process.

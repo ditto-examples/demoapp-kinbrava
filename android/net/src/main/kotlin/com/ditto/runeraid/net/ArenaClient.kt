@@ -125,6 +125,17 @@ class ArenaClient(
         set(value) { _playerName.value = value }
     /** The order of this client's feedbacks (the last hit on me, my last cast result): `CastFeedback.seq`. */
     private val nextFeedbackSeq = java.util.concurrent.atomic.AtomicLong(1)
+    /** Task 7: the effects' raw inputs ([UiState.fxInputs]), numbered in order; my slot 0, the opponent's 1. */
+    private val fx = ArenaFx()
+    /** Final review I1: the knockouts no input reported (my own reflected blow) drawn once, as KNOCK_OUT inputs. */
+    private val koLatch = ArenaKoLatch()
+
+    /**
+     * Every change of this client's state ([withKnockOuts]): a knockout no input reported becomes one KNOCK_OUT input. Swift
+     * twin: `ArenaClient`'s `me` and `opponent` observers.
+     */
+    private inline fun updateState(crossinline change: (UiState) -> UiState) =
+        _state.update { old -> koLatch.withKnockOuts(old, change(old), fx) }
     private var ditto: Ditto? = null
     private var subscription: DittoSyncSubscription? = null
     private var lobbyObserver: DittoStoreObserver? = null
@@ -256,13 +267,13 @@ class ArenaClient(
                             rules, ArenaRules.joinable(rules, balance.version) && ArenaRules.sameProtocol(protocol, StreamHub.PROTOCOL_VERSION),
                         )
                     }.sortedBy { it.matchId }
-                    _state.update { it.copy(openMatches = matches) }
+                    updateState { it.copy(openMatches = matches) }
                 } catch (t: Throwable) {
                     Log.e(StreamHub.TAG, "arena lobby observer failed", t)
                 }
             }
         } catch (t: Throwable) {
-            _state.update { it.copy(error = "Arena lobby failed: ${t.message}") }
+            updateState { it.copy(error = "Arena lobby failed: ${t.message}") }
         }
     }
 
@@ -290,7 +301,8 @@ class ArenaClient(
             ),
         )
         enterMatch(id)
-        _state.update { it.copy(phase = ArenaPhase.Waiting(id)) }
+        koLatch.reset()
+        updateState { it.copy(phase = ArenaPhase.Waiting(id), fxInputs = emptyList()) }
     }
 
     fun join(match: LobbyMatch) {
@@ -304,7 +316,8 @@ class ArenaClient(
             ),
         )
         enterMatch(match.matchId)
-        _state.update { it.copy(phase = ArenaPhase.Connecting(match.matchId)) }
+        koLatch.reset()
+        updateState { it.copy(phase = ArenaPhase.Connecting(match.matchId), fxInputs = emptyList()) }
     }
 
     /** The deterministic replay's ticker: [startReplay] starts it, [leave] stops it. */
@@ -366,7 +379,8 @@ class ArenaClient(
         clock = HlcClock(); ends = EndTracker(true); endSentMs = 0L; unconfirmed = false; koBlow = null
         witness = null; heroStartMs = 0L; logSeq = 0; endAtMs = 0L; endLogSeq = 0; docEnd = null; suddenDone = false
         opponentHeroId = ""; opponentBot = false; lastClaim = null; startFlow = null; protocolRefused = false
-        _state.update { UiState(openMatches = it.openMatches) }
+        koLatch.reset()
+        updateState { UiState(openMatches = it.openMatches) }
     }
 
     /** The match loop (state and aim sends), the message collector and the stream hub. The result screen keeps its last state. */
@@ -383,7 +397,7 @@ class ArenaClient(
             try {
                 ditto.store.execute("INSERT INTO arenaMatches DOCUMENTS (:doc) ON ID CONFLICT DO UPDATE", mapOf("doc" to doc))
             } catch (t: Throwable) {
-                _state.update { it.copy(error = "Arena write failed: ${t.message}") }
+                updateState { it.copy(error = "Arena write failed: ${t.message}") }
             }
         }
     }
@@ -398,7 +412,7 @@ class ArenaClient(
             try {
                 val v = result.items.firstOrNull()?.let { JSONObject(it.jsonString()) } ?: return@registerObserver
                 val seed = v.optInt("seed", 0)
-                if (_state.value.seed != seed && matchId == id) _state.update { it.copy(seed = seed) }
+                if (_state.value.seed != seed && matchId == id) updateState { it.copy(seed = seed) }
                 val players = v.optJSONObject("players") ?: return@registerObserver
                 val other = players.keys().asSequence().filter { it != playerId }.sorted().firstOrNull() ?: return@registerObserver
                 val p = players.getJSONObject(other)
@@ -438,7 +452,7 @@ class ArenaClient(
         val id = matchId ?: return
         if (_state.value.opponent != null) return
         val wasWaiting = _state.value.phase is ArenaPhase.Waiting
-        _state.update { it.copy(opponent = opponent, phase = ArenaPhase.Connecting(id)) }
+        updateState { it.copy(opponent = opponent, phase = ArenaPhase.Connecting(id)) }
         if (wasWaiting) write(mapOf("_id" to mapOf("eventId" to EVENT_ID, "matchId" to id), "status" to "live"))
         if (!ArenaRules.sameProtocol(protocol, StreamHub.PROTOCOL_VERSION)) {
             // Another build: no streams, no duel (an old phone would never send or understand ArenaStart).
@@ -463,7 +477,7 @@ class ArenaClient(
                 } else handle(m)
             }
         }
-        try { hub.bind() } catch (t: Throwable) { _state.update { it.copy(error = "Bind failed: ${t.message}") } }
+        try { hub.bind() } catch (t: Throwable) { updateState { it.copy(error = "Bind failed: ${t.message}") } }
         if (smallerKey) {
             hub.connect(opponent.peerKey) // smaller peer key connects and says hello first
         }
@@ -505,7 +519,7 @@ class ArenaClient(
             hub.send(Envelope(arena_start = ArenaStart(start_match_ms = agreed)), opponent.peerKey, StreamTopic.CTRL)
             Log.i(StreamHub.TAG, "arena $matchId: sent ArenaStart, agreed $agreed")
         }
-        _state.update { it.copy(phase = ArenaPhase.Countdown(flow.targetLocalMs ?: (now() + balance.arena.countdownMs))) }
+        updateState { it.copy(phase = ArenaPhase.Countdown(flow.targetLocalMs ?: (now() + balance.arena.countdownMs))) }
         jobs += scope.launch {
             var heroStart: Long? = null
             while (isActive && heroStart == null) {
@@ -529,7 +543,7 @@ class ArenaClient(
                 witness = _state.value.opponent?.classId?.takeIf { id -> balance.classes.any { it.id == id } }?.let { ArenaWitness(balance, it) }
                 Log.i(StreamHub.TAG, "arena $matchId: ${flow.logLine(start, offsetMs())}")
                 // Under the same lock, so a leave() can't land between the hero and Live and be turned back to Live.
-                _state.update { it.copy(phase = ArenaPhase.Live, liveSinceMs = start) }
+                updateState { it.copy(phase = ArenaPhase.Live, liveSinceMs = start) }
             }
             var n = 0
             while (isActive) {
@@ -546,7 +560,7 @@ class ArenaClient(
         val target = flow.targetLocalMs ?: return
         // One atomic check-and-set on the state flow: a phase written since (Live, Finished, a leave) is never turned back
         // to Countdown, whichever lock wrote it.
-        _state.update { s ->
+        updateState { s ->
             val phase = s.phase
             if (phase is ArenaPhase.Countdown && phase.untilMs != target) s.copy(phase = ArenaPhase.Countdown(target)) else s
         }
@@ -578,7 +592,7 @@ class ArenaClient(
         if (protocolRefused) return
         protocolRefused = true
         Log.w(StreamHub.TAG, "arena $matchId: opponent on protocol $theirs, mine ${StreamHub.PROTOCOL_VERSION}: no duel")
-        _state.update { it.copy(error = ArenaRules.UPDATE_BOTH_PHONES) }
+        updateState { it.copy(error = ArenaRules.UPDATE_BOTH_PHONES) }
         stopStreams()
     }
 
@@ -587,7 +601,7 @@ class ArenaClient(
         val hero = hero ?: return
         val opponent = _state.value.opponent ?: return
         val mine = hero.view(now())
-        _state.update { it.copy(me = mine) }
+        updateState { it.copy(me = mine) }
         if (sendState) {
             hub.send(
                 Envelope(
@@ -720,7 +734,7 @@ class ArenaClient(
             EndVerdict.NoAnswer -> if (phase == ArenaPhase.Live) {
                 unconfirmed = true
                 Log.i(StreamHub.TAG, "arena $matchId: no end from ${opponent.name} after ${ArenaEndRules.GIVE_UP_MS} ms; mine ${ends.mine}")
-                _state.update { it.copy(lastResult = TableClient.CastFeedback(0, "No result: lost the connection to ${opponent.name}", false, false, seq = nextFeedbackSeq.getAndIncrement())) }
+                updateState { it.copy(lastResult = TableClient.CastFeedback(0, "No result: lost the connection to ${opponent.name}", false, false, seq = nextFeedbackSeq.getAndIncrement())) }
                 finish(ArenaResult.DRAW, confirmed = false)
             }
             is EndVerdict.Decided -> {
@@ -730,13 +744,13 @@ class ArenaClient(
                 if (ends.doubleKnockout) {
                     if (result == ArenaResult.WIN) {
                         hero.voidKnockout()
-                        _state.update { it.copy(lastResult = TableClient.CastFeedback(0, "Double knockout: ${opponent.name} went down first", true, false, seq = nextFeedbackSeq.getAndIncrement())) }
+                        updateState { it.copy(lastResult = TableClient.CastFeedback(0, "Double knockout: ${opponent.name} went down first", true, false, seq = nextFeedbackSeq.getAndIncrement())) }
                     } else {
                         koBlow?.let { hero.voidBlow(it.first, it.second) }
-                        _state.update { it.copy(lastHitTaken = TableClient.CastFeedback(0, "Double knockout: you went down first", false, false, seq = nextFeedbackSeq.getAndIncrement())) }
+                        updateState { it.copy(lastHitTaken = TableClient.CastFeedback(0, "Double knockout: you went down first", false, false, seq = nextFeedbackSeq.getAndIncrement())) }
                     }
                 }
-                _state.update { it.copy(opponent = it.opponent?.copy(knockedOut = theyAreDown)) }
+                updateState { it.copy(opponent = it.opponent?.copy(knockedOut = theyAreDown)) }
                 // The replay only watches: a dispute is for the log and the `results` document, never for the screen.
                 dispute?.let { why -> Log.w(StreamHub.TAG, "arena $matchId DISPUTED: ${opponent.name}'s phone: $why") }
                 unconfirmed = false
@@ -757,7 +771,7 @@ class ArenaClient(
         val first = _state.value.phase == ArenaPhase.Live
         if (!first && _state.value.phase !is ArenaPhase.Finished) return
         val mine = hero.view(now())
-        _state.update { it.copy(phase = ArenaPhase.Finished(result), me = mine) }
+        updateState { it.copy(phase = ArenaPhase.Finished(result), me = mine) }
         if (first) {
             // The streams stop shortly after the result, not at "Back to the lobby" (FINISH_LINGER_MS says why the pause).
             lingerJob?.cancel()
@@ -812,7 +826,7 @@ class ArenaClient(
         val claim = if (autoPlay || !withClaim) null else ClaimBook(PrefsStore(context.getSharedPreferences("runeraid", Context.MODE_PRIVATE)))
             .addArena(matchId, me.heroId, me.characterName, classId, portraitId, event, result.name.lowercase(), hpLeft, damage, opponent.name, now)
         lastClaim = claim
-        _state.update { it.copy(claim = claim) }
+        updateState { it.copy(claim = claim) }
         scope.launch(kotlinx.coroutines.Dispatchers.Default) {
             val start = System.nanoTime()
             val hash = claim?.let { ClaimCode.digestOf(it.code) }
@@ -843,12 +857,12 @@ class ArenaClient(
         }
         e.arena_start?.let { onArenaStart(it) }
         e.arena_state?.let { s ->
-            _state.update {
+            updateState {
                 it.copy(opponent = it.opponent?.copy(hp = s.hp, maxHp = maxOf(1, s.max_hp), glow = TableClient.elementOf(s.glow), knockedOut = s.knocked_out, shielded = s.shielded))
             }
         }
         e.arena_aim?.let { a ->
-            _state.update { it.copy(opponent = it.opponent?.copy(incomingCard = a.card_id, incomingAtMs = if (a.card_id == 0) 0 else now())) }
+            updateState { it.copy(opponent = it.opponent?.copy(incomingCard = a.card_id, incomingAtMs = if (a.card_id == 0) 0 else now())) }
         }
         e.arena_cast?.let { cast ->
             val hero = hero ?: return
@@ -879,11 +893,15 @@ class ArenaClient(
                 if (hit.knockedOut) endMine(dead = true)
                 hit
             }
-            val name = balance.cardByWireId(cast.card_id)?.name ?: "a card"
+            val theirCard = balance.cardByWireId(cast.card_id)
+            val name = theirCard?.name ?: "a card"
             val text = if (hit.blocked) "Blocked ${opponent.name}'s $name!"
             else "${opponent.name} hit you with $name: ${NumberText.grouped(hit.damage)}" + (if (hit.weakness) " · WEAKNESS" else "") +
                 (if (hit.reflected > 0) " · reflected ${hit.reflected}" else "")
-            _state.update { it.copy(lastHitTaken = TableClient.CastFeedback(cast.cast_id, text, hit.blocked, hit.weakness, seq = nextFeedbackSeq.getAndIncrement())) }
+            updateState {
+                it.copy(lastHitTaken = TableClient.CastFeedback(cast.cast_id, text, hit.blocked, hit.weakness, seq = nextFeedbackSeq.getAndIncrement()),
+                    fxInputs = fx.theirCast(it.fxInputs, theirCard, hit))
+            }
             if (hit.knockedOut) resolve()
         }
         e.arena_hit?.let { msg ->
@@ -906,8 +924,11 @@ class ArenaClient(
             val text = if (hit.blocked) "${card?.name ?: "Cast"}: blocked!"
             else "${card?.name ?: "Cast"} ${NumberText.grouped(hit.damage)}" + (if (hit.weakness) " · WEAKNESS ×3" else "") +
                 (if (hit.reflected > 0) " · ${hit.reflected} reflected back" else "") + (if (hit.knockedOut) " · KO!" else "")
-            _state.update { it.copy(me = hero.view(now()), lastResult = TableClient.CastFeedback(msg.cast_id, text, !hit.blocked, hit.weakness, seq = nextFeedbackSeq.getAndIncrement())) }
-            if (hit.knockedOut) _state.update { it.copy(opponent = it.opponent?.copy(knockedOut = true)) }
+            updateState {
+                it.copy(me = hero.view(now()), lastResult = TableClient.CastFeedback(msg.cast_id, text, !hit.blocked, hit.weakness, seq = nextFeedbackSeq.getAndIncrement()),
+                    fxInputs = fx.myHit(it.fxInputs, card, hit))
+            }
+            if (hit.knockedOut) updateState { it.copy(opponent = it.opponent?.copy(knockedOut = true)) }
             if (hero.knockedOut) resolve() // a reflected hit may have knocked me out
         }
         e.arena_note?.let { note ->
@@ -916,6 +937,10 @@ class ArenaClient(
                 val at = note.at_ms.toLong() and 0xFFFFFFFFL
                 if (note.card_id != 0) witness?.theyCast(note.log_seq, at, 0, note.card_id, now())
                 else witness?.theyRecorded(note.log_seq, at, note.cast_id, now())
+            }
+            // Final review I1: their self card (a shield, a heal) is an effect input, as mine is (Swift: the same).
+            if (note.card_id != 0) balance.cardByWireId(note.card_id)?.let { card ->
+                updateState { it.copy(fxInputs = fx.theirSelfCast(it.fxInputs, card, it.opponent?.maxHp ?: 1)) }
             }
         }
         e.arena_ko?.let { msg ->
@@ -940,7 +965,11 @@ class ArenaClient(
                 CastStatus.OK -> if (!hero.sendsToOpponent(card.wireId)) {
                     // Shields, dodges, taunts and heals land on me: a log entry, so the other phone can replay them.
                     hub.send(Envelope(arena_note = ArenaNote(log_seq = ++logSeq, at_ms = (t - heroStartMs).toInt(), card_id = card.wireId)), opponent.peerKey, StreamTopic.CTRL)
-                    _state.update { it.copy(me = hero.view(now()), lastResult = TableClient.CastFeedback(0, "${card.name}!", true, false, seq = nextFeedbackSeq.getAndIncrement())) }
+                    val mine = hero.view(now())
+                    updateState {
+                        it.copy(me = mine, lastResult = TableClient.CastFeedback(0, "${card.name}!", true, false, seq = nextFeedbackSeq.getAndIncrement()),
+                            fxInputs = fx.selfCast(it.fxInputs, card, mine.maxHp))
+                    }
                 } else {
                     val id = synchronized(pending) { nextCastId++ }
                     val stamp = clock.tick(matchNowMs())
@@ -953,9 +982,12 @@ class ArenaClient(
                         opponent.peerKey, StreamTopic.CTRL,
                     )
                     if (sent) pending[id] = card
-                    _state.update { it.copy(me = hero.view(now())) }
+                    updateState { it.copy(me = hero.view(now()), fxInputs = fx.myCast(it.fxInputs, card)) }
                 }
-                CastStatus.NO_POWER -> _state.update { it.copy(lastResult = TableClient.CastFeedback(0, "${card.name}: not enough power", false, false, seq = nextFeedbackSeq.getAndIncrement())) }
+                CastStatus.NO_POWER -> updateState {
+                    it.copy(lastResult = TableClient.CastFeedback(0, "${card.name}: not enough power", false, false, seq = nextFeedbackSeq.getAndIncrement()),
+                        fxInputs = fx.noPower(it.fxInputs, card))
+                }
                 else -> {}
             }
         }
@@ -976,7 +1008,7 @@ class ArenaClient(
 
     override fun incomingWarning(): CardDef? {
         val o = _state.value.opponent ?: return null
-        if (o.incomingCard == 0 || now() - o.incomingAtMs > 500) return null
+        if (!IncomingWarning.fresh(o.incomingCard, o.incomingAtMs, now())) return null
         return balance.cardByWireId(o.incomingCard)
     }
 

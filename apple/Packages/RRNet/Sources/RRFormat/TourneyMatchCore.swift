@@ -14,6 +14,27 @@ public enum TourneyBodies {
     }
 }
 
+/// Booth ping (plan 2026-12-04, Decision 2): who may stay linked to the host. During registration the live accepted
+/// entries of the open registration; once running, the frozen bracket's people. The shell builds it (`linkContext`).
+public struct TourneyLinkContext: Equatable, Sendable {
+    public var tournamentID: String
+    /// Hex player ids.
+    public var entrants: Set<String>
+    public init(tournamentID: String, entrants: Set<String>) {
+        self.tournamentID = tournamentID
+        self.entrants = entrants
+    }
+
+    /// The shell's context (Task 4 ruling 4): the frozen bracket's people once the tournament has one (`frozen`, read from
+    /// the running document), else the open registration's accepted entries. Neither readable yet gives a context with
+    /// nobody, never nil while a tournament is shown, so START (registration → frozen bracket) leaves no gap that would
+    /// drop every link (each phone would then wait 30 s to link again). nil only with no tournament shown.
+    public static func of(tournamentID: String?, frozen: [String], accepted: [String]) -> TourneyLinkContext? {
+        guard let tournamentID else { return nil }
+        return TourneyLinkContext(tournamentID: tournamentID, entrants: Set(frozen.isEmpty ? accepted : frozen))
+    }
+}
+
 /// The host's PvP Tournament match engine (phase 4, 1v1; phase 7, 2v2), with no Ditto: `TournamentMatchHost` (RRNet) wires it to
 /// TableHost's hub, the host clock, AppLog and `TournamentHost`'s write path. Every rule and line comes from the shared
 /// `Match` (`TourneyMatchBracket`) and `MatchRun` (`TourneyMatchRules`); this class only moves messages and time.
@@ -79,6 +100,20 @@ public enum TourneyBodies {
 /// - Lab presses: `autoForfeit` (`RR_TOURNEY_FORFEIT=auto`) presses FORFEIT for the team of a seat whose clock ran out;
 ///   `restartAfterMs` (`RR_TOURNEY_RESTART`) presses RESTART MATCH once, that long into the first live match. A staff
 ///   action on a match cancels its pending lab presses.
+///
+/// Booth ping (plan 2026-12-04 Task 3, Decisions 1–3): a Hello without `watch` on `rr_ctrl` from a player not seated in
+/// the active match is a link Hello. An entrant of `linkContext()`'s tournament is welcomed `LINKED` (its old peer
+/// replaced) while fewer than `idleLinkCap` others are linked; at the cap it gets `NONE` + `full` (`linkState` `.busy`).
+/// On Bluetooth only (`bluetoothOnly()`) no phone is linked: since linked phones never say hello again, the engine finds
+/// it itself at each `receive` and `step`, tells every linked peer `NONE` + `full` at once and drops them (logged once
+/// each way); a link Hello meanwhile gets `NONE` + `full`. Anyone else gets `NONE`, as before. Linked peers are pruned as
+/// spectators are (`isOpen`, the snapshot grace), and when the context no longer lists them (told `NONE`). A linked
+/// player who becomes a fighter or a spectator leaves the links (fighters and spectators never count against the cap).
+/// While the active match counts down or is live, linked peers are not pinged (`pingPaused`). The engine is not
+/// `parked` while a phone is linked (its steps prune the links and apply the Bluetooth rule).
+/// Task 4: each link keeps the tournament it was made for, and a context naming another tournament drops it (told
+/// `NONE`); `stop()` (CANCEL, NEW TOURNAMENT, RAID) drops every link the same way; `linkRevision` (observed) moves on
+/// every change the booth shows.
 @Observable
 public final class TourneyMatchCore {
     /// The running tournament and its bracket now; nil when none runs here.
@@ -180,8 +215,9 @@ public final class TourneyMatchCore {
         /// `staff == nil` guard (NEXT MATCH, START MATCH, the automatic result, auto-play, the lab presses) also covers
         /// the observer's lag: no engine write is ever computed from a bracket that doesn't show the staff write yet.
         var landed = false
-        /// Final fix wave, M5: what a (re)welcomed fighter is told while a FORFEIT or RESTART saves (the match's phase
-        /// at the press: LIVE, COUNTDOWN, FINISHED or CALLED), never a CALLED the match isn't in.
+        /// Final fix wave, M5: what a (re)welcomed fighter is told while a FORFEIT or RESTART saves, never a CALLED the
+        /// match isn't in. FORFEIT: its outcome-to-be, as FINISHED (phase 7 Task 8). RESTART: the match's phase at the
+        /// press (LIVE, COUNTDOWN, FINISHED or CALLED).
         var atPress: RREnvelope?
         /// FORFEIT and RESTART stop the engine (and hold the booth's frame); CHANGE RESULT stops nothing that runs.
         var stopsEngine: Bool { if case .correct = action { return false }; return true }
@@ -231,9 +267,57 @@ public final class TourneyMatchCore {
     @ObservationIgnored private var aimLogged: Set<String> = []
     @ObservationIgnored private var feedHeroes: [Int: TourneyHeroSnapshot] = [:]
     @ObservationIgnored private var feedHits: [TourneyWatchHit] = []
+    /// Every hit, poison tick and assist of the match in the order they happened, newest last, at most `fxHitCap` (the booth's
+    /// effects; `feedHits` stays the phones' six). Cleared with `feedHits`.
+    public private(set) var fxHits: [TourneyWatchHit] = []
+    public static let fxHitCap = 32
     @ObservationIgnored private var hitSeq = 0
     /// Whether the last watch Hello found the Bluetooth-only cap of 0 in force (logged once each way).
     @ObservationIgnored private var bluetoothCapLogged = false
+
+    /// A linked phone: its player and the tournament it was linked for (Task 4 ruling 6: `pruneLinks` drops a link whose
+    /// tournament is not the context's any more).
+    private struct Link: Equatable {
+        let player: String
+        let tournamentID: String
+    }
+    // Booth ping (plan 2026-12-04 Task 3): the linked phones (peer key → link).
+    @ObservationIgnored private var linked: [String: Link] = [:] {
+        didSet {
+            if linkCount != linked.count { linkCount = linked.count }
+            if linked != oldValue { linkRevision &+= 1 }
+        }
+    }
+    /// Fix round 1: link Hellos from players the context doesn't list yet (peer key → player, tournament, when), each
+    /// settled at a step: linked once listed, `NONE` after `pendingLinkMs`, dropped when its stream closes.
+    private struct PendingLink: Equatable {
+        let player: String
+        let tournamentID: String
+        let atMs: Int64
+    }
+    @ObservationIgnored private var pendingLinks: [String: PendingLink] = [:]
+    /// Players refused at the idle cap → when (`.busy` until linked, or `busyForgetMs` after the last refusal).
+    @ObservationIgnored private var busy: [String: Int64] = [:] {
+        didSet { if Set(busy.keys) != Set(oldValue.keys) { linkRevision &+= 1 } }
+    }
+    /// Whether the engine last found the host on Bluetooth only for links (logged once each way).
+    @ObservationIgnored private var linkBluetoothLogged = false {
+        didSet { if linkBluetoothLogged != oldValue { linkRevision &+= 1 } }
+    }
+    /// Task 4 ruling 5 (observed): moves on every link change the booth shows (linked, refused at the cap, dropped, busy
+    /// forgotten, the Bluetooth-only rule found or left), so a view reading `linkState` redraws.
+    public private(set) var linkRevision = 0
+    /// Who may stay linked now (set by the shell); nil = nobody.
+    @ObservationIgnored public var linkContext: () -> TourneyLinkContext? = { nil }
+    /// The phones linked now (idle, not fighters or spectators).
+    public private(set) var linkCount = 0
+    /// The players watching now (hex player ids, sorted; a player on two peers once), for the booth's watcher strip.
+    /// Observed through `watcherCount`; a spectator swapped for another (same count) shows on the booth's next 1 s tick,
+    /// which reads this inside its `TimelineView` (`HostDuelView.watchers`).
+    public var watcherPlayers: [String] {
+        _ = watcherCount
+        return Set(spectators.values).sorted()
+    }
 
     public static let castMemory = 64
     public static let resultRetryMs: Int64 = 5_000
@@ -255,6 +339,14 @@ public final class TourneyMatchCore {
     /// hello may not be in it yet. For this long after its welcome a peer counts as open whatever the snapshot says (a
     /// spectator is not pruned, a ready fighter counts); after it, the snapshot decides (one that never shows is gone).
     public static let snapshotGraceMs: Int64 = 3_000
+    /// Booth ping: phones linked at once, fighters and spectators not counted.
+    public static let idleLinkCap = 16
+    /// A player refused at the cap reads `.busy` this long after its last refusal (a refused phone says hello again
+    /// every 30 s while its Tournament screen shows; after this it is taken to have left).
+    public static let busyForgetMs: Int64 = 45_000
+    /// Fix round 1: a link Hello from a player this host doesn't list yet (its entry may not have arrived) waits this long
+    /// for the entry before it is answered `NONE` (the phone would otherwise wait out its 30 s retry).
+    public static let pendingLinkMs: Int64 = 10_000
 
     /// Phase 6 (`Match.NO_SHOW_MS`): the no-show hint clock unless `RR_TOURNEY_NOSHOW` says otherwise.
     public static let defaultNoShowMs: Int64 = 60_000
@@ -340,7 +432,10 @@ public final class TourneyMatchCore {
 
     /// Nothing to do until a tournament runs here again: none runs, no match is on and no write is in flight (the
     /// host's 20 Hz loop stops then, and starts again with the next button press or auto-play).
-    public var parked: Bool { context() == nil && idle && !writing && staff == nil }
+    /// Booth ping: not while a phone is linked (its steps prune the links and apply the Bluetooth rule).
+    public var parked: Bool { context() == nil && idle && !writing && staff == nil && linked.isEmpty && pendingLinks.isEmpty }
+    /// Fix round 1: link Hellos waiting for their entry (the shell keeps its loop running while any wait).
+    public var pendingLinkCount: Int { pendingLinks.count }
 
     /// No match is on and no write is in flight (the relaunch reset's retry waits for it).
     public var engineIdle: Bool { idle && !writing && staff == nil }
@@ -401,7 +496,7 @@ public final class TourneyMatchCore {
             self.live = TourneyMatchLive(msLeft: self.countdownMs, hpPerMille: self.seats.map { _ in 1000 }, countdown: true, outcome: nil,
                                          teamPerMille: [1000, 1000])
             self.feedHeroes = [:]
-            self.feedHits = []
+            self.feedHits = []; self.fxHits = []
             self.sendMatch(.countdown, msLeft: self.countdownMs)
             self.say("live \(id)")
         }
@@ -435,7 +530,11 @@ public final class TourneyMatchCore {
     /// CANCEL, NEW TOURNAMENT, RAID: the room and every seat go; nothing more is written for this match; auto-play off.
     public func stop() {
         let busy = !idle || writing || staff != nil
-        if let s = staff { say("staff: \(s.label) dropped (stopped before its write landed)") }
+        // Phase 7 Task 8: a job whose write landed is only waiting for the document to show it (the confirm phase).
+        if let s = staff {
+            say(s.landed ? "staff: \(s.label): its write landed; stopped before the document showed it"
+                         : "staff: \(s.label) dropped (stopped before its write landed)")
+        }
         generation += 1
         // Task 6 fix round 1: the writes still out are NOT forgotten here. CANCEL's own write can fail, and then the
         // tournament still runs: a staff action after it must still wait for them (`forgetWrites` once it is gone).
@@ -448,6 +547,7 @@ public final class TourneyMatchCore {
         if saving != nil { saving = nil }
         resetMatch(to: nil)
         dropSpectators(because: "stopped")
+        dropLinks(because: "stopped")
         if busy { say("stopped") }
         updateFeed()
     }
@@ -466,6 +566,7 @@ public final class TourneyMatchCore {
 
     /// A message from a phone; `live` is the topic (`rr_live`, else `rr_ctrl`).
     public func receive(peer: String, live: Bool, envelope: RREnvelope) {
+        dropLinksOnBluetooth()
         switch envelope.body {
         case .tourneyHello(let hello): self.hello(hello, peer: peer, live: live)
         case .tourneyReady(let r): readied(r, from: peer)
@@ -492,11 +593,13 @@ public final class TourneyMatchCore {
                 return
             }
             if let p = spectators.removeValue(forKey: peer) { say("\(p) stopped watching") }
-            if !live { welcome(peer, role: .none, slot: 0, matchID: "") }
+            // Booth ping: a link Hello (only rr_ctrl is answered).
+            if !live { link(player, peer: peer, tournamentID: hello.tournamentID) }
             return
         }
         // Seated in the active match: a fighter, whatever `watch` says (Review Focus 1).
         if spectators.removeValue(forKey: peer) != nil { say("\(name(player)) stops watching: \(id) is theirs") }
+        unlink(player, because: "a fighter in \(id)")
         if let old = peerOfPlayer[player], old != peer {
             playerOfPeer[old] = nil
             say("\(name(player)) is back on another peer: slot \(slot) kept")
@@ -540,6 +643,7 @@ public final class TourneyMatchCore {
         }
         for p in old { spectators[p] = nil }
         spectators[peer] = player
+        unlink(player, because: "watching")
         if !already { say("\(player) is watching (\(spectators.count) of \(cap))") }
         welcome(peer, role: .spectator, slot: 0, matchID: matchID ?? "")
         if matchID != nil { send(currentMatch(), peer, false) }
@@ -563,6 +667,167 @@ public final class TourneyMatchCore {
         for (peer, player) in spectators where !isOpen(peer, in: open, at: at) {
             spectators[peer] = nil
             say("\(player) stopped watching (\(peer.prefix(17)) closed)")
+        }
+    }
+
+    // MARK: - Booth ping: links (plan 2026-12-04 Task 3)
+
+    /// The player a peer speaks for: a fighter's, a spectator's or a linked phone's peer; nil otherwise.
+    public func playerOf(peer: String) -> String? {
+        if let p = playerOfPeer[peer], peerOfPlayer[p] == peer { return p }
+        return spectators[peer] ?? linked[peer]?.player
+    }
+
+    /// A linked peer is not pinged while the active match counts down or is live (fighters and spectators always are).
+    public func pingPaused(peer: String) -> Bool {
+        guard linked[peer] != nil else { return false }
+        switch engine {
+        case .countdown, .live: return true
+        case .idle, .ended: return false
+        }
+    }
+
+    public enum LinkState: Equatable, Sendable { case linked, bluetooth, busy, notLinked }
+
+    /// What the booth says about a player's link: `.bluetooth` while the host is on Bluetooth only, `.busy` for a player
+    /// refused at the idle cap (until linked, or `busyForgetMs` after its last refusal), `.linked`, else `.notLinked`.
+    public func linkState(player: String) -> LinkState {
+        if bluetoothOnly() { return .bluetooth }
+        if linked.values.contains(where: { $0.player == player }) { return .linked }
+        if let at = busy[player], now() - at < Self.busyForgetMs { return .busy }
+        return .notLinked
+    }
+
+    /// A link Hello on `rr_ctrl` from a player not seated in the active match (`watch` not set).
+    private func link(_ player: String, peer: String, tournamentID: String, pendingSince: Int64? = nil) {
+        pendingLinks[peer] = nil
+        // Fix round 1: this tournament, but the player isn't listed (yet): its entry may not have reached this host. Wait
+        // for it (`settlePendingLinks`) rather than refusing; a peer already linked and no longer listed is refused.
+        if let lc = linkContext(), lc.tournamentID == tournamentID, !lc.entrants.contains(player), linked[peer] == nil {
+            if pendingSince == nil { say("\(player) is not listed here yet: waiting up to \(Self.pendingLinkMs / 1000) s for its entry") }
+            pendingLinks[peer] = PendingLink(player: player, tournamentID: tournamentID, atMs: pendingSince ?? now())
+            return
+        }
+        guard let lc = linkContext(), lc.tournamentID == tournamentID, lc.entrants.contains(player) else {
+            if let p = linked.removeValue(forKey: peer) { say("\(p.player) unlinked (not an entrant of \(tournamentID) here)") }
+            busy[player] = nil
+            welcome(peer, role: .none, slot: 0, matchID: "")
+            return
+        }
+        if bluetoothOnly() {
+            // `receive` already dropped every link (`dropLinksOnBluetooth`).
+            noteBluetoothLinks("\(player)'s link refused")
+            refuseLink(peer)
+            return
+        }
+        pruneLinks()
+        // The same player back on another peer (a new stream) keeps its place, and its old peer goes.
+        let old = linked.filter { $0.value.player == player && $0.key != peer }.map(\.key)
+        let already = linked[peer]?.player == player || !old.isEmpty
+        guard already || linked.count < Self.idleLinkCap else {
+            busy[player] = now()
+            say("links are full (\(linked.count) of \(Self.idleLinkCap)): \(player) waits")
+            refuseLink(peer)
+            return
+        }
+        for p in old { linked[p] = nil }
+        linked[peer] = Link(player: player, tournamentID: tournamentID)
+        busy[player] = nil
+        if !already { say("\(player) linked (\(linked.count) of \(Self.idleLinkCap))") }
+        welcome(peer, role: .linked, slot: 0, matchID: "")
+    }
+
+    /// Fix round 1, at every step: each waiting link Hello is linked once the context lists its player (through `link`, so
+    /// the cap and the Bluetooth rule apply as to a Hello), dropped when its stream closed (no answer: nobody is there),
+    /// and answered `NONE` once the context names another tournament or none, or after `pendingLinkMs`.
+    private func settlePendingLinks() {
+        guard !pendingLinks.isEmpty else { return }
+        let at = now()
+        let open = connected()
+        let lc = linkContext()
+        for (peer, p) in pendingLinks.sorted(by: { $0.key < $1.key }) {
+            if !open.contains(peer), at - p.atMs >= Self.snapshotGraceMs {
+                pendingLinks[peer] = nil
+                say("\(p.player)'s waiting link dropped (\(peer.prefix(17)) closed)")
+            } else if lc?.tournamentID == p.tournamentID, lc?.entrants.contains(p.player) == true {
+                link(p.player, peer: peer, tournamentID: p.tournamentID, pendingSince: p.atMs)
+            } else if lc?.tournamentID != p.tournamentID || at - p.atMs >= Self.pendingLinkMs {
+                pendingLinks[peer] = nil
+                say("\(p.player) is not an entrant of \(p.tournamentID) here: link refused")
+                welcome(peer, role: .none, slot: 0, matchID: "")
+            }
+        }
+    }
+
+    private func refuseLink(_ peer: String) {
+        var e = RREnvelope()
+        e.tourneyWelcome.role = .none
+        e.tourneyWelcome.full = true
+        send(e, peer, false)
+    }
+
+    /// A linked player became a fighter or a spectator: it leaves the links (on any peer).
+    private func unlink(_ player: String, because why: String) {
+        // A link Hello still waiting for its entry is settled by this too (never linked later as an idle phone).
+        for p in pendingLinks.filter({ $0.value.player == player }).map(\.key) { pendingLinks[p] = nil }
+        let peers = linked.filter { $0.value.player == player }.map(\.key)
+        guard !peers.isEmpty else { return }
+        for p in peers { linked[p] = nil }
+        say("\(player) unlinked (\(why))")
+    }
+
+    /// The ruling for Bluetooth only: linked phones never say hello again, so the host tells every one `NONE` + `full`
+    /// at once and drops them. Logged once each way, and only once links are concerned (a drop or a refused link Hello).
+    private func dropLinksOnBluetooth() {
+        guard bluetoothOnly() else {
+            if linkBluetoothLogged {
+                linkBluetoothLogged = false
+                say("the host is not on Bluetooth only: links are taken again")
+            }
+            return
+        }
+        guard !linked.isEmpty else { return }
+        noteBluetoothLinks("\(linked.count) link(s) dropped")
+        for peer in linked.keys.sorted() { refuseLink(peer) }
+        linked = [:]
+    }
+
+    /// Every link goes, each phone told `NONE` (Task 4 ruling 3: CANCEL, NEW TOURNAMENT and RAID leave no link behind;
+    /// the phone's gate links again 30 s later if it still should). Logged once.
+    private func dropLinks(because why: String) {
+        for peer in pendingLinks.keys.sorted() { welcome(peer, role: .none, slot: 0, matchID: "") }
+        if !pendingLinks.isEmpty { say("\(pendingLinks.count) waiting link(s) answered NONE (\(why))") }
+        pendingLinks = [:]
+        guard !linked.isEmpty else { return }
+        say("\(linked.count) link(s) dropped (\(why))")
+        for peer in linked.keys.sorted() { welcome(peer, role: .none, slot: 0, matchID: "") }
+        linked = [:]
+    }
+
+    private func noteBluetoothLinks(_ what: String) {
+        guard !linkBluetoothLogged else { return }
+        linkBluetoothLogged = true
+        say("the host is on Bluetooth only: \(what), no new links")
+    }
+
+    /// Linked peers whose `rr_ctrl` has closed go (as spectators, with the snapshot grace), and so do those the context no
+    /// longer lists (no tournament to link to, another tournament, an entry removed): those are told `NONE`.
+    private func pruneLinks() {
+        let at = now()
+        busy = busy.filter { at - $0.value < Self.busyForgetMs }
+        guard !linked.isEmpty else { return }
+        let open = connected()
+        let lc = linkContext()
+        for (peer, link) in linked {
+            let player = link.player
+            if !isOpen(peer, in: open, at: at) {
+                linked[peer] = nil
+                say("\(player) unlinked (\(peer.prefix(17)) closed)")
+            } else if lc?.tournamentID != link.tournamentID || lc?.entrants.contains(player) != true {
+                linked[peer] = nil
+                say("\(player) unlinked (no longer an entrant here)")
+                welcome(peer, role: .none, slot: 0, matchID: "")
+            }
         }
     }
 
@@ -626,6 +891,9 @@ public final class TourneyMatchCore {
         steps += 1
         _ = refresh()
         pruneSpectators()
+        dropLinksOnBluetooth()
+        pruneLinks()
+        settlePendingLinks()
         let at = now()
         switch engine {
         case .idle:
@@ -782,6 +1050,9 @@ public final class TourneyMatchCore {
         if refusedUpFront(job, at: at) { return }
         job.atPress = currentMatch()
         (job.outcome, job.outcomeTeams) = stopForStaff(at: at, forfeitTeam: team, seatCount: staffSeats(id).count)
+        // Phase 7 Task 8 (M5): a fighter (re)welcomed while it saves is told the forfeit's outcome-to-be, never a
+        // COUNTDOWN frozen at the press nor a natural FINISHED the forfeit reverses (the same FINISHED follows on landing).
+        if let o = job.outcome, matchID == id { job.atPress = matchEnvelope(.finished, msLeft: 0, outcome: o) }
         beginStaff(job, at: at)
     }
 
@@ -1040,7 +1311,7 @@ public final class TourneyMatchCore {
             let called = job.change?.matches.first { $0.id == job.matchID }?.status == .called
             live = nil
             feedHeroes = [:]
-            feedHits = []
+            feedHits = []; fxHits = []
             feedForfeit = false
             if called, mine {
                 restarted = true
@@ -1169,7 +1440,7 @@ public final class TourneyMatchCore {
         if kept == nil {
             if live != nil { live = nil }
             feedHeroes = [:]
-            feedHits = []
+            feedHits = []; fxHits = []
             feedForfeit = false
         }
     }
@@ -1225,8 +1496,8 @@ public final class TourneyMatchCore {
 
     /// The match's phase as a (re)welcomed fighter should see it now.
     private func currentMatch() -> RREnvelope {
-        // Final fix wave, M5: a FORFEIT or RESTART saving: the phase the match was in at the press (its own FINISHED or
-        // CALLED follows once the write lands), never CALLED for a match that was live.
+        // Final fix wave, M5: a FORFEIT or RESTART saving: a FORFEIT's outcome-to-be (phase 7 Task 8), a RESTART's phase
+        // at the press (its own FINISHED or CALLED follows once the write lands), never CALLED for a match that was live.
         if let e = staff?.atPress { return e }
         switch engine {
         case .idle:
@@ -1318,6 +1589,7 @@ public final class TourneyMatchCore {
                 for peer in peers { send(e, peer, false) }
                 hitSeq += 1
                 feedHits.insert(TourneyWatchHit(seq: hitSeq, assist: a), at: 0)
+                appendFx(feedHits[0])
                 if feedHits.count > TourneyWatchFeed.maxHits { feedHits.removeLast(feedHits.count - TourneyWatchFeed.maxHits) }
                 continue
             }
@@ -1329,8 +1601,14 @@ public final class TourneyMatchCore {
                                             damage: Int(hit.damage), weakness: hit.weakness, blocked: hit.blocked,
                                             reflected: hit.reflected, knockedOut: hit.knockedOut, poison: hit.poison,
                                             selfCast: selfCast, aimed: hit.hasAimedSlot ? Int(hit.aimedSlot) : nil), at: 0)
+            appendFx(feedHits[0])
             if feedHits.count > TourneyWatchFeed.maxHits { feedHits.removeLast(feedHits.count - TourneyWatchFeed.maxHits) }
         }
+    }
+
+    private func appendFx(_ h: TourneyWatchHit) {
+        fxHits.append(h)
+        if fxHits.count > Self.fxHitCap { fxHits.removeFirst(fxHits.count - Self.fxHitCap) }
     }
 
     /// Each fighter's own TourneyState (`rr_live`): its hand and power, every hero, the aims of the last second. Every

@@ -202,11 +202,14 @@ struct ConnectionPanel: View {
     }
 }
 
+/// The ping steps' colours (`PingBand`, RRFormat): green, yellow, red; muted with no reading.
 enum PingColor {
     static func of(_ ms: Int?) -> Color {
         guard let ms else { return Palette.muted }
-        if ms < 60 { return Palette.ok }
-        if ms < 150 { return Palette.gold }
-        return Palette.warn
+        switch PingBand.of(ms) {
+        case .good: return Palette.ok
+        case .fair: return Palette.gold
+        case .poor: return Palette.warn
+        }
     }
 }

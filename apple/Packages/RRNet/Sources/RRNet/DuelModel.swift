@@ -1,10 +1,10 @@
 import Foundation
 import Observation
 
-/// What the duel screen (`ArenaDuelView`) reads and does: the phones' Arena (`ArenaClient`, no host) and a host-run
-/// tournament match (`TourneyMatchClient`, phase 4) both drive the same screen through it, so it looks the same.
-/// The members are exactly what `ArenaDuelView` read from `ArenaClient` before (phase-derived `isLive` and
-/// `countdownUntil` in place of `phase`), plus `countdownLine`. Android twin: `DuelSource` (android/net, Task 7).
+/// What the duel screen (the SpriteKit `DuelScene`, in `DuelSceneView`) reads and does: the phones' Arena (`ArenaClient`,
+/// no host) and a host-run tournament match (`TourneyMatchClient`, phase 4) both drive the same screen through it, so it
+/// looks the same: phase-derived `isLive` and `countdownUntil` in place of a phase, `countdownLine`, and the effects'
+/// inputs (`fxInputs`, `fxMatchKey`). Android twin: `DuelSource` (android/core, Task 7).
 @MainActor
 public protocol DuelModel: AnyObject, Observable {
     /// The duel is on (casts count); false during the countdown.
@@ -59,10 +59,26 @@ public protocol DuelModel: AnyObject, Observable {
     /// plus the refill since); nil shows `me`'s. The Arena: always nil (its own hero updates the power ~15 times a second).
     /// Android twin: `DuelSource.powerMilliAt`.
     func powerMilliNow() -> Int?
+    /// Task 8: the raw inputs of the duel's hit effects (`FxEngine.push(_:origin:)`), newest last, at most `DuelFxInput.max`,
+    /// numbered by `seq`. The Arena: its own casts, the opponent's casts and the reports of hits, self cards and NO POWER (me
+    /// 0, the opponent 1). A tournament match: the core's hits and partner cards, and NO POWER, by the wire's slots.
+    /// Android twin: `ArenaUiState.fxInputs` / `DuelSource.fxHits`.
+    var fxInputs: [DuelFxInput] { get }
+    /// Task 8: the slots of my hero (side A's while watching) and of the opponent the hand aims at, for the effects'
+    /// anchors in 1v1 (2v2 heroes carry their slots in `teams`). The Arena: 0 and 1. Android twin: `DuelUi.mySlot` /
+    /// `opponentSlot`.
+    var mySlot: Int { get }
+    var opponentSlot: Int { get }
+    /// Task 10: which match the effects belong to; the duel scene resets its effects (`FxEngine.reset()`) when it changes
+    /// (a new Arena match, another tournament match, watching ↔ fighting). Nil: one match for the model's life.
+    var fxMatchKey: String? { get }
 }
 
 public extension DuelModel {
     func powerMilliNow() -> Int? { nil }
+    var mySlot: Int { ArenaFx.me }
+    var opponentSlot: Int { ArenaFx.opponent }
+    var fxMatchKey: String? { nil }
 }
 
 /// Phase 7: one hero of a 2v2 match as the duel screen draws it (name: the hero name, fallback the class's; never a slot).

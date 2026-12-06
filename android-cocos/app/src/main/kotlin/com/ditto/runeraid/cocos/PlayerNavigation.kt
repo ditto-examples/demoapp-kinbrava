@@ -40,6 +40,8 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -51,9 +53,26 @@ internal class PlayerNavigation(
     private val roster: CharacterRoster,
     private val prefs: SharedPreferences,
     private val startMatch: (() -> Unit) -> Unit,
+    /** The PvP Tournament (kotlinDitto), with its page gate; null in the cppDitto flavor (no TOURNAMENT button). */
+    private val tournament: CocosTournament? = null,
+    private val tournamentGate: TournamentPageGate? = null,
+    /** The Bluetooth / nearby permissions not granted yet (the tournament lobby's permissions line). */
+    private val missingPermissions: () -> List<String> = { emptyList() },
 ) {
     private val raidActions = CocosRaidActions(table)
+    /** The tournament lobby's taps and TEAM CODE field (null without the tournament, cppDitto). */
+    private val tourneyLobby = tournament?.let { CocosTournamentLobby(it) { if (page == TOURNAMENT_PAGE) publish() } }
+    /**
+     * Task 5: my countdown and live duel, and a watched duel, drawn by the Arena's renderer over the TOURNAMENT page. The
+     * party card shows the selected hero's portrait and class (Swift `table.portraitID` / `classID`).
+     */
+    private val tourneyDuel = tournament?.let { t ->
+        CocosTournamentDuel(t, look = { CocosDuelLook(table.state.value.classId, table.state.value.portraitId) })
+    }
+    private var scope: CoroutineScope? = null
     private var page = "MENU"
+    /** [page] as a flow, for the presence place (the Tournament lobby reports `lobby`). */
+    private val pageFlow = MutableStateFlow(page)
     private var overlayReturn = "MENU"
     private val titleTaps = ArrayDeque<Long>()
     private var settingsOverMatch = false
@@ -68,6 +87,10 @@ internal class PlayerNavigation(
     fun setVisible(value: Boolean) {
         visible = value
         observeMesh.value = visible && page == "PRESENCE"
+        // In the background the booth ping's idle link closes (final review I1).
+        TournamentWiring.visibility(value, tournament)
+        // Back from the permission dialog: the lobby's permissions line follows the grants.
+        if (value) TournamentWiring.resumed(page, open = scope != null, publish = ::publish)
     }
 
     private var presenceReturn = "MENU"
@@ -91,17 +114,16 @@ internal class PlayerNavigation(
 
     fun open(scope: CoroutineScope, extras: LaunchExtras) {
         subscription?.cancel()
-        page = when {
-            extras.openMesh -> "PRESENCE"
-            extras.openConfig -> "SETTINGS"
-            extras.statsScreen == "codes" -> "CODES"
-            extras.statsScreen == "leaderboard" -> "LEADERBOARDS"
-            extras.joinCode != null || table.state.value.phase != TablePhase.Idle -> "RAID"
-            else -> "MENU"
-        }
+        this.scope = scope
+        page = TournamentWiring.startPage(extras, tableIdle = table.state.value.phase == TablePhase.Idle,
+            hasTournament = tournament != null, matchActive = tournament?.match?.value?.let(TournamentWiring::matchActive) == true)
+        if (page == TOURNAMENT_PAGE) lobby = page
         readSettings()
         if (extras.autoAim) table.autoAim = true
-        if (extras.autoPlay && extras.arena == null) {
+        // After `--es hero` (the launcher announced it before navigation opened), so the switch registers that hero.
+        tournament?.let { TournamentWiring.applyLaunch(extras, it, roster.state.value.selected) }
+        // With `--es tourney` the tournament match auto-casts instead (applyLaunch); never Raid bot mode.
+        if (TournamentWiring.startsRaidBot(extras)) {
             startBot(BotSkill.GOOD, extras.classId ?: table.state.value.classId, extras.joinCode, remember = false)
             if (page == "MENU") page = "RAID"
         }
@@ -111,9 +133,11 @@ internal class PlayerNavigation(
         }
         subscription = scope.launch(Dispatchers.Main.immediate) {
             launch {
-                combine(table.state, arena.state) { raid, match ->
+                combine(table.state, arena.state, pageFlow) { raid, match, shown ->
                     val place = when {
                         match.phase != ArenaPhase.Lobby -> PlayerMetadata.Place.ARENA
+                        // The Tournament lobby reports `lobby` (no new presence value older builds wouldn't know).
+                        shown == TOURNAMENT_PAGE -> PlayerMetadata.Place.LOBBY
                         raid.phase is TablePhase.Connected && (raid.roomIndex != null || raid.raid?.monsters?.isNotEmpty() == true) -> PlayerMetadata.Place.RAID
                         raid.phase is TablePhase.Connected -> PlayerMetadata.Place.LOBBY
                         else -> PlayerMetadata.Place.MENU
@@ -125,8 +149,9 @@ internal class PlayerNavigation(
                 }
             }
             launch {
-                combine(table.state, arena.state) { raid, match ->
-                    raid.botActive || raid.phase is TablePhase.Connected || match.phase != ArenaPhase.Lobby
+                combine(table.state, arena.state, pageFlow) { raid, match, shown ->
+                    raid.botActive || raid.phase is TablePhase.Connected || match.phase != ArenaPhase.Lobby ||
+                        shown == TOURNAMENT_PAGE
                 }.distinctUntilChanged().collect { CocosReplayBridge.setKeepScreenOn(it) }
             }
             launch {
@@ -196,6 +221,14 @@ internal class PlayerNavigation(
                 }
             }
             launch { arena.state.collect { if (page == "ARENA" && it.phase == ArenaPhase.Lobby) publish() } }
+            tournament?.let { t ->
+                // The watch card's "Watching: {a} against {b}" is the duel's row.
+                launch {
+                    combine(t.state, t.match, t.duel.duel.map { it.watchRow }.distinctUntilChanged()) { _, _, _ -> }
+                        // Also under System Configuration opened over the duel, so the duel ends with the match.
+                        .collect { if (page == TOURNAMENT_PAGE || (page == "SETTINGS" && settingsOverMatch)) publish() }
+                }
+            }
             launch { table.settings.effective.collect { if (page == "SETTINGS" || page == "LEADERBOARDS") publish() } }
             launch { service.status.collectLatest { status ->
                 if (page == "SETTINGS" && status.started && radios == openedRadios) {
@@ -213,11 +246,13 @@ internal class PlayerNavigation(
     fun close() {
         if (page == "SETTINGS") saveSettings()
         subscription?.cancel()
+        tourneyDuel?.stop()
     }
 
-    fun returnToArena() {
+    /** A left match's page ([CocosLiveRoute.afterLeave]): the Arena's lobby, or the TOURNAMENT page for its duel (Decision 5). */
+    fun returnTo(target: String) {
         settingsOverMatch = false
-        lobby = "ARENA"
+        lobby = target
         page = lobby
         last = ""
         publish()
@@ -225,6 +260,12 @@ internal class PlayerNavigation(
 
     fun back(): Boolean {
         if (page == "MENU") return false
+        // Decision 5: watching, Back stops watching (the ladder shows); my countdown or live duel blocks it.
+        when (CocosTournamentBack.navigate(page, tournament)) {
+            CocosTournamentBack.Nav.PUBLISH_AND_STAY -> { publish(); return true }
+            CocosTournamentBack.Nav.STAY -> return true
+            CocosTournamentBack.Nav.LEAVE -> Unit
+        }
         if (page == "PRESENCE" && mesh?.back() == true) { publish(); return true }
         if (page == "RAID") {
             if (table.state.value.phase is TablePhase.Connected) return true
@@ -238,7 +279,7 @@ internal class PlayerNavigation(
             "PRESENCE" -> presenceReturn
             else -> "MENU"
         }
-        if (settingsOverMatch && page == "ARENA") {
+        if (settingsOverMatch && (page == "ARENA" || page == TOURNAMENT_PAGE)) {
             settingsOverMatch = false
             CocosReplayBridge.closeMatchSettings()
         }
@@ -259,7 +300,8 @@ internal class PlayerNavigation(
         if (titleTaps.size == 5) {
             titleTaps.clear()
             settingsOverMatch = match
-            openSettings(if (match) "ARENA" else page)
+            // Over a match: back to its page (the tournament duel's is TOURNAMENT).
+            openSettings(if (match) (if (tourneyDuel?.running == true) TOURNAMENT_PAGE else "ARENA") else page)
             publish()
         }
     }
@@ -307,7 +349,7 @@ internal class PlayerNavigation(
     fun action(id: String) {
         when {
             id == "dismissSettings" -> { if (page == "SETTINGS") back(); return }
-            id == "titleTap" && (page == "RAID" || page == "ARENA") -> return titleTapped()
+            id == "titleTap" && (page == "RAID" || page == "ARENA" || page == TOURNAMENT_PAGE) -> return titleTapped()
             id == "matchTitleTap" && !settingsOverMatch && CocosReplayBridge.hasNavigableMatch() ->
                 return titleTapped(match = true)
             id.startsWith("raid/") && page == "RAID" -> {
@@ -324,6 +366,12 @@ internal class PlayerNavigation(
             page == "PRESENCE" && id == "mesh/close" -> page = presenceReturn
             page == "PRESENCE" && id.startsWith("mesh/") -> mesh?.act(id.removePrefix("mesh/"))
             id == "back" -> back()
+            page == TOURNAMENT_PAGE && id == CocosTournamentScreen.CODE -> tourneyLobby?.let {
+                val dialog = CocosTournamentScreen.teamCodeDialog(it.typed)
+                CocosReplayBridge.showTextInput(dialog.field, dialog.title, dialog.initial, dialog.hint, dialog.maxLength,
+                    dialog.allCaps, dialog.codeKeyboard, dialog.submitAction)
+            }
+            page == TOURNAMENT_PAGE && id.startsWith("tourney/") -> tourneyLobby?.act(id, roster.state.value.selected)
             page == "CODES" && (id.startsWith("prize/") || id.startsWith("copy/prize/")) -> {
                 val hash = id.substringAfterLast('/')
                 val hero = roster.state.value.selected?.id ?: return
@@ -340,8 +388,8 @@ internal class PlayerNavigation(
                     table.stopBot()
                     if (table.state.value.phase != TablePhase.Idle) table.leave()
                     if (arena.state.value.phase != ArenaPhase.Lobby) arena.leave()
-                    roster.removeAll()
-                    table.resetPlayer()
+                    // The tournament withdraws the old id's entries before the table uses the new id.
+                    CocosClearPlayers.run(roster, CocosPrefsStore(prefs), tournament) { table.resetPlayer() }
                     draft = HeroCharacter(name = "", classId = "warrior", portraitId = Portraits.ids.random())
                     triedSave = false
                     lobby = "MENU"
@@ -362,7 +410,7 @@ internal class PlayerNavigation(
             }
             page == "LEADERBOARDS" && (id == "thisEvent" || id == "allTime") -> allTime = id == "allTime"
             page == "MENU" -> {
-                val item = cocosMenuItems.firstOrNull { it.name == id && it.opens } ?: return
+                val item = cocosMenuItems(tournament != null).firstOrNull { it.name == id && it.opens } ?: return
                 overlayReturn = "MENU"
                 presenceReturn = "MENU"
                 page = item.name
@@ -371,16 +419,16 @@ internal class PlayerNavigation(
                     allTime = false
                 }
                 if (page == "SETTINGS") readSettings()
-                if (page == "RAID" || page == "ARENA") lobby = page
+                if (page == "RAID" || page == "ARENA" || page == TOURNAMENT_PAGE) lobby = page
             }
-            (id == "new" || id.startsWith("edit/")) && (page == "ARENA" ||
+            (id == "new" || id.startsWith("edit/")) && (page == "ARENA" || tournamentShelf() ||
                 page == "RAID" && table.state.value.phase !is TablePhase.Connected) -> {
                 draft = roster.state.value.characters.find { it.id == id.removePrefix("edit/") }
                     ?: HeroCharacter(name = "", classId = "warrior", portraitId = Portraits.ids.random())
                 triedSave = false
                 page = "HERO"
             }
-            id.startsWith("select/") && (page == "ARENA" || page == "RAID" &&
+            id.startsWith("select/") && (page == "ARENA" || tournamentShelf() || page == "RAID" &&
                 table.state.value.phase !is TablePhase.Connected) -> roster.select(id.substringAfter('/'))
             id.startsWith("class/") -> draft = draft.copy(classId = id.substringAfter('/'))
             id.startsWith("portrait/") -> draft = draft.copy(portraitId = id.substringAfter('/').toInt())
@@ -454,11 +502,19 @@ internal class PlayerNavigation(
         publish()
     }
 
+    /** Each key of a filtered dialog (the TEAM CODE field): the shared rule's letters only. */
+    fun filterInput(field: String, value: String): String = CocosTournamentScreen.filterInput(field, value)
+
+    /** The tournament lobby's hero shelf shows (no ladder yet): its taps pick and edit heroes as on the other lobbies. */
+    private fun tournamentShelf() = page == TOURNAMENT_PAGE &&
+        tournament?.let { CocosTournamentScreen.showsShelf(it.state.value, it.match.value) } == true
+
     fun input(field: String, value: String, submitted: Boolean) {
         if (!submitted) return
         if (page == "SETTINGS" && field == "eventName") eventDraft = eventDraft.copy(name = value.trim().take(EventSettings.MAX_LENGTH))
         if (page == "SETTINGS" && field == "botCode") botCode = value.uppercase().filter { it in 'A'..'Z' }.take(4)
         if (field == "name" && page == "HERO") draft = draft.copy(name = PlayerNames.clean(value))
+        if (field == CocosTournamentScreen.TEAM_CODE_FIELD && page == TOURNAMENT_PAGE) tourneyLobby?.input(value, submitted)
         if (field == "code" && page == "RAID") {
             table.setCode(value)
             if (canJoin()) table.join()
@@ -515,6 +571,9 @@ internal class PlayerNavigation(
     }
 
     private fun publish() {
+        pageFlow.value = page
+        tournamentGate?.pageShown(page, under = when (page) { "HERO" -> lobby; "SETTINGS" -> overlayReturn; else -> null })
+        syncTourneyDuel()
         mesh = if (page == "PRESENCE") mesh ?: CocosMeshScreen() else null
         observeMesh.value = visible && page == "PRESENCE"
         val hero = roster.state.value.selected?.id.takeIf { page == "CODES" }
@@ -557,6 +616,10 @@ internal class PlayerNavigation(
                 MainMenu.Screen.RAID.header!!
             }
             "ARENA" -> MainMenu.Screen.ARENA.header!!
+            TOURNAMENT_PAGE -> {
+                emit(tournamentPage())
+                return
+            }
             "HERO" -> {
                 arena.balance.classes.forEach { row(it.name, "class/${it.id}", "icons/class_${it.id}.png", it.id != draft.classId) }
                 Portraits.ids.forEach { row(Portraits.name(it), "portrait/$it", CocosArenaAssets.portrait(it), it != draft.portraitId) }
@@ -589,6 +652,18 @@ internal class PlayerNavigation(
                 }
             }.toString()
         emit(snapshot)
+    }
+
+    /** The tournament page (CocosTournamentScreen's blocks under the lobby header; C++ `player::tournamentPage`). */
+    private fun tournamentPage(): String {
+        val t = tournament ?: return JSONObject().put("page", page).put("title", MainMenu.Screen.TOURNAMENT.header)
+            .put("rows", JSONArray()).put("device", service.deviceCode).toString()
+        val hero = roster.state.value.selected
+        val blocks = CocosTournamentScreen.page(t.state.value, hasHero = hero != null, typed = tourneyLobby?.typed.orEmpty(),
+            heroes = Json.parseToJsonElement(heroShelf().toString()).jsonArray, missingPermissions = missingPermissions(),
+            match = t.match.value, watchRow = t.duel.duel.value.watchRow)
+        return JSONObject().put("page", page).put("title", MainMenu.Screen.TOURNAMENT.header).put("rows", JSONArray())
+            .put("device", service.deviceCode).put("tournament", JSONObject(blocks.toString())).toString()
     }
 
     private fun settingsPage(): String {
@@ -675,12 +750,24 @@ internal class PlayerNavigation(
 
     private fun menuPage(): String {
         val rows = JSONArray()
-        cocosMenuItems.forEach {
+        cocosMenuItems(tournament != null).forEach {
             rows.put(JSONObject().put("text", it.title).put("action", it.name)
                 .put("asset", "icons/${it.icon}.png").put("enabled", true))
         }
         return JSONObject().put("page", "MENU").put("title", "").put("rows", rows)
             .put("device", service.deviceCode).toString()
+    }
+
+    /**
+     * Task 5: the tournament duel follows the page and the match (on TOURNAMENT, or under System Configuration opened over
+     * it); when it stops, the page is sent again (the renderer dropped it while the duel showed).
+     */
+    private fun syncTourneyDuel() {
+        val duel = tourneyDuel ?: return
+        val t = tournament ?: return
+        val shown = if (page == "SETTINGS" && settingsOverMatch && overlayReturn == TOURNAMENT_PAGE) TOURNAMENT_PAGE else page
+        val s = scope ?: return
+        if (duel.sync(duel.shows(shown, t.state.value, t.match.value), s)) last = ""
     }
 
     private fun emit(snapshot: String) {
@@ -691,13 +778,6 @@ internal class PlayerNavigation(
     }
 }
 
-
-/**
- * The Main screen's buttons the Cocos player has screens for: the shared [MainMenu.Item] list without TOURNAMENT. The PvP
- * Tournament's phone screens (lobby, ladder, match, watching) are not yet in the Cocos player; the rules and the Ditto
- * shells are (android/core, android/net), so the button comes back once its screens are ported.
- */
-internal val cocosMenuItems: List<MainMenu.Item> = MainMenu.Item.entries.filter { it != MainMenu.Item.TOURNAMENT }
 
 /** Uses the same rankings and tie-breaks as the Compose player. Cocos supplies layout and input. */
 internal fun leaderboardPage(records: StatsRecords, event: String?, allTime: Boolean): String {

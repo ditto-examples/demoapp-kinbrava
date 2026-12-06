@@ -181,12 +181,22 @@ public final class ArenaClient {
 
     public private(set) var phase: Phase = .lobby
     public private(set) var openMatches: [ArenaLobbyMatch] = []
-    public private(set) var opponent: ArenaOpponent?
-    public private(set) var me: ArenaHeroSnapshot?
+    public private(set) var opponent: ArenaOpponent? {
+        didSet { fxKnockOutEdge(ArenaFx.opponent, was: oldValue?.knockedOut == true, now: opponent?.knockedOut == true) }
+    }
+    public private(set) var me: ArenaHeroSnapshot? {
+        didSet { fxKnockOutEdge(ArenaFx.me, was: oldValue?.knockedOut == true, now: me?.knockedOut == true) }
+    }
     public private(set) var lastResult: CastFeedback?
     public private(set) var lastHitTaken: CastFeedback?
+    /// Task 8: the duel's effect inputs (`DuelModel.fxInputs`), newest last, at most `DuelFxInput.max`: my casts, the
+    /// opponent's casts and what they did here, the reports of my hits, my self cards and NO POWER. My slot is 0, the
+    /// opponent's 1. Cleared when a match is entered and on `leave`. Kotlin twin: `ArenaClient.UiState.fxInputs`.
+    public private(set) var fxInputs: [DuelFxInput] = [] { didSet { koLatch.note(fxInputs) } }
     public private(set) var hub: StreamHub?
     public private(set) var matchID: String?
+    /// Task 10: the duel's effects reset when the match changes (`DuelModel.fxMatchKey`).
+    public var fxMatchKey: String? { matchID }
     public private(set) var error: String?
     /// The match document's `seed` (1…1,000,000, written by `create`); both phones read the same one, so
     /// `ArenaStage.forSeed` gives them the same arena. 0 until the document is read, when it has no seed (an older
@@ -289,6 +299,10 @@ public final class ArenaClient {
     /// The order of this client's feedbacks (the last hit on me, my last cast result): `CastFeedback.seq`, so the
     /// Message card shows the newer one (`ArenaFeedback`). Kotlin twin: `nextFeedbackSeq`.
     private var nextFeedbackSeq = 1
+    /// Numbers `fxInputs` in order (never reset: a renderer's floor only moves up). Kotlin twin: `ArenaFx`.
+    private var fx = ArenaFx()
+    /// Final review I1: the knockouts no input reported (my own reflected blow) drawn once, as `.knockOut` inputs.
+    private var koLatch = ArenaKoLatch()
     /// The mock's 100 ms ticker (`startMock`); `leave` cancels it, so a real match later never gets mock ticks.
     private var mockTicker: Task<Void, Never>?
     /// Stops the match's streams `finishLingerMs` after the result (`finish`); `leave` cancels it.
@@ -442,7 +456,7 @@ public final class ArenaClient {
         stopStreams()
         if case .waiting(let id) = phase { write(["_id": ["eventId": Self.eventID, "matchId": id], "status": "cancelled"]) }
         opponent = nil; me = nil; hero = nil; bot = nil; matchID = nil; liveSince = nil
-        lastResult = nil; lastHitTaken = nil; resultsWritten = false; pending = [:]; seenCasts = []
+        lastResult = nil; lastHitTaken = nil; fxInputs = []; koLatch.reset(); resultsWritten = false; pending = [:]; seenCasts = []
         opponentHeroID = ""; opponentBot = false; lastClaim = nil; seed = 0; startFlow = nil; protocolRefused = false
         clock = HlcClock(); ends = EndTracker(mySmallerKey: true); endSentMs = 0; unconfirmed = false; koBlow = nil
         witness = nil; heroStartMs = 0; logSeq = 0; endAtMs = 0; endLogSeq = 0; docEnd = nil; suddenDone = false
@@ -476,6 +490,8 @@ public final class ArenaClient {
     private func enterMatch(_ id: String) {
         guard let ditto else { return }
         matchID = id
+        fxInputs = []
+        koLatch.reset()
         let myID = playerID
         matchObserver = try? ditto.store.registerObserver(
             query: "SELECT * FROM arenaMatches WHERE _id.eventId = :eventId AND _id.matchId = :matchId",
@@ -981,6 +997,7 @@ public final class ArenaClient {
             let text = hit.blocked ? "Blocked \(opponent.name)'s \(name)!"
                 : "\(opponent.name) hit you with \(name): \(NumberText.grouped(hit.damage))\(hit.weakness ? " · WEAKNESS" : "")\(hit.reflected > 0 ? " · reflected \(hit.reflected)" : "")"
             lastHitTaken = feedback(id: cast.castID, text: text, good: hit.blocked, combo: hit.weakness)
+            fxTheirCast(catalog?.card(cast.cardID), hit)
             Haptics.hit(heavy: hit.weakness)
             if hit.knockedOut { endMine(dead: true); resolve() }
         case .arenaHit(let msg):
@@ -1006,6 +1023,7 @@ public final class ArenaClient {
             let text = hit.blocked ? "\(card?.name ?? "Cast"): blocked!"
                 : "\(card?.name ?? "Cast") \(NumberText.grouped(hit.damage))\(hit.weakness ? " · WEAKNESS ×3" : "")\(hit.reflected > 0 ? " · \(hit.reflected) reflected back" : "")\(hit.knockedOut ? " · KO!" : "")"
             lastResult = feedback(id: msg.castID, text: text, good: !hit.blocked, combo: hit.weakness)
+            fxMyHit(card, hit)
             if hit.knockedOut {
                 if hit.damage > 0 { koBlow = (hit.damage, hit.weakness) }
                 opponent.knockedOut = true
@@ -1016,6 +1034,7 @@ public final class ArenaClient {
             // Their log: a card they cast on themselves, or the moment they counted my answer to their cast.
             if note.cardID != 0 {
                 witness?.theyCast(seq: note.logSeq, atMs: Int64(note.atMs), castID: 0, cardWireID: note.cardID, localMs: nowMs)
+                fxTheirSelfCast(note.cardID)
             } else {
                 witness?.theyRecorded(seq: note.logSeq, atMs: Int64(note.atMs), theirCastID: note.castID, localMs: nowMs)
             }
@@ -1048,6 +1067,7 @@ public final class ArenaClient {
             hub.send(note, to: opponent.peerKey, on: .ctrl)
             me = hero.snapshot(nowMs: nowMs)
             lastResult = feedback(id: 0, text: "\(card.name)!", good: true, combo: false)
+            fxSelfCast(card)
         case .ok:
             let id = nextCastID
             nextCastID &+= 1
@@ -1064,12 +1084,50 @@ public final class ArenaClient {
             witness?.iCast(castID: id, cardWireID: card.wireID, multiplier: 1.0, localMs: t)
             if hub.send(e, to: opponent.peerKey, on: .ctrl) { pending[id] = card }
             me = hero.snapshot(nowMs: nowMs)
+            fxMyCast(card)
         case .noPower:
             lastResult = feedback(id: 0, text: "\(card.name): not enough power", good: false, combo: false)
+            fxNoPower(card)
         default:
             break
         }
     }
+
+    // MARK: Effect inputs (Task 8)
+
+    /// My card cast at the opponent: the bolt leaves now.
+    func fxMyCast(_ card: RaidCard) { fxInputs = fx.myCast(fxInputs, card: card.fx) }
+
+    /// What my cast did, as the opponent's phone reports it (`card` nil: a cast this phone no longer knows).
+    func fxMyHit(_ card: RaidCard?, _ hit: ArenaHitResult) {
+        fxInputs = fx.myHit(fxInputs, card: card?.fx, damage: hit.damage, weakness: hit.weakness, blocked: hit.blocked,
+                            knockedOut: hit.knockedOut, reflected: hit.reflected)
+    }
+
+    /// The opponent's card at me, and what it did here.
+    func fxTheirCast(_ card: RaidCard?, _ hit: ArenaHitResult) {
+        fxInputs = fx.theirCast(fxInputs, card: card?.fx, damage: hit.damage, weakness: hit.weakness, blocked: hit.blocked,
+                                knockedOut: hit.knockedOut, reflected: hit.reflected)
+    }
+
+    /// A card I cast on myself: a shield, a heal of its share of my max HP, or its name.
+    func fxSelfCast(_ card: RaidCard) { fxInputs = fx.selfCast(fxInputs, card: card.fx, maxHp: me?.maxHp ?? 1) }
+
+    /// A card the opponent cast on themselves (their ArenaNote): a shield, a heal of its share of their max HP, or its name.
+    /// Kotlin twin: the `arena_note` handler.
+    func fxTheirSelfCast(_ cardID: UInt32) {
+        guard let card = catalog?.card(cardID) else { return }
+        fxInputs = fx.theirSelfCast(fxInputs, card: card.fx, maxHp: opponent?.maxHp ?? 1)
+    }
+
+    /// `slot`'s knockout state changed (the `me` and `opponent` observers): a knockout no input reported becomes one
+    /// `.knockOut` input (`ArenaKoLatch`). Kotlin twin: `ArenaKoLatch.withKnockOuts`, on every state change.
+    func fxKnockOutEdge(_ slot: Int, was: Bool, now: Bool) {
+        if let list = koLatch.edge(fxInputs, fx: &fx, slot: slot, was: was, now: now) { fxInputs = list }
+    }
+
+    /// A card I couldn't afford.
+    func fxNoPower(_ card: RaidCard) { fxInputs = fx.noPower(fxInputs, card: card.fx) }
 
     /// While a card is dragged at the opponent; progress 0…1 (how far up).
     public func aim(card: UInt32, progress: Double) {

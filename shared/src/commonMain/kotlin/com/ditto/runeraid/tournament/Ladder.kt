@@ -28,6 +28,12 @@ data class LadderMatch(
      * when it ended by [MatchEnd.FORFEIT]; null otherwise (the winner mark says who won).
      */
     val line: String? = null,
+    /**
+     * The player ids of side A's / side B's members (one in 1v1, two in 2v2), in team order; empty while that side is
+     * still undecided. The booth looks each side's portraits up by them (plan 2026-12-04 Task 7).
+     */
+    val sideA: List<String> = emptyList(),
+    val sideB: List<String> = emptyList(),
 )
 
 /** One round's matches. [title] is "ROUND n", the last round "FINAL". */
@@ -95,6 +101,15 @@ data class ResumeCard(val title: String, val line: String, val next: String?)
 
 /** Tournament ladder rules (START, the bracket read back, ladder lines). Later tasks add to this object. */
 object Ladder {
+    private val matchIdForm = Regex("^r([1-9][0-9]*)m(0|[1-9][0-9]*)$")
+
+    /**
+     * A match's 1-based place in its round, from its id ("r1m0" → 1, "r2m1" → 2), for the booth's "MATCH {n}"
+     * ([HostText.matchTitle]); null for an id not in that form.
+     */
+    fun matchNumber(matchId: String): Int? =
+        matchIdForm.matchEntire(matchId)?.groupValues?.get(2)?.toIntOrNull()?.plus(1)
+
     /** A booth estimate (walk on, pick, change over), not a game number, so it is not in balance.json. */
     const val CHANGEOVER_MS = 40_000L
 
@@ -194,6 +209,21 @@ object Ladder {
         )
     }
 
+    /**
+     * The champions screen's line, "{team} beat {other} in the final" ([HostText.championsLine]), the final's winner
+     * first; null until the tournament is done. Teams are named as [host] names them (hero names in 1v1).
+     */
+    fun championsLine(t: TourneyDoc, text: HostText = Registration.hostText): String? {
+        val b = bracketOf(t) ?: return null
+        if (t.status != TourneyStatus.DONE) return null
+        val final = b.matches.singleOrNull { it.feedsMatch == null } ?: return null
+        val winner = final.winner ?: return null
+        val loser = (if (winner == final.teamA) final.teamB else final.teamA) ?: return null
+        val a = b.teams[winner]?.name ?: return null
+        val o = b.teams[loser]?.name ?: return null
+        return text.championsLine.replace("{team}", a).replace("{other}", o)
+    }
+
     fun phone(t: TourneyDoc, myPlayerId: String, text: PhoneText = Registration.phoneText): PhoneLadder? {
         val b = bracketOf(t) ?: return null
         val done = t.status == TourneyStatus.DONE
@@ -263,7 +293,8 @@ object Ladder {
                 team.members.mapNotNull { id ->
                     val e = b.entrants[id] ?: return@mapNotNull null
                     HostRow(id, e.name, e.heroClass, e.portraitId, e.bot, if (two) "Team: ${team.name}" else "",
-                        overLimit = false, className = Registration.className(e.heroClass, balance))
+                        overLimit = false, className = Registration.className(e.heroClass, balance),
+                        teamId = if (two) team.id else "", teamName = if (two) team.name else "")
                 }
             }
     }
@@ -404,6 +435,8 @@ object Ladder {
                     live = m.status == MatchStatus.LIVE,
                     tag = when (m.status) { MatchStatus.CALLED -> "UP"; MatchStatus.LIVE -> "LIVE"; else -> null },
                     line = forfeitLine(b, m, text),
+                    sideA = m.teamA?.let { b.teams[it]?.members }.orEmpty(),
+                    sideB = m.teamB?.let { b.teams[it]?.members }.orEmpty(),
                 )
             })
         }

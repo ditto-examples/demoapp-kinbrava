@@ -286,8 +286,10 @@ message ArenaStunResult { uint32 stun_id = 1; bool landed = 2; bool blocked = 3;
 // 2v2 (phase 7, protocol 12): slots 0-1 are team 0 (side A, its members in TourneyTeam order), slots 2-3 team 1. In
 // 1v1 the 2v2 fields stay at their defaults, so a 1v1 match is byte-identical to protocol 11.
 
+// LINKED (protocol 13): an entrant who is not a fighter keeps a quiet link open so the booth can ping it (TourneyHello with watch = false);
+// it gets no match messages. A refused link (cap or Bluetooth only) is NONE + full, as for a spectator.
 // SPECTATOR: a phone watching the match (TourneyHello.watch). It gets the fighters' rr_live State at 5 Hz (every other one), without hand / power_milli.
-enum TourneyRole { TOURNEY_ROLE_NONE = 0; TOURNEY_ROLE_FIGHTER = 1; TOURNEY_ROLE_SPECTATOR = 2; }
+enum TourneyRole { TOURNEY_ROLE_NONE = 0; TOURNEY_ROLE_FIGHTER = 1; TOURNEY_ROLE_SPECTATOR = 2; TOURNEY_ROLE_LINKED = 3; }
 enum TourneyPhase { TOURNEY_PHASE_UNSPECIFIED = 0; TOURNEY_PHASE_CALLED = 1; TOURNEY_PHASE_COUNTDOWN = 2; TOURNEY_PHASE_LIVE = 3; TOURNEY_PHASE_FINISHED = 4; TOURNEY_PHASE_REPLAY = 5; }
 enum TourneyEnd { TOURNEY_END_UNSPECIFIED = 0; TOURNEY_END_KNOCKOUT = 1; TOURNEY_END_TIME_HP = 2; TOURNEY_END_TIME_DAMAGE = 3; TOURNEY_END_REPLAY = 4; TOURNEY_END_FORFEIT = 5; }
 // Values 1-5 are the shared CastStatus one to one; NOT_LIVE is the host's answer outside a live match.
