@@ -62,6 +62,11 @@ jobs:
         run: swift run --package-path tools/fixturegen fixturegen --check
       - name: Test Swift messages against proto/fixtures
         run: swift test --package-path apple/Packages/RRProto
+      - name: Test the C++ effects module
+        run: |
+          cmake -S cpp/fx -B build/cpp-fx -DCMAKE_BUILD_TYPE=Debug
+          cmake --build build/cpp-fx
+          ctest --test-dir build/cpp-fx --output-on-failure
       # Ad-hoc signing ("-"), never CODE_SIGNING_ALLOWED=NO: DittoSwift ships unsigned
       # and must be signed with the app (Ditto swift-sdk skill, references/setup.md).
       - name: Build RuneRaidHost (iPad simulator)

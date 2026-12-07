@@ -94,16 +94,27 @@ public struct RaidCard: Sendable, Identifiable, Equatable {
     public let revive: Bool
     /// A heal the target catches (Heal); it also saves a knocked-down teammate (shared `castSupport`).
     public let healCatch: Bool
+    /// Task 8, for the effects' self-card pick (`DuelFxInput.selfCast`): it blocks, dodges, guards or taunts (any of the
+    /// shared `CardDef`'s `blockMs`, `dodgeMs`, `guardMs`, `tauntMs`); its heal on the caster in percent (`selfHealPct` +
+    /// `soloHealPct` + `partyHealPct`); it siphons (`siphon`).
+    public let shields: Bool
+    public let selfHealPct: Int
+    public let siphon: Bool
 
     public var isAttack: Bool { target == .monster }
+    /// What the duel's effects need of this card (Task 8).
+    public var fx: DuelFxCard {
+        DuelFxCard(id: wireID, name: name, element: element?.rawValue ?? "", shields: shields, selfHealPct: selfHealPct, siphon: siphon)
+    }
     /// Played on a teammate (Heal, Guard Ally, Mana Gift, Revive; Divine Shield optionally).
     public var needsTeammate: Bool { target == .ally }
 
     public init(wireID: UInt32, name: String, cost: Int, element: RaidElement?, damage: Int, freezes: Bool, shatters: Bool,
                 targetsAll: Bool, target: RaidCardTarget = .monster, summary: String = "", targetHint: String = "a monster", cardID: String = "",
-                revive: Bool = false, healCatch: Bool = false) {
+                revive: Bool = false, healCatch: Bool = false, shields: Bool = false, selfHealPct: Int = 0, siphon: Bool = false) {
         self.wireID = wireID; self.name = name; self.cost = cost; self.element = element; self.cardID = cardID
         self.revive = revive; self.healCatch = healCatch
+        self.shields = shields; self.selfHealPct = selfHealPct; self.siphon = siphon
         self.damage = damage; self.freezes = freezes; self.shatters = shatters; self.targetsAll = targetsAll
         self.target = target; self.summary = summary; self.targetHint = targetHint
     }
@@ -861,6 +872,8 @@ public struct FramePanel: View {
 /// Room backgrounds (art/backgrounds, art/castle_rooms, art/dungeon_extra_rooms, art/jungle_rooms; PixelLab), 576×432, one per wing id ("fungal_cavern").
 public enum BackgroundArt {
     public static func cgImage(wing: String) -> CGImage? { artCache.image("background_\(wing)", in: "Backgrounds") }
+    /// The booth's backdrops (art/booth; plan 2026-12-04 Task 5): `hall` (registration), `bracket`, `champion`.
+    public static func cgImage(booth: String) -> CGImage? { artCache.image("booth_\(booth)", in: "Backgrounds") }
 }
 
 /// Card pictures (art/cards; PixelLab), one per card, by balance id (`CardKind.pictureArt`: "card_cleave"). Nil until
@@ -896,6 +909,9 @@ public struct PortraitBadge: View {
         .frame(width: size, height: size)
         .clipShape(Circle())
         .overlay(Circle().stroke(Portraits.color(id).opacity(0.8), lineWidth: max(1, size / 30)))
-        .accessibilityLabel("\(Portraits.name(id)) portrait")
+        .accessibilityLabel(Self.spoken(id))
     }
+
+    /// What VoiceOver says for the badge ("Arin portrait"); the booth scene's cards say it too (Task 11).
+    static func spoken(_ id: Int) -> String { "\(Portraits.name(id)) portrait" }
 }

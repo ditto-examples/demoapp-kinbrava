@@ -10,6 +10,9 @@ public struct TablePlayer: Identifiable, Sendable, Equatable {
     public var peerKey: String
     public var playerID: String      // hex of Hello.player_id; the rules key
     public var deviceName: String
+    /// `deviceName` came from presence (the hero name), not the class fallback: it is never replaced by the fallback
+    /// once the phone drops out of presence (`SeatName`).
+    public var nameKnown = false
     public var classID: String
     public var portraitID: Int
     /// Aim reticle (0…1), shown while the player drags a card.
@@ -93,15 +96,40 @@ public final class TableHost {
     public private(set) var joinCode: String
     public private(set) var players: [Int: TablePlayer] = [:] {
         // Every name that sat here, so a potion taker who left before CONTINUE still reads as themselves.
-        didSet { for p in players.values { nameBook.remember(p.playerID, label(p)) } }
+        didSet {
+            for p in players.values { nameBook.remember(p.playerID, label(p)) }
+            mirrorTableUse()
+        }
     }
+    /// The Raid table in use (a room started or a seat taken), observable: the tournament screens read it
+    /// (`TournamentHost.raidTableInUse`). Mirrored from the rules by `mirrorTableUse`.
+    public let tableUse = RaidTableUse()
+    /// A room started, observable (the rules' own `started` is not: views that only read it never redraw).
+    public var roomStarted: Bool { tableUse.roomStarted }
+
+    /// Mirrors the rules' `started` and the seat count into `tableUse`: on every change made here and every tick.
+    private func mirrorTableUse() { tableUse.update(roomStarted: rules.started, seated: players.count) }
     /// Every player's label by player id, kept after they leave (the TREASURE row's takers, `NameBook`).
     public private(set) var nameBook = NameBook()
     /// A seated player's label: the hero name, else the class (`PlayerLabel`, `RaidCatalog.className`).
     public func label(_ p: TablePlayer) -> String { PlayerLabel.name(name: p.deviceName, classTitle: catalog.className(p.classID)) }
+    /// The name of a seat whose hero name presence never gave: `PlayerLabel`'s class fallback (never the peer key).
+    private func unnamedLabel(_ p: TablePlayer) -> String { PlayerLabel.name(name: nil, classTitle: catalog.className(p.classID)) }
     public private(set) var hub: StreamHub?
     public private(set) var error: String?
     public private(set) var tablePublished = false
+    /// Why the table takes no new seats (`TournamentHost` sets it, with `pauseLine`). `.tournament`: PVP TOURNAMENT
+    /// mode; a Hello from a phone that has no seat is refused with `JOIN_REFUSAL_TOURNAMENT` ("This table is running a
+    /// PvP tournament…"). `.launch`: a registration saved by the last launch is still being resolved (fix5 N6); refused
+    /// with `JOIN_REFUSAL_STARTING` ("This table is starting up…", fix6: no tournament back-off on the phone). A phone
+    /// already seated keeps its seat (the mode can only be entered, and a registration opened, with the table idle).
+    public enum SeatPause: Sendable, Equatable { case none, launch, tournament }
+    public var seatPause: SeatPause = .none
+    /// The line the host shows in place of the JOIN CODE while the seats are paused (the shared `raidPaused` or
+    /// `raidStarting`), nil when they aren't: the sidebar, System Configuration and the raid scene all show it (fix6 R2).
+    public var pauseLine: String?
+    /// The table takes no new seats (either pause).
+    public var seatsPaused: Bool { seatPause != .none }
     /// Latest view of the room (10 Hz).
     public private(set) var snapshot: RaidSnapshot?
     /// Host time (`nowMs`) the snapshot was taken at: the scene runs countdowns on from it between snapshots.
@@ -181,6 +209,13 @@ public final class TableHost {
     /// hidden one-room level with Adam Fish (asked for again in each lobby, since a run clears it). Never saved.
     public let dittoOfficeSwitch = ProcessInfo.processInfo.environment["RR_DITTO_OFFICE"] == "1"
 
+    /// `RR_FANOUT=1` (test runs, host only): phones without a seat get the same 10 Hz traffic as seated ones, to
+    /// measure how many phones one host can stream to. A Hello that finds no seat is not refused (the phone keeps
+    /// rr_ctrl and rr_live open with Ping/Pong), and every State tick also sends the lowest seat's State (slot 0's once seated)
+    /// on rr_live to each such phone. Seated phones are unaffected; with no seat at all there is no State to send.
+    /// The host logs `fanout: <n> peers with rr_live, <sent>/s sent, <refused> refused` every 5 s (`fanOut`).
+    public let fanoutTest = ProcessInfo.processInfo.environment["RR_FANOUT"] == "1"
+
     private func applyDittoOfficeSwitch() {
         guard dittoOfficeSwitch, !rules.started, rules.specialRun == nil else { return }
         if rules.requestDittoOffice() {
@@ -238,6 +273,13 @@ public final class TableHost {
 
     // MARK: System Configuration
 
+    /// GRAPHICS from the System Configuration screen (the booth's live match): saved and applied at once.
+    public func setEffects(_ choice: EffectsChoice) {
+        if choice != settings.saved.effects || choice != settings.effective.effects { settings.update { $0.effects = choice } }
+        GraphicsSetting.choice = choice
+        AppLog.log("graphics: \(choice.title)")
+    }
+
     /// The host's difficulty (System Configuration): PLAYERS VOTE, or a fixed pick that overrides the votes.
     /// It never changes a run in progress: the rules hold it until the table is back in the lobby.
     public func setDifficultyChoice(_ choice: DifficultyChoice) {
@@ -285,6 +327,8 @@ public final class TableHost {
     public var nowMs: Int64 { Int64((DispatchTime.now().uptimeNanoseconds - startUptime) / 1_000_000) }
 
     public func start(ditto: Ditto?) async {
+        // The app's GRAPHICS choice for the booth (here, not in init, so a host built by a test leaves the global alone).
+        GraphicsSetting.choice = settings.effective.effects
         guard let ditto, hub == nil else { return }
         self.ditto = ditto
         let hub = StreamHub(ditto: ditto, role: .host)
@@ -324,6 +368,7 @@ public final class TableHost {
     public func startRoom() {
         guard !rules.started, results == nil else { return }
         rules.startRoom(nowMs: nowMs)
+        mirrorTableUse()
         runEvent = sharedEvent
         // A new run: its record's id, sent to every phone with the phase (phones keep their code under it). Each seat's
         // hero id is frozen and its bot mode counts for the whole run from here.
@@ -336,6 +381,7 @@ public final class TableHost {
     }
 
     private func step(sendState: Bool) {
+        defer { mirrorTableUse() } // anything else that changed the rules' `started`
         tickBots()
         let now = nowMs
         // After the raid is over the room stands still until the host goes back to the lobby.
@@ -371,6 +417,7 @@ public final class TableHost {
             rules.removePlayer(id: player.playerID)
         }
         rules.reset(nowMs: nowMs)
+        mirrorTableUse()
         specialRun = rules.specialRun // a hidden run is for one run only (the rules cleared it)
         applyDittoOfficeSwitch()
         results = nil
@@ -545,11 +592,23 @@ public final class TableHost {
 
     // MARK: Host bots
 
-    /// Room for another bot: before the start, with a free seat.
-    public var canAddBot: Bool { !rules.started && results == nil && players.count < 4 && botFactory != nil }
+    /// Whether another bot can be seated (`HostBots.add`): before the start, with a free seat, and not in PVP
+    /// TOURNAMENT mode (a bot takes a Raid seat, so it follows `seatsPaused` as a phone's Hello does).
+    public var botAdd: HostBots.Add {
+        HostBots.add(started: rules.started, finished: results != nil, seated: players.count, hasEngine: botFactory != nil,
+                     seatsPaused: seatsPaused, launching: seatPause == .launch)
+    }
+
+    /// Room for another bot: before the start, with a free seat, outside tournament mode.
+    public var canAddBot: Bool { botAdd == .allowed }
 
     /// Seats a bot (lobby only), named from the balance's list. It never disconnects and doesn't vote.
     public func addBot(classID: String, level: BotLevel) {
+        if botAdd == .tournament || botAdd == .starting {
+            AppLog.log("host bot \(classID) not seated: " + (botAdd == .starting
+                ? "the launch is still resolving the last registration" : "PvP tournament mode takes no Raid seats"), level: .error)
+            return
+        }
         guard canAddBot, let botFactory, let slot = (0..<4).first(where: { players[$0] == nil }) else { return }
         let no = nextBotNo
         nextBotNo += 1
@@ -795,8 +854,8 @@ public final class TableHost {
             d.claimedBy = l.claimedBy.flatMap { slot(of: $0) }.map { UInt32($0 + 1) } ?? 0 // the TREASURE row's taker
             return d
         }
-        for player in bySlot where player.connected {
-            guard let seat = view.players.first(where: { $0.id == player.playerID }) else { continue }
+        func stateEnvelope(for player: TablePlayer) -> RREnvelope? {
+            guard let seat = view.players.first(where: { $0.id == player.playerID }) else { return nil }
             var envelope = RREnvelope()
             envelope.slot = UInt32(player.slot)
             envelope.state.tick = tick
@@ -811,13 +870,53 @@ public final class TableHost {
             envelope.state.roomMsLeft = UInt32(max(0, view.roomMsLeft))
             envelope.state.enraged = view.enraged
             envelope.state.interruptReady = seat.interruptReady
+            return envelope
+        }
+        for player in bySlot where player.connected {
+            guard let envelope = stateEnvelope(for: player) else { continue }
             deliver(envelope, to: player.peerKey, on: .live)
         }
+        // In PVP TOURNAMENT mode the phones without a Raid seat are tournament fighters: no Raid State for them.
+        if fanoutTest, seatPause != .tournament { fanOut(bySlot.first.flatMap(stateEnvelope(for:)), hub: hub, nowMs: now) }
+    }
+
+    // MARK: Test switch: fan-out (RR_FANOUT, `fanoutTest`)
+
+    private var fanoutSent = 0
+    private var fanoutRefused = 0
+    private var fanoutSinceMs: Int64?
+
+    private func fanOut(_ envelope: RREnvelope?, hub: StreamHub, nowMs now: Int64) {
+        let seated = Set(players.values.map(\.peerKey))
+        let unseated = hub.state.peers.filter { $0.openTopics.contains(.live) && !seated.contains($0.peerKey) }
+        if let envelope {
+            for peer in unseated {
+                if hub.send(envelope, to: peer.peerKey, on: .live) { fanoutSent += 1 } else { fanoutRefused += 1 }
+            }
+        }
+        let since = fanoutSinceMs ?? now
+        fanoutSinceMs = since
+        guard now - since >= 5_000 else { return }
+        let perSec = Int((Double(fanoutSent) * 1000 / Double(now - since)).rounded())
+        AppLog.log("hub(host): fanout: \(unseated.count) peers with rr_live, \(perSec)/s sent, \(fanoutRefused) refused")
+        fanoutSent = 0
+        fanoutRefused = 0
+        fanoutSinceMs = now
     }
 
     // MARK: Messages
 
+    /// PvP Tournament match messages (envelope bodies 50–58, plan Decision 1): handed to `TournamentMatchHost`, which
+    /// shares this hub (a topic is bound once per process). TableHost never seats, refuses or answers them, so a
+    /// `TourneyHello` never reaches `HelloSeat`; with no inbox they are dropped.
+    public var tourneyInbox: ((HubMessage) -> Void)?
+
     private func handle(_ message: HubMessage) {
+        if TourneyBodies.isTourney(message.envelope) {
+            // A host bot never plays a tournament match through the Raid table.
+            if !Self.isBotPeer(message.peerKey) { tourneyInbox?(message) }
+            return
+        }
         guard let hub else { return }
         // A Hello can't claim a bot's seat.
         if case .hello = message.envelope.body, Self.isBotPeer(message.peerKey) { return }
@@ -829,9 +928,19 @@ public final class TableHost {
             }
             let playerID = hello.playerID.map { String(format: "%02x", $0) }.joined()
             // Once the raid has started the table is locked: seated players (alive, unconscious or
-            // dead) get their seat back; anyone new is told to wait for the next raid.
-            if rules.started && slotsByPlayer[playerID] == nil {
-                if message.topic == .ctrl { refuse(message.peerKey, .raidInProgress) }
+            // dead) get their seat back; anyone new is told to wait for the next raid. In PVP TOURNAMENT mode (or while a
+            // saved registration resolves at launch) no new seat either (`HelloSeat`, tested).
+            let decision = HelloSeat.decide(started: rules.started, seatsPaused: seatsPaused, launching: seatPause == .launch,
+                                            hasSeat: slotsByPlayer[playerID] != nil,
+                                            freeSeat: (0..<HostBots.seats).contains { players[$0] == nil })
+            if case .refuse(let why) = decision {
+                let reason: RRJoinRefusal = switch why {
+                case .raidInProgress: .raidInProgress
+                case .tournament: .tournament
+                case .tableFull: .tableFull
+                case .starting: .starting
+                }
+                if message.topic == .ctrl { refuse(message.peerKey, reason) }
                 return
             }
             guard let classID = RaidClass.id(for: hello.heroClass) else { return }
@@ -840,10 +949,8 @@ public final class TableHost {
                 return
             }
             var player = players[slot] ?? TablePlayer(slot: slot, peerKey: message.peerKey, playerID: playerID,
-                                                       deviceName: hub.shortName(message.peerKey),
-                                                       classID: classID, portraitID: Int(hello.portraitID))
+                                                       deviceName: "", classID: classID, portraitID: Int(hello.portraitID))
             player.peerKey = message.peerKey
-            player.deviceName = hub.shortName(message.peerKey)
             // Event stats: the hero, the claim-code hash (the code stays on the phone) and bot mode. A phone without a
             // hero id (an older build) is keyed by its player id.
             player.seat.hello(heroID: hello.heroID, codeHash: hello.botMode ? "" : hello.codeHash, botMode: hello.botMode,
@@ -854,6 +961,12 @@ public final class TableHost {
                 player.classID = classID
                 player.portraitID = Int(hello.portraitID)
             }
+            // The hero name from presence (Hello carries none); a seat that had one keeps it while presence has none,
+            // and one never named reads as its class, never the peer key (`SeatName`).
+            let seatName = SeatName.next(current: player.deviceName, known: player.nameKnown,
+                                         presence: hub.knownName(message.peerKey), fallback: unnamedLabel(player))
+            player.deviceName = seatName.name
+            player.nameKnown = seatName.known
             players[slot] = player
             rules.addPlayer(id: playerID, classID: classID, nowMs: nowMs)
             if message.topic == .ctrl {
@@ -952,10 +1065,20 @@ public final class TableHost {
     }
 
     private func refuse(_ peer: String, _ reason: RRJoinRefusal) {
+        let why = switch reason {
+        case .raidInProgress: "raid in progress"
+        case .tournament: "PvP tournament mode"
+        default: "table full"
+        }
+        // RR_FANOUT: a phone without a seat keeps its streams (a JoinRefused makes it leave) and gets State anyway.
+        if fanoutTest {
+            AppLog.log("fanout: no seat for \(hub?.shortName(peer) ?? peer) (\(why)), not refused (RR_FANOUT)")
+            return
+        }
         var envelope = RREnvelope()
         envelope.joinRefused.reason = reason
         hub?.send(envelope, to: peer, on: .ctrl)
-        AppLog.log("turned a player away: \(reason == .raidInProgress ? "raid in progress" : "table full")")
+        AppLog.log("turned a player away: \(why)")
     }
 
     /// Same player id keeps its slot across reconnects; otherwise the lowest free slot 0–3.
@@ -994,9 +1117,13 @@ public final class TableHost {
                 // During the raid: a dropped phone puts the hero in the protection bubble.
                 rules.setAway(id: player.playerID, away: !open.contains(player.peerKey), nowMs: nowMs)
             }
-            // Presence may learn the device name after the Hello arrived.
-            let name = hub.shortName(player.peerKey)
-            if name != player.deviceName { players[slot]?.deviceName = name }
+            // Presence may learn the device name after the Hello arrived. A phone gone from presence keeps its hero name,
+            // and one never named reads as its class (`SeatName`): a peer key never reaches the seat card, the phones'
+            // party frames or the run record.
+            let seatName = SeatName.next(current: player.deviceName, known: player.nameKnown,
+                                         presence: hub.knownName(player.peerKey), fallback: unnamedLabel(player))
+            if seatName.name != player.deviceName { players[slot]?.deviceName = seatName.name }
+            if seatName.known != player.nameKnown { players[slot]?.nameKnown = seatName.known }
             if let code = hub.deviceCode(player.peerKey), code != player.deviceCode { players[slot]?.deviceCode = code }
         }
     }

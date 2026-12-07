@@ -2,7 +2,10 @@
 #include <algorithm>
 #include <cmath>
 
-namespace combatmotion {
+namespace rrfx {
+// The effects level: Reduced is the system's Reduce Motion (Apple) or Game Mode's rule (Android).
+enum class Level { Full, Reduced };
+
 // SwiftUI .easeOut is the cubic timing curve (0,0), (.58,1).
 inline float easeOut(float time) {
     if (time <= 0 || time >= 1)
@@ -53,4 +56,20 @@ struct Tween {
     }
     void advance(float dt) { elapsed = std::min(duration, elapsed + dt); }
 };
-} // namespace combatmotion
+
+inline float clamp01(float v) {
+    return std::max(0.0f, std::min(1.0f, v));
+}
+
+inline float easeOutCubic(float t) {
+    const float u = 1.0f - clamp01(t);
+    return 1.0f - u * u * u;
+}
+
+inline float easeOutBack(float t) {
+    const float u = clamp01(t) - 1.0f;
+    const float c1 = 1.70158f;
+    const float c3 = c1 + 1.0f;
+    return 1.0f + c3 * u * u * u + c1 * u * u;
+}
+} // namespace rrfx

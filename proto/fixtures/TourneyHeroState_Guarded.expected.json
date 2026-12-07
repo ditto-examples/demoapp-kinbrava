@@ -1,0 +1,48 @@
+{
+  "seq" : 219,
+  "tourneyState" : {
+    "aims" : [
+      {
+        "cardId" : 104,
+        "progress" : 500,
+        "slot" : 2,
+        "targetSlot" : 1
+      }
+    ],
+    "hand" : [
+      101,
+      104,
+      208
+    ],
+    "heroes" : [
+      {
+        "hp" : 140,
+        "maxHp" : 180,
+        "weakness" : "fire"
+      },
+      {
+        "guarded" : true,
+        "hp" : 90,
+        "maxHp" : 160,
+        "slot" : 1,
+        "weakness" : "ice"
+      },
+      {
+        "hp" : 200,
+        "maxHp" : 220,
+        "slot" : 2,
+        "weakness" : "holy"
+      },
+      {
+        "hp" : 120,
+        "knockedOut" : true,
+        "maxHp" : 150,
+        "slot" : 3,
+        "weakness" : "poison"
+      }
+    ],
+    "matchId" : "r1m0",
+    "msLeft" : 70000,
+    "powerMilli" : 4000
+  }
+}

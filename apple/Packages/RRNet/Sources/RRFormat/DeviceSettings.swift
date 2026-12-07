@@ -11,6 +11,78 @@ public enum DifficultyChoice: String, CaseIterable, Codable, Sendable {
     public var title: String { self == .vote ? "PLAYERS VOTE" : rawValue.uppercased() }
 }
 
+/// GRAPHICS: how much decorative motion the duel and the booth show (the effects module's full or reduced level; on iOS
+/// the reduced level also draws the duel at 30 fps, except while a card is held). AUTO is full unless Low Power Mode or
+/// heat call for less (`reduced(...)`); FULL and REDUCED force it, for demos and slow devices. Reduce Motion always
+/// reduces, whatever the pick. Twin of Android's `EffectsChoice` (same names and words; there AUTO follows Game Mode).
+public enum EffectsChoice: String, CaseIterable, Codable, Sendable {
+    case auto, full, reduced
+
+    public var title: String { rawValue.uppercased() }
+
+    /// The launch switch `RR_EFFECTS=auto|full|reduced`; nil for anything else.
+    public static func fromArg(_ arg: String?) -> EffectsChoice? {
+        arg.flatMap { EffectsChoice(rawValue: $0.trimmingCharacters(in: .whitespaces).lowercased()) }
+    }
+
+    /// The pick's hint on the GRAPHICS screen. Kotlin twin: `EffectsChoice.hint` (same words, pinned by both platforms'
+    /// tests). Not in `cpp/`: Android's settings page is built in Kotlin, which can't reach the C++ module's words.
+    public var hint: String {
+        switch self {
+        case .auto: "fits the device"
+        case .full: "every effect"
+        case .reduced: "fewer effects"
+        }
+    }
+
+    /// The line under the picks on both platforms (Kotlin twin `EffectsChoice.FOOTER`).
+    public static let footer = "Reduced effects keep every number and warning visible."
+
+    /// Why AUTO is reduced right now, in the order checked; nil = full. Pure.
+    public static func autoReason(lowPower: Bool, hot: Bool) -> String? {
+        if lowPower { return "Low Power Mode" }
+        if hot { return "the device is hot" }
+        return nil
+    }
+
+    /// The GRAPHICS screen's "NOW · …" line: what is in force and why. Pure.
+    public static func statusLine(_ choice: EffectsChoice, reduceMotion: Bool, lowPower: Bool, hot: Bool) -> String {
+        if reduceMotion { return "NOW · Reduced effects (Reduce Motion is on)" }
+        switch choice {
+        case .full: return "NOW · Full effects"
+        case .reduced: return "NOW · Reduced effects"
+        case .auto:
+            if let why = autoReason(lowPower: lowPower, hot: hot) { return "NOW · Reduced effects (\(why))" }
+            return "NOW · Full effects"
+        }
+    }
+
+    /// Whether the effects run at the reduced level: Reduce Motion always reduces; otherwise the choice, and for AUTO Low
+    /// Power Mode or a serious or critical thermal state. Pure.
+    public static func reduced(_ choice: EffectsChoice, reduceMotion: Bool, lowPower: Bool, hot: Bool) -> Bool {
+        if reduceMotion { return true }
+        switch choice {
+        case .full: return false
+        case .reduced: return true
+        case .auto: return autoReason(lowPower: lowPower, hot: hot) != nil
+        }
+    }
+}
+
+/// AUTO's heat trigger with hysteresis: it turns on at a serious or critical thermal state (`ProcessInfo.ThermalState`
+/// raw values 2 and 3) and off only back at nominal (0), so a phone hovering at the edge doesn't flip the level, and
+/// wipe the effects in flight, again and again. Pure.
+public struct HotLatch: Equatable, Sendable {
+    public private(set) var hot = false
+    public init() {}
+
+    /// The latch after a thermal state (0 nominal, 1 fair, 2 serious, 3 critical).
+    public mutating func update(thermalState: Int) -> Bool {
+        if thermalState >= 2 { hot = true } else if thermalState == 0 { hot = false }
+        return hot
+    }
+}
+
 /// Event mode: off by default. A label only (discovery stays on `_id.eventId = "dev"`).
 public struct EventSettings: Codable, Equatable, Sendable {
     public var enabled: Bool
@@ -55,43 +127,52 @@ public enum TableEventLabel {
 public struct HostSettings: Codable, Equatable, Sendable {
     public var difficulty: DifficultyChoice
     public var event: EventSettings
+    /// GRAPHICS (the booth's live match).
+    public var effects: EffectsChoice
 
     public static let key = "hostSettings"
 
-    public init(difficulty: DifficultyChoice = .vote, event: EventSettings = EventSettings()) {
-        self.difficulty = difficulty; self.event = event
+    public init(difficulty: DifficultyChoice = .vote, event: EventSettings = EventSettings(), effects: EffectsChoice = .auto) {
+        self.difficulty = difficulty; self.event = event; self.effects = effects
     }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         difficulty = (try? c.decodeIfPresent(DifficultyChoice.self, forKey: .difficulty)) ?? .vote
         event = (try? c.decodeIfPresent(EventSettings.self, forKey: .event)) ?? EventSettings()
+        effects = (try? c.decodeIfPresent(EffectsChoice.self, forKey: .effects)) ?? .auto
     }
 
-    /// `RR_DIFFICULTY=easy|normal|hard|vote`, `RR_EVENT=Name`, `RR_TABLE_LABEL=Table 4` (test runs).
+    /// `RR_DIFFICULTY=easy|normal|hard|vote`, `RR_EVENT=Name`, `RR_TABLE_LABEL=Table 4`, `RR_EFFECTS=auto|full|reduced`
+    /// (test runs).
     public static func applyLaunchSwitches(_ s: inout HostSettings, environment: [String: String]) {
         if let d = environment["RR_DIFFICULTY"].flatMap({ DifficultyChoice(rawValue: $0.lowercased()) }) { s.difficulty = d }
         if let name = environment["RR_EVENT"] { s.event.enabled = true; s.event.name = name }
         if let label = environment["RR_TABLE_LABEL"] { s.event.enabled = true; s.event.tableLabel = label }
+        if let e = EffectsChoice.fromArg(environment["RR_EFFECTS"]) { s.effects = e }
     }
 }
 
 /// A phone's saved System Configuration (bot mode is saved on its own, as `BotSettings`).
 public struct PhoneSettings: Codable, Equatable, Sendable {
     public var event: EventSettings
+    /// GRAPHICS (the duel).
+    public var effects: EffectsChoice
 
     public static let key = "phoneSettings"
 
-    public init(event: EventSettings = EventSettings()) { self.event = event }
+    public init(event: EventSettings = EventSettings(), effects: EffectsChoice = .auto) { self.event = event; self.effects = effects }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         event = (try? c.decodeIfPresent(EventSettings.self, forKey: .event)) ?? EventSettings()
+        effects = (try? c.decodeIfPresent(EffectsChoice.self, forKey: .effects)) ?? .auto
     }
 
-    /// `RR_EVENT=Name` (test runs).
+    /// `RR_EVENT=Name`, `RR_EFFECTS=auto|full|reduced` (test runs).
     public static func applyLaunchSwitches(_ s: inout PhoneSettings, environment: [String: String]) {
         if let name = environment["RR_EVENT"] { s.event.enabled = true; s.event.name = name }
+        if let e = EffectsChoice.fromArg(environment["RR_EFFECTS"]) { s.effects = e }
     }
 }
 

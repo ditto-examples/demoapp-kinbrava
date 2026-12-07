@@ -60,7 +60,9 @@ class RecordDocsTest {
     fun arenaWriteJsonKeepsOptionalNullsForConflictUpdates() {
         val written = RecordDocs.arenaWriteJson(arena)
         assertEquals(
-            ARENA_JSON.replace("\"deviceCode\":\"PH01\",", "\"deviceCode\":\"PH01\",\"eventName\":null,"),
+            // The write form also carries the optional `selfBot` (null here), so a conflict update clears an old value.
+            ARENA_JSON.replace("\"deviceCode\":\"PH01\",", "\"deviceCode\":\"PH01\",\"eventName\":null,")
+                .replace("\"portraitId\":3,\"v\":1}", "\"portraitId\":3,\"selfBot\":null,\"v\":1}"),
             written,
         )
         assertEquals(arena, RecordDocs.arenaFromJson(written))
@@ -75,6 +77,19 @@ class RecordDocsTest {
         assertFalse("codeHash" in bot)
         assertFalse("eventName" in RecordDocs.arenaDocument(arena))
         assertEquals(1_763_600_300_000L, doc["endedAtMs"])
+    }
+
+    @Test
+    fun selfBotRoundTripsAndAMissingFieldReadsAsNull() {
+        assertEquals(null, arena.selfBot)
+        assertFalse("selfBot" in RecordDocs.arenaDocument(arena))
+        assertEquals(null, RecordDocs.arenaFromJson(ARENA_JSON)!!.selfBot)
+        for (v in listOf(true, false)) {
+            val r = arena.copy(selfBot = v)
+            assertEquals(v, RecordDocs.arenaDocument(r)["selfBot"])
+            assertEquals(r, RecordDocs.arenaFromJson(RecordDocs.arenaToJson(r)))
+        }
+        assertEquals(null, RecordDocs.arenaFromJson(ARENA_JSON.replace("{", "{\"selfBot\":null,"))!!.selfBot)
     }
 
     @Test

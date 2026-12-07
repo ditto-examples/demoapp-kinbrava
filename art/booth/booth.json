@@ -1,0 +1,28 @@
+{
+  "model": "pixen",
+  "width": 576,
+  "height": 432,
+  "seed": 5,
+  "outline": "lineless",
+  "detail": "highly detailed",
+  "no_background": false,
+  "note": "iPad tournament booth backdrops (host only), installed as Backgrounds/booth_<id>.png. No characters in the foreground, no text.",
+  "style": "pixel art game background, seen straight on from the front, wide empty open floor in the middle and lower half, no characters in the foreground, no creatures, no text, no letters, atmospheric lighting, ",
+  "items": [
+    {
+      "id": "hall",
+      "name": "Tournament Hall",
+      "subject": "torch-lit stone tournament hall, tall red and gold heraldic banners hanging on the walls between flaming wall torches, stone pillars, arched ceiling, warm orange torchlight, the whole floor is empty flat grey flagstone"
+    },
+    {
+      "id": "bracket",
+      "name": "Arena Stands",
+      "subject": "gladiator arena seen from the stands, curved tiers of seats filled with a cheering crowd of tiny blurry pixel spectators with raised arms along the far back wall only, colorful flags, bright sunlight, the whole floor in front is empty flat pale sand"
+    },
+    {
+      "id": "champion",
+      "name": "Champion Throne Room",
+      "subject": "grand throne room bathed in warm gold light, a raised stone dais with steps at the back wall holding an empty golden throne, tall gold and crimson banners, marble pillars, golden light rays from above, the whole floor in front is empty polished marble"
+    }
+  ]
+}

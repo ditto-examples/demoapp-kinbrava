@@ -1,5 +1,6 @@
 package com.ditto.runeraid.cocos
 
+import com.ditto.runeraid.net.DuelFxInput
 import com.ditto.runeraid.replay.ArenaReplay
 import com.ditto.runeraid.replay.ArenaReplayApplied
 import com.ditto.runeraid.replay.ArenaReplayEngine
@@ -272,52 +273,32 @@ internal class CocosReplayController(
         val elem = card.element?.name?.lowercase()
         val hit = change.hit
         if (hit == null) {
-            val healPct = card.selfHealPct + card.soloHealPct + card.partyHealPct
-            when {
-                card.blockMs > 0 || card.dodgeMs > 0 || card.guardMs > 0 || card.tauntMs > 0 -> eventBuffer.add(
-                    atMs,
-                    CocosPresentationEvent(
-                        seq = nextEventSeq++,
-                        kind = CocosEventKind.SHIELD,
-                        actor = actor,
-                        target = actor,
-                        cardId = card.id,
-                        cardName = card.name,
-                        element = elem,
-                        label = card.name.uppercase(),
-                    ),
-                )
-                healPct > 0 -> {
-                    val healed = maxOf(1, actorMaxHp * healPct / 100)
-                    eventBuffer.add(
-                        atMs,
-                        CocosPresentationEvent(
-                            seq = nextEventSeq++,
-                            kind = CocosEventKind.HEAL,
-                            actor = actor,
-                            target = actor,
-                            cardId = card.id,
-                            cardName = card.name,
-                            element = elem,
-                            amount = healed,
-                            label = "+${NumberText.grouped(healed)}",
-                        ),
-                    )
-                }
-                else -> eventBuffer.add(
-                    atMs,
-                    CocosPresentationEvent(
-                        seq = nextEventSeq++,
-                        kind = CocosEventKind.CAST,
-                        actor = actor,
-                        target = actor,
-                        cardId = card.id,
-                        cardName = card.name,
-                        element = elem,
-                        label = "${card.name}!",
-                    ),
-                )
+            // What a self card does, from its stats: the rule the Arena client's effect inputs use too (DuelFxInput.selfCast).
+            val self = DuelFxInput.selfCast(0, 0, card, actorMaxHp)
+            val kind = when (self.selfEffect) {
+                DuelFxInput.SelfEffect.SHIELD -> CocosEventKind.SHIELD
+                DuelFxInput.SelfEffect.HEAL -> CocosEventKind.HEAL
+                DuelFxInput.SelfEffect.CAST -> CocosEventKind.CAST
             }
+            eventBuffer.add(
+                atMs,
+                CocosPresentationEvent(
+                    seq = nextEventSeq++,
+                    kind = kind,
+                    actor = actor,
+                    target = actor,
+                    cardId = card.id,
+                    cardName = card.name,
+                    element = elem,
+                    amount = self.amount,
+                    // A shield pops the card's name, a plain self cast "{name}!"; a heal's "+N" is the module's.
+                    label = when (self.selfEffect) {
+                        DuelFxInput.SelfEffect.SHIELD -> card.name.uppercase()
+                        DuelFxInput.SelfEffect.HEAL -> null
+                        DuelFxInput.SelfEffect.CAST -> "${card.name}!"
+                    },
+                ),
+            )
             return
         }
         val target = if (actor == CocosEventSide.LOCAL) CocosEventSide.OPPONENT else CocosEventSide.LOCAL
@@ -348,7 +329,6 @@ internal class CocosReplayController(
                 siphon = card.siphon && hit.damage > 0,
                 reflected = hit.reflected,
                 knockedOut = hit.knockedOut,
-                label = if (hit.blocked) "BLOCKED!" else null,
             ),
         )
         if (hit.knockedOut) {

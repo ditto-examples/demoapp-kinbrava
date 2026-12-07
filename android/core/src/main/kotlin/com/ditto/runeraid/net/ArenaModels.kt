@@ -83,6 +83,11 @@ data class ArenaUiState(
     val localName: String? = null,
     val localClassId: String? = null,
     val localPortraitId: Int? = null,
+    /**
+     * Task 7: the effects' raw inputs ([ArenaFx]: my casts, incoming casts, my hits as reported, NO_POWER), my slot 0 and
+     * the opponent's 1, newest last, at most [DuelFxInput.MAX]. Cleared with a new match.
+     */
+    val fxInputs: List<DuelFxInput> = emptyList(),
 )
 
 object ArenaProtocol {

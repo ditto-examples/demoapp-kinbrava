@@ -33,6 +33,8 @@ struct PlayerLayout: Equatable {
 public struct PlayerView: View {
     @Bindable private var client: TableClient
     private let arena: ArenaClient
+    /// The PvP Tournament's registration (the TOURNAMENT lobby).
+    private let tournament: TournamentClient
     private let roster: CharacterRoster
     private let status: DittoStatus
     /// For the mesh graph (Ditto instance) and the player's place in presence metadata.
@@ -54,7 +56,9 @@ public struct PlayerView: View {
     }
     /// The top screen the player chose: every launch starts on the Main screen (`MainMenu`), never a saved choice.
     /// `screen` is what shows: play in progress (a test switch, bot mode) wins over the choice.
-    @State private var chosen: MainMenu.Screen = ProcessInfo.processInfo.environment["RR_ARENA"] != nil ? .arena : .menu
+    /// `RR_ARENA` opens the Arena, `RR_TOURNEY` (register|create|solo|join:CODE) the Tournament lobby, for this launch.
+    @State private var chosen: MainMenu.Screen = ProcessInfo.processInfo.environment["RR_ARENA"] != nil ? .arena
+        : (TourneySwitch.phone(ProcessInfo.processInfo.environment["RR_TOURNEY"]) != nil ? .tournament : .menu)
     @State private var selected: UInt32?
     @State private var dragging: UInt32?
     @State private var dragOffset: CGSize = .zero
@@ -92,9 +96,11 @@ public struct PlayerView: View {
     @State private var interruptFrame: CGRect?
     @State private var continueFrame: CGRect?
 
-    public init(client: TableClient, arena: ArenaClient, roster: CharacterRoster, status: DittoStatus, bootstrap: DittoBootstrap? = nil) {
+    public init(client: TableClient, arena: ArenaClient, tournament: TournamentClient, roster: CharacterRoster, status: DittoStatus,
+                bootstrap: DittoBootstrap? = nil) {
         self.client = client
         self.arena = arena
+        self.tournament = tournament
         self.roster = roster
         self.status = status
         self.bootstrap = bootstrap
@@ -129,10 +135,10 @@ public struct PlayerView: View {
         // Play in progress moved the screen (a launch switch, bot mode): that is now the choice, so LEAVE comes back to
         // that mode's lobby, not the Main screen.
         .onChange(of: screen) { _, now in chosen = now }
-        // The fight: the charcoal gradient; the Arena (every phase): one flat colour (user, 2026-11-23, as Android's
-        // ArenaBackgroundColor); every other screen keeps the dark violet.
+        // The fight: the charcoal gradient; the Arena (every phase) and the Tournament lobby (in its style): one flat
+        // colour (user, 2026-11-23, as Android's ArenaBackgroundColor); every other screen keeps the dark violet.
         .background {
-            if atMenu { MainMenuBackground() } else if arenaMode { ArenaBackground() } else if fighting { FightBackground() } else { Palette.background.ignoresSafeArea() }
+            if atMenu { MainMenuBackground() } else if arenaMode || tournamentMode { ArenaBackground() } else if fighting { FightBackground() } else { Palette.background.ignoresSafeArea() }
         }
         .font(.px(.body)) // default for text without its own font
         .sheet(isPresented: $showConfig) {
@@ -150,6 +156,10 @@ public struct PlayerView: View {
                 .frame(minWidth: 460, idealWidth: 560, minHeight: 600, idealHeight: 760)
                 #endif
         }
+        // A live tournament entry follows the selected hero (picked, edited, or none left after a delete or CLEAR PLAYERS).
+        .onChange(of: roster.selected, initial: true) { _, hero in tournament.heroChanged(hero) }
+        // Phase 4: this phone's tournament match connects only while the tournament screen shows.
+        .onChange(of: tournamentMode, initial: true) { _, on in tournament.setScreenActive(on) }
         .onChange(of: presencePlace, initial: true) { _, place in
             bootstrap?.setPlace(place)
             #if os(iOS)
@@ -182,6 +192,8 @@ public struct PlayerView: View {
             ArenaView(arena: arena, table: client, layout: layout, tablet: tablet, hasHero: roster.selected != nil, status: status) {
                 heroShelf
             }
+        } else if tournamentMode {
+            TournamentLobbyView(tournament: tournament, hero: roster.selected, table: client, layout: layout, tablet: tablet) { heroShelf }
         } else if connected, let results = client.results {
             if results.victory, let board = client.roomResults, board.lastRoom {
                 // VICTORY: the boss room's results with the whole run's totals.
@@ -322,16 +334,26 @@ public struct PlayerView: View {
     /// A lobby's header: the way back to the Main screen (an idle lobby only), the brand (5 taps: System
     /// Configuration, the test shortcut) and the mode ("RAID · WITH A HOST"), then the BOT badge, the ping and LEAVE.
     /// Settings and the Presence Viewer are on the Main screen only.
+    private var inTourneyDuel: Bool {
+        let match = tournament.matchClient
+        return match.running && (match.isLive || match.countdownUntil != nil)
+    }
+
     private var header: some View {
         HStack(spacing: 8) {
-            if MainMenu.canGoBack(screen: screen, seated: seated, inMatch: inMatch) {
+            // Phase 4: no way back while my tournament match counts down or is live (going back would stop it).
+            if MainMenu.canGoBack(screen: screen, seated: seated, inMatch: inMatch, inTourneyDuel: inTourneyDuel) {
                 // Still looking for the table or connecting: going back gives that up.
-                Button { if atTable { client.leave() }; chosen = .menu } label: {
+                // Phase 5: watching, Back stops watching and shows the ladder (Decision 7: never blocked).
+                Button {
+                    if tournamentMode, tournament.watching { tournament.stopWatching(); return }
+                    if atTable { client.leave() }; chosen = .menu
+                } label: {
                     Image(systemName: "chevron.left").font(.px(size: 20, .bold)).foregroundStyle(Palette.gold)
                         .frame(width: 40, height: 40).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("Back to the main screen")
+                .accessibilityLabel(tournamentMode && tournament.watching ? (tournament.text?.stopWatchingLabel ?? "") : "Back to the main screen")
             }
             GameBrand()
                 .fixedSize()
@@ -362,6 +384,7 @@ public struct PlayerView: View {
         case .demo: break
         case .raid: chosen = .raid
         case .arena: chosen = .arena
+        case .tournament: chosen = .tournament
         case .leaderboards: showBoard = true
         case .settings: showConfig = true
         case .presence: showMesh = true
@@ -988,6 +1011,8 @@ public struct PlayerView: View {
         // A fresh player id and no remembered code: the old seat can't be reclaimed by the next person.
         client.resetPlayer()
         arena.setPlayerID(client.playerIDData)
+        // Tournament entries of the old id are withdrawn first (not orphaned), then the new id is used.
+        tournament.clearPlayer(newPlayerID: client.playerIDData)
         chosen = .menu
         AppLog.log("players cleared from this device")
         // After the sheet has gone: open the spellbook on a new hero.
@@ -1051,6 +1076,8 @@ public struct PlayerView: View {
     /// Where this player is, for presence metadata (`at`): the mesh graph shows heroes in a
     /// lobby or game, and device codes elsewhere.
     private var presencePlace: PresencePlace {
+        // The Tournament lobby reports `lobby` (call: no new presence value, which older builds would not know).
+        if tournamentMode { return .lobby }
         if arenaMode {
             if case .lobby = arena.phase { return .menu }
             return .arena
@@ -1092,6 +1119,9 @@ public struct PlayerView: View {
     /// The Arena is on screen (its lobby, a match or the mock).
     private var arenaMode: Bool { screen == .arena }
 
+    /// The PvP Tournament lobby is on screen.
+    private var tournamentMode: Bool { screen == .tournament }
+
     /// The fight is on screen (not the Arena, the run's results or a room's results).
     private var fighting: Bool {
         !arenaMode && !(connected && client.results != nil) && inRoom && client.roomResults == nil
@@ -1099,7 +1129,7 @@ public struct PlayerView: View {
 
     /// The join screen is on screen (code, heroes).
     private var joining: Bool {
-        guard !atMenu, !arenaMode, !(connected && client.results != nil), !inRoom else { return false }
+        guard !atMenu, !arenaMode, !tournamentMode, !(connected && client.results != nil), !inRoom else { return false }
         if connected, case .connected = client.phase { return false }
         return true
     }

@@ -20,7 +20,7 @@ object PhoneCodes {
         val ranked = when {
             hit == null -> false
             hit.run != null -> !hit.run.hasBots && hit.run.players.none { it.isBot }
-            else -> hit.arena?.hasBots == false
+            else -> hit.arena?.let { !arenaMatchHasBots(arena, it.matchId) } == true
         }
         val claim = if (hit == null) ClaimStatus(ClaimState.UNCLAIMED, emptyList()) else Claims.status(codeHash!!, claims)
         return CodeStatus(hit != null, hit, claim, ranked)

@@ -6,6 +6,7 @@ import android.content.Intent
 import android.os.SystemClock
 import android.util.Log
 import com.ditto.runeraid.net.ArenaClient
+import com.ditto.runeraid.net.DuelFxInput
 import com.ditto.runeraid.net.ArenaPhase
 import com.ditto.runeraid.net.ClaimHashes
 import com.ditto.runeraid.net.StatsModels
@@ -17,7 +18,10 @@ import com.ditto.runeraid.net.EffectsChoice
 import com.ditto.runeraid.net.HubState
 import com.ditto.runeraid.net.StreamHub
 import com.ditto.runeraid.net.TableClient
+import com.ditto.runeraid.net.TournamentClient
+import com.ditto.runeraid.net.TourneyMatchClient
 import com.ditto.runeraid.net.TransportMode
+import com.ditto.runeraid.net.TransportSet
 import com.ditto.runeraid.rules.ArenaHeroView
 import com.ditto.runeraid.rules.ArenaResult
 import com.ditto.runeraid.rules.ArenaRules
@@ -63,6 +67,10 @@ object PocNetworkingLauncher {
         val tableClient: TableClient
         val arenaClient: ArenaClient
         val roster: CharacterRoster
+        /** The PvP Tournament: this phone's match and its registration (the Compose app's wiring, ported). */
+        val matchClient: TourneyMatchClient
+        val tournamentClient: TournamentClient
+        val tournament: CocosTournament
 
         init {
             val useServer = BuildConfig.DITTO_USE_SERVER || BuildConfig.DITTO_OFFLINE_LICENSE.isBlank()
@@ -75,6 +83,10 @@ object PocNetworkingLauncher {
             dittoService = DittoService(context, appScope, settings).also { it.start() }
             tableClient = TableClient(context, appScope, dittoService)
             arenaClient = ArenaClient(context, appScope, tableClient)
+            // The match's hello carries the claim code hash, as the Raid's Hello (logged only by the host).
+            matchClient = TourneyMatchClient(appScope, context.filesDir).also { it.codeHash = { tableClient.claimCodeHash() } }
+            tournamentClient = TournamentClient(appScope, tableClient, matchClient)
+            tournament = KotlinDittoTournament(tournamentClient)
             roster = CharacterRoster(context).also { r ->
                 r.onSelect = { hero ->
                     tableClient.setClass(hero.classId)
@@ -90,11 +102,17 @@ object PocNetworkingLauncher {
                 }
                 r.announce()
             }
+            // A live tournament entry follows the selected hero (picked, edited, or none left after a delete or CLEAR
+            // PLAYERS): the selection itself, not onSelect, which never reports "none".
+            appScope.launch(Dispatchers.Main.immediate) {
+                roster.state.map { it.selected }.distinctUntilChanged().collect { tournamentClient.heroChanged(it) }
+            }
             appScope.launch {
                 dittoService.status.first { it.started }
                 dittoService.ditto?.let {
                     tableClient.attach(it)
                     arenaClient.attach(it)
+                    dittoService.tournaments?.let { sync -> tournamentClient.attach(it, sync) }
                     Log.i(TAG, "DITTO_KOTLIN_ARENA attached sdk=${dittoService.status.value.sdkVersion} peer=${dittoService.status.value.localPeerKey}")
                 }
             }
@@ -102,6 +120,7 @@ object PocNetworkingLauncher {
                 dittoService.status.first { !it.started && it.error != null }
                 if (dittoService.ditto == null) {
                     arenaClient.dittoFailed()
+                    tournamentClient.attach(null, null) // the lobby's heading and empty line, as on iOS
                     Log.w(TAG, "DITTO_KOTLIN_ARENA failed error=${dittoService.status.value.error}")
                 }
             }
@@ -174,21 +193,24 @@ object PocNetworkingLauncher {
         intent.getStringExtra("arenaSudden")?.toIntOrNull()?.let { rt.arenaClient.testSuddenS = it }
         intent.getStringExtra("arenaDelay")?.toLongOrNull()?.let { rt.arenaClient.testDelayMs = it }
         intent.getStringExtra("dropLive")?.let { StreamHub.setTestDrop(it) }
-        intent.getStringExtra("tcpConnect")?.let { addr ->
+        // The first launch hands its network switches to DittoService before Ditto opens (DittoService.start waits up to
+        // LAUNCH_WAIT_MS for them), so they apply before sync starts. Later (a new intent, Ditto already open): applied
+        // once it has started.
+        val tcpAddress = intent.getStringExtra("tcpConnect")
+        val transportMode = TransportMode.fromArg(intent.getStringExtra("transports"))
+        val beforeStart = rt.dittoService.setLaunchNetwork(
+            DittoService.LaunchNetwork(transportMode?.let { TransportSet.of(it) }, tcpAddress))
+        if (!beforeStart && (transportMode != null || tcpAddress != null)) {
             rt.appScope.launch {
                 rt.dittoService.status.first { it.started }
-                rt.dittoService.connectTcp(addr)
-            }
-        }
-        TransportMode.fromArg(intent.getStringExtra("transports"))?.let { transportMode ->
-            rt.appScope.launch {
-                rt.dittoService.status.first { it.started }
-                rt.dittoService.setTransports(transportMode)
+                transportMode?.let { rt.dittoService.setTransports(it) }
+                tcpAddress?.let { rt.dittoService.connectTcp(it) }
             }
         }
         val launch = LaunchExtras.fromIntent(intent)
         val context = activity.applicationContext
-        CocosReplayBridge.openNavigation(rt.appScope, launch, rt.tableClient, rt.arenaClient, rt.dittoService, rt.roster) { start ->
+        CocosReplayBridge.openNavigation(rt.appScope, launch, rt.tableClient, rt.arenaClient, rt.dittoService, rt.roster,
+            rt.tournament) { start ->
             bindArena(context, rt, start)
         }
         if (launch.arenaMock == "2v2") {
@@ -230,7 +252,7 @@ object PocNetworkingLauncher {
         var currentMatchId: String? = null
         var lastLiveElapsedMs = 0L
         var rttLoggedForMatch: String? = null
-        val eventTracker = KotlinEventTracker(rt.arenaClient.balance)
+        val fxTracker = KotlinFxTracker()
         val externalDir = context.getExternalFilesDir(null)
         liveJob = rt.appScope.launch(Dispatchers.Main) {
             val hubStateFlow = rt.arenaClient.hubState.flatMapLatest { hub ->
@@ -276,7 +298,7 @@ object PocNetworkingLauncher {
                 }
                 fun publishOnce() {
                     val nowMs = SystemClock.elapsedRealtime()
-                    val events = eventTracker.update(ui, nowMs)
+                    val fxInputs = fxTracker.update(ui, nowMs)
                     val state = toCocosState(
                         ui = ui,
                         table = table,
@@ -288,7 +310,8 @@ object PocNetworkingLauncher {
                         stageOverride = rt.arenaClient.stageOverride,
                         balance = rt.arenaClient.balance,
                         lastLiveElapsedMs = lastLiveElapsedMs,
-                        events = events,
+                        events = emptyList(),
+                        fxInputs = fxInputs,
                         nowMs = nowMs,
                     )
                     if (state.phase == CocosReplayPhase.LIVE) {
@@ -387,6 +410,7 @@ object PocNetworkingLauncher {
         balance: Balance,
         lastLiveElapsedMs: Long,
         events: List<CocosPresentationEvent>,
+        fxInputs: List<DuelFxInput>,
         nowMs: Long,
     ): CocosReplayState {
         val localClassId = ui.localClassId ?: table.classId
@@ -471,191 +495,39 @@ object PocNetworkingLauncher {
             header = rttMs?.let { "ARENA PVP · $it ms" } ?: "ARENA PVP · NO HOST",
             interactive = phase == CocosReplayPhase.LIVE && !autoPlay,
             events = events,
+            // Task 7: the Arena client's effect inputs (me slot 0, the opponent 1, the state's defaults).
+            fxInputs = fxInputs,
         )
     }
 
-    private class KotlinEventTracker(private val balance: Balance) {
-        private val buffer = CocosEventBuffer()
-        private var nextSeq = 1L
-        private var lastResultSeq = 0L
-        private var lastHitSeq = 0L
-        private var wasOppShielded = false
-        private var wasOppKo = false
-        private var wasLocalKo = false
-        private var lastOppHp: Int? = null
+    /**
+     * The Arena's effects: every one comes from the client's own effect inputs ([ArenaClient.UiState.fxInputs]: casts, hits,
+     * blocks, NO POWER, both players' self cards from their ArenaNote, and the knockouts no hit reported, which the client
+     * adds once through ArenaKoLatch), passed through; those first seen more than [CocosEventBuffer.DEFAULT_MAX_AGE_MS] ago
+     * drop, as the side-based events always did. Final review I1: no state edge here any more (the Swift client does the same).
+     */
+    private class KotlinFxTracker {
         private var activePhase: ArenaPhase? = null
+        /** The inputs' seqs with when each was first seen (oldest first). */
+        private val fxSeen = ArrayDeque<Pair<Long, Long>>()
+        private var lastFxSeq = 0L
 
-        fun update(ui: ArenaClient.UiState, nowMs: Long): List<CocosPresentationEvent> {
+        fun update(ui: ArenaClient.UiState, nowMs: Long): List<DuelFxInput> {
             val phase = ui.phase
             if (phase is ArenaPhase.Waiting || phase is ArenaPhase.Connecting || phase is ArenaPhase.Lobby) {
                 if (activePhase !is ArenaPhase.Waiting && activePhase !is ArenaPhase.Connecting) {
-                    buffer.clear()
-                    nextSeq = 1L
-                    lastResultSeq = ui.lastResult?.seq ?: 0L
-                    lastHitSeq = ui.lastHitTaken?.seq ?: 0L
-                    wasOppShielded = false
-                    wasOppKo = false
-                    wasLocalKo = false
-                    lastOppHp = null
+                    fxSeen.clear()
+                    lastFxSeq = 0L
                 }
             }
             activePhase = phase
-
-            val localKo = ui.me?.knockedOut == true
-            val opp = ui.opponent
-            val oppKo = opp?.knockedOut == true
-            var emittedLocalKo = false
-            var emittedOppKo = false
-
-            ui.lastResult?.let { fb ->
-                if (fb.seq != 0L && fb.seq != lastResultSeq) {
-                    lastResultSeq = fb.seq
-                    val text = fb.text
-                    when {
-                        text.endsWith(": not enough power") -> emit(
-                            nowMs,
-                            CocosEventKind.FAIL,
-                            CocosEventSide.LOCAL,
-                            CocosEventSide.LOCAL,
-                            label = "NO POWER",
-                        )
-                        text.endsWith(": blocked!") -> {
-                            val card = balance.cards.firstOrNull { text.startsWith("${it.name}: blocked!") }
-                            val elem = card?.element?.name?.lowercase()
-                            emit(nowMs, CocosEventKind.CAST, CocosEventSide.LOCAL, CocosEventSide.OPPONENT, card?.id, card?.name, elem)
-                            emit(nowMs, CocosEventKind.BLOCK, CocosEventSide.LOCAL, CocosEventSide.OPPONENT, card?.id, card?.name, elem, label = "BLOCKED!")
-                        }
-                        text.endsWith("!") && !text.contains(" · ") -> {
-                            val card = balance.cards.firstOrNull { text == "${it.name}!" }
-                            val elem = card?.element?.name?.lowercase()
-                            val healPct = if (card != null) card.selfHealPct + card.soloHealPct + card.partyHealPct else 0
-                            when {
-                                card != null && (card.blockMs > 0 || card.dodgeMs > 0 || card.guardMs > 0 || card.tauntMs > 0) -> emit(
-                                    nowMs, CocosEventKind.SHIELD, CocosEventSide.LOCAL, CocosEventSide.LOCAL,
-                                    card.id, card.name, elem, label = card.name.uppercase(),
-                                )
-                                healPct > 0 -> {
-                                    val healed = maxOf(1, (ui.me?.maxHp ?: 250) * healPct / 100)
-                                    emit(
-                                        nowMs, CocosEventKind.HEAL, CocosEventSide.LOCAL, CocosEventSide.LOCAL,
-                                        card?.id, card?.name, elem, amount = healed, label = "+$healed",
-                                    )
-                                }
-                                else -> emit(
-                                    nowMs, CocosEventKind.CAST, CocosEventSide.LOCAL, CocosEventSide.LOCAL,
-                                    card?.id, card?.name, elem, label = text,
-                                )
-                            }
-                        }
-                        fb.id != 0 -> {
-                            val card = balance.cards.firstOrNull { text.startsWith("${it.name} ") }
-                            val elem = card?.element?.name?.lowercase()
-                            val ko = text.contains(" · KO!")
-                            val dmg = Regex("""^\D+\s+([\d,]+)""").find(text)?.groupValues?.getOrNull(1)
-                                ?.replace(",", "")?.toIntOrNull() ?: 0
-                            emit(nowMs, CocosEventKind.CAST, CocosEventSide.LOCAL, CocosEventSide.OPPONENT, card?.id, card?.name, elem)
-                            emit(
-                                nowMs, CocosEventKind.HIT, CocosEventSide.LOCAL, CocosEventSide.OPPONENT,
-                                card?.id, card?.name, elem, amount = dmg, weakness = fb.combo,
-                                siphon = card?.siphon == true && dmg > 0, knockedOut = ko,
-                            )
-                            if (ko) {
-                                emittedOppKo = true
-                                emit(nowMs, CocosEventKind.KO, CocosEventSide.LOCAL, CocosEventSide.OPPONENT, card?.id, card?.name, elem)
-                            }
-                        }
-                    }
-                }
-            }
-
-            ui.lastHitTaken?.let { fb ->
-                if (fb.seq != 0L && fb.seq != lastHitSeq) {
-                    lastHitSeq = fb.seq
-                    val text = fb.text
-                    when {
-                        text.startsWith("Blocked ") -> {
-                            val card = balance.cards.firstOrNull { text.endsWith("'s ${it.name}!") }
-                            val elem = card?.element?.name?.lowercase()
-                            emit(nowMs, CocosEventKind.CAST, CocosEventSide.OPPONENT, CocosEventSide.LOCAL, card?.id, card?.name, elem)
-                            emit(nowMs, CocosEventKind.BLOCK, CocosEventSide.OPPONENT, CocosEventSide.LOCAL, card?.id, card?.name, elem, label = "BLOCKED!")
-                        }
-                        text.contains(" hit you with ") -> {
-                            val card = balance.cards.firstOrNull { text.contains(" with ${it.name}:") }
-                            val elem = card?.element?.name?.lowercase()
-                            val dmg = Regex(""":\s+([\d,]+)""").find(text)?.groupValues?.getOrNull(1)
-                                ?.replace(",", "")?.toIntOrNull() ?: 0
-                            emit(nowMs, CocosEventKind.CAST, CocosEventSide.OPPONENT, CocosEventSide.LOCAL, card?.id, card?.name, elem)
-                            emit(
-                                nowMs, CocosEventKind.HIT, CocosEventSide.OPPONENT, CocosEventSide.LOCAL,
-                                card?.id, card?.name, elem, amount = dmg, weakness = fb.combo, knockedOut = localKo,
-                            )
-                            if (localKo && !wasLocalKo) {
-                                emittedLocalKo = true
-                                emit(nowMs, CocosEventKind.KO, CocosEventSide.OPPONENT, CocosEventSide.LOCAL, card?.id, card?.name, elem)
-                            }
-                        }
-                    }
-                }
-            }
-
-            if (opp != null) {
-                if (opp.shielded && !wasOppShielded) {
-                    emit(nowMs, CocosEventKind.SHIELD, CocosEventSide.OPPONENT, CocosEventSide.OPPONENT, label = "SHIELD")
-                }
-                val prevHp = lastOppHp
-                if (phase is ArenaPhase.Live && prevHp != null && opp.hp > prevHp) {
-                    val delta = opp.hp - prevHp
-                    emit(nowMs, CocosEventKind.HEAL, CocosEventSide.OPPONENT, CocosEventSide.OPPONENT, amount = delta, label = "+$delta")
-                }
-                lastOppHp = opp.hp
-                wasOppShielded = opp.shielded
-            } else {
-                lastOppHp = null
-                wasOppShielded = false
-            }
-
-            if (localKo && !wasLocalKo && !emittedLocalKo) {
-                emit(nowMs, CocosEventKind.KO, CocosEventSide.OPPONENT, CocosEventSide.LOCAL)
-            }
-            if (oppKo && !wasOppKo && !emittedOppKo) {
-                emit(nowMs, CocosEventKind.KO, CocosEventSide.LOCAL, CocosEventSide.OPPONENT)
-            }
-            wasLocalKo = localKo
-            wasOppKo = oppKo
-            return buffer.snapshot(nowMs)
-        }
-
-        private fun emit(
-            nowMs: Long,
-            kind: CocosEventKind,
-            actor: CocosEventSide,
-            target: CocosEventSide,
-            cardId: String? = null,
-            cardName: String? = null,
-            element: String? = null,
-            amount: Int = 0,
-            weakness: Boolean = false,
-            siphon: Boolean = false,
-            knockedOut: Boolean = false,
-            label: String? = null,
-        ) {
-            buffer.add(
-                nowMs,
-                CocosPresentationEvent(
-                    seq = nextSeq++,
-                    kind = kind,
-                    actor = actor,
-                    target = target,
-                    cardId = cardId,
-                    cardName = cardName,
-                    element = element,
-                    amount = amount,
-                    weakness = weakness,
-                    siphon = siphon,
-                    knockedOut = knockedOut,
-                    label = label,
-                ),
-            )
+            val fresh = ui.fxInputs.filter { it.seq > lastFxSeq }
+            for (input in fresh) fxSeen.addLast(input.seq to nowMs)
+            fresh.maxOfOrNull { it.seq }?.let { lastFxSeq = it }
+            while (fxSeen.isNotEmpty() && (nowMs - fxSeen.first().second > CocosEventBuffer.DEFAULT_MAX_AGE_MS ||
+                    fxSeen.size > DuelFxInput.MAX)) fxSeen.removeFirst()
+            val kept = fxSeen.mapTo(HashSet()) { it.first }
+            return ui.fxInputs.filter { it.seq in kept }
         }
     }
 }

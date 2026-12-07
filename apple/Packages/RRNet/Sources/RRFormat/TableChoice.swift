@@ -25,6 +25,35 @@ public enum TableChoice {
     /// How long the current host is kept after its `rr_ctrl` closed (longer than a Bluetooth flap or a quick restart).
     public static let holdMs: Int64 = 10_000
 
+    /// Bot mode tries to join again this often while it has no seat (a raid in progress, a full table).
+    public static let botRetryMs: Int64 = 6_000
+    /// A host that refused this phone with `JOIN_REFUSAL_TOURNAMENT` is left alone this long (fix5 M5, per host since
+    /// fix6): its Raid table stays published while it runs a PvP tournament, which lasts for many minutes, so a booth
+    /// phone left in bot mode must not open `rr_ctrl`, send Hello and be turned away every 6 s for all of it.
+    public static let botTournamentRetryMs: Int64 = 60_000
+
+    /// The hosts bot mode leaves alone now: each refused this phone with `JOIN_REFUSAL_TOURNAMENT` (`refusedAtMs`, per
+    /// host peer key) less than `botTournamentRetryMs` ago. "Nearest" skips them (fix6).
+    public static func tournamentHeld(_ refusedAtMs: [String: Int64], nowMs: Int64) -> Set<String> {
+        Set(refusedAtMs.filter { nowMs - $0.value < botTournamentRetryMs }.keys)
+    }
+
+    /// The tables a join-code bot can join, for `botJoinDue`'s `hosts` (fix6b): the code's documents whose host is in
+    /// presence (`reachable`), plus the host that just refused it. A stale document of a host that has gone (documents
+    /// stay `open`) is left out, so it can't keep the phone trying every 6 s.
+    public static func codeBotHosts(_ candidates: [Candidate], reachable: Set<String>, refusedBy: String?) -> Set<String> {
+        Set(candidates.map(\.host).filter { !$0.isEmpty && reachable.contains($0) }).union(refusedBy.map { [$0] } ?? [])
+    }
+
+    /// Whether bot mode tries to join now: every `botRetryMs` from `lastTryMs` (0 = no try yet), except while every host
+    /// it could join is held (`tournamentHeld`). `hosts`: the hosts of the open tables it saw last ("nearest": every
+    /// listed table; a join code: that code's tables); empty = none seen yet, so it tries.
+    public static func botJoinDue(nowMs: Int64, lastTryMs: Int64, hosts: Set<String>,
+                                  tournamentRefusedAtMs: [String: Int64]) -> Bool {
+        if !hosts.isEmpty, hosts.isSubset(of: tournamentHeld(tournamentRefusedAtMs, nowMs: nowMs)) { return false }
+        return nowMs - lastTryMs >= botRetryMs
+    }
+
     /// The host to connect to, or nil when no document names one. `reachable`: peer keys in presence.
     /// `ctrlOpen`: this phone has an open `rr_ctrl` to `current` now. `ctrlClosedAtMs`: when its `rr_ctrl` to
     /// `current` last closed (nil: it never had one, i.e. still joining).

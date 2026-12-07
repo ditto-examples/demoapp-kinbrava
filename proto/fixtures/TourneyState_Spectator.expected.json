@@ -1,0 +1,39 @@
+{
+  "seq" : 215,
+  "tourneyState" : {
+    "aims" : [
+      {
+        "cardId" : 208,
+        "progress" : 450,
+        "targetSlot" : 1
+      }
+    ],
+    "heroes" : [
+      {
+        "glowing" : true,
+        "hp" : 120,
+        "knockedOut" : true,
+        "marked" : true,
+        "maxHp" : 170,
+        "poisoned" : true,
+        "reflecting" : true,
+        "shielded" : true,
+        "weakness" : "ice"
+      },
+      {
+        "glowing" : true,
+        "hp" : 60,
+        "knockedOut" : true,
+        "marked" : true,
+        "maxHp" : 150,
+        "poisoned" : true,
+        "reflecting" : true,
+        "shielded" : true,
+        "slot" : 1,
+        "weakness" : "fire"
+      }
+    ],
+    "matchId" : "r2m1",
+    "msLeft" : 41500
+  }
+}

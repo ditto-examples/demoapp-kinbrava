@@ -187,9 +187,11 @@ enum CardRulesText {
     static func longestWordWidth(_ text: String, size: CGFloat, weight: Font.Weight = .medium, wholeLine: Bool = false) -> CGFloat {
         let font = CTFontCreateWithName(PixelFont.name(weight) as CFString, size, nil)
         let key = NSAttributedString.Key(kCTFontAttributeName as String)
+        // As drawn: no ligatures (`PixelFont.ligaturesOffTracking`).
+        let noLigatures = NSAttributedString.Key(kCTLigatureAttributeName as String)
         let pieces = wholeLine ? [Substring(text)] : text.split(separator: " ")
         return pieces.map { word in
-            let line = CTLineCreateWithAttributedString(NSAttributedString(string: String(word), attributes: [key: font]))
+            let line = CTLineCreateWithAttributedString(NSAttributedString(string: String(word), attributes: [key: font, noLigatures: 0]))
             return CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil))
         }.max() ?? 0
     }
@@ -297,7 +299,7 @@ struct PlayingCard: View {
         .offset(y: lifted ? -14 : 0)
         .animation(.easeOut(duration: 0.15), value: lifted)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(card.name), costs \(card.cost), \(card.summary)\(affordable ? "" : ", not enough power")")
+        .accessibilityLabel(DuelText.cardSpoken(card, affordable: affordable))
     }
 
     /// The card's picture (card_<id>), or a stand-in: the kind's colour with the card's glyph.

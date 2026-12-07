@@ -30,6 +30,7 @@ run shared-jvmTest        ./gradlew :shared:jvmTest
 run proto-fixtures-check  swift run --package-path tools/fixturegen fixturegen --check
 run proto-swift-test      swift test --package-path apple/Packages/RRProto
 run proto-kotlin-test     ./gradlew :android:proto:test
+run cpp-fx-test          sh -c 'cmake -S cpp/fx -B build/cpp-fx -DCMAKE_BUILD_TYPE=Debug && cmake --build build/cpp-fx && ctest --test-dir build/cpp-fx --output-on-failure'
 android_player() {
   local variant=$1
   shift

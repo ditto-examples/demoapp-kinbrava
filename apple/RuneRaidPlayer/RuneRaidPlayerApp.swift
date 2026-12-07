@@ -7,56 +7,98 @@ struct RuneRaidPlayerApp: App {
     @State private var dittoBootstrap = DittoBootstrap()
     @State private var client = TableClient()
     @State private var arena = ArenaClient()
+    @State private var tournament = TournamentClient()
     @State private var roster = CharacterRoster()
+    /// The launch work (Ditto, the clients, the launch switches) runs once per process.
+    @State private var launch = LaunchOnce()
 
     var body: some Scene {
-        WindowGroup {
-            PlayerView(client: client, arena: arena, roster: roster, status: dittoBootstrap.status, bootstrap: dittoBootstrap)
-                .launchSplash() // Kinbrava Mesh / Powered by Ditto, each cold launch (RR_SPLASH=0 skips)
-                #if os(macOS)
-                // Below this the one-column battle can't fit the hand (the window is resizable).
-                .frame(minWidth: 360, minHeight: 640)
-                #endif
-                .task {
-                    // Name rules from the shared Kotlin rules (PlayerNames).
-                    roster.cleanName = { PlayerNames.shared.clean(raw: $0) }
-                    roster.nameProblem = { PlayerNames.shared.problem(name: $0) }
-                    let bootstrap = dittoBootstrap, client = client, arena = arena
-                    roster.onSelect = { hero in
-                        client.classID = hero.classID
-                        client.portraitID = hero.portraitID
-                        client.heroName = hero.name
-                        client.heroID = hero.id // Hello: the host's run record keys the row by it (event stats)
-                        arena.playerName = hero.name
-                        arena.heroID = hero.id
-                        bootstrap.setPlayer(name: hero.name, classID: hero.classID, portraitID: hero.portraitID)
-                    }
-                    roster.onClear = { bootstrap.clearPlayer(); arena.playerName = nil; arena.heroID = ""; client.heroID = ""; client.heroName = "" }
-                    // In the Arena each phone stamps its record with its own event (System Configuration).
-                    arena.eventNameProvider = { client.settings.effective.event.eventName }
-                    dittoBootstrap.status.installStatsRules(SharedStatsRules()) // MY CODES, the prize code card and the leaderboard
-                    roster.announce() // before start: the first presence handshake already carries the name
-                    AppLog.log("\(RuneRaidRules.shared.banner())")
-                    DebugSnapshots.startIfRequested()
-                    await dittoBootstrap.start()
-                    let catalog = RaidCatalog.shared(Balance.companion.default_)
-                    client.botFactory = { level, classID in SharedBotEngine(level: level, classID: classID) }
-                    client.attach(bootstrap: dittoBootstrap, catalog: catalog)
-                    // RR_AUTOPLAY=1 (test runs): bot mode on, Good, as hero "Bot <Class>" (Raid only).
-                    if ProcessInfo.processInfo.environment["RR_AUTOPLAY"] == "1", ProcessInfo.processInfo.environment["RR_ARENA"] == nil {
-                        let classID = client.classID
-                        let name = "Bot \(catalog.heroClass(classID)?.name ?? classID)"
-                        if let hero = roster.characters.first(where: { $0.name == name }) { roster.select(hero.id) }
-                        else { let hero = HeroCharacter(name: name, classID: classID, portraitID: Portraits.ids.randomElement() ?? 1); roster.save(hero); roster.select(hero.id) }
-                        let code = ProcessInfo.processInfo.environment["RR_JOIN_CODE"]
-                        client.startBot(BotSettings(level: .good, classID: classID, joinCode: code), remember: false) // this launch only
-                    }
-                    arena.attach(ditto: dittoBootstrap.ditto, catalog: catalog, provider: SharedArenaRules(), playerID: client.playerIDData)
-                    arena.autoStartIfRequested(classID: client.classID, portraitID: client.portraitID)
-                    // RR_ARENA_MOCK=2v2 (test runs, this launch only, never saved): the look-only 2v2 duel, no networking.
-                    if let kind = ProcessInfo.processInfo.environment["RR_ARENA_MOCK"] { arena.startMock(kind, classID: client.classID) }
+        #if os(macOS)
+        // One window on the Mac, as on the host: a second window would open a second Ditto on the locked store and
+        // repeat the launch switches. A single `Window` has no New Window, is the only window a restore brings back, and
+        // is always shown at launch (hardware run 2: the player once started with no window at all).
+        Window("Kinbrava Mesh", id: "main") { content }
+            .defaultLaunchBehavior(.presented)
+        #else
+        WindowGroup { content }
+        #endif
+    }
+
+    /// The player's one view, with its launch work (run once per process: `launch`).
+    private var content: some View {
+        PlayerView(client: client, arena: arena, tournament: tournament, roster: roster, status: dittoBootstrap.status, bootstrap: dittoBootstrap)
+            .launchSplash() // Kinbrava Mesh / Powered by Ditto, each cold launch (RR_SPLASH=0 skips)
+            .pixelText() // Pixelify Sans without its "fi"/"fl" ligatures, which read as an "A" (PixelFont)
+            #if os(macOS)
+            // Below this the one-column battle can't fit the hand (the window is resizable).
+            .frame(minWidth: 360, minHeight: 640)
+            #endif
+            .task {
+                // Once per process, however many windows appear (LaunchOnce).
+                guard launch.claim() else { return }
+                // Name rules from the shared Kotlin rules (PlayerNames).
+                roster.cleanName = { PlayerNames.shared.clean(raw: $0) }
+                roster.nameProblem = { PlayerNames.shared.problem(name: $0) }
+                let bootstrap = dittoBootstrap, client = client, arena = arena
+                roster.onSelect = { hero in
+                    client.classID = hero.classID
+                    client.portraitID = hero.portraitID
+                    client.heroName = hero.name
+                    client.heroID = hero.id // Hello: the host's run record keys the row by it (event stats)
+                    arena.playerName = hero.name
+                    arena.heroID = hero.id
+                    bootstrap.setPlayer(name: hero.name, classID: hero.classID, portraitID: hero.portraitID)
                 }
-        }
+                roster.onClear = { bootstrap.clearPlayer(); arena.playerName = nil; arena.heroID = ""; client.heroID = ""; client.heroName = "" }
+                // In the Arena each phone stamps its record with its own event (System Configuration).
+                arena.eventNameProvider = { client.settings.effective.event.eventName }
+                dittoBootstrap.status.installStatsRules(SharedStatsRules()) // MY CODES, the prize code card and the leaderboard
+                roster.announce() // before start: the first presence handshake already carries the name
+                AppLog.log("\(RuneRaidRules.shared.banner())")
+                DebugSnapshots.startIfRequested()
+                await dittoBootstrap.start()
+                let catalog = RaidCatalog.shared(Balance.companion.default_)
+                client.botFactory = { level, classID in SharedBotEngine(level: level, classID: classID) }
+                client.attach(bootstrap: dittoBootstrap, catalog: catalog)
+                // RR_AUTOPLAY=1 (test runs): bot mode on, Good, as hero "Bot <Class>" (Raid only).
+                // With RR_TOURNEY it is the tournament match's auto-cast instead (TourneyMatchClient), never Raid bot mode.
+                if ProcessInfo.processInfo.environment["RR_AUTOPLAY"] == "1", ProcessInfo.processInfo.environment["RR_ARENA"] == nil,
+                   ProcessInfo.processInfo.environment["RR_TOURNEY"] == nil {
+                    let classID = client.classID
+                    let name = "Bot \(catalog.heroClass(classID)?.name ?? classID)"
+                    if let hero = roster.characters.first(where: { $0.name == name }) { roster.select(hero.id) }
+                    else { let hero = HeroCharacter(name: name, classID: classID, portraitID: Portraits.ids.randomElement() ?? 1); roster.save(hero); roster.select(hero.id) }
+                    let code = ProcessInfo.processInfo.environment["RR_JOIN_CODE"]
+                    client.startBot(BotSettings(level: .good, classID: classID, joinCode: code), remember: false) // this launch only
+                }
+                arena.attach(ditto: dittoBootstrap.ditto, catalog: catalog, provider: SharedArenaRules(), playerID: client.playerIDData)
+                arena.autoStartIfRequested(classID: client.classID, portraitID: client.portraitID)
+                // RR_ARENA_MOCK=2v2 (test runs, this launch only, never saved): the look-only 2v2 duel, no networking.
+                if let kind = ProcessInfo.processInfo.environment["RR_ARENA_MOCK"] { arena.startMock(kind, classID: client.classID) }
+                // PvP Tournament registration (TOURNAMENT on the Main screen); RR_TOURNEY=register for test runs.
+                // Phase 4: this phone's match (the Arena's duel screen and rules; RR_AUTOPLAY=1 casts with the shared ArenaBot).
+                tournament.matchClient.catalog = catalog
+                tournament.matchClient.provider = SharedArenaRules()
+                tournament.matchClient.codeHash = { client.claimCodeHash() }
+                // Decision 12 (phase 5): the countdown's HP before the first State uses the tournament's numbers, as the
+                // host's ArenaRoom and Android (`Balance.forTournament()`; the Arena's while its overrides are empty).
+                let tournamentBalance = Balance.companion.default_.forTournament()
+                tournament.matchClient.fullHp = { Int(ArenaRules.shared.arenaHp(balance: tournamentBalance, classId: $0)) }
+                // Phase 7 (2v2): the room's 2v2 numbers for costs, full HP and auto-play, never the raw file
+                // (`Balance.forTwoVTwo()`, as the host's ArenaRoom applies them), and the shared tap / bot targets.
+                let twoVTwoBalance = Balance.companion.default_.forTwoVTwo()
+                tournament.matchClient.twoVTwoCatalog = RaidCatalog.shared(twoVTwoBalance)
+                tournament.matchClient.twoVTwoFullHp = { Int(ArenaRules.shared.arenaHp(balance: twoVTwoBalance, classId: $0)) }
+                tournament.matchClient.core.targets = SharedTourneyTargets(twoVTwoBalance)
+                tournament.matchClient.makeTeamPick = {
+                    let bot = ArenaBot(balance: twoVTwoBalance, staleAfter: ArenaBot.companion.STALE_AFTER_CASTS)
+                    return { heroes, slot in
+                        bot.pickForPhone(heroes: SharedTourneyTargets.phoneHeroes(heroes), slot: Int32(clamping: slot)).map { Int($0.int32Value) }
+                    }
+                }
+                tournament.attach(bootstrap: dittoBootstrap, rules: SharedTourneyPhoneRules(), playerID: client.playerIDData)
+                tournament.applyLaunchSwitch(hero: roster.selected)
+            }
     }
 }
 
@@ -70,7 +112,10 @@ extension RaidCatalog {
                          freezes: c.freezeMs > 0, shatters: c.shatters, targetsAll: c.targetsAll,
                          target: RaidCardTarget(kotlinName: c.target.name),
                          summary: CardText.shared.summary(card: c, heal: balance.heal), targetHint: CardText.shared.targetHint(card: c), cardID: c.id,
-                         revive: c.revive, healCatch: c.healCatch)
+                         revive: c.revive, healCatch: c.healCatch,
+                         // The effects' self-card pick (DuelFxInput.selfCast, Kotlin DuelFxInput.selfCast).
+                         shields: c.blockMs > 0 || c.dodgeMs > 0 || c.guardMs > 0 || c.tauntMs > 0,
+                         selfHealPct: Int(c.selfHealPct + c.soloHealPct + c.partyHealPct), siphon: c.siphon)
             },
             classes: balance.classes.map { RaidClass(id: $0.id, name: $0.name, powerName: $0.powerName, role: $0.role) },
             monsterNames: Dictionary(uniqueKeysWithValues: balance.monsters.map { (UInt32($0.wireId), $0.name) }),
@@ -380,5 +425,292 @@ final class SharedStatsRules: StatsRules {
                         outcome: outcome, characterName: p.names[a.me.heroId] ?? a.me.characterName, classID: a.me.classId,
                         portraitID: Int(a.me.portraitId), score: 0, damage: Int(a.damageDealt), healing: 0, saves: 0, hpLeft: Int(a.hpLeft),
                         opponentName: p.names[a.opponent.heroId] ?? a.opponent.characterName, hasBots: a.hasBots, claim: state, claims: marks)
+    }
+}
+
+/// RRNet's `TourneyPhoneRules` over the shared Kotlin registration rule (shared/…/tournament: `TourneyDocs`,
+/// `Registration`), with this build's balance version and `StreamHub.protocolVersion`. Only translation lives here: the
+/// synced JSON is parsed once per change (`TourneyData.version`), and a document the shared reader rejects is skipped
+/// and logged once (`tourney: skipped <collection> <_id>`, as the host's `SharedTourneyHostRules` and the Kotlin
+/// `TournamentSync` on Android).
+final class SharedTourneyPhoneRules: TourneyPhoneRules {
+    /// One parse of a `TourneyData`, immutable once built.
+    private final class Parsed: @unchecked Sendable {
+        let version: Int
+        let tournaments: [TourneyDoc]
+        let entries: [TourneyEntryDoc]
+        init(version: Int, tournaments: [TourneyDoc], entries: [TourneyEntryDoc]) {
+            self.version = version; self.tournaments = tournaments; self.entries = entries
+        }
+    }
+    private let balance = Balance.companion.default_
+    private let lock = NSLock()
+    private var cache: Parsed?
+    /// The parse before `cache` (phase 6: the correction line compares the last look with this one).
+    private var previous: Parsed?
+    /// "<collection> <_id>" of every document already logged as skipped.
+    private var skipped = Set<String>()
+    private let myProtocol = Int32(StreamHub.protocolVersion)
+
+    var rulesVersion: Int { Int(balance.version) }
+
+    func lobby(_ data: TourneyData, myPlayerID: String, inPresence: Set<String>, nowMs: Int64) -> [TourneyLobbyItem] {
+        let p = parse(data)
+        return Registration.shared.lobby(tournaments: p.tournaments, entries: p.entries, myPlayerId: myPlayerID,
+                                         myRules: balance.version, myProtocol: myProtocol, inPresence: inPresence, nowMs: nowMs)
+            .map { i in
+                TourneyLobbyItem(id: i.tournamentId, format: i.format == .twoVTwo ? .twoVTwo : .oneVOne, title: i.title,
+                                 place: i.place, line: i.line, joinable: i.joinable, mine: i.mine,
+                                 stage: Tourney.Status(rawValue: i.stage.wire) ?? .registration)
+            }
+    }
+
+    func status(_ data: TourneyData, tournamentID: String, myPlayerID: String, hasHero: Bool) -> TourneyPhoneStatus? {
+        let p = parse(data)
+        guard let v = view(p, tournamentID) else { return nil }
+        let s = Registration.shared.withHero(
+            s: Registration.shared.status(v: v, entries: p.entries, myPlayerId: myPlayerID, myRules: balance.version,
+                                          myProtocol: myProtocol),
+            hasHero: hasHero)
+        return TourneyPhoneStatus(state: Self.state(s.state), teamState: Self.team(s.teamState), line: s.line, teamLine: s.teamLine,
+                                  teamCode: s.teamCode, canRegister: s.canRegister, canWithdraw: s.canWithdraw, canLeaveTeam: s.canLeaveTeam,
+                                  canPickTeam: s.canPickTeam, canPlaySolo: s.canPlaySolo, canCreateTeam: s.canCreateTeam)
+    }
+
+    func joinCheck(_ data: TourneyData, tournamentID: String, typed: String, myPlayerID: String) -> (TourneyJoinCheck, String?) {
+        guard let v = view(parse(data), tournamentID) else { return (.noSuchTeam, Registration.shared.joinLine(c: .noSuchTeam)) }
+        let c = Registration.shared.joinCheck(v: v, typed: typed, myPlayerId: myPlayerID)
+        let check: TourneyJoinCheck = switch c {
+        case .ok: .ok
+        case .badCode: .badCode
+        case .noSuchTeam: .noSuchTeam
+        case .teamFull: .teamFull
+        default: .ownTeam
+        }
+        return (check, Registration.shared.joinLine(c: c))
+    }
+
+    func newTeamCode(_ data: TourneyData, tournamentID: String, seed: Int64) -> String {
+        let p = parse(data)
+        guard let v = view(p, tournamentID) else { return "" }
+        return Registration.shared.doNewTeamCode(v: v, entries: p.entries, seed: seed)
+    }
+
+    func nextEntry(_ data: TourneyData, previous: Tourney.EntryDoc?, tournamentID: String, myPlayerID: String, hero: TourneyHero,
+                   teamCode: String?, withdrawn: Bool, createsTeam: Bool, nowMs: Int64) -> Tourney.EntryDoc {
+        let e = Registration.shared.nextEntry(
+            previous: previous.map(Self.shared), tournamentId: tournamentID, playerId: myPlayerID,
+            hero: EntryHero(heroId: hero.heroID, name: hero.name, heroClass: hero.classID, portraitId: Int32(clamping: hero.portraitID),
+                            peerKey: hero.peerKey, deviceCode: hero.deviceCode),
+            teamCode: teamCode, withdrawn: withdrawn, rules: balance.version, protocol: myProtocol, nowMs: nowMs,
+            view: view(parse(data), tournamentID), createsTeam: createsTeam)
+        return Self.doc(e)
+    }
+
+    func myEntry(_ data: TourneyData, tournamentID: String, myPlayerID: String) -> Tourney.EntryDoc? {
+        entry(parse(data), tournamentID, myPlayerID).map(Self.doc)
+    }
+
+    func typedCode(_ raw: String) -> String { Registration.shared.typedCode(raw: raw) }
+
+    let phoneText: TourneyPhoneText = {
+        let x = Registration.shared.phoneText
+        return TourneyPhoneText(heading: x.heading, empty: x.empty, register: x.registerTitle, withdraw: x.withdrawTitle, noHero: x.noHero,
+                                writeFailed: x.writeFailed, createTeam: x.createTeamTitle, joinTeam: x.joinTeamTitle,
+                                playSolo: x.playSoloTitle, leaveTeam: x.leaveTeamTitle, codeLabel: x.codeLabel,
+                                codeAccessibility: x.codeAccessibility, giveCode: x.giveCode, ladder: x.ladder, yourPath: x.yourPath,
+                                allMatches: x.allMatches, upNext: x.upNext, against: x.against, won: x.won,
+                                youreUp: x.youreUp, connecting: x.connecting, readyWait: x.readyWait, startingIn: x.startingIn,
+                                youWon: x.youWon, youLost: x.youLost, replayed: x.replayed,
+                                watch: x.watch, stopWatching: x.stopWatching, watchFull: x.watchFull, watchWaiting: x.watchWaiting,
+                                watchingRow: x.watchingRow, watchWins: x.watchWins, aCard: x.aCard,
+                                stopWatchingLabel: x.stopWatchingLabel,
+                                youWonForfeit: x.youWonForfeit, youLostForfeit: x.youLostForfeit,
+                                winsByForfeit: Watch.shared.text.winsByForfeit,
+                                teamWins: x.teamWins, teamWinsByForfeit: Watch.shared.text.teamWinsByForfeit,
+                                castOn: TeamDuel.shared.text.castOn, guardedChip: TeamDuel.shared.text.guarded)
+    }()
+
+    func ladder(_ data: TourneyData, tournamentID: String, myPlayerID: String) -> TourneyPhoneLadder? {
+        guard let t = parse(data).tournaments.first(where: { $0.tournamentId == tournamentID }),
+              let l = Ladder.shared.phone(t: t, myPlayerId: myPlayerID, text: Registration.shared.phoneText) else { return nil }
+        func match(_ m: LadderMatch) -> TourneyLadderMatch {
+            TourneyLadderMatch(id: m.id, a: m.a, b: m.b, winner: m.winner.map { $0 == .a ? .a : .b }, next: m.next, mine: m.mine, live: m.live, tag: m.tag,
+                               line: m.line, sideA: m.sideA, sideB: m.sideB)
+        }
+        let state: TourneyLadderState = switch l.state {
+        case .in: .inBracket
+        case .out: .out
+        case .champion: .champion
+        case .over: .over
+        default: .notIn
+        }
+        return TourneyPhoneLadder(
+            state: state, line: l.line, partnerLine: l.partnerLine, nextLine: l.nextLine, championLine: l.championLine,
+            path: l.path.map(match),
+            rounds: l.rounds.map { r in TourneyLadderRound(title: r.title, matches: r.matches.map(match)) },
+            up: l.up.map { TourneyPhoneUp(matchId: $0.matchId, live: $0.live, line: $0.line) }, nowLine: l.nowLine,
+            canWatch: l.canWatch)
+    }
+
+    func match(_ data: TourneyData, tournamentID: String, matchID: String) -> TourneyPhoneMatch? {
+        guard let t = parse(data).tournaments.first(where: { $0.tournamentId == tournamentID }),
+              let b = Ladder.shared.bracketOf(t: t), let seats = RRShared.Match.shared.seats(t: b, matchId: matchID) else { return nil }
+        let mapped = seats.map {
+            TourneyMatchSeat(slot: Int($0.slot), playerId: $0.playerId, name: $0.name, heroClass: $0.heroClass,
+                             portraitId: Int($0.portraitId) ?? 0, bot: $0.bot, team: Int($0.team))
+        }
+        var portraits: [String: Int] = [:]
+        for s in mapped { if let e = b.entrants[s.playerId] { portraits[s.playerId] = Int(e.portraitId) } }
+        let winner = RRShared.Match.shared.winnerTeam(t: b, matchId: matchID)?.intValue
+        // Phase 6: the document's `how` of a done match (a staff FORFEIT shows the forfeit line).
+        let forfeit = winner != nil && b.matches.first(where: { $0.id == matchID })?.how == .forfeit
+        return TourneyPhoneMatch(hostPeerKey: t.hostPeerKey, seats: mapped, portraits: portraits, winnerTeam: winner, forfeit: forfeit)
+    }
+
+    /// Phase 6: `PhoneLadder.correctionLine` between the brackets of two looks (the shared `PhoneText`).
+    func correctionLine(before: TourneyData?, now: TourneyData, tournamentID: String, myPlayerID: String) -> String? {
+        guard let before, before.version != now.version,
+              let t = parse(now).tournaments.first(where: { $0.tournamentId == tournamentID }),
+              let b = Ladder.shared.bracketOf(t: t) else { return nil }
+        let was = parse(before).tournaments.first(where: { $0.tournamentId == tournamentID }).flatMap { Ladder.shared.bracketOf(t: $0) }
+        return PhoneLadder.companion.correctionLine(before: was, now: b, playerId: myPlayerID, text: Registration.shared.phoneText)
+    }
+
+    func hostPeerKey(_ data: TourneyData, tournamentID: String) -> String? {
+        parse(data).tournaments.first(where: { $0.tournamentId == tournamentID })?.hostPeerKey
+    }
+
+    /// As the host's `SharedTourneyHostRules.watchLine` (phase 7: partner cards and guarded hits too).
+    func watchLine(_ hit: TourneyWatchHit, casterName: String, targetName: String, cardName: String, aimedName: String?) -> String {
+        SharedWatchLine.line(hit, casterName: casterName, targetName: targetName, cardName: cardName, aimedName: aimedName)
+    }
+
+    func teamName(_ names: [String]) -> String { TeamName.shared.of(names: names) }
+
+    func stage(_ data: TourneyData, tournamentID: String) -> Tourney.Status? {
+        parse(data).tournaments.first(where: { $0.tournamentId == tournamentID }).flatMap { Tourney.Status(rawValue: $0.status.wire) }
+    }
+
+    private func view(_ p: Parsed, _ tournamentID: String) -> RegistrationView? {
+        p.tournaments.first { $0.tournamentId == tournamentID }.map { Registration.shared.view(t: $0, entries: p.entries) }
+    }
+
+    /// This phone's document in the tournament (one per `_id`), any state.
+    private func entry(_ p: Parsed, _ tournamentID: String, _ playerID: String) -> TourneyEntryDoc? {
+        p.entries.first { $0.tournamentId == tournamentID && $0.playerId == playerID }
+    }
+
+    private static func doc(_ e: TourneyEntryDoc) -> Tourney.EntryDoc {
+        Tourney.EntryDoc(tournamentId: e.tournamentId, playerId: e.playerId, heroId: e.heroId, name: e.name, heroClass: e.heroClass,
+                         portraitId: Int(e.portraitId), peerKey: e.peerKey, deviceCode: e.deviceCode, registeredAtMs: e.registeredAtMs,
+                         withdrawn: e.withdrawn, rules: e.rules?.intValue, protocol: e.protocol?.intValue, teamCode: e.teamCode,
+                         teamAtMs: e.teamAtMs, bot: e.bot, teamCreator: e.teamCreator)
+    }
+
+    private static func shared(_ e: Tourney.EntryDoc) -> TourneyEntryDoc {
+        TourneyEntryDoc(tournamentId: e.tournamentId, playerId: e.playerId, heroId: e.heroId, name: e.name, heroClass: e.heroClass,
+                        portraitId: Int32(clamping: e.portraitId), peerKey: e.peerKey, deviceCode: e.deviceCode,
+                        registeredAtMs: e.registeredAtMs, withdrawn: e.withdrawn, rules: e.rules.map { KotlinInt(int: Int32(clamping: $0)) },
+                        protocol: e.protocol.map { KotlinInt(int: Int32(clamping: $0)) }, teamCode: e.teamCode, teamAtMs: e.teamAtMs, bot: e.bot,
+                        teamCreator: e.teamCreator)
+    }
+
+    /// One case each way (Kotlin `EntryState`, `TeamState`).
+    private static func state(_ s: EntryState) -> TourneyEntryState {
+        switch s {
+        case .registered: .registered
+        case .full: .full
+        case .removed: .removed
+        case .needsUpdate: .needsUpdate
+        case .closed: .closed
+        default: .notRegistered
+        }
+    }
+
+    private static func team(_ t: TeamState) -> TourneyTeamState {
+        switch t {
+        case .team: .team
+        case .waitingForPartner: .waitingForPartner
+        case .solo: .solo
+        case .demoted: .demoted
+        case .partnerOnWaitingList: .partnerOnWaitingList
+        default: .none
+        }
+    }
+
+    /// The parse for `data`'s version, made outside the lock.
+    private func parse(_ data: TourneyData) -> Parsed {
+        if let c = lock.withLock({ cache }), c.version == data.version { return c }
+        if let p = lock.withLock({ previous }), p.version == data.version { return p }
+        let made = Parsed(
+            version: data.version,
+            tournaments: read(data.tournaments, collection: Tourney.Collections.tournaments) { TourneyDocs.shared.tournamentFromJson(json: $0) },
+            entries: read(data.entries, collection: Tourney.Collections.entries) { TourneyDocs.shared.entryFromJson(json: $0) })
+        lock.withLock {
+            if (cache?.version ?? -1) < made.version { previous = cache; cache = made } else if previous == nil { previous = made }
+        }
+        return made
+    }
+
+    private func read<T>(_ json: [String], collection: String, _ reader: (String) -> T?) -> [T] {
+        json.compactMap { doc in
+            if let parsed = reader(doc) { return parsed }
+            let id = TourneyDocs.shared.idForLog(json: doc)
+            if lock.withLock({ skipped.insert("\(collection) \(id)").inserted }) {
+                AppLog.log("tourney: skipped \(collection) \(id)", level: .warning)
+            }
+            return nil
+        }
+    }
+}
+
+/// Phase 7: one watched hit's or partner card's line from the shared `Watch` (the player's twin of the host's adapter).
+enum SharedWatchLine {
+    static func line(_ hit: TourneyWatchHit, casterName: String, targetName: String, cardName: String, aimedName: String?) -> String {
+        if let a = hit.assist {
+            let w = WatchAssist(caster: Int32(clamping: a.caster), target: Int32(clamping: a.target), card: Int32(clamping: a.card),
+                                healed: Int32(clamping: a.healed), power: Int32(clamping: a.power), revived: a.revived,
+                                shielded: a.shielded, guarded: a.guarded)
+            return Watch.shared.assistLine(a: w, casterName: casterName, targetName: targetName, cardName: cardName, text: Watch.shared.text)
+        }
+        let h = WatchHit(caster: Int32(clamping: hit.caster), target: Int32(clamping: hit.target), card: Int32(clamping: hit.card),
+                         damage: Int32(clamping: hit.damage), weakness: hit.weakness, blocked: hit.blocked, reflected: hit.reflected,
+                         knockedOut: hit.knockedOut, poison: hit.poison, selfCast: hit.selfCast,
+                         aimed: hit.aimed.map { KotlinInt(int: Int32(clamping: $0)) })
+        return Watch.shared.hitLine(hit: h, casterName: casterName, targetName: targetName, cardName: cardName, text: Watch.shared.text,
+                                    aimedName: aimedName)
+    }
+}
+
+/// Phase 7: RRFormat's `TourneyTargets` over the shared `ArenaBot` with the 2v2 numbers (`tapAim`, `targetForPhone`).
+/// Translation only.
+final class SharedTourneyTargets: TourneyTargets {
+    private let bot: ArenaBot
+    init(_ balance: Balance) { bot = ArenaBot(balance: balance, staleAfter: ArenaBot.companion.STALE_AFTER_CASTS) }
+
+    func cardAim(_ card: Int) -> TourneyCardAim? {
+        switch bot.tapAim(cardWireId: Int32(clamping: card)) {
+        case .opponent: .opponent
+        case .partner: .partner
+        case .revive: .revive
+        case .me: .me
+        case .meOrPartner: .meOrPartner
+        default: nil
+        }
+    }
+
+    func botTarget(heroes: [Int: TourneyHeroSnapshot], slot: Int, card: Int) -> Int? {
+        bot.targetForPhone(heroes: Self.phoneHeroes(heroes), slot: Int32(clamping: slot), cardWireId: Int32(clamping: card))
+            .map { Int($0.int32Value) }
+    }
+
+    /// Slots 0… in order while every one is known (the shared rule wants all four), else what is known in order.
+    static func phoneHeroes(_ heroes: [Int: TourneyHeroSnapshot]) -> [PhoneHero] {
+        (0..<heroes.count).compactMap { heroes[$0] }.map { h in
+            PhoneHero(hp: Int32(clamping: h.hp), maxHp: Int32(clamping: h.maxHp), powerMilli: Int32(clamping: h.powerMilli),
+                      hand: h.hand.map { KotlinInt(int: Int32(clamping: $0)) }, weakness: h.weakness, glowing: h.glowing,
+                      knockedOut: h.knockedOut, shielded: h.shielded, guarded: h.guarded)
+        }
     }
 }

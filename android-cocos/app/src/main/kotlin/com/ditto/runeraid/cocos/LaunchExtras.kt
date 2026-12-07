@@ -30,6 +30,10 @@ data class LaunchExtras(
     val dropLive: String? = null,
     val tcpConnect: String? = null,
     val transports: String? = null,
+    /** `--es tourney register|create|solo|join:CODE` (kotlinDitto: opens TOURNAMENT and acts there; this launch only). */
+    val tourney: String? = null,
+    /** `--ez tourneyWatch true` (kotlinDitto: press WATCH whenever the ladder offers it; this launch only). */
+    val tourneyWatch: Boolean = false,
     // POC / fault-injection extras kept for Stage 1-4 test compatibility.
     val dittoCppSmoke: String? = null,
     val dittoCppDocuments: String? = null,
@@ -81,6 +85,8 @@ data class LaunchExtras(
                 dropLive = intent.getStringExtra("dropLive"),
                 tcpConnect = intent.getStringExtra("tcpConnect"),
                 transports = intent.getStringExtra("transports"),
+                tourney = intent.getStringExtra("tourney"),
+                tourneyWatch = boolExtra(intent, "tourneyWatch", false),
                 dittoCppSmoke = intent.getStringExtra("dittoCppSmoke"),
                 dittoCppDocuments = intent.getStringExtra("dittoCppDocuments"),
                 dittoCppArena = intent.getStringExtra("dittoCppArena"),

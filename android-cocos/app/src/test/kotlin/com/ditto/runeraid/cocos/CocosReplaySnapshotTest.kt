@@ -31,6 +31,12 @@ class CocosReplaySnapshotTest {
                 "header", "buttonText", "interactive", "settingsShortcut",
                 "message", "messageAccent", "messageFirstColor", "messageFirst", "result", "resultDetail", "revision", "viewport", "layout",
                 "opponent", "local", "hand", "reducedEffects", "prize", "otherOpponents", "teammates", "events",
+                // Task 5 (the tournament duel), all null/false for the Arena.
+                "spectating", "countdownLine", "clockSeconds", "powerMilli", "watchLine", "watchRow", "footer",
+                // Task 6: the gauge's refill rate (fold-in 1) and the 2v2 duel.
+                "powerRefillPerSecond", "targets", "aimBadges", "teamCaptions", "announce", "sourceNanos", "sourceFromUpdate",
+                // Task 7: the effects' raw inputs, by slot.
+                "fxInputs",
             ),
             objectRoot.keys,
         )
@@ -47,6 +53,38 @@ class CocosReplaySnapshotTest {
         assertEquals(snapshot, CocosReplayJson.decode(encoded))
         assertEquals(encoded, CocosReplayJson.encode(CocosReplayJson.decode(encoded)))
     }
+
+    @Test
+    fun fxInputsCarryEveryFieldByName() {
+        // Task 7: each input's fields as DuelFxInput has them; the element its lowercase name, the label the catalog's name.
+        val fireball = balance.card("fireball")
+        val input = com.ditto.runeraid.net.DuelFxInput(
+            seq = 12, source = com.ditto.runeraid.net.DuelFxInput.Source.ARENA_HIT, caster = 0, target = 1,
+            cardId = fireball.wireId, label = fireball.name, element = "fire", amount = 30, weakness = true, reflected = 4,
+        )
+        val snapshot = CocosReplaySnapshotFactory.create(
+            CocosReplayState(CocosReplayPhase.LIVE, 0, 0, liveSnapshotLocal(), liveSnapshotLocal(), fxInputs = listOf(input)),
+            CocosReplayViewport.fromPixels(1080, 2340, 2.625f, 1f), selected = false, revision = 1, balance = balance,
+        )
+        val root = Json.parseToJsonElement(CocosReplayJson.encode(snapshot)).jsonObject
+        val entry = root["fxInputs"]!!.let { it as kotlinx.serialization.json.JsonArray }.single().jsonObject
+        assertEquals(
+            setOf("seq", "source", "caster", "target", "aimed", "cardId", "cardKey", "label", "element", "amount", "weakness", "blocked",
+                "knockedOut", "poison", "siphon", "reflected", "selfEffect", "healed", "power", "revived", "shielded", "guarded"),
+            entry.keys,
+        )
+        assertEquals("ARENA_HIT", entry["source"]!!.jsonPrimitive.content)
+        assertEquals("CAST", entry["selfEffect"]!!.jsonPrimitive.content)
+        assertEquals("Fireball", entry["label"]!!.jsonPrimitive.content)
+        assertEquals("fireball", entry["cardKey"]!!.jsonPrimitive.content, "where the scene finds the dragged card")
+        assertEquals("fire", entry["element"]!!.jsonPrimitive.content)
+        assertEquals("-1", entry["aimed"]!!.jsonPrimitive.content)
+        assertEquals("4", entry["reflected"]!!.jsonPrimitive.content)
+        assertEquals("0", root["local"]!!.jsonObject["slot"]!!.jsonPrimitive.content)
+        assertEquals("1", root["opponent"]!!.jsonObject["slot"]!!.jsonPrimitive.content)
+    }
+
+    private fun liveSnapshotLocal() = ArenaReplayEngine(balance, 0).advanceTo(0).local
 
     @Test
     fun liveHandUsesSharedBalanceAndCardTextWithCanonicalAssets() {

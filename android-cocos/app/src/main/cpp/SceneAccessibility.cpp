@@ -109,11 +109,19 @@ void control(Node* node, const std::string& key, const std::string& label, Actio
     item.enabled = enabled;
     item.selected = selected;
     item.bounds = bounds;
+    item.live = false;
+    item.actions.clear();
 }
 
 void describe(Node* node, const std::string& label) {
     if (auto data = dynamic_cast<Control*>(node->getUserObject()))
         data->item.label = label;
+}
+
+void live(Node* node, const std::string& key, const std::string& label) {
+    if (!node) return;
+    control(node, key, label, {});
+    if (auto data = dynamic_cast<Control*>(node->getUserObject())) data->item.live = true;
 }
 
 void collect(Node* node, const std::string& route, std::vector<Item>& items) {
@@ -132,13 +140,15 @@ std::vector<sceneaccess::Item> current() {
         scene->accessibilityItems(out);
     // Some renderers paint a title and hint as siblings underneath a transparent hit target.
     // Expose the button with its full description once, including when it is disabled.
+    // A hero card with TalkBack actions (2v2) speaks for its own name and HP the same way.
     std::vector<Rect> buttons;
     for (const auto& item : out)
-        if (item.button)
+        if (item.button || !item.actions.empty())
             buttons.push_back(item.bounds);
     out.erase(std::remove_if(out.begin(), out.end(),
                              [&](const sceneaccess::Item& item) {
-                                 if (item.button || item.forward || item.backward)
+                                 if (item.button || item.forward || item.backward || item.live ||
+                                     !item.actions.empty())
                                      return false;
                                  return std::any_of(buttons.begin(), buttons.end(), [&](const Rect& button) {
                                      return button.containsPoint(item.bounds.origin) &&
@@ -168,7 +178,13 @@ Java_com_ditto_runeraid_cocos_SceneAccessibility_nativeSnapshot(JNIEnv* env, job
         json.Int(int(std::ceil(height - item.bounds.getMinY())));
         json.Int((item.click ? 1 : 0) | (item.hold ? 2 : 0) | (item.forward ? 4 : 0) |
                  (item.backward ? 8 : 0) | (item.enabled ? 16 : 0) | (item.selected ? 32 : 0) |
-                 (item.button ? 64 : 0));
+                 (item.button ? 64 : 0) | (item.live ? 128 : 0) | (item.actions.empty() ? 0 : 256));
+        if (!item.actions.empty()) {
+            json.StartArray();
+            for (const auto& action : item.actions)
+                json.String(action.label.c_str());
+            json.EndArray();
+        }
         json.EndArray();
     }
     json.EndArray();
@@ -194,6 +210,30 @@ Java_com_ditto_runeraid_cocos_SceneAccessibility_nativeAct(JNIEnv* env, jobject,
                                         : item.backward;
         if (run)
             run();
+        return;
+    }
+}
+
+// A TalkBack custom action, by its words: the list TalkBack showed may be older than the scene (the hand changed), so
+// the action runs only when the item still offers those exact words; otherwise nothing happens (like a refused drop).
+extern "C" JNIEXPORT void JNICALL
+Java_com_ditto_runeraid_cocos_SceneAccessibility_nativeCustomAction(JNIEnv* env, jobject, jbyteArray id, jbyteArray label) {
+    auto read = [env](jbyteArray bytes) {
+        std::string out(env->GetArrayLength(bytes), '\0');
+        if (!out.empty()) env->GetByteArrayRegion(bytes, 0, out.size(), reinterpret_cast<jbyte*>(&out[0]));
+        return out;
+    };
+    const std::string key = read(id), words = read(label);
+    if (key.empty() || words.empty())
+        return;
+    for (const auto& item : current()) {
+        if (!item.enabled || item.key != key)
+            continue;
+        for (const auto& action : item.actions)
+            if (action.label == words && action.run) {
+                action.run();
+                return;
+            }
         return;
     }
 }

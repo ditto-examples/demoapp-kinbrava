@@ -1,0 +1,13 @@
+{
+  "seq" : 220,
+  "tourneyAssist" : {
+    "cardId" : 316,
+    "casterSlot" : 2,
+    "guarded" : true,
+    "healed" : 14,
+    "power" : 3,
+    "revived" : true,
+    "shielded" : true,
+    "targetSlot" : 3
+  }
+}

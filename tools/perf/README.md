@@ -10,6 +10,8 @@ Everything they write goes to `build/perf/` (git-ignored).
 | `measure.sh <label> <seconds> [trace]` | One window: prints build, compile state (compiles `speed-profile` if needed), `cmd game mode`, effects level, thermal status, refresh rate (vsync/render) and fold state; resets gfxinfo; sleeps or records a Perfetto trace; saves `gfx-<label>.txt`; prints frames, janky % and per minute, p50/p90/p99, Slow UI thread, deadline missed; appends a row to `windows.csv`. With `trace` it also runs `frames.sql` into `frames-<label>.txt` and prints the gates row. |
 | `play.sh <seconds>` | Scripted real play: a 250 ms swipe from a hand card to the monster every 2 s, cycling the four cards. Inner-screen coordinates, printed at start; override with `CARD_X`, `CARD_Y`, `MONSTER_X`, `MONSTER_Y`. |
 | `jank.pftxt` | Perfetto config: sched, cpu_frequency, cpu_idle, gfx/view/wm/am/input atrace plus the app's own, FrameTimeline, process stats. 192 MB ring buffer (64 MB wraps in about 16 s because of HWUI's per-op slices). `measure.sh` sets `duration_ms` to the window. |
+| `duel-window.sh <label> <seconds>` | One window of the Cocos player's duel (the Arena or a tournament duel). The scene draws on a GL SurfaceView, which gfxinfo and FrameTimeline don't see, so it records `duel.pftxt` and runs `duel.sql`. **App frames** (the G1 number): each GLThread frame's own time, `onDrawFrame` plus its `eglSwapBuffers` without the two buffer-queue waits, its CPU and wall time, p50/p95/p99, and the % over one frame interval = the app-side missed deadlines. **On screen**: frames SurfaceFlinger latched from the SurfaceView's queue, gaps of 1.5 intervals or more and the frames they skipped (the queue holds about two frames, so app frames up to ~2 intervals late never show as a gap), queue-to-latch. **Latency**, this window's revisions only, from the app's trace counters: a game message received on StreamHub's receive thread (`rr.hubRx`) to the drawn revision it caused (`rr.updToDrawUs`), the receive-thread-to-main hop, and source to drawn for every revision (`rr.tickToDrawUs`: clock seconds and the Arena's publishes, which have no receive pairing). On screen ≈ drawn + queue-to-latch + one vsync. Appends a row to `duel-windows.csv`. Needs the Perfetto helpers (`measure.sh` downloads them). For drags run `play.sh` next to it with the duel's `CARD_X`/`CARD_Y`/`MONSTER_X`/`MONSTER_Y`. |
+| `duel.pftxt`, `duel.sql` | The duel trace config (gfx/view/input atrace, the app's own counters, sched, 192 MB) and its query (`trace_processor -q tools/perf/duel.sql <trace>`; its header defines every number). |
 | `frames.sql` | `build/perf/tools/trace_processor -q tools/perf/frames.sql <trace>`. Per drawn frame: main-thread Running ms (thread_state) and p99, RenderThread `DrawFrames`/`Drawing` ms, draw ops (`*Op` ÷ `Drawing`), saveLayers by size and % of frames, damage rects and the full-window share, FrameTimeline by jank type and App Deadline Missed %, clock band and CPU for late vs good frames, idle gap vs lateness, cold frames (> 30 ms idle at the floor clock) p90, `Compose:recompose` per second, ADPF hint slices, and a last `gates` row (G2–G7). Finds the app even when the process name is missing. |
 
 `record_android_trace` and `trace_processor` are downloaded from
@@ -21,10 +23,10 @@ stops the run. To move the pin, change `PERFETTO_REF` and both sums in `measure.
 ## A measurement session
 
 ```bash
-# Release APK signed with the debug key (installs over the debug build and keeps prefs)
-./gradlew :android:app:assembleRelease
-BT=~/Library/Android/sdk/build-tools/36.1.0
-$BT/zipalign -f -p 4 android/app/build/outputs/apk/release/app-release-unsigned.apk build/perf/app-release-aligned.apk
+# Release APK of the Cocos player signed with the debug key (installs over the debug build and keeps prefs)
+./gradlew :android-cocos:app:assembleKotlinDittoRelease -PcocosPlayerAbi=arm64-v8a
+BT=~/Library/Android/sdk/build-tools/37.0.0
+$BT/zipalign -f -p 4 android-cocos/app/build/outputs/apk/kotlinDitto/release/app-kotlinDitto-release-unsigned.apk build/perf/app-release-aligned.apk
 $BT/apksigner sign --ks ~/.android/debug.keystore --ks-pass pass:android --ks-key-alias androiddebugkey \
   --out build/perf/app-release.apk build/perf/app-release-aligned.apk
 S=adb-RFCW90F7G4B-qt6keM._adb-tls-connect._tcp
@@ -55,5 +57,19 @@ Notes:
   screen draws; restart the fight and repeat the window.
 - The logcat ring is small on the Fold5 (256 KB); when the `effects:` line has rolled out, `measure.sh` prints the
   level inferred from the Game Mode, which is wrong if the window used `--es effects`.
-- Afterwards: `tools/perf/fold-fight.sh stop`, put the debug APK back (`./gradlew :android:app:installDebug`), set
-  Game Mode back to what was recorded (standard is the default).
+- Afterwards: `tools/perf/fold-fight.sh stop`, put the debug APK back (`./gradlew :android-cocos:app:installKotlinDittoDebug`),
+  set Game Mode back to what was recorded (standard is the default).
+- The Cocos player's screens (the Raid fight included) draw on a GL SurfaceView: `measure.sh`'s gfxinfo and
+  `frames.sql`'s HWUI and FrameTimeline sections read the Android views around it, not the scene. Use
+  `duel-window.sh` for the scene's own frames.
+
+A tournament-duel session (an iPad simulator host, guide 02 "A whole 1v1 tournament"; the phone with `--es tourney
+register`, or `create` / `join:CODE` for 2v2):
+
+```bash
+S=adb-RFCW90F7G4B-qt6keM._adb-tls-connect._tcp
+tools/perf/duel-window.sh std-1v1-countdown 12 &   # then press START MATCH on the host: the countdown and the switch
+CARD_X="327 709 1101 1488" CARD_Y=1355 MONSTER_X=907 MONSTER_Y=798 tools/perf/play.sh 31 &   # Fold5 inner, 1v1 duel
+tools/perf/duel-window.sh std-1v1-drag 30
+tools/perf/duel-window.sh std-1v1-refill 10      # no input: the gauge refills
+```

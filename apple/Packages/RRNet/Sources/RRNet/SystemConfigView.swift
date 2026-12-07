@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 
 // System Configuration (docs/superpowers/specs/2026-11-20-settings-events-stats-design.md, project 1): what
@@ -163,6 +164,40 @@ struct EventFields: View {
     }
 }
 
+/// GRAPHICS: AUTO, FULL or REDUCED, applied and saved at once (`setEffects`), with what is in force now and why
+/// (`GraphicsSetting.statusLine`, refreshed on every `GraphicsSetting.inputs` notification: the choice, Low Power Mode,
+/// the thermal state and Reduce Motion). Words: `EffectsChoice.hint` / `footer` (Kotlin twins, same words). Android's twin
+/// is the SETTINGS page's GRAPHICS section (`PlayerNavigation.kt`).
+struct GraphicsSection: View {
+    let note: String
+    let current: EffectsChoice
+    let onPick: (EffectsChoice) -> Void
+    @State private var status = ""
+
+    private var changes: AnyPublisher<Notification, Never> {
+        Publishers.MergeMany(GraphicsSetting.inputs.map { $0.0.publisher(for: $0.1) })
+            .receive(on: RunLoop.main).eraseToAnyPublisher()
+    }
+
+    var body: some View {
+        ConfigSection(title: "GRAPHICS") {
+            Text(note).font(.px(.caption2)).foregroundStyle(Palette.muted)
+            HStack(spacing: 8) {
+                ForEach(EffectsChoice.allCases, id: \.self) { c in
+                    ConfigPick(selected: current == c, title: c.title, hint: c.hint) {
+                        onPick(c)
+                        status = GraphicsSetting.statusLine
+                    }
+                }
+            }
+            Text(status).font(.px(.caption, .bold)).foregroundStyle(Palette.muted)
+                .onAppear { status = GraphicsSetting.statusLine }
+                .onReceive(changes) { _ in status = GraphicsSetting.statusLine }
+            Text(EffectsChoice.footer).font(.px(.caption2)).foregroundStyle(Palette.muted)
+        }
+    }
+}
+
 // MARK: Phones
 
 /// The phone's System Configuration: Network, Player (human or bot), Event, CLEAR PLAYERS FROM DEVICE,
@@ -191,6 +226,7 @@ struct PlayerConfigSheet: View {
     @State private var code: String
     @State private var confirmClear = false
     @State private var applied = false
+    @State private var effects: EffectsChoice
 
     init(client: TableClient, status: DittoStatus, peer: HubPeer?, peerRole: String, onStartBot: @escaping (BotSettings) -> Void,
          onClearPlayers: @escaping () -> Void, onOpenMesh: @escaping () -> Void, onOpenCodes: @escaping () -> Void,
@@ -201,6 +237,7 @@ struct PlayerConfigSheet: View {
         opened = status.transportSet
         _choice = State(initialValue: status.transportSet)
         _event = State(initialValue: client.settings.effective.event)
+        _effects = State(initialValue: client.settings.effective.effects)
         let bot = client.bot
         _botOn = State(initialValue: bot != nil)
         _level = State(initialValue: bot?.level ?? .good)
@@ -221,6 +258,8 @@ struct PlayerConfigSheet: View {
                 TransportToggles(status: status, choice: $choice)
                 if let peer { PeerCard(peer: peer, title: "\(peerRole) · \(peer.deviceName)") }
             }
+            GraphicsSection(note: "How many effects the duel shows. Auto uses every effect unless Low Power Mode or a hot device call for fewer. Reduce Motion always means fewer.",
+                            current: effects) { c in effects = c; client.setEffects(c) }
             ConfigSection(title: "PLAYER") { player }
             ConfigSection(title: "EVENT") {
                 Text("Optional. The event name goes on your Arena matches. At a table, the host's event is used.")
@@ -335,6 +374,11 @@ struct HostConfigSheet: View {
     let onOpenInspector: () -> Void
     let onOpenLeaderboard: () -> Void
     let onOpenClaim: () -> Void
+    /// Host-only clean-up of records played only by bots (the host app wires it in; nil hides the row).
+    let botRecords: BotRecordsRemoval?
+    /// The shared `raidPaused` line while the Raid table takes no new seats (PVP TOURNAMENT): shown in place of the
+    /// JOIN CODE, as on the main view, so staff never hand out a code that is refused (fix5 M7). nil shows the code.
+    let raidPaused: String?
     let onClose: () -> Void
 
     @State private var choice: TransportSet
@@ -342,11 +386,12 @@ struct HostConfigSheet: View {
     @State private var event: EventSettings
     @State private var applied = false
 
-    init(table: TableHost, bootstrap: DittoBootstrap, onOpenMesh: @escaping () -> Void, onOpenInspector: @escaping () -> Void,
-         onOpenLeaderboard: @escaping () -> Void, onOpenClaim: @escaping () -> Void, onClose: @escaping () -> Void) {
-        self.table = table; self.bootstrap = bootstrap
+    init(table: TableHost, bootstrap: DittoBootstrap, raidPaused: String? = nil, onOpenMesh: @escaping () -> Void,
+         onOpenInspector: @escaping () -> Void, onOpenLeaderboard: @escaping () -> Void, onOpenClaim: @escaping () -> Void,
+         botRecords: BotRecordsRemoval? = nil, onClose: @escaping () -> Void) {
+        self.table = table; self.bootstrap = bootstrap; self.raidPaused = raidPaused
         self.onOpenMesh = onOpenMesh; self.onOpenInspector = onOpenInspector
-        self.onOpenLeaderboard = onOpenLeaderboard; self.onOpenClaim = onOpenClaim; self.onClose = onClose
+        self.onOpenLeaderboard = onOpenLeaderboard; self.onOpenClaim = onOpenClaim; self.botRecords = botRecords; self.onClose = onClose
         opened = bootstrap.status.transportSet
         _choice = State(initialValue: bootstrap.status.transportSet)
         _event = State(initialValue: table.settings.effective.event)
@@ -367,6 +412,8 @@ struct HostConfigSheet: View {
                 }
                 TransportToggles(status: bootstrap.status, choice: $choice)
             }
+            GraphicsSection(note: "How many effects the booth's live match shows. Auto uses every effect unless Low Power Mode or a hot device call for fewer. Reduce Motion always means fewer.",
+                            current: table.settings.effective.effects) { table.setEffects($0) }
             ConfigSection(title: "GAME") {
                 ConfigLabel("DIFFICULTY")
                 HStack(spacing: 8) {
@@ -388,7 +435,7 @@ struct HostConfigSheet: View {
                 Text("Optional labels: phones show \"Table 4 · DevCon\" in the lobby, and later run records carry them. Tables find each other the same way either way.")
                     .font(.px(.caption2)).foregroundStyle(Palette.muted)
                 EventFields(event: $event, host: true)
-                if table.rules.started && (TableEvent(event) != table.sharedEvent || table.eventPending) {
+                if table.roomStarted && (TableEvent(event) != table.sharedEvent || table.eventPending) {
                     Text("A raid is on: phones see the change when the table is back in the lobby.")
                         .font(.px(.caption, .bold)).foregroundStyle(Palette.warn)
                 }
@@ -400,9 +447,10 @@ struct HostConfigSheet: View {
                     PixelButton("LEADERBOARD", icon: "trophy", compact: true, action: onOpenLeaderboard)
                     PixelButton("CLAIM", icon: "qrcode.viewfinder", compact: true, action: onOpenClaim)
                 }
+                if let botRecords { BotRecordsRow(removal: botRecords) }
             }
             ConfigSection(title: "EXTRAS") {
-                Text("JOIN CODE \(table.joinCode) · table \(TableHost.eventID):\(table.tableNo) · #\(DeviceCode.current)")
+                Text("\(raidPaused ?? "JOIN CODE \(table.joinCode)") · table \(TableHost.eventID):\(table.tableNo) · #\(DeviceCode.current)")
                     .font(.px(.caption, .bold)).foregroundStyle(Palette.muted)
                 HStack(spacing: 10) {
                     PixelButton("MESH GRAPH", icon: "point.3.connected.trianglepath.dotted", compact: true, action: onOpenMesh)

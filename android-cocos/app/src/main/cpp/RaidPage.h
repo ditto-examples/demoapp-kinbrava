@@ -1,7 +1,7 @@
 #pragma once
 
 #include "cocos2d.h"
-#include "CombatMotion.h"
+#include "rrfx/Motion.h"
 #include "ui/CocosGUI.h"
 #include "json/document.h"
 #include <map>
@@ -48,8 +48,8 @@ class RaidPage final : public cocos2d::Node {
         int monsterPercent = -1;
         long long lastDamageAt = -10000;
         cocos2d::Vec2 home, dragOffset, returnFrom;
-        float returnAge = combatmotion::returnSettled;
-        combatmotion::Tween lift, handX, hp;
+        float returnAge = rrfx::returnSettled;
+        rrfx::Tween lift, handX, hp;
         cocos2d::DrawNode* hpBar = nullptr;
     };
     cocos2d::ui::ScrollView *area = nullptr, *resultsSide = nullptr;

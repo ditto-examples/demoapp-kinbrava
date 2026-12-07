@@ -56,4 +56,15 @@ class PhoneCodesTest {
         assertTrue(bots.registered)
         assertFalse(bots.ranked)
     }
+
+    @Test
+    fun myCodesRankingMatchesTheLeaderboard() {
+        val mine = F.arena("m3", F.side("a"), F.side("c"), ArenaResult.WIN)
+        val theirs = F.arena("m3", F.side("c"), F.side("a"), ArenaResult.LOSE, bots = true)
+        val records = listOf(mine, theirs)
+        assertTrue(Leaderboard.build(emptyList(), records, null).arena.isEmpty())
+        val s = PhoneCodes.status("m3", "hash-a-m3", emptyList(), records, emptyList())
+        assertTrue(s.registered)
+        assertFalse(s.ranked)
+    }
 }

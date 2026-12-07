@@ -36,7 +36,7 @@ Three collections. Every document has a composite `_id`, `v: 1`, and times as ep
 | Collection | Written by | `_id` | Body |
 | --- | --- | --- | --- |
 | `runs` | the host, when a run ends | `{hostCode, runId}` | `startedAtMs`, `endedAtMs`, `tableLabel`, `eventName?`, `difficulty` (`easy`, `normal`, `hard`, or `ditto_office`), `outcome` (`won`, `lost`, `ended`), `score`, `roomsCleared`, `hasBots`, `team` (sorted hero ids), `players` {heroId: {`seat`, `deviceCode`, `characterName`, `classId`, `portraitId`, `isBot`, `damage`, `healing`, `saves`, `codeHash?`}} |
-| `arenaResults` | each phone, at the end of a match (both phones write) | `{matchId, heroId}` (the writer's hero) | `playedAtMs`, `eventName?`, `deviceCode`, `characterName`, `classId`, `portraitId`, `opponent` {heroId, deviceCode, characterName, classId, portraitId}, `outcome` (`win`, `lose`, `draw`, the writer's side), `hpLeft`, `damageDealt`, `hasBots`, `codeHash?` |
+| `arenaResults` | each phone, at the end of a match (both phones write) | `{matchId, heroId}` (the writer's hero) | `playedAtMs`, `eventName?`, `selfBot?` (this phone played by itself; absent in older builds), `deviceCode`, `characterName`, `classId`, `portraitId`, `opponent` {heroId, deviceCode, characterName, classId, portraitId}, `outcome` (`win`, `lose`, `draw`, the writer's side), `hpLeft`, `damageDealt`, `hasBots`, `codeHash?` |
 | `claims` | any host, from MARK CLAIMED | `{codeHash, hostCode}` | `kind` (`run` or `arena`), `recordId` (the run id or match id), `claimedAtMs` |
 
 Design points:
@@ -68,7 +68,18 @@ The documents are shaped to sync to the Big Peer unchanged when server mode work
 Any run or Arena match with a bot in it is left out of every leaderboard. The record is still saved, with `hasBots` set.
 - **Run rows:** host bots and phones in bot mode are bot rows (`isBot`, no `codeHash`). `Hello.bot_mode` is sticky for the run: a phone that turns bot mode on at any point is a bot row. A bot never gets a card or a code.
 - **Arena:** a match is a bot match if either side was on autoplay (`ArenaHello.bot_mode`). The bot's side has no code. A saved Raid bot mode does not flag an Arena match played as a human.
-- **A human in a run with a bot** is registered (the code works and can be claimed) but not ranked. Lookups never return a bot row.
+- **A human in a run with a bot** is registered (the code works and can be claimed) but not ranked. Lookups never return a bot row or the Arena record of a phone in bot mode, by code or by name. An Arena record says so itself: `selfBot` (optional; true when that phone played by itself, false for a human, written by both phones). A record without the field (older builds) falls back to `hasBots` and no code, which wrongly hides one case: a human's record of an unconfirmed result against a bot, from an older build. A hero's latest name never comes from a bot row either (`latestNames`); a human's Arena record against a bot names only the human.
+- **MY CODES agrees with the board:** a phone's Arena code is "ranked" only when no record of that match has bots (`arenaMatchHasBots`, the rule `Leaderboard.build` uses).
+
+### Removing bot-only records (host)
+
+System Configuration → PRIZES → **REMOVE BOT-ONLY RECORDS** (host only; phones have no such row). The row shows what the rule finds ("5 raids and 2 Arena matches played only by bots", "No bot-only records" when there is nothing, "Not ready yet" until Ditto and the stats rules run). A tap re-runs the rule and asks "Remove bot-only records?" with the counts and the limits below; REMOVE deletes exactly the ids of the counts the dialog showed (a record that syncs in meanwhile is not removed unseen), CANCEL drops them. Afterwards the row says "Removed 5 raids and 2 Arena matches." (with "Some records could not be removed. Run it again." if a delete failed, and "about N" Arena matches only when Ditto removed Arena documents whose ids could not be read, `rawArenaResults != arenaResults.count`; unreadable raid ids alone do not make the Arena number "about").
+
+- **What it removes** (`BotOnlyRules`, shared Kotlin, `shared/.../stats/BotOnlyRecords.kt`): a `runs` document where every player row is a bot (`isBot`); and the two `arenaResults` documents of an Arena match when both are present and both carry `selfBot == true`. One DQL `DELETE FROM <collection> WHERE _id IN :ids` per collection (the mesh-wide delete, not a local evict), in `StatsSync.removeRecords`, called only from the host's `BotRecordsCleanup`.
+- **What it never removes:** a raid with any person in it; an Arena match with a human, with only one record synced so far, or from a build before `selfBot` existed (no explicit mark: it cannot be proven bot-only); any record that carries a prize code; `claims` documents (a bot has no code, so a bot-only record has no claim).
+- **7-day limit:** devices that are offline get the removal when they next sync. A device that was offline for more than 7 days can bring a removed record back; run the action again.
+- **Not live:** the count is computed when the sheet opens and again on a tap (the dialog shows that fresh one), not continuously. The last result is kept by the host, so reopening the sheet shows it and the row stays disabled while a removal is still running.
+- **Lab switch:** `RR_REMOVE_BOT_RECORDS=list` logs what would be removed and removes nothing; `=1` removes once at launch without a dialog (guide 02; run `list` first).
 
 ## Rankings (`Leaderboard.kt`)
 
@@ -84,7 +95,7 @@ Rankings are rules, so they live in `shared/` only. Apple calls them through `Sh
 ## Claim state and lookup (`Claims.kt`)
 
 - **By code:** `ClaimCode.digestOf(typed)` gives null for an invalid code. Otherwise `RecordLookup.byCodeHash` finds the run row or Arena record, then `Claims.status` reads the `claims` collection.
-- **By name:** `RecordLookup.byName(query, from, to)` matches human run rows and the writer's side of Arena records, newest first, inside an inclusive time window. The match is partial, ignores case, and tries both the recorded name and the hero's latest name. A blank query lists the whole window.
+- **By name:** `RecordLookup.byName(query, from, to)` matches human run rows and the writer's side of human Arena records (never a bot-mode phone's), newest first, inside an inclusive time window. The match is partial, ignores case, and tries both the recorded name and the hero's latest name. A blank query lists the whole window.
 - **Claim states:** `UNCLAIMED`, `CLAIMED`, `CLAIMED_TWICE`.
 - **Claimed twice.** A claim document is one per (code, host). If two offline hosts both mark the same code, both documents sync and the card shows "CLAIMED TWICE: …" with each host and time. A single host marking twice stays one claim.
 - **Whoever holds the code wins.** A scan or typed code is the proof; the host never needs to know who the player is.
@@ -124,7 +135,7 @@ LEADERBOARD and CLAIM buttons are in the host's main column, and in System Confi
 
 ## Test switches
 
-See guide 02. Host: `RR_STATS=leaderboard|claim`, `RR_CLAIM_MODE`, `RR_CLAIM_CODE`, `RR_CLAIM_QUERY`, `RR_CLAIM_WINDOW`, `RR_CLAIM_MARK=1`. Player: `RR_STATS=codes|leaderboard`. Android: `--es stats codes|leaderboard`.
+See guide 02. Host: `RR_STATS=leaderboard|claim`, `RR_CLAIM_MODE`, `RR_CLAIM_CODE`, `RR_CLAIM_QUERY`, `RR_CLAIM_WINDOW`, `RR_CLAIM_MARK=1`, `RR_REMOVE_BOT_RECORDS=list|1` (lists, then removes, bot-only records once, see "Removing bot-only records"). Player: `RR_STATS=codes|leaderboard`. Android: `--es stats codes|leaderboard`.
 
 **When you restore a phone's prefs backup, drop `claimCodeNext`.** A restored backup brings back a code that a run already used, and the phone uses it again, so two runs share one hash and a lookup finds both. The same applies to `claimCodeNextRun`.
 

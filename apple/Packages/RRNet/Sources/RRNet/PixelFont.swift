@@ -14,6 +14,13 @@ public enum PixelFont {
         return true
     }()
 
+    /// Pixelify Sans draws "fi", "fl", "ff", "ffi" and "ffl" as ligatures that read as an "A" ("3 more All a bracket",
+    /// "Arst", "ConAguration"). Core Text turns optional ligatures off when the tracking isn't zero, so every SwiftUI
+    /// screen gets this much tracking (`pixelText()` at each app's root; far below a pixel at any size). Tracking,
+    /// unlike a `Font` built from a CTFont with the `liga` feature off, keeps `.px`'s Dynamic Type scaling and the
+    /// screens' `dynamicTypeSize` caps. Measurements with Core Text pass `kCTLigatureAttributeName: 0` instead.
+    public static let ligaturesOffTracking: CGFloat = 0.001
+
     /// Call before creating text that names the font directly (SpriteKit labels).
     public static func register() { _ = registered }
 
@@ -44,6 +51,13 @@ public enum PixelFont {
         @unknown default: return 17
         }
     }
+}
+
+public extension View {
+    /// Pixelify Sans without its ligatures for every text inside (sheets and covers included): apply once at the
+    /// app's root. A `Text` with its own `.tracking` keeps it (and has no ligatures either); use `.tracking`, not
+    /// `.kerning`: SwiftUI lets this tracking win over a kerning.
+    func pixelText() -> some View { tracking(PixelFont.ligaturesOffTracking) }
 }
 
 public extension Font {

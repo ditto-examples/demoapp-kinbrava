@@ -29,9 +29,16 @@ let package = Package(
             resources: [.copy("Resources/Portraits"), .copy("Resources/Monsters"), .copy("Resources/Cards"), .copy("Resources/Animations"), .copy("Resources/Backgrounds"), .copy("Resources/UI"), .copy("Resources/Icons"), .copy("Resources/Fonts"), .copy("Resources/Branding")]
         ),
         // Pure helpers with no Ditto dependency (NumberText, FeedbackLine, FightScreen…), so they can be unit tested on the Mac.
-        .target(name: "RRFormat"),
+        // RRProto (no Ditto) for the tournament match engine's core, `TourneyMatchCore`, which speaks the stream messages.
+        // Task 8: the duel's hit effects, the shared C++17 module cpp/fx (also built by the Cocos player), through its C header
+        // only (include/rrfx.h; the C++ headers under rrfx/ stay private). Sources/RRFx is a directory symlink to
+        // ../../../../cpp/fx, as RRProto's .proto is a symlink. The C bridge, not Swift's C++ interop: interop would spread to
+        // every importer of RRFormat and RRNet (DittoSwift, both apps). `FxEngine` in RRFormat wraps it.
+        .target(name: "RRFx", exclude: ["tests", "CMakeLists.txt"], cxxSettings: [.headerSearchPath(".")]),
+        .target(name: "RRFormat", dependencies: ["RRFx", .product(name: "RRProto", package: "RRProto")]),
         // `swift test --package-path apple/Packages/RRNet --filter RRFormatTests`
-        .testTarget(name: "RRFormatTests", dependencies: ["RRFormat"]),
+        .testTarget(name: "RRFormatTests", dependencies: ["RRFormat", .product(name: "RRProto", package: "RRProto")]),
     ],
-    swiftLanguageModes: [.v5]
+    swiftLanguageModes: [.v5],
+    cxxLanguageStandard: .cxx17
 )

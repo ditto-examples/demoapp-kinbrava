@@ -39,7 +39,7 @@ data class LookupHit(
     val arena: ArenaRecord?,
 )
 
-/** Host-side lookups for prize claims. Bot rows have no code and are never returned. Newest first. */
+/** Host-side lookups for prize claims. Bot rows, and the Arena record of a phone in bot mode, are never returned. Newest first. */
 object RecordLookup {
     /** Every record holding [codeHash] (normally one; hash a typed code with [ClaimCode.digestOf] first). */
     fun byCodeHash(codeHash: String, runs: List<RunRecord>, arena: List<ArenaRecord>): List<LookupHit> {
@@ -66,7 +66,7 @@ object RecordLookup {
         val runHits = runs.distinctBy { it.hostCode to it.runId }.flatMap { r ->
             r.players.filter { !it.isBot }.map { p -> LookupHit(RecordKind.RUN, r.runId, r.endedAtMs, p.codeHash, r, p, null) }
         }
-        val arenaHits = arena.distinctBy { Triple(it.matchId, it.me.heroId, it.me.deviceCode) }
+        val arenaHits = arena.filter { !it.isBotSide }.distinctBy { Triple(it.matchId, it.me.heroId, it.me.deviceCode) }
             .map { LookupHit(RecordKind.ARENA, it.matchId, it.playedAtMs, it.codeHash, null, null, it) }
         // Stable sort: equal times keep run-then-Arena, seat order.
         return (runHits + arenaHits).sortedByDescending { it.playedAtMs }

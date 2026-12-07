@@ -9,7 +9,7 @@ schedule into an app or renderer.
 
 | Field | Value |
 | --- | --- |
-| Balance | version 6; another version fails loudly |
+| Balance | version 8; another version fails loudly |
 | Local / opponent | Rook, rogue, portrait 2 / Vex, mage, portrait 3 |
 | Seed / stage | 3 / `lava_bridge` |
 | Countdown | 3,000 ms |

@@ -76,7 +76,7 @@ struct MainMenuView: View {
     }
 }
 
-/// One Main screen button: the pixel button frame, full width, a little shorter than `PixelButton` so six fit a phone.
+/// One Main screen button: the pixel button frame, full width, a little shorter than `PixelButton` so all seven fit a phone.
 private struct MenuButton: View {
     let title: String
     let icon: String

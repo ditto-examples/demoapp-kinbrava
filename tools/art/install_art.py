@@ -29,6 +29,9 @@ BACKGROUND_SETS = ['backgrounds', 'castle_rooms', 'dungeon_extra_rooms', 'jungle
 # PvP arena backdrops (ArenaStage in RRFormat / android/net), installed as background_arena_<id>.png; approved items
 # only, and no balance wing check (arenas are not Raid wings).
 ARENA_SETS = ['arenas']
+# iPad tournament booth backdrops (art/booth), installed as booth_<id>.png into the Apple Backgrounds/ only: the host
+# shows them, no phone does, so they are never copied to Android.
+BOOTH_SETS = ['booth']
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 APPLE = os.path.join(ROOT, 'apple', 'Packages', 'RRNet', 'Sources', 'RRNet', 'Resources')
@@ -50,8 +53,8 @@ def approved_items(set_name):
     return out
 
 
-def install(folder_name, files, manifest=None, android=True):
-    """files: {dest_name: src_path}."""
+def install(folder_name, files, manifest=None, android=True, apple_only=()):
+    """files: {dest_name: src_path}; the dest names in `apple_only` go to the Apple folder only."""
     bases = [os.path.join(APPLE, folder_name.upper() if folder_name == 'ui' else folder_name.capitalize())] + ([os.path.join(ANDROID, folder_name)] if android else [])
     for base in bases:
         os.makedirs(base, exist_ok=True)
@@ -59,6 +62,8 @@ def install(folder_name, files, manifest=None, android=True):
             if f.endswith('.png'):
                 os.remove(os.path.join(base, f))
         for dest, src in files.items():
+            if dest in apple_only and base.startswith(ANDROID):
+                continue
             shutil.copyfile(src, os.path.join(base, dest))
         if manifest is not None:
             with open(os.path.join(base, f'{folder_name}.json'), 'w') as f:
@@ -115,6 +120,13 @@ for set_name in ARENA_SETS:
         dest = f"background_arena_{i['id']}.png"
         assert dest not in files, f'{dest} comes from two sets'
         files[dest] = png
+booth = set()
+for set_name in BOOTH_SETS:
+    for i, png in approved_items(set_name):
+        dest = f"booth_{i['id']}.png"
+        assert dest not in files, f'{dest} comes from two sets'
+        files[dest] = png
+        booth.add(dest)
 # The player apps' Main screen backdrop (art/menu), as background_menu.png.
 for i, png in approved_items('menu'):
     dest = f"background_{i['id']}.png"
@@ -124,7 +136,7 @@ for wid, export, manifest, playback, config in ANIMATED:
     room = config['scene']['room_id']  # the animated boss's approved room (Ditto Office Cubes)
     assert room in wings, f'{room}: no balance wing with that id'
     files[f'background_{room}.png'] = os.path.join(export, manifest['rooms'][room])
-install('backgrounds', files)
+install('backgrounds', files, apple_only=booth)
 
 
 def magick(*args):

@@ -1,0 +1,10 @@
+{
+  "seq" : 217,
+  "slot" : 3,
+  "tourneyWelcome" : {
+    "matchId" : "r1m0",
+    "role" : "TOURNEY_ROLE_FIGHTER",
+    "slot" : 3,
+    "team" : 1
+  }
+}

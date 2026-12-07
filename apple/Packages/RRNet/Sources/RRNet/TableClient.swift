@@ -306,7 +306,7 @@ public final class TableClient {
     public private(set) var specialRun = ""
     /// The table's event name and label, from the host's `tables` document (empty when the host has no event).
     public private(set) var hostEvent = TableEvent()
-    /// This phone's System Configuration (event); `RR_EVENT` wins for this launch without being saved.
+    /// This phone's System Configuration (event, GRAPHICS); `RR_EVENT` / `RR_EFFECTS` win for this launch without being saved.
     public private(set) var settings = SettingsStore(key: PhoneSettings.key, fallback: PhoneSettings()) {
         PhoneSettings.applyLaunchSwitches(&$0, environment: ProcessInfo.processInfo.environment)
     }
@@ -322,6 +322,13 @@ public final class TableClient {
     public func setEvent(_ event: EventSettings) {
         guard event != settings.effective.event else { return }
         settings.update { $0.event = event }
+    }
+
+    /// GRAPHICS from the System Configuration screen: saved and applied at once (the duel re-reads its level). Compared
+    /// with what is saved and what is in force, so a tap that equals a one-launch `RR_EFFECTS` still gets saved.
+    public func setEffects(_ choice: EffectsChoice) {
+        if choice != settings.saved.effects || choice != settings.effective.effects { settings.update { $0.effects = choice } }
+        GraphicsSetting.choice = choice
     }
     /// Set when the raid is over (lost, or ended by the host) until the host goes back to the lobby.
     public private(set) var results: RaidResults?
@@ -401,6 +408,11 @@ public final class TableClient {
     private var lastJoinTry: Int64 = 0
     /// Hosts that turned this phone away (raid in progress), and when: "nearest" tries others first.
     private var refusedBy: [String: Int64] = [:]
+    /// Each host's last `JOIN_REFUSAL_TOURNAMENT` (`BotClock` ms): bot mode leaves that host alone for a minute, and waits
+    /// only while every table it could join is held (`TableChoice.botJoinDue`, fix6). Cleared when bot mode starts.
+    private var tournamentRefusedBy: [String: Int64] = [:]
+    /// The hosts of the open tables bot mode saw last (`joinNearest`'s list, or the join code's tables).
+    private var botHosts: Set<String> = []
 
     // Aim state, sent at 15 Hz while dragging (docs/02-technical-architecture.md, "Network ticks").
     private var aimPoint: (x: Float, y: Float)?
@@ -424,6 +436,8 @@ public final class TableClient {
     }
 
     public func attach(bootstrap: DittoBootstrap, catalog: RaidCatalog) {
+        // The app's GRAPHICS choice for the duel (here, not in init, so a client built by a test leaves the global alone).
+        GraphicsSetting.choice = settings.effective.effects
         guard let ditto = bootstrap.ditto, self.ditto == nil else { return }
         self.ditto = ditto
         self.bootstrap = bootstrap
@@ -479,6 +493,10 @@ public final class TableClient {
             hub.send(hello, to: host, on: .ctrl)
         }
     }
+
+    /// The claim code hash a tournament match's `TourneyHello.code_hash` carries (hex; plan Decision 9: logged only):
+    /// as Hello's, "" in bot mode or while it is being worked out (the next call has it).
+    public func claimCodeHash() -> String { bot == nil ? currentCodeHash() : "" }
 
     /// The hash of the claim code for this (or the next) run, or "" while it's being worked out. The code is made and
     /// kept on this phone (`ClaimBook`). Hashing (50,000 rounds of SHA-256) runs once per code in a detached task, never
@@ -657,6 +675,8 @@ public final class TableClient {
         updateHello(resend: true) // bot mode: no claim code, the row counts as a bot
         error = nil
         lastJoinTry = 0
+        tournamentRefusedBy = [:] // a refusal seen before bot mode (a person's join) doesn't hold it off
+        botHosts = []
         botLoop?.cancel()
         botLoop = Task { [weak self] in
             while !Task.isCancelled {
@@ -684,7 +704,11 @@ public final class TableClient {
         for out in engine.tick(nowMs: now) { routeBot(out.bytes) }
         let g = engine.gestures
         if g != botGestures { botGestures = g }
-        if phase == .idle, now - lastJoinTry >= 6_000 {
+        // A nearest-table bot keeps its 6 s cadence: `joinNearest` re-reads the tables and leaves held tournament hosts
+        // out itself, so a Raid table that appears during a hold is joined at once (hw7). Only a code bot waits out the hold.
+        let holdHosts = settings.joinCode == nil ? [] : botHosts
+        if phase == .idle, TableChoice.botJoinDue(nowMs: now, lastTryMs: lastJoinTry, hosts: holdHosts,
+                                                  tournamentRefusedAtMs: tournamentRefusedBy) {
             lastJoinTry = now
             if let code = settings.joinCode { self.code = code; join() } else { joinNearest() }
         }
@@ -739,17 +763,21 @@ public final class TableClient {
                 return (host, code, ((v["updatedAt"] ?? nil) as? String) ?? "")
             }
             // A table in its lobby first: skip hosts that turned us away in the last 30 s (raid in
-            // progress) while there's another; then direct links, then the newest.
+            // progress) while there's another; then direct links, then the newest. A host running a PvP tournament
+            // that refused us is left out for a minute (fix6, `TableChoice.tournamentHeld`).
             let now = BotClock.nowMs()
-            let refusedAt = self?.refusedBy ?? [:]
+            guard let self else { return }
+            self.botHosts = Set(tables.map(\.host))
+            let held = TableChoice.tournamentHeld(self.tournamentRefusedBy, nowMs: now)
+            let refusedAt = self.refusedBy
             let refused = { (host: String) -> Bool in refusedAt[host].map { now - $0 < 30_000 } ?? false }
-            let best = tables.sorted { a, b in
+            let best = tables.filter { !held.contains($0.host) }.sorted { a, b in
                 let ar = refused(a.host), br = refused(b.host)
                 if ar != br { return !ar }
                 let ad = direct.contains(a.host), bd = direct.contains(b.host)
                 return ad != bd ? ad : a.updated > b.updated
             }.first
-            guard let self, let best, self.phase == .idle else { return }
+            guard let best, self.phase == .idle else { return }
             self.code = best.code
             self.join()
         }
@@ -956,6 +984,8 @@ public final class TableClient {
                 resultsMessage = (r, Date())
             }
         case .state(let state):
+            // No seat (no Welcome yet, or a fan-out test host, RR_FANOUT): the State is another seat's, not ours.
+            guard case .connected = phase else { return }
             var view = PlayerRaidView()
             view.monsters = state.monsters.enumerated().map { i, m in
                 PlayerMonster(index: i, wireID: m.id, hpPercent: Int(m.hpPct), glow: RaidElement(proto: m.glow),
@@ -1136,7 +1166,20 @@ public final class TableClient {
             }
         case .joinRefused(let refused):
             if let host = hostPeerKey { refusedBy[host] = BotClock.nowMs() }
-            let reason = refused.reason == .tableFull ? "This table is full." : "This raid has already started. Wait for the next one."
+            // Only a tournament holds bot mode off that host for a minute; a launch pause (STARTING) opens in seconds.
+            if refused.reason == .tournament, let host = hostPeerKey { tournamentRefusedBy[host] = BotClock.nowMs() }
+            if bot?.joinCode != nil {
+                // A join code: the tables it can join are that code's (the list goes with `leave()`).
+                botHosts = TableChoice.codeBotHosts(tableCandidates?.options.map(\.candidate) ?? [],
+                                                    reachable: Set(ditto?.presence.graph.remotePeers.map(\.peerKey) ?? []),
+                                                    refusedBy: hostPeerKey)
+            }
+            let reason = switch refused.reason {
+            case .tableFull: "This table is full."
+            case .tournament: "This table is running a PvP tournament. The Raid is paused until it ends."
+            case .starting: "This table is starting up. Try again in a moment."
+            default: "This raid has already started. Wait for the next one."
+            }
             leave()
             error = reason
         case .setTransports(let set):

@@ -3,6 +3,7 @@ package com.ditto.runeraid.rules
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class BalanceTest {
@@ -189,5 +190,65 @@ class BalanceTest {
         val card = Balance.default.cards.first { it.healCatch }
         assertTrue("heal ${heal.missPct}–${heal.perfectPct}%" in CardText.summary(card, heal), CardText.summary(card, heal))
         assertEquals("TAP OR SWIPE UP · MISS ${heal.missPct}% · CATCH ${heal.catchPct}% · PERFECT ${heal.perfectPct}%", CardText.healCatch(heal))
+    }
+
+    // ---- 2v2 (phase 7) ----
+
+    @Test
+    fun oneVOneDecksAreUnchanged() {
+        assertEquals(listOf("cleave", "shatter_strike", "flame_brand", "shield_bash", "shield_wall", "second_wind"), b.heroClass("warrior").arenaDeck)
+        assertEquals(listOf("firebolt", "frost_lance", "scorch", "siphon", "mana_shield"), b.heroClass("mage").arenaDeck)
+        assertEquals(listOf("smite", "radiant_mark", "holy_nova", "judgment", "heal", "divine_shield"), b.heroClass("cleric").arenaDeck)
+        assertEquals(listOf("backstab", "poison_dagger", "exploit", "venom_cloud", "shadowstep", "bandage"), b.heroClass("rogue").arenaDeck)
+        assertEquals(8, b.version)                                    // 7 -> 8: the 2v2 decks (phase 7)
+    }
+
+    @Test
+    fun twoVTwoDecksHaveFourAttacks() {
+        assertEquals(listOf("cleave", "shatter_strike", "flame_brand", "shield_bash", "shield_wall", "guard_ally"), b.heroClass("warrior").arena2v2Deck)
+        assertEquals(listOf("firebolt", "frost_lance", "scorch", "siphon", "mana_gift"), b.heroClass("mage").arena2v2Deck)
+        assertEquals(listOf("smite", "radiant_mark", "holy_nova", "judgment", "heal", "divine_shield", "revive"), b.heroClass("cleric").arena2v2Deck)
+        assertEquals(listOf("backstab", "poison_dagger", "exploit", "venom_cloud", "shadowstep", "bandage"), b.heroClass("rogue").arena2v2Deck)
+        b.classes.forEach { c ->
+            // the same 4 attacks as the 1v1 deck
+            assertEquals(c.arenaDeck.filter { b.card(it).isAttack }, c.arena2v2Deck.filter { b.card(it).isAttack }, c.id)
+        }
+        // A 2v2 deck may hold ally cards; it still needs exactly the 1v1 attack count.
+        val threeAttacks = b.copy(classes = b.classes.map { if (it.id == "warrior") it.copy(arena2v2Deck = it.arena2v2Deck - "cleave" + "taunt") else it })
+        assertTrue(assertFailsWith<IllegalArgumentException> { threeAttacks.validate() }.message!!.contains("arena2v2Deck"))
+        val unknown = b.copy(classes = b.classes.map { if (it.id == "mage") it.copy(arena2v2Deck = it.arena2v2Deck + "nope") else it })
+        assertFailsWith<IllegalArgumentException> { unknown.validate() }
+        val raidOnlyOtherClass = b.copy(classes = b.classes.map { if (it.id == "mage") it.copy(arena2v2Deck = it.arena2v2Deck + "revive") else it })
+        assertFailsWith<IllegalArgumentException> { raidOnlyOtherClass.validate() }
+    }
+
+    @Test
+    fun twoVTwoNumbersApplyOnlyWithFourHeroes() {
+        assertEquals(25, b.twoVTwo.arenaReviveHpPct)
+        // The file's tuned 2v2 overrides (phase 7 Task 2, docs/arena-sim.md "2v2"): present, valid, and applied only with four heroes.
+        assertFalse(b.twoVTwo.isEmpty)
+        b.validate()
+        assertTrue(b.forTwoVTwo() != b.forTournament())
+        val fileFour = ArenaRoom(b, listOf("warrior", "mage", "cleric", "rogue"), 0)
+        val fileTwo = ArenaRoom(b, listOf("warrior", "mage"), 0)
+        assertEquals(b.forTwoVTwo(), fileFour.numbers); assertEquals(b.forTournament(), fileTwo.numbers)
+        assertEquals(b.forTwoVTwo().heroClass("warrior").arenaHp, fileFour.spectatorView(0).heroes[0].maxHp)
+        assertEquals(b.forTournament().heroClass("warrior").arenaHp, fileTwo.spectatorView(0).heroes[0].maxHp)
+        val bal = b.copy(twoVTwo = TwoVTwoBalance(classes = mapOf("warrior" to ClassOverride(arenaHp = 500)),
+            cards = mapOf("cleave" to CardOverride(damage = 20)), arenaReviveHpPct = 25)).validate()
+        assertEquals(500, bal.forTwoVTwo().heroClass("warrior").arenaHp)
+        assertEquals(bal.forTwoVTwo(), bal.forTwoVTwo().forTwoVTwo())   // applying it twice changes nothing
+        assertEquals(420, bal.forTournament().heroClass("warrior").arenaHp)
+        assertEquals(500, ArenaRoom(bal, listOf("warrior", "mage", "cleric", "rogue"), 0).spectatorView(0).heroes[0].maxHp)
+        assertEquals(420, ArenaRoom(bal, listOf("warrior", "mage"), 0).spectatorView(0).heroes[0].maxHp)
+        assertEquals(420, ArenaHero(bal, "warrior", 0).maxHp)          // the phones' Arena never reads it
+        val four = ArenaRoom(bal, listOf("warrior", "mage", "cleric", "rogue"), 0)
+        four.cast(0, bal.card("cleave").wireId, 2, 0)
+        assertEquals(20, four.drainEvents().filterIsInstance<ArenaRoomEvent.Hit>().single().damage)
+        // unknown ids and a bad revive share are refused
+        assertFailsWith<IllegalArgumentException> { b.copy(twoVTwo = TwoVTwoBalance(classes = mapOf("paladin" to ClassOverride(arenaHp = 1)))).validate() }
+        assertFailsWith<IllegalArgumentException> { b.copy(twoVTwo = TwoVTwoBalance(cards = mapOf("fireball" to CardOverride(damage = 1)))).validate() }
+        assertFailsWith<IllegalArgumentException> { b.copy(twoVTwo = TwoVTwoBalance(arenaReviveHpPct = 0)).validate() }
+        assertFailsWith<IllegalArgumentException> { b.copy(twoVTwo = TwoVTwoBalance(arenaReviveHpPct = 101)).validate() }
     }
 }
