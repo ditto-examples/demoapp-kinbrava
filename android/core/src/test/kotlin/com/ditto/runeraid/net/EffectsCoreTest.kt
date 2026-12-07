@@ -19,6 +19,9 @@ class EffectsCoreTest {
         GameModeKind.entries.forEach { mode ->
             assertEquals(EffectsLevel.FULL, effectsLevel(mode, EffectsChoice.FULL), "FULL in $mode")
             assertEquals(EffectsLevel.REDUCED, effectsLevel(mode, EffectsChoice.REDUCED), "REDUCED in $mode")
+            // "Remove animations" always reduces, as Reduce Motion does on Apple.
+            for (choice in EffectsChoice.entries)
+                assertEquals(EffectsLevel.REDUCED, effectsLevel(mode, choice, animationsOff = true), "animations off, $choice in $mode")
         }
     }
 

@@ -71,6 +71,7 @@ object CocosReplayBridge {
     private var selected = false
     private var effectsChoice = EffectsChoice.AUTO
     private var gameMode = GameModeKind.UNSUPPORTED
+    private var animationsOff = false
     private var loggedPhase: CocosReplayPhase? = null
     private val pendingPreloadPaths = LinkedHashSet<String>()
     private val pendingReleasePaths = LinkedHashSet<String>()
@@ -253,7 +254,27 @@ object CocosReplayBridge {
 
     @JvmStatic
     @Synchronized
-    fun isReducedEffects(): Boolean = effectsLevel(gameMode, effectsChoice) == EffectsLevel.REDUCED
+    fun isReducedEffects(): Boolean = effectsLevel(gameMode, effectsChoice, animationsOff) == EffectsLevel.REDUCED
+
+    /** The system's "Remove animations" is on (animator duration scale 0): always the reduced level. */
+    @Synchronized
+    internal fun animationsOff(): Boolean = animationsOff
+
+    /** Re-reads "Remove animations" (MainActivity, with Game Mode: on resume and when the window gets focus back). */
+    @JvmStatic
+    @Synchronized
+    fun refreshAnimationsOff() {
+        val off = animationDurationScale() == 0f
+        if (animationsOff == off) return
+        val wasReduced = isReducedEffects()
+        animationsOff = off
+        val reduced = isReducedEffects()
+        Log.i(TAG, "animations off=$animationsOff mode=$gameMode choice=$effectsChoice reduced=$reduced")
+        if (wasReduced != reduced) {
+            controller?.setReducedEffects(reduced)
+            if (liveDriver != null) liveState?.let(::publishLiveState)
+        }
+    }
 
     @Synchronized
     internal fun gameModeName(): String = when (gameMode) {

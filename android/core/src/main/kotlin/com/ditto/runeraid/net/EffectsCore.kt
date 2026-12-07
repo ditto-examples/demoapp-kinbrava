@@ -21,8 +21,12 @@ enum class GameModeKind {
 /** How much decorative motion the screens show. */
 enum class EffectsLevel { FULL, REDUCED }
 
-/** The effects level for Game Mode [mode] and the saved (or switched) [choice]. Pure. */
-fun effectsLevel(mode: GameModeKind, choice: EffectsChoice): EffectsLevel = when (choice) {
+/**
+ * The effects level for Game Mode [mode] and the saved (or switched) [choice]. [animationsOff] (the system's "Remove
+ * animations": `Settings.Global.ANIMATOR_DURATION_SCALE` 0) always reduces, whatever the pick, as Reduce Motion does on
+ * Apple (`EffectsChoice.reduced` in RRFormat). Pure.
+ */
+fun effectsLevel(mode: GameModeKind, choice: EffectsChoice, animationsOff: Boolean = false): EffectsLevel = if (animationsOff) EffectsLevel.REDUCED else when (choice) {
     EffectsChoice.FULL -> EffectsLevel.FULL
     EffectsChoice.REDUCED -> EffectsLevel.REDUCED
     EffectsChoice.AUTO -> if (mode == GameModeKind.PERFORMANCE) EffectsLevel.FULL else EffectsLevel.REDUCED

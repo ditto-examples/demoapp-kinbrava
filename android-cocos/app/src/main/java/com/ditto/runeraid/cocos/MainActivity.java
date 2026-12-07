@@ -392,6 +392,7 @@ public final class MainActivity extends Cocos2dxActivity {
     }
 
     private void refreshGameMode() {
+        CocosReplayBridge.refreshAnimationsOff();
         RuneRaidApp app = RuneRaidApp.from(this);
         if (app != null) {
             GameModeKind mode = app.getGameMode().refresh();

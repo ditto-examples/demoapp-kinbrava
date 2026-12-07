@@ -707,6 +707,11 @@ internal class PlayerNavigation(
             controls("peer", cell(title, hint = describeLinks(peer.transports)).put("rtt", "${peer.rttMs ?: "—"} ms")
                 .put("rates", rates).put("history", JSONArray(peer.rttHistory)).put("connected", StreamTopic.CTRL in peer.openTopics))
         }
+        section("GRAPHICS")
+        val effect = table.settings.effective.value.effects
+        note("GAME MODE · ${CocosReplayBridge.gameModeName()} · ${if (CocosReplayBridge.isReducedEffects()) "Reduced" else "Full"} effects${if (CocosReplayBridge.animationsOff()) " (Remove animations is on)" else ""}")
+        controls("picks", *EffectsChoice.entries.map { cell(it.name, "effects/${it.name}", it.hint, selected = it == effect) }.toTypedArray())
+        note("Auto follows Game Mode. Remove animations always means fewer. ${EffectsChoice.FOOTER}")
         section("PLAYER")
         controls("picks", cell("HUMAN", "human", "a person plays", !botPanel), cell("BOT", "bot", "plays by itself", botPanel))
         state.bot?.let { note("BOT ON · ${it.skill.name} ${table.balance.heroClass(it.classId).name.uppercase()}") }
@@ -735,12 +740,6 @@ internal class PlayerNavigation(
         section("CLEAR PLAYERS")
         note("For shared booth devices: removes every hero on this phone, the selected hero and its saved prize codes, leaves the table or Arena match and turns bot mode off. Network and event settings stay.")
         controls("buttons", cell("CLEAR PLAYERS FROM DEVICE", "clearPlayers"))
-        section("GRAPHICS")
-        val effect = table.settings.effective.value.effects
-        note("GAME MODE · ${CocosReplayBridge.gameModeName()} · ${if (CocosReplayBridge.isReducedEffects()) "Reduced" else "Full"} effects")
-        controls("picks", *EffectsChoice.entries.map { cell(it.name, "effects/${it.name}", it.hint, selected = it == effect) }.toTypedArray())
-        note("Auto follows Game Mode. ${EffectsChoice.FOOTER}")
-
         section("EXTRAS")
         note("THIS DEVICE · #${service.deviceCode} · ${status.mode.uppercase()}")
         controls("buttons", cell("MESH GRAPH", "mesh"))

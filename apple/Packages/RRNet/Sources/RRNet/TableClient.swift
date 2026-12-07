@@ -306,7 +306,7 @@ public final class TableClient {
     public private(set) var specialRun = ""
     /// The table's event name and label, from the host's `tables` document (empty when the host has no event).
     public private(set) var hostEvent = TableEvent()
-    /// This phone's System Configuration (event); `RR_EVENT` wins for this launch without being saved.
+    /// This phone's System Configuration (event, GRAPHICS); `RR_EVENT` / `RR_EFFECTS` win for this launch without being saved.
     public private(set) var settings = SettingsStore(key: PhoneSettings.key, fallback: PhoneSettings()) {
         PhoneSettings.applyLaunchSwitches(&$0, environment: ProcessInfo.processInfo.environment)
     }
