@@ -42,6 +42,56 @@ struct DuelRenderTests {
     }
 
     #if canImport(UIKit)
+    /// The arena's `SKCropNode` clips through `SKRenderer` into a pass with no stencil buffer, as `DuelRenderView`'s
+    /// MTKView has (review item J, 2026-12-06): a 100×100 red square cropped to the left half of a 100×100 scene.
+    @Test func cropClipsThroughTheRendererWithoutStencil() throws {
+        let device = try #require(MTLCreateSystemDefaultDevice())
+        let queue = try #require(device.makeCommandQueue())
+        let scene = SKScene(size: CGSize(width: 100, height: 100))
+        scene.backgroundColor = .black
+        let crop = SKCropNode()
+        let mask = SKSpriteNode(color: .white, size: CGSize(width: 50, height: 100))
+        mask.anchorPoint = .zero
+        crop.maskNode = mask
+        let red = SKSpriteNode(color: .red, size: CGSize(width: 100, height: 100))
+        red.anchorPoint = .zero
+        crop.addChild(red)
+        scene.addChild(crop)
+        let renderer = SKRenderer(device: device)
+        renderer.scene = scene
+        func render(stencil: Bool) throws -> (left: UInt8, right: UInt8) {
+            let desc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: 100, height: 100, mipmapped: false)
+            desc.usage = [.renderTarget, .shaderRead]
+            desc.storageMode = .shared
+            let target = try #require(device.makeTexture(descriptor: desc))
+            let pass = MTLRenderPassDescriptor()
+            pass.colorAttachments[0].texture = target
+            pass.colorAttachments[0].loadAction = .clear
+            pass.colorAttachments[0].storeAction = .store
+            pass.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 1)
+            if stencil {
+                let sd = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .stencil8, width: 100, height: 100, mipmapped: false)
+                sd.usage = .renderTarget
+                sd.storageMode = .private
+                pass.stencilAttachment.texture = device.makeTexture(descriptor: sd)
+            }
+            let commands = try #require(queue.makeCommandBuffer())
+            renderer.update(atTime: 0)
+            renderer.render(withViewport: CGRect(x: 0, y: 0, width: 100, height: 100), commandBuffer: commands, renderPassDescriptor: pass)
+            commands.commit()
+            commands.waitUntilCompleted()
+            var px = [UInt8](repeating: 0, count: 100 * 100 * 4)
+            target.getBytes(&px, bytesPerRow: 400, from: MTLRegionMake2D(0, 0, 100, 100), mipmapLevel: 0)
+            let red = { (x: Int, y: Int) in px[(y * 100 + x) * 4 + 2] } // BGRA: index 2 is red
+            return (red(25, 50), red(75, 50))
+        }
+        let without = try render(stencil: false)
+        let with = try render(stencil: true)
+        #expect(without.left > 200, "the kept half is red")
+        #expect(without.right < 50, "the cropped half stays black without a stencil buffer")
+        #expect(without == with, "the same picture as with one")
+    }
+
     @Test func iosDrawsThroughTheRendererAndTheViewStaysPaused() {
         let scene = DuelScene(model: ArenaClient(), table: TableClient(), tablet: false)
         let view = DuelSKView(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
