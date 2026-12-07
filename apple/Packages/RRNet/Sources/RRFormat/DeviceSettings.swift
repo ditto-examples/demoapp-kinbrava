@@ -11,9 +11,10 @@ public enum DifficultyChoice: String, CaseIterable, Codable, Sendable {
     public var title: String { self == .vote ? "PLAYERS VOTE" : rawValue.uppercased() }
 }
 
-/// GRAPHICS: how much decorative motion the duel and the booth show (the effects module's full or reduced level). AUTO is
-/// full unless the device asks for less (`reduced(...)`); FULL and REDUCED force it, for demos and slow devices. Reduce
-/// Motion always wins. Twin of Android's `EffectsChoice` (same names; there AUTO follows Game Mode).
+/// GRAPHICS: how much decorative motion the duel and the booth show (the effects module's full or reduced level; on iOS
+/// the reduced level also draws the duel at 30 fps, except while a card is held). AUTO is full unless Low Power Mode or
+/// heat call for less (`reduced(...)`); FULL and REDUCED force it, for demos and slow devices. Reduce Motion always
+/// reduces, whatever the pick. Twin of Android's `EffectsChoice` (same names and words; there AUTO follows Game Mode).
 public enum EffectsChoice: String, CaseIterable, Codable, Sendable {
     case auto, full, reduced
 
@@ -24,11 +25,36 @@ public enum EffectsChoice: String, CaseIterable, Codable, Sendable {
         arg.flatMap { EffectsChoice(rawValue: $0.trimmingCharacters(in: .whitespaces).lowercased()) }
     }
 
+    /// The pick's hint on the GRAPHICS screen. Kotlin twin: `EffectsChoice.hint` (same words, pinned by both platforms'
+    /// tests). Not in `cpp/`: Android's settings page is built in Kotlin, which can't reach the C++ module's words.
+    public var hint: String {
+        switch self {
+        case .auto: "fits the device"
+        case .full: "every effect"
+        case .reduced: "fewer effects"
+        }
+    }
+
+    /// The line under the picks on both platforms (Kotlin twin `EffectsChoice.FOOTER`).
+    public static let footer = "Reduced effects keep every number and warning visible."
+
     /// Why AUTO is reduced right now, in the order checked; nil = full. Pure.
     public static func autoReason(lowPower: Bool, hot: Bool) -> String? {
         if lowPower { return "Low Power Mode" }
         if hot { return "the device is hot" }
         return nil
+    }
+
+    /// The GRAPHICS screen's "NOW · …" line: what is in force and why. Pure.
+    public static func statusLine(_ choice: EffectsChoice, reduceMotion: Bool, lowPower: Bool, hot: Bool) -> String {
+        if reduceMotion { return "NOW · Reduced effects (Reduce Motion is on)" }
+        switch choice {
+        case .full: return "NOW · Full effects"
+        case .reduced: return "NOW · Reduced effects"
+        case .auto:
+            if let why = autoReason(lowPower: lowPower, hot: hot) { return "NOW · Reduced effects (\(why))" }
+            return "NOW · Full effects"
+        }
     }
 
     /// Whether the effects run at the reduced level: Reduce Motion always reduces; otherwise the choice, and for AUTO Low
@@ -40,6 +66,20 @@ public enum EffectsChoice: String, CaseIterable, Codable, Sendable {
         case .reduced: return true
         case .auto: return autoReason(lowPower: lowPower, hot: hot) != nil
         }
+    }
+}
+
+/// AUTO's heat trigger with hysteresis: it turns on at a serious or critical thermal state (`ProcessInfo.ThermalState`
+/// raw values 2 and 3) and off only back at nominal (0), so a phone hovering at the edge doesn't flip the level, and
+/// wipe the effects in flight, again and again. Pure.
+public struct HotLatch: Equatable, Sendable {
+    public private(set) var hot = false
+    public init() {}
+
+    /// The latch after a thermal state (0 nominal, 1 fair, 2 serious, 3 critical).
+    public mutating func update(thermalState: Int) -> Bool {
+        if thermalState >= 2 { hot = true } else if thermalState == 0 { hot = false }
+        return hot
     }
 }
 

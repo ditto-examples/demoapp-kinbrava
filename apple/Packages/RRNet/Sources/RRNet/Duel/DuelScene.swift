@@ -95,6 +95,10 @@ final class DuelScene: SKScene {
     /// A press change refreshes only what the press shows (`pressRefresh`): a drag's moves rebuild no VoiceOver element and
     /// read no effect inputs.
     var press: Press? { didSet { pressDirty = true } }
+
+    /// iOS draws the duel at 60 fps, or at 30 at the reduced effects level (`MotionPreference`: GRAPHICS, Low Power Mode,
+    /// heat, Reduce Motion), except while a finger holds a card, so a drag stays smooth (`DuelRenderView`).
+    var wantsFullFrameRate: Bool { !effects.motion.reduced || press != nil }
     private var pressDirty = false
     #if canImport(UIKit)
     /// The one touch a press follows (a second finger is ignored).

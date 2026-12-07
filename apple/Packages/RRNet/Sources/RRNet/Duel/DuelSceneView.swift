@@ -18,6 +18,18 @@ final class DuelSKView: SKView {
     private var duelElements: [Any]?
 
     #if canImport(UIKit)
+    /// A `DuelRenderView` draws the scene (`attachRenderer`): the view's own loop must stay paused. SpriteKit pauses and
+    /// unpauses an SKView itself when the app resigns or becomes active; while a renderer is attached, an unpause is
+    /// refused here, so the scene is never updated or drawn twice.
+    var rendererAttached = false {
+        didSet { if rendererAttached { isPaused = true } }
+    }
+
+    override var isPaused: Bool {
+        get { super.isPaused }
+        set { super.isPaused = rendererAttached || newValue }
+    }
+
     override var accessibilityElements: [Any]? {
         get { duelElements ?? super.accessibilityElements }
         set { duelElements = newValue }
@@ -92,18 +104,23 @@ struct DuelSceneView {
 #if canImport(UIKit)
 import MetalKit
 
-/// Draws the duel on iOS and iPadOS: SpriteKit's `SKRenderer` into an opaque `MTKView` over the `DuelSKView`, at 60 fps.
-/// The `SKView` itself (paused) still presents the scene, so touches, `convert(_:from:)` and the duel's accessibility
-/// elements work as before; this view only updates and draws the scene each frame, and lets touches through.
+/// Draws the duel on iOS and iPadOS: SpriteKit's `SKRenderer` into an opaque `MTKView` over the `DuelSKView`. The `SKView`
+/// itself (paused, `rendererAttached`) still presents the scene, so touches, `convert(_:from:)` and the duel's
+/// accessibility elements work as before; this view only updates and draws the scene, and lets touches through. It draws
+/// at 60 fps, or 30 at the reduced effects level (GRAPHICS, Low Power Mode, heat, Reduce Motion) except while a card is
+/// held (`DuelScene.wantsFullFrameRate`); it stops while off screen or in the background.
 ///
 /// Why: since iOS 26 an `SKView` paces its frames below 60 on some phones whatever it draws (Apple FB20287404, developer
-/// forums threads 800952 and 816719). On the iPhone 11 (iOS 27.2) our duel ran at 40–42 fps in the `SKView` and an empty
-/// scene at 45–51; the same scene through `SKRenderer` holds 60. macOS keeps the plain `SKView`.
+/// forums threads 800952 and 816719). On the iPhone 11 (iOS 27.2.1) our duel ran at 40–46 fps in the `SKView` and an
+/// empty scene with one pixel changing each frame at 45–51; the same scene through `SKRenderer` holds 59–60. macOS
+/// keeps the plain `SKView`.
 final class DuelRenderView: UIView, MTKViewDelegate {
     private let mtk: MTKView
     private let renderer: SKRenderer
     private let queue: MTLCommandQueue
     private weak var scene: SKScene?
+    private var backgrounded = false
+    private var tokens: [NSObjectProtocol] = []
 
     /// Nil when the device has no Metal (the caller then leaves the `SKView` drawing).
     init?(scene: SKScene) {
@@ -121,34 +138,50 @@ final class DuelRenderView: UIView, MTKViewDelegate {
         mtk.isUserInteractionEnabled = false
         mtk.preferredFramesPerSecond = 60
         mtk.colorPixelFormat = .bgra8Unorm
-        let bg = UIColor(ArenaBackground.color)
-        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
-        bg.getRed(&r, green: &g, blue: &b, alpha: &a)
+        // The same sRGB colour as the SwiftUI `ArenaBackground` around the duel, so no seam shows at its edges.
+        (mtk.layer as? CAMetalLayer)?.colorspace = CGColorSpace(name: CGColorSpace.sRGB)
+        var r: CGFloat = 0x16 / 255, g: CGFloat = 0x16 / 255, b: CGFloat = 0x1a / 255, a: CGFloat = 1
+        _ = UIColor(ArenaBackground.color).getRed(&r, green: &g, blue: &b, alpha: &a) // keeps the fallback when it fails
         mtk.clearColor = MTLClearColor(red: Double(r), green: Double(g), blue: Double(b), alpha: 1)
         mtk.isOpaque = true
         mtk.delegate = self
         mtk.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         addSubview(mtk)
+        let center = NotificationCenter.default
+        tokens.append(center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.backgrounded = true; self?.updatePause() }
+        })
+        tokens.append(center.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.backgrounded = false; self?.updatePause() }
+        })
     }
 
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
+
+    deinit { tokens.forEach { NotificationCenter.default.removeObserver($0) } }
 
     override func layoutSubviews() {
         super.layoutSubviews()
         mtk.frame = bounds
     }
 
-    /// No drawing while off screen.
+    /// No drawing while off screen or in the background.
     override func didMoveToWindow() {
         super.didMoveToWindow()
-        mtk.isPaused = window == nil
+        updatePause()
     }
+
+    private func updatePause() { mtk.isPaused = window == nil || backgrounded }
 
     func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {}
 
     func draw(in view: MTKView) {
-        guard scene != nil, let pass = view.currentRenderPassDescriptor, let drawable = view.currentDrawable,
+        guard let scene, let pass = view.currentRenderPassDescriptor, let drawable = view.currentDrawable,
               let commands = queue.makeCommandBuffer() else { return }
+        // SpriteKit may pause the scene itself (resign / become active); the renderer's update needs it running.
+        if scene.isPaused { scene.isPaused = false }
+        let fps = (scene as? DuelScene)?.wantsFullFrameRate == false ? 30 : 60
+        if view.preferredFramesPerSecond != fps { view.preferredFramesPerSecond = fps }
         renderer.update(atTime: CACurrentMediaTime())
         renderer.render(withViewport: CGRect(origin: .zero, size: view.drawableSize), commandBuffer: commands,
                         renderPassDescriptor: pass)
@@ -164,7 +197,7 @@ extension DuelSKView {
         r.frame = bounds
         r.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         addSubview(r)
-        isPaused = true
+        rendererAttached = true // pauses the view's own loop, and keeps it paused
         scene.isPaused = false // pausing the view pauses its scene too; the renderer's `update(atTime:)` needs it running
     }
 }

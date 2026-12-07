@@ -156,4 +156,12 @@ class DeviceSettingsTest {
         assertNull(disk.getString("lastJoinCode"), "no remembered table to rejoin")
         assertEquals("DevCon", PhoneSettingsStore(disk).effective.value.event.eventName, "event settings stay")
     }
+
+    /** GRAPHICS words: the same as Swift's `EffectsChoice.hint` / `footer` (RRFormat `graphicsWordsMatchAndroid`). */
+    @Test
+    fun graphicsWordsMatchApple() {
+        assertEquals(listOf("fits the device", "every effect", "fewer effects"), EffectsChoice.entries.map { it.hint })
+        assertEquals("Reduced effects keep every number and warning visible.", EffectsChoice.FOOTER)
+        assertEquals(listOf("AUTO", "FULL", "REDUCED"), EffectsChoice.entries.map { it.name })
+    }
 }

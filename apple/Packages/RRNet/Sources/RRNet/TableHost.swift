@@ -200,7 +200,6 @@ public final class TableHost {
         let env = ProcessInfo.processInfo.environment
         settings = SettingsStore(key: HostSettings.key, fallback: HostSettings()) { HostSettings.applyLaunchSwitches(&$0, environment: env) }
         rules.setHostDifficulty(settings.effective.difficulty.raid)
-        GraphicsSetting.choice = settings.effective.effects
         sharedEvent = TableEvent(settings.effective.event)
         runEvent = sharedEvent
         applyDittoOfficeSwitch()
@@ -274,8 +273,6 @@ public final class TableHost {
 
     // MARK: System Configuration
 
-    /// The host's difficulty (System Configuration): PLAYERS VOTE, or a fixed pick that overrides the votes.
-    /// It never changes a run in progress: the rules hold it until the table is back in the lobby.
     /// GRAPHICS from the System Configuration screen (the booth's live match): saved and applied at once.
     public func setEffects(_ choice: EffectsChoice) {
         if choice != settings.saved.effects || choice != settings.effective.effects { settings.update { $0.effects = choice } }
@@ -283,6 +280,8 @@ public final class TableHost {
         AppLog.log("graphics: \(choice.title)")
     }
 
+    /// The host's difficulty (System Configuration): PLAYERS VOTE, or a fixed pick that overrides the votes.
+    /// It never changes a run in progress: the rules hold it until the table is back in the lobby.
     public func setDifficultyChoice(_ choice: DifficultyChoice) {
         settings.update { $0.difficulty = choice }
         rules.setHostDifficulty(choice.raid)
@@ -328,6 +327,8 @@ public final class TableHost {
     public var nowMs: Int64 { Int64((DispatchTime.now().uptimeNanoseconds - startUptime) / 1_000_000) }
 
     public func start(ditto: Ditto?) async {
+        // The app's GRAPHICS choice for the booth (here, not in init, so a host built by a test leaves the global alone).
+        GraphicsSetting.choice = settings.effective.effects
         guard let ditto, hub == nil else { return }
         self.ditto = ditto
         let hub = StreamHub(ditto: ditto, role: .host)

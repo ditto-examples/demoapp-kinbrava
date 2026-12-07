@@ -28,24 +28,38 @@ enum GraphicsSetting {
 
     static var lowPower: Bool { ProcessInfo.processInfo.isLowPowerModeEnabled }
 
-    static var hot: Bool {
-        let t = ProcessInfo.processInfo.thermalState
-        return t == .serious || t == .critical
-    }
+    private static var heat = HotLatch()
+    /// Serious or critical heat, held until the device is back at nominal (`HotLatch`).
+    static var hot: Bool { heat.update(thermalState: ProcessInfo.processInfo.thermalState.rawValue) }
 
     /// The level the duel runs at now.
-    static var reducedNow: Bool { EffectsChoice.reduced(choice, reduceMotion: reduceMotion, lowPower: lowPower, hot: hot) }
+    static var reducedNow: Bool { reduced(for: choice) }
+
+    /// The level `choice` gives with what the device says now.
+    static func reduced(for choice: EffectsChoice) -> Bool {
+        EffectsChoice.reduced(choice, reduceMotion: reduceMotion, lowPower: lowPower, hot: hot)
+    }
 
     /// The settings screen's line under the picks: what is in force and why.
     static var statusLine: String {
-        if reduceMotion { return "NOW · Reduced effects (Reduce Motion is on)" }
-        switch choice {
-        case .full: return "NOW · Full effects"
-        case .reduced: return "NOW · Reduced effects"
-        case .auto:
-            if let why = EffectsChoice.autoReason(lowPower: lowPower, hot: hot) { return "NOW · Reduced effects (\(why))" }
-            return "NOW · Full effects"
-        }
+        EffectsChoice.statusLine(choice, reduceMotion: reduceMotion, lowPower: lowPower, hot: hot)
+    }
+
+    /// Every notification after which the level in force may differ (the choice, Low Power Mode, the thermal state,
+    /// Reduce Motion), with the centre that posts it. `MotionPreference` and the GRAPHICS screen listen to all of them.
+    static var inputs: [(NotificationCenter, Notification.Name)] {
+        let center = NotificationCenter.default
+        var names: [(NotificationCenter, Notification.Name)] = [
+            (center, changed),
+            (center, .NSProcessInfoPowerStateDidChange),
+            (center, ProcessInfo.thermalStateDidChangeNotification),
+        ]
+        #if canImport(UIKit)
+        names.append((center, UIAccessibility.reduceMotionStatusDidChangeNotification))
+        #else
+        names.append((NSWorkspace.shared.notificationCenter, NSWorkspace.accessibilityDisplayOptionsDidChangeNotification))
+        #endif
+        return names
     }
 }
 
@@ -64,20 +78,14 @@ final class MotionPreference {
 
     private var tokens: [NSObjectProtocol] = []
 
-    init() {
-        reduced = GraphicsSetting.reducedNow
-        let center = NotificationCenter.default
-        var names: [(NotificationCenter, Notification.Name)] = [
-            (center, GraphicsSetting.changed),
-            (center, .NSProcessInfoPowerStateDidChange),
-            (center, ProcessInfo.thermalStateDidChangeNotification),
-        ]
-        #if canImport(UIKit)
-        names.append((center, UIAccessibility.reduceMotionStatusDidChangeNotification))
-        #else
-        names.append((NSWorkspace.shared.notificationCenter, NSWorkspace.accessibilityDisplayOptionsDidChangeNotification))
-        #endif
-        for (c, name) in names {
+    /// Where the GRAPHICS choice comes from: the app's `GraphicsSetting.choice`; tests pass their own, so they never
+    /// change the process-wide choice under other tests.
+    private let choice: @MainActor () -> EffectsChoice
+
+    init(choice: @escaping @MainActor () -> EffectsChoice = { GraphicsSetting.choice }) {
+        self.choice = choice
+        reduced = GraphicsSetting.reduced(for: choice())
+        for (c, name) in GraphicsSetting.inputs {
             let token = c.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated { self?.update() }
             }
@@ -95,8 +103,9 @@ final class MotionPreference {
         #endif
     }
 
-    private func update() {
-        let now = override ?? GraphicsSetting.reducedNow
+    /// Re-reads the level (the notifications call it; a test with its own choice source calls it after a change).
+    func update() {
+        let now = override ?? GraphicsSetting.reduced(for: choice())
         guard now != reduced else { return }
         reduced = now
         onChange?(now)

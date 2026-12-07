@@ -738,9 +738,8 @@ internal class PlayerNavigation(
         section("GRAPHICS")
         val effect = table.settings.effective.value.effects
         note("GAME MODE · ${CocosReplayBridge.gameModeName()} · ${if (CocosReplayBridge.isReducedEffects()) "Reduced" else "Full"} effects")
-        val hints = mapOf(EffectsChoice.AUTO to "fits the device", EffectsChoice.FULL to "every effect", EffectsChoice.REDUCED to "calmer, saves power")
-        controls("picks", *EffectsChoice.entries.map { cell(it.name, "effects/${it.name}", hints[it] ?: "", selected = it == effect) }.toTypedArray())
-        note("Auto follows Game Mode. Reduced effects keep every number and warning visible.")
+        controls("picks", *EffectsChoice.entries.map { cell(it.name, "effects/${it.name}", it.hint, selected = it == effect) }.toTypedArray())
+        note("Auto follows Game Mode. ${EffectsChoice.FOOTER}")
 
         section("EXTRAS")
         note("THIS DEVICE · #${service.deviceCode} · ${status.mode.uppercase()}")

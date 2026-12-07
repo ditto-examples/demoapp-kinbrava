@@ -57,7 +57,7 @@ Code shared between the Cocos player and the Swift apps is C++17 in `cpp/` (toda
 - **Small-peers mode** with the offline license is the default (Data Streams fail in server mode, SF-011). Every device at a table must use the same mode.
 - **Names, not slots:** player-facing text names players by hero name (fallback class), never "P<n>" (`PlayerLabel.name`, `TableClient.playerName`); developer logs may use slots.
 - **Shared code is C++:** new code shared by the Cocos player and the Swift apps, and its words, go in `cpp/`, never typed again in Swift or Kotlin. Swift uses the C header only (Swift C++ interop would spread to every importer, DittoSwift and the Swift 5 apps included).
-- **Apple effects:** the system's Reduce Motion is the effects module's reduced level (`MotionPreference`), read live; check both.
+- **Apple effects:** the effects module's level comes from System Configuration's GRAPHICS (AUTO / FULL / REDUCED; AUTO is reduced in Low Power Mode or heat) and the system's Reduce Motion, which always reduces (`GraphicsSetting` → `MotionPreference`), read live; on iOS the reduced level also draws the duel at 30 fps. Check full and reduced.
 - **Android effects:** check Auto, Full and Reduced. Auto keeps Adam animated in Standard Game Mode. See `GameModeMonitor.kt`, `CocosMonsterPose.kt` and `RaidMonsterSprite.cpp`. Measure combat changes with `tools/perf` in both Game Modes.
 - **Look:** use the packaged Pixelify Sans fonts and match the corresponding SwiftUI view. Use the platform map for the Cocos page that draws each screen.
 - **Secrets:** never commit `ditto.properties`, `apple/Config/Secrets.xcconfig`, `local.properties`.

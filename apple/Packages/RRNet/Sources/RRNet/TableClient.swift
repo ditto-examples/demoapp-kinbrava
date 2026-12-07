@@ -433,10 +433,11 @@ public final class TableClient {
             defaults.set(id, forKey: "playerID")
             playerID = id
         }
-        GraphicsSetting.choice = settings.effective.effects
     }
 
     public func attach(bootstrap: DittoBootstrap, catalog: RaidCatalog) {
+        // The app's GRAPHICS choice for the duel (here, not in init, so a client built by a test leaves the global alone).
+        GraphicsSetting.choice = settings.effective.effects
         guard let ditto = bootstrap.ditto, self.ditto == nil else { return }
         self.ditto = ditto
         self.bootstrap = bootstrap

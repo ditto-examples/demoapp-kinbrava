@@ -86,6 +86,28 @@ struct DeviceSettingsTests {
         #expect(EffectsChoice.allCases.map(\.title) == ["AUTO", "FULL", "REDUCED"], "the same words as Android's picks")
     }
 
+    /// The same words as Kotlin's `EffectsChoice.hint` / `FOOTER` (android/core `graphicsWordsMatchApple`).
+    @Test func graphicsWordsMatchAndroid() {
+        #expect(EffectsChoice.allCases.map(\.hint) == ["fits the device", "every effect", "fewer effects"])
+        #expect(EffectsChoice.footer == "Reduced effects keep every number and warning visible.")
+    }
+
+    @Test func graphicsStatusLine() {
+        #expect(EffectsChoice.statusLine(.auto, reduceMotion: false, lowPower: false, hot: false) == "NOW · Full effects")
+        #expect(EffectsChoice.statusLine(.auto, reduceMotion: false, lowPower: true, hot: false) == "NOW · Reduced effects (Low Power Mode)")
+        #expect(EffectsChoice.statusLine(.auto, reduceMotion: false, lowPower: false, hot: true) == "NOW · Reduced effects (the device is hot)")
+        #expect(EffectsChoice.statusLine(.full, reduceMotion: false, lowPower: true, hot: true) == "NOW · Full effects")
+        #expect(EffectsChoice.statusLine(.reduced, reduceMotion: false, lowPower: false, hot: false) == "NOW · Reduced effects")
+        #expect(EffectsChoice.statusLine(.full, reduceMotion: true, lowPower: false, hot: false) == "NOW · Reduced effects (Reduce Motion is on)")
+    }
+
+    @Test func heatHasHysteresis() {
+        var latch = HotLatch()
+        // nominal 0, fair 1, serious 2, critical 3: on at serious, off only back at nominal.
+        let seen = [1, 2, 1, 3, 0, 1].map { latch.update(thermalState: $0) }
+        #expect(seen == [false, true, true, true, false, false])
+    }
+
     @Test func eventLabelsAreTrimmedAndOnlyShownWhenOn() {
         var e = EventSettings(enabled: false, name: "DevCon", tableLabel: "Table 4")
         #expect(e.eventName == nil && e.table == nil)

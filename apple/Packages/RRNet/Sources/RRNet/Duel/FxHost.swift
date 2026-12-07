@@ -2,7 +2,7 @@ import RRFormat
 import SpriteKit
 
 /// What a SpriteKit scene that draws the shared hit effects owns (plan 2026-12-04 Tasks 10 and 11): one `FxEngine` (the
-/// C++ module), its node pool on the scene's unclipped overlay, the live Reduce Motion reader that sets the engine's level,
+/// C++ module), its node pool on the scene's unclipped overlay, the live level reader (`MotionPreference`: GRAPHICS, Low Power Mode, heat, Reduce Motion) that sets the engine's level,
 /// the frame clock, and the HP last handed to the engine per slot. The duel (`DuelSceneFx`) and the booth's live match
 /// (`BoothDuelFx`) build on it.
 @MainActor
@@ -16,7 +16,7 @@ class FxHost {
     var anchors: [FxAnchor] = []
     /// Per slot, the HP last set on the engine.
     var hp: [Int: (hp: Int, max: Int)] = [:]
-    /// The scene's change flag: Reduce Motion turning on or off refreshes the scene.
+    /// The scene's change flag: the level in force changing (GRAPHICS, Low Power Mode, heat, Reduce Motion) refreshes the scene.
     var onLevelChange: (() -> Void)?
 
     init(layer: SKNode) {

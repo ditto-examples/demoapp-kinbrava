@@ -52,13 +52,18 @@ data class TableEvent(val eventName: String? = null, val tableLabel: String? = n
 /**
  * How much decorative motion the fight shows (docs/superpowers/specs/2026-11-22-android-fight-performance-design.md,
  * "Decided 1"): [AUTO] follows Game Mode (full effects only in performance mode), [FULL] and [REDUCED] force it, for demos
- * and A/B measurement. The SETTINGS page shows it as GRAPHICS. Swift twin: `EffectsChoice` in RRFormat (same names;
- * there AUTO is full unless Low Power Mode, heat or Reduce Motion call for less, as Apple has no Game Mode).
+ * and A/B measurement. The SETTINGS page shows it as GRAPHICS. Swift twin: `EffectsChoice` in RRFormat (same names and
+ * the same [hint] / [FOOTER] words, pinned by both platforms' tests; there, as Apple has no Game Mode, AUTO is full unless
+ * Low Power Mode or heat call for less, and Reduce Motion always reduces, whatever the pick). The words aren't in `cpp/`:
+ * this settings page is built in Kotlin, which can't reach the C++ module's words.
  */
-enum class EffectsChoice {
-    AUTO, FULL, REDUCED;
+enum class EffectsChoice(val hint: String) {
+    AUTO("fits the device"), FULL("every effect"), REDUCED("fewer effects");
 
     companion object {
+        /** The line under the picks on both platforms. */
+        const val FOOTER = "Reduced effects keep every number and warning visible."
+
         /** The launch switch `--es effects auto|full|reduced`; null for anything else. */
         fun fromArg(arg: String?): EffectsChoice? = entries.firstOrNull { it.name.equals(arg?.trim(), ignoreCase = true) }
     }

@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 
 // System Configuration (docs/superpowers/specs/2026-11-20-settings-events-stats-design.md, project 1): what
@@ -164,7 +165,8 @@ struct EventFields: View {
 }
 
 /// GRAPHICS: AUTO, FULL or REDUCED, applied and saved at once (`setEffects`), with what is in force now and why
-/// (`GraphicsSetting.statusLine`, refreshed when Low Power Mode, the thermal state or Reduce Motion change). Android's twin
+/// (`GraphicsSetting.statusLine`, refreshed on every `GraphicsSetting.inputs` notification: the choice, Low Power Mode,
+/// the thermal state and Reduce Motion). Words: `EffectsChoice.hint` / `footer` (Kotlin twins, same words). Android's twin
 /// is the SETTINGS page's GRAPHICS section (`PlayerNavigation.kt`).
 struct GraphicsSection: View {
     let note: String
@@ -172,14 +174,17 @@ struct GraphicsSection: View {
     let onPick: (EffectsChoice) -> Void
     @State private var status = ""
 
-    private static let hints: [EffectsChoice: String] = [.auto: "fits the device", .full: "every effect", .reduced: "calmer, saves power"]
+    private var changes: AnyPublisher<Notification, Never> {
+        Publishers.MergeMany(GraphicsSetting.inputs.map { $0.0.publisher(for: $0.1) })
+            .receive(on: RunLoop.main).eraseToAnyPublisher()
+    }
 
     var body: some View {
         ConfigSection(title: "GRAPHICS") {
             Text(note).font(.px(.caption2)).foregroundStyle(Palette.muted)
             HStack(spacing: 8) {
                 ForEach(EffectsChoice.allCases, id: \.self) { c in
-                    ConfigPick(selected: current == c, title: c.title, hint: Self.hints[c] ?? "") {
+                    ConfigPick(selected: current == c, title: c.title, hint: c.hint) {
                         onPick(c)
                         status = GraphicsSetting.statusLine
                     }
@@ -187,13 +192,8 @@ struct GraphicsSection: View {
             }
             Text(status).font(.px(.caption, .bold)).foregroundStyle(Palette.muted)
                 .onAppear { status = GraphicsSetting.statusLine }
-                .onReceive(NotificationCenter.default.publisher(for: .NSProcessInfoPowerStateDidChange).receive(on: RunLoop.main)) { _ in
-                    status = GraphicsSetting.statusLine
-                }
-                .onReceive(NotificationCenter.default.publisher(for: ProcessInfo.thermalStateDidChangeNotification).receive(on: RunLoop.main)) { _ in
-                    status = GraphicsSetting.statusLine
-                }
-            Text("Reduced effects keep every number and warning visible.").font(.px(.caption2)).foregroundStyle(Palette.muted)
+                .onReceive(changes) { _ in status = GraphicsSetting.statusLine }
+            Text(EffectsChoice.footer).font(.px(.caption2)).foregroundStyle(Palette.muted)
         }
     }
 }
@@ -258,7 +258,7 @@ struct PlayerConfigSheet: View {
                 TransportToggles(status: status, choice: $choice)
                 if let peer { PeerCard(peer: peer, title: "\(peerRole) · \(peer.deviceName)") }
             }
-            GraphicsSection(note: "How many effects the duel shows. Auto uses every effect unless Low Power Mode, a hot device or Reduce Motion call for fewer.",
+            GraphicsSection(note: "How many effects the duel shows. Auto uses every effect unless Low Power Mode or a hot device call for fewer. Reduce Motion always means fewer.",
                             current: effects) { c in effects = c; client.setEffects(c) }
             ConfigSection(title: "PLAYER") { player }
             ConfigSection(title: "EVENT") {
@@ -412,7 +412,7 @@ struct HostConfigSheet: View {
                 }
                 TransportToggles(status: bootstrap.status, choice: $choice)
             }
-            GraphicsSection(note: "How many effects the booth's live match shows. Auto uses every effect unless Low Power Mode, a hot device or Reduce Motion call for fewer.",
+            GraphicsSection(note: "How many effects the booth's live match shows. Auto uses every effect unless Low Power Mode or a hot device call for fewer. Reduce Motion always means fewer.",
                             current: table.settings.effective.effects) { table.setEffects($0) }
             ConfigSection(title: "GAME") {
                 ConfigLabel("DIFFICULTY")

@@ -7,7 +7,7 @@ import PackageDescription
 
 let package = Package(
     name: "RRNetViewTests",
-    platforms: [.macOS(.v14)],
+    platforms: [.macOS(.v14), .iOS(.v17)],
     dependencies: [.package(path: "../RRNet")],
     targets: [
         .testTarget(

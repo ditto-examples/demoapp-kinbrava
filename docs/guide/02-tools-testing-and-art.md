@@ -321,8 +321,9 @@ What changed and what's left:
 
 - `DuelSceneTests`: the SpriteKit duel (`DuelScene`, guide 06 "The duel scene and hit effects") in 1v1, 2v2 and watching: layout and text caps, names not slots, the drag rule (8 pt, 90 pt, the flick), a tap vs a swipe on the opponent, a layout change mid-drag, VoiceOver elements and cast actions, INCOMING! and the watched winner announcement, Reduce Motion, effects on screen, a stable node count over 300 busy frames, and no label set on a frame with no change.
 - `HostDuelViewTests`: the booth's live match (`BoothDuelScene`): stage, cards, hit log and watchers, the banner per phase, the host's hits played once, the ping graph's gap, pops kept inside the view, a restart snapping the bars, a stable node count.
+- `DuelRenderTests`: the effects level follows the GRAPHICS choice live (`MotionPreference(choice:)`, a choice of the test's own so other suites never see a change), 30 fps at the reduced level, and on iOS the `DuelRenderView` set-up (one renderer, the `SKView` kept paused when SpriteKit unpauses it, touches and VoiceOver on the `SKView`, a resize reaching the scene). `tools/rrnet-view-tests.sh --ios` runs it on a throwaway iPhone 17 simulator (created and deleted by the script), the only place the iOS path runs.
 - Also `CardWidthTests` (the hand fits a 390 pt iPhone), `ArenaMockTests`, `ArenaHpTests`, `CharacterRosterSwitchTests`.
-- `RR_VIEWTEST_SHOTS=<dir>` makes `writeShots`, `writeEffectShots` and `writeBoothShots` write PNGs of the scenes there (they do nothing without it). The scene's background is transparent, so it renders black.
+- `RR_VIEWTEST_SHOTS=<dir>` makes `writeShots`, `writeEffectShots` and `writeBoothShots` write PNGs of the scenes there (they do nothing without it). The scene paints the Arena's flat colour (#16161A) since 2026-12-06.
 
 ## Screenshots and UI automation
 
