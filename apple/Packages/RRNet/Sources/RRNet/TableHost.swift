@@ -406,6 +406,32 @@ public final class TableHost {
         finish(defeat: false, rules.snapshot(nowMs: nowMs))
     }
 
+    /// Closes the Raid table so the host can leave RAID (the host menu's PVP TOURNAMENT, after asking): a raid in progress
+    /// ends as End raid does (its record is written, RAID OVER), the table goes back to the lobby, the bots go, and each
+    /// seated phone is told `JOIN_REFUSAL_TOURNAMENT` and loses its seat (the phone leaves the table and its Raid join
+    /// screen says "This table is running a PvP tournament…", as a phone turned away at the door). Afterwards
+    /// `tableUse.inUse` is false, so the shared mode rule lets the switch through.
+    public func closeTable() {
+        if rules.started, results == nil { endRaid() }
+        if results != nil { backToLobby() }
+        for (slot, player) in players {
+            if player.isBot {
+                botEngines[player.peerKey] = nil
+            } else {
+                refuse(player.peerKey, .tournament)
+            }
+            players[slot] = nil
+            slotsByPlayer[player.playerID] = nil
+            lostSince[player.playerID] = nil
+            rules.removePlayer(id: player.playerID)
+            AppLog.log("\(player.deviceName) left the table (the host closed it)")
+        }
+        mirrorTableUse()
+        snapshot = rules.snapshot(nowMs: nowMs)
+        snapshotAtMs = nowMs
+        broadcastPhase()
+    }
+
     /// After the results: players who left during the raid lose their seat, everyone else is back in
     /// the lobby alive, and the table opens to new players again.
     public func backToLobby() {

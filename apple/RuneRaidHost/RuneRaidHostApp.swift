@@ -37,7 +37,7 @@ struct RuneRaidHostApp: App {
         // One window on the Mac: a second one (File → New Window, or a restored session) opened a second Ditto on the
         // locked store and seated RR_HOST_BOTS again. With a single `Window` there is no New Window, a restore brings
         // back only it, and a launch always shows it (hardware run 2). `launch` below also keeps the launch work to once.
-        Window("Kinbrava Mesh Host", id: "main") { content }
+        Window("KinBrava Mesh Server", id: "main") { content }
             .defaultLaunchBehavior(.presented)
         #else
         WindowGroup { content }
@@ -58,7 +58,7 @@ struct RuneRaidHostApp: App {
                 }
                 _ = await botCleanup.performRemoval(token)
             }))
-            .launchSplash() // Kinbrava Mesh / Powered by Ditto, each cold launch (RR_SPLASH=0 skips)
+            .launchSplash(title: "KinBrava Mesh Server") // KinBrava Mesh Server / Powered by Ditto, each cold launch (RR_SPLASH=0 skips)
             .pixelText() // Pixelify Sans without its "fi"/"fl" ligatures, which read as an "A" (PixelFont)
             // Leaving during a run: save the run's record so far, so the players' codes find it (event stats).
             .onChange(of: scenePhase) { _, phase in
