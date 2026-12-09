@@ -1,0 +1,1070 @@
+{
+  "set": "music",
+  "engine": "acestep",
+  "about": "Looping music per mode and per Raid wing. Style brief (spec section 4): modern production, 16-bit JRPG instrumentation (square/pulse lead, SNES-style strings, harp arpeggios, timpani, light chip percussion), instrumental, 90-150 s, seamless loop, -18 LUFS.",
+  "defaults": {
+    "seconds": 120,
+    "loop": true,
+    "lufs": -18,
+    "xfade": 3.0,
+    "takes": 4
+  },
+  "items": [
+    {
+      "id": "wing_crypt",
+      "cue": "music.wing.crypt",
+      "prompt": "Modern 16-bit JRPG battle theme, instrumental video game music, fast and upbeat. Driving pulse-wave bass and energetic chiptune drums with a rolling snare, a bold minor-key square-wave lead melody, dramatic pipe organ stabs and tolling bells for a haunted crypt, SNES-style strings and brass, intense dungeon fight energy, heroic and exciting, punchy modern production with retro 8-bit synths, loopable.",
+      "bpm": 144,
+      "takes": [
+        {
+          "n": 1,
+          "seed": 1892693478,
+          "engine": "acestep",
+          "made": "2026-12-07",
+          "preview": {
+            "seconds": 117.0,
+            "peak_db": -4.89,
+            "lufs": -18.0,
+            "silent": false
+          },
+          "prompt": "Modern 16-bit JRPG dungeon theme, instrumental video game music. Low pipe organ and tolling church bells over a slow marching pulse bass, a haunting square-wave lead melody in a minor key, SNES-style strings and soft harp arpeggios, light chiptune percussion. Dark crypt exploration, mysterious but adventurous, clean modern mix, loopable.",
+          "seconds": 120,
+          "bpm": 92
+        },
+        {
+          "n": 2,
+          "seed": 2095519868,
+          "engine": "acestep",
+          "made": "2026-12-07",
+          "preview": {
+            "seconds": 117.0,
+            "peak_db": -3.42,
+            "lufs": -18.01,
+            "silent": false
+          },
+          "prompt": "Modern 16-bit JRPG dungeon theme, instrumental video game music. Low pipe organ and tolling church bells over a slow marching pulse bass, a haunting square-wave lead melody in a minor key, SNES-style strings and soft harp arpeggios, light chiptune percussion. Dark crypt exploration, mysterious but adventurous, clean modern mix, loopable.",
+          "seconds": 120,
+          "bpm": 92
+        },
+        {
+          "n": 3,
+          "seed": 1071915170,
+          "engine": "acestep",
+          "made": "2026-12-07",
+          "preview": {
+            "seconds": 117.0,
+            "peak_db": -4.1,
+            "lufs": -18.0,
+            "silent": false
+          },
+          "prompt": "Modern 16-bit JRPG dungeon theme, instrumental video game music. Low pipe organ and tolling church bells over a slow marching pulse bass, a haunting square-wave lead melody in a minor key, SNES-style strings and soft harp arpeggios, light chiptune percussion. Dark crypt exploration, mysterious but adventurous, clean modern mix, loopable.",
+          "seconds": 120,
+          "bpm": 92
+        },
+        {
+          "n": 4,
+          "seed": 1875043549,
+          "engine": "acestep",
+          "made": "2026-12-07",
+          "preview": {
+            "seconds": 117.0,
+            "peak_db": -2.47,
+            "lufs": -18.0,
+            "silent": false
+          },
+          "prompt": "Modern 16-bit JRPG dungeon theme, instrumental video game music. Low pipe organ and tolling church bells over a slow marching pulse bass, a haunting square-wave lead melody in a minor key, SNES-style strings and soft harp arpeggios, light chiptune percussion. Dark crypt exploration, mysterious but adventurous, clean modern mix, loopable.",
+          "seconds": 120,
+          "bpm": 92
+        },
+        {
+          "n": 5,
+          "seed": 126618996,
+          "engine": "acestep",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 117.0,
+            "peak_db": -4.93,
+            "lufs": -18.0,
+            "silent": false
+          },
+          "prompt": "Modern 16-bit JRPG battle theme, instrumental video game music, fast and upbeat. Driving pulse-wave bass and energetic chiptune drums with a rolling snare, a bold minor-key square-wave lead melody, dramatic pipe organ stabs and tolling bells for a haunted crypt, SNES-style strings and brass, intense dungeon fight energy, heroic and exciting, punchy modern production with retro 8-bit synths, loopable.",
+          "seconds": 120,
+          "bpm": 144
+        },
+        {
+          "n": 6,
+          "seed": 417859158,
+          "engine": "acestep",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 117.0,
+            "peak_db": -5.32,
+            "lufs": -18.0,
+            "silent": false
+          },
+          "prompt": "Modern 16-bit JRPG battle theme, instrumental video game music, fast and upbeat. Driving pulse-wave bass and energetic chiptune drums with a rolling snare, a bold minor-key square-wave lead melody, dramatic pipe organ stabs and tolling bells for a haunted crypt, SNES-style strings and brass, intense dungeon fight energy, heroic and exciting, punchy modern production with retro 8-bit synths, loopable.",
+          "seconds": 120,
+          "bpm": 144
+        },
+        {
+          "n": 7,
+          "seed": 1637022197,
+          "engine": "acestep",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 117.0,
+            "peak_db": -5.48,
+            "lufs": -18.0,
+            "silent": false
+          },
+          "prompt": "Modern 16-bit JRPG battle theme, instrumental video game music, fast and upbeat. Driving pulse-wave bass and energetic chiptune drums with a rolling snare, a bold minor-key square-wave lead melody, dramatic pipe organ stabs and tolling bells for a haunted crypt, SNES-style strings and brass, intense dungeon fight energy, heroic and exciting, punchy modern production with retro 8-bit synths, loopable.",
+          "seconds": 120,
+          "bpm": 144
+        },
+        {
+          "n": 8,
+          "seed": 807986594,
+          "engine": "acestep",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 117.0,
+            "peak_db": -4.78,
+            "lufs": -18.01,
+            "silent": false
+          },
+          "prompt": "Modern 16-bit JRPG battle theme, instrumental video game music, fast and upbeat. Driving pulse-wave bass and energetic chiptune drums with a rolling snare, a bold minor-key square-wave lead melody, dramatic pipe organ stabs and tolling bells for a haunted crypt, SNES-style strings and brass, intense dungeon fight energy, heroic and exciting, punchy modern production with retro 8-bit synths, loopable.",
+          "seconds": 120,
+          "bpm": 144
+        }
+      ],
+      "status": "approved",
+      "approvedTake": 6,
+      "note": "user: takes 6-8 great",
+      "approvedSha256": "351067d91ab3f3dd7eb1d44ffc5603d4b0cf1870d2a53b7067b7d1ce8811c7e8"
+    },
+    {
+      "id": "wing_castle_chapel_crypt",
+      "cue": "music.wing.castle_chapel_crypt",
+      "bpm": 144,
+      "prompt": "Modern 16-bit JRPG battle theme, instrumental video game music, fast and upbeat. Driving pulse-wave bass and energetic chiptune drums with a rolling snare, a bold minor-key square-wave lead melody, dramatic pipe organ stabs and tolling bells for a haunted crypt, SNES-style strings and brass, intense dungeon fight energy, heroic and exciting, punchy modern production with retro 8-bit synths, loopable.",
+      "takes": [
+        {
+          "n": 1,
+          "seed": 807986594,
+          "engine": "acestep",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 117.0,
+            "peak_db": -4.78,
+            "lufs": -18.01,
+            "silent": false
+          },
+          "prompt": "Modern 16-bit JRPG battle theme, instrumental video game music, fast and upbeat. Driving pulse-wave bass and energetic chiptune drums with a rolling snare, a bold minor-key square-wave lead melody, dramatic pipe organ stabs and tolling bells for a haunted crypt, SNES-style strings and brass, intense dungeon fight energy, heroic and exciting, punchy modern production with retro 8-bit synths, loopable.",
+          "seconds": 120,
+          "bpm": 144
+        }
+      ],
+      "status": "approved",
+      "approvedTake": 1,
+      "note": "Crypt take 8, chosen by the user for Chapel Crypt",
+      "approvedSha256": "5d1efe10383829fd8086a74eaa8bd022f16c8ea60840f752e5b4db30e8d33cd2"
+    },
+    {
+      "id": "arena",
+      "cue": "music.arena",
+      "prompt": "Modern 16-bit JRPG battle theme, instrumental video game music. Fast driving pulse-wave bass and chip snare, a heroic square-wave lead melody, SNES-style brass stabs and orchestral strings, timpani rolls, intense rival duel energy, punchy modern production with retro 8-bit synths, loopable.",
+      "bpm": 150,
+      "takes": [
+        {
+          "n": 1,
+          "seed": 207526857,
+          "engine": "acestep",
+          "made": "2026-12-07",
+          "preview": {
+            "seconds": 117.0,
+            "peak_db": -4.43,
+            "lufs": -18.0,
+            "silent": false
+          },
+          "prompt": "Modern 16-bit JRPG battle theme, instrumental video game music. Fast driving pulse-wave bass and chip snare, a heroic square-wave lead melody, SNES-style brass stabs and orchestral strings, timpani rolls, intense rival duel energy, punchy modern production with retro 8-bit synths, loopable.",
+          "seconds": 120,
+          "bpm": 150
+        },
+        {
+          "n": 2,
+          "seed": 715807740,
+          "engine": "acestep",
+          "made": "2026-12-07",
+          "preview": {
+            "seconds": 117.0,
+            "peak_db": -5.48,
+            "lufs": -18.0,
+            "silent": false
+          },
+          "prompt": "Modern 16-bit JRPG battle theme, instrumental video game music. Fast driving pulse-wave bass and chip snare, a heroic square-wave lead melody, SNES-style brass stabs and orchestral strings, timpani rolls, intense rival duel energy, punchy modern production with retro 8-bit synths, loopable.",
+          "seconds": 120,
+          "bpm": 150
+        },
+        {
+          "n": 3,
+          "seed": 81911214,
+          "engine": "acestep",
+          "made": "2026-12-07",
+          "preview": {
+            "seconds": 117.0,
+            "peak_db": -5.24,
+            "lufs": -17.99,
+            "silent": false
+          },
+          "prompt": "Modern 16-bit JRPG battle theme, instrumental video game music. Fast driving pulse-wave bass and chip snare, a heroic square-wave lead melody, SNES-style brass stabs and orchestral strings, timpani rolls, intense rival duel energy, punchy modern production with retro 8-bit synths, loopable.",
+          "seconds": 120,
+          "bpm": 150
+        },
+        {
+          "n": 4,
+          "seed": 288678607,
+          "engine": "acestep",
+          "made": "2026-12-07",
+          "preview": {
+            "seconds": 117.0,
+            "peak_db": -5.89,
+            "lufs": -18.0,
+            "silent": false
+          },
+          "prompt": "Modern 16-bit JRPG battle theme, instrumental video game music. Fast driving pulse-wave bass and chip snare, a heroic square-wave lead melody, SNES-style brass stabs and orchestral strings, timpani rolls, intense rival duel energy, punchy modern production with retro 8-bit synths, loopable.",
+          "seconds": 120,
+          "bpm": 150
+        }
+      ],
+      "status": "approved",
+      "approvedTake": 2,
+      "note": "",
+      "approvedSha256": "30aec3f4dbe4c8b30d1140f587552ba1836838df9ac144dc5d84cd0a37cb75e1"
+    },
+    {
+      "id": "tourney_match",
+      "cue": "music.tourney.match",
+      "bpm": 150,
+      "prompt": "Modern 16-bit JRPG battle theme, instrumental video game music. Fast driving pulse-wave bass and chip snare, a heroic square-wave lead melody, SNES-style brass stabs and orchestral strings, timpani rolls, intense rival duel energy, punchy modern production with retro 8-bit synths, loopable.",
+      "takes": [
+        {
+          "n": 1,
+          "seed": 207526857,
+          "engine": "acestep",
+          "made": "2026-12-07",
+          "preview": {
+            "seconds": 117.0,
+            "peak_db": -4.43,
+            "lufs": -18.0,
+            "silent": false
+          },
+          "prompt": "Modern 16-bit JRPG battle theme, instrumental video game music. Fast driving pulse-wave bass and chip snare, a heroic square-wave lead melody, SNES-style brass stabs and orchestral strings, timpani rolls, intense rival duel energy, punchy modern production with retro 8-bit synths, loopable.",
+          "seconds": 120,
+          "bpm": 150
+        }
+      ],
+      "status": "approved",
+      "approvedTake": 1,
+      "note": "Arena take 1, chosen by the user for tournament matches",
+      "approvedSha256": "b9024efd6923f8310d2f9665ffdc952fdf66ec94b13a25ae144130ceff57a0ff"
+    },
+    {
+      "id": "menu",
+      "cue": "music.menu",
+      "bpm": 112,
+      "prompt": "Modern 16-bit JRPG title screen theme, instrumental video game music, mid-tempo and adventurous. Heroic square-wave lead melody over warm SNES-style strings, harp arpeggios, soft brass swells and a steady chiptune beat, a hopeful call to adventure, memorable main theme, punchy modern production with retro 8-bit synths, loopable.",
+      "takes": [
+        {
+          "n": 1,
+          "seed": 1223199437,
+          "engine": "acestep",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 117.0,
+            "peak_db": -3.98,
+            "lufs": -18.0,
+            "silent": false
+          },
+          "prompt": "Modern 16-bit JRPG title screen theme, instrumental video game music, mid-tempo and adventurous. Heroic square-wave lead melody over warm SNES-style strings, harp arpeggios, soft brass swells and a steady chiptune beat, a hopeful call to adventure, memorable main theme, punchy modern production with retro 8-bit synths, loopable.",
+          "seconds": 120,
+          "bpm": 112
+        },
+        {
+          "n": 2,
+          "seed": 1080076151,
+          "engine": "acestep",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 117.0,
+            "peak_db": -5.99,
+            "lufs": -18.0,
+            "silent": false
+          },
+          "prompt": "Modern 16-bit JRPG title screen theme, instrumental video game music, mid-tempo and adventurous. Heroic square-wave lead melody over warm SNES-style strings, harp arpeggios, soft brass swells and a steady chiptune beat, a hopeful call to adventure, memorable main theme, punchy modern production with retro 8-bit synths, loopable.",
+          "seconds": 120,
+          "bpm": 112
+        },
+        {
+          "n": 3,
+          "seed": 651866229,
+          "engine": "acestep",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 117.0,
+            "peak_db": -5.63,
+            "lufs": -18.0,
+            "silent": false
+          },
+          "prompt": "Modern 16-bit JRPG title screen theme, instrumental video game music, mid-tempo and adventurous. Heroic square-wave lead melody over warm SNES-style strings, harp arpeggios, soft brass swells and a steady chiptune beat, a hopeful call to adventure, memorable main theme, punchy modern production with retro 8-bit synths, loopable.",
+          "seconds": 120,
+          "bpm": 112
+        }
+      ],
+      "status": "approved",
+      "approvedTake": 1,
+      "note": "user liked all takes; take 1 by default",
+      "approvedSha256": "7a7d5e6ffe4bd89040b35883abbc2e70ee365fe9bb94e3b0ecb62487c607302d"
+    },
+    {
+      "id": "wing_fungal_cavern",
+      "cue": "music.wing.fungal_cavern",
+      "bpm": 140,
+      "prompt": "Modern 16-bit JRPG battle theme, instrumental video game music, fast and upbeat. Bouncy pulse-wave bass and quirky chiptune percussion, a playful but tense minor-key square-wave lead, glowing marimba and pizzicato strings, bubbly synth arpeggios, a strange glowing mushroom cave fight, punchy modern production with retro 8-bit synths, loopable.",
+      "takes": [
+        {
+          "n": 1,
+          "seed": 1482452008,
+          "engine": "acestep",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 117.0,
+            "peak_db": -5.23,
+            "lufs": -18.0,
+            "silent": false
+          },
+          "prompt": "Modern 16-bit JRPG battle theme, instrumental video game music, fast and upbeat. Bouncy pulse-wave bass and quirky chiptune percussion, a playful but tense minor-key square-wave lead, glowing marimba and pizzicato strings, bubbly synth arpeggios, a strange glowing mushroom cave fight, punchy modern production with retro 8-bit synths, loopable.",
+          "seconds": 120,
+          "bpm": 140
+        },
+        {
+          "n": 2,
+          "seed": 62641302,
+          "engine": "acestep",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 117.0,
+            "peak_db": -6.32,
+            "lufs": -18.0,
+            "silent": false
+          },
+          "prompt": "Modern 16-bit JRPG battle theme, instrumental video game music, fast and upbeat. Bouncy pulse-wave bass and quirky chiptune percussion, a playful but tense minor-key square-wave lead, glowing marimba and pizzicato strings, bubbly synth arpeggios, a strange glowing mushroom cave fight, punchy modern production with retro 8-bit synths, loopable.",
+          "seconds": 120,
+          "bpm": 140
+        },
+        {
+          "n": 3,
+          "seed": 892155786,
+          "engine": "acestep",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 117.0,
+            "peak_db": -5.13,
+            "lufs": -18.0,
+            "silent": false
+          },
+          "prompt": "Modern 16-bit JRPG battle theme, instrumental video game music, fast and upbeat. Bouncy pulse-wave bass and quirky chiptune percussion, a playful but tense minor-key square-wave lead, glowing marimba and pizzicato strings, bubbly synth arpeggios, a strange glowing mushroom cave fight, punchy modern production with retro 8-bit synths, loopable.",
+          "seconds": 120,
+          "bpm": 140
+        }
+      ],
+      "status": "approved",
+      "approvedTake": 1,
+      "note": "user liked all takes; take 1 by default",
+      "approvedSha256": "7e3da4ca9c681fe8d57aaed03d6aeda7a299cae35ace9eabf2f171e1de4c00fc"
+    },
+    {
+      "id": "wing_frozen_library",
+      "cue": "music.wing.frozen_library",
+      "bpm": 142,
+      "prompt": "Modern 16-bit JRPG battle theme, instrumental video game music, fast and upbeat. Driving pulse bass and crisp chip drums, a sharp minor-key square-wave lead, sparkling celesta and glockenspiel, icy synth bell arpeggios and SNES strings, a frozen arcane library fight, cold and mysterious but energetic, punchy modern production with retro 8-bit synths, loopable.",
+      "takes": [
+        {
+          "n": 1,
+          "seed": 1521049384,
+          "engine": "acestep",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 117.0,
+            "peak_db": -4.96,
+            "lufs": -18.0,
+            "silent": false
+          },
+          "prompt": "Modern 16-bit JRPG battle theme, instrumental video game music, fast and upbeat. Driving pulse bass and crisp chip drums, a sharp minor-key square-wave lead, sparkling celesta and glockenspiel, icy synth bell arpeggios and SNES strings, a frozen arcane library fight, cold and mysterious but energetic, punchy modern production with retro 8-bit synths, loopable.",
+          "seconds": 120,
+          "bpm": 142
+        },
+        {
+          "n": 2,
+          "seed": 309884166,
+          "engine": "acestep",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 117.0,
+            "peak_db": -4.76,
+            "lufs": -18.0,
+            "silent": false
+          },
+          "prompt": "Modern 16-bit JRPG battle theme, instrumental video game music, fast and upbeat. Driving pulse bass and crisp chip drums, a sharp minor-key square-wave lead, sparkling celesta and glockenspiel, icy synth bell arpeggios and SNES strings, a frozen arcane library fight, cold and mysterious but energetic, punchy modern production with retro 8-bit synths, loopable.",
+          "seconds": 120,
+          "bpm": 142
+        },
+        {
+          "n": 3,
+          "seed": 444460180,
+          "engine": "acestep",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 117.0,
+            "peak_db": -6.37,
+            "lufs": -18.0,
+            "silent": false
+          },
+          "prompt": "Modern 16-bit JRPG battle theme, instrumental video game music, fast and upbeat. Driving pulse bass and crisp chip drums, a sharp minor-key square-wave lead, sparkling celesta and glockenspiel, icy synth bell arpeggios and SNES strings, a frozen arcane library fight, cold and mysterious but energetic, punchy modern production with retro 8-bit synths, loopable.",
+          "seconds": 120,
+          "bpm": 142
+        }
+      ],
+      "status": "approved",
+      "approvedTake": 1,
+      "note": "user liked all takes; take 1 by default",
+      "approvedSha256": "561edf6087c46b7ad4e17b2a0b32d407ee330fc967608c1d8a005b3990e8cb0b"
+    },
+    {
+      "id": "wing_lava_forge",
+      "cue": "music.wing.lava_forge",
+      "bpm": 148,
+      "prompt": "Modern 16-bit JRPG battle theme, instrumental video game music, fast and upbeat. Heavy pulse-wave bass and pounding chiptune drums with anvil-like metallic hits, a fiery minor-key square-wave lead, SNES brass and low strings, a blazing volcanic forge fight, hot and relentless, punchy modern production with retro 8-bit synths, loopable.",
+      "takes": [
+        {
+          "n": 1,
+          "seed": 592780598,
+          "engine": "acestep",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 117.0,
+            "peak_db": -5.72,
+            "lufs": -18.0,
+            "silent": false
+          },
+          "prompt": "Modern 16-bit JRPG battle theme, instrumental video game music, fast and upbeat. Heavy pulse-wave bass and pounding chiptune drums with anvil-like metallic hits, a fiery minor-key square-wave lead, SNES brass and low strings, a blazing volcanic forge fight, hot and relentless, punchy modern production with retro 8-bit synths, loopable.",
+          "seconds": 120,
+          "bpm": 148
+        },
+        {
+          "n": 2,
+          "seed": 349936878,
+          "engine": "acestep",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 117.0,
+            "peak_db": -4.83,
+            "lufs": -18.0,
+            "silent": false
+          },
+          "prompt": "Modern 16-bit JRPG battle theme, instrumental video game music, fast and upbeat. Heavy pulse-wave bass and pounding chiptune drums with anvil-like metallic hits, a fiery minor-key square-wave lead, SNES brass and low strings, a blazing volcanic forge fight, hot and relentless, punchy modern production with retro 8-bit synths, loopable.",
+          "seconds": 120,
+          "bpm": 148
+        },
+        {
+          "n": 3,
+          "seed": 609506498,
+          "engine": "acestep",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 117.0,
+            "peak_db": -6.13,
+            "lufs": -18.0,
+            "silent": false
+          },
+          "prompt": "Modern 16-bit JRPG battle theme, instrumental video game music, fast and upbeat. Heavy pulse-wave bass and pounding chiptune drums with anvil-like metallic hits, a fiery minor-key square-wave lead, SNES brass and low strings, a blazing volcanic forge fight, hot and relentless, punchy modern production with retro 8-bit synths, loopable.",
+          "seconds": 120,
+          "bpm": 148
+        }
+      ],
+      "status": "approved",
+      "approvedTake": 1,
+      "note": "user liked all takes; take 1 by default",
+      "approvedSha256": "b65dd1b2e155d9a7b6dbcc6bf38b10bbf78d25645c4a8b0481fe4ae6a6b81595"
+    },
+    {
+      "id": "wing_lava_throne",
+      "cue": "music.wing.lava_throne",
+      "bpm": 156,
+      "prompt": "Modern 16-bit JRPG boss battle theme, instrumental video game music, fast, intense and epic. Thundering pulse bass, double-time chiptune drums, a menacing minor-key square-wave lead, dramatic pipe organ and choir pads, blasting SNES brass and timpani, facing a demon lord on an obsidian throne of lava, punchy modern production with retro 8-bit synths, loopable.",
+      "takes": [
+        {
+          "n": 1,
+          "seed": 1194628516,
+          "engine": "acestep",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 117.0,
+            "peak_db": -5.82,
+            "lufs": -18.0,
+            "silent": false
+          },
+          "prompt": "Modern 16-bit JRPG boss battle theme, instrumental video game music, fast, intense and epic. Thundering pulse bass, double-time chiptune drums, a menacing minor-key square-wave lead, dramatic pipe organ and choir pads, blasting SNES brass and timpani, facing a demon lord on an obsidian throne of lava, punchy modern production with retro 8-bit synths, loopable.",
+          "seconds": 120,
+          "bpm": 156
+        },
+        {
+          "n": 2,
+          "seed": 128035358,
+          "engine": "acestep",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 117.0,
+            "peak_db": -5.28,
+            "lufs": -18.01,
+            "silent": false
+          },
+          "prompt": "Modern 16-bit JRPG boss battle theme, instrumental video game music, fast, intense and epic. Thundering pulse bass, double-time chiptune drums, a menacing minor-key square-wave lead, dramatic pipe organ and choir pads, blasting SNES brass and timpani, facing a demon lord on an obsidian throne of lava, punchy modern production with retro 8-bit synths, loopable.",
+          "seconds": 120,
+          "bpm": 156
+        },
+        {
+          "n": 3,
+          "seed": 710029281,
+          "engine": "acestep",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 117.0,
+            "peak_db": -4.41,
+            "lufs": -18.0,
+            "silent": false
+          },
+          "prompt": "Modern 16-bit JRPG boss battle theme, instrumental video game music, fast, intense and epic. Thundering pulse bass, double-time chiptune drums, a menacing minor-key square-wave lead, dramatic pipe organ and choir pads, blasting SNES brass and timpani, facing a demon lord on an obsidian throne of lava, punchy modern production with retro 8-bit synths, loopable.",
+          "seconds": 120,
+          "bpm": 156
+        }
+      ],
+      "status": "approved",
+      "approvedTake": 1,
+      "note": "user liked all takes; take 1 by default",
+      "approvedSha256": "cdd08eebe2d6e1976f761f4371240c53ea7b6b1a981d07e61c646e3583a50544"
+    },
+    {
+      "id": "wing_castle_great_hall",
+      "cue": "music.wing.castle_great_hall",
+      "bpm": 144,
+      "prompt": "Modern 16-bit JRPG battle theme, instrumental video game music, fast and upbeat. Marching pulse-wave bass and snare-driven chiptune drums, a noble heroic square-wave lead, SNES fanfare brass, harpsichord runs and strings, a sword fight in a grand castle hall, bold and regal, punchy modern production with retro 8-bit synths, loopable.",
+      "takes": [
+        {
+          "n": 1,
+          "seed": 1615495655,
+          "engine": "acestep",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 117.0,
+            "peak_db": -3.17,
+            "lufs": -18.01,
+            "silent": false
+          },
+          "prompt": "Modern 16-bit JRPG battle theme, instrumental video game music, fast and upbeat. Marching pulse-wave bass and snare-driven chiptune drums, a noble heroic square-wave lead, SNES fanfare brass, harpsichord runs and strings, a sword fight in a grand castle hall, bold and regal, punchy modern production with retro 8-bit synths, loopable.",
+          "seconds": 120,
+          "bpm": 144
+        },
+        {
+          "n": 2,
+          "seed": 1990840216,
+          "engine": "acestep",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 117.0,
+            "peak_db": -5.18,
+            "lufs": -18.0,
+            "silent": false
+          },
+          "prompt": "Modern 16-bit JRPG battle theme, instrumental video game music, fast and upbeat. Marching pulse-wave bass and snare-driven chiptune drums, a noble heroic square-wave lead, SNES fanfare brass, harpsichord runs and strings, a sword fight in a grand castle hall, bold and regal, punchy modern production with retro 8-bit synths, loopable.",
+          "seconds": 120,
+          "bpm": 144
+        },
+        {
+          "n": 3,
+          "seed": 738927415,
+          "engine": "acestep",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 117.0,
+            "peak_db": -5.52,
+            "lufs": -18.0,
+            "silent": false
+          },
+          "prompt": "Modern 16-bit JRPG battle theme, instrumental video game music, fast and upbeat. Marching pulse-wave bass and snare-driven chiptune drums, a noble heroic square-wave lead, SNES fanfare brass, harpsichord runs and strings, a sword fight in a grand castle hall, bold and regal, punchy modern production with retro 8-bit synths, loopable.",
+          "seconds": 120,
+          "bpm": 144
+        }
+      ],
+      "status": "approved",
+      "approvedTake": 1,
+      "note": "user liked all takes; take 1 by default",
+      "approvedSha256": "75df760b54d0950bf468d03304d7e1beb423e0508bfcb664cdd37900f5d800e9"
+    },
+    {
+      "id": "wing_castle_throne_room",
+      "cue": "music.wing.castle_throne_room",
+      "bpm": 154,
+      "prompt": "Modern 16-bit JRPG boss battle theme, instrumental video game music, fast, intense and epic. Galloping pulse bass and pounding chiptune drums, a dark regal minor-key square-wave lead, harpsichord and pipe organ, soaring SNES strings and brass, timpani rolls, the final duel with a tyrant king in his throne room, punchy modern production with retro 8-bit synths, loopable.",
+      "takes": [
+        {
+          "n": 1,
+          "seed": 439273121,
+          "engine": "acestep",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 117.0,
+            "peak_db": -3.98,
+            "lufs": -18.01,
+            "silent": false
+          },
+          "prompt": "Modern 16-bit JRPG boss battle theme, instrumental video game music, fast, intense and epic. Galloping pulse bass and pounding chiptune drums, a dark regal minor-key square-wave lead, harpsichord and pipe organ, soaring SNES strings and brass, timpani rolls, the final duel with a tyrant king in his throne room, punchy modern production with retro 8-bit synths, loopable.",
+          "seconds": 120,
+          "bpm": 154
+        },
+        {
+          "n": 2,
+          "seed": 285016125,
+          "engine": "acestep",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 117.0,
+            "peak_db": -5.6,
+            "lufs": -18.0,
+            "silent": false
+          },
+          "prompt": "Modern 16-bit JRPG boss battle theme, instrumental video game music, fast, intense and epic. Galloping pulse bass and pounding chiptune drums, a dark regal minor-key square-wave lead, harpsichord and pipe organ, soaring SNES strings and brass, timpani rolls, the final duel with a tyrant king in his throne room, punchy modern production with retro 8-bit synths, loopable.",
+          "seconds": 120,
+          "bpm": 154
+        },
+        {
+          "n": 3,
+          "seed": 2001722633,
+          "engine": "acestep",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 117.0,
+            "peak_db": -5.28,
+            "lufs": -18.02,
+            "silent": false
+          },
+          "prompt": "Modern 16-bit JRPG boss battle theme, instrumental video game music, fast, intense and epic. Galloping pulse bass and pounding chiptune drums, a dark regal minor-key square-wave lead, harpsichord and pipe organ, soaring SNES strings and brass, timpani rolls, the final duel with a tyrant king in his throne room, punchy modern production with retro 8-bit synths, loopable.",
+          "seconds": 120,
+          "bpm": 154
+        }
+      ],
+      "status": "approved",
+      "approvedTake": 1,
+      "note": "user liked all takes; take 1 by default",
+      "approvedSha256": "bacd2d4efdf18c232b57d59987bf36817464fb0c14410c3c865dfd0d2157c0f4"
+    },
+    {
+      "id": "wing_jungle_trail",
+      "cue": "music.wing.jungle_trail",
+      "bpm": 140,
+      "prompt": "Modern 16-bit JRPG battle theme, instrumental video game music, fast and upbeat. Rolling tribal tom drums and chiptune percussion, bouncy pulse-wave bass, an adventurous square-wave lead, marimba and wooden flute, SNES strings, a fight on an overgrown jungle trail, lively and wild, punchy modern production with retro 8-bit synths, loopable.",
+      "takes": [
+        {
+          "n": 1,
+          "seed": 1520461503,
+          "engine": "acestep",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 117.0,
+            "peak_db": -4.99,
+            "lufs": -17.99,
+            "silent": false
+          },
+          "prompt": "Modern 16-bit JRPG battle theme, instrumental video game music, fast and upbeat. Rolling tribal tom drums and chiptune percussion, bouncy pulse-wave bass, an adventurous square-wave lead, marimba and wooden flute, SNES strings, a fight on an overgrown jungle trail, lively and wild, punchy modern production with retro 8-bit synths, loopable.",
+          "seconds": 120,
+          "bpm": 140
+        },
+        {
+          "n": 2,
+          "seed": 135408341,
+          "engine": "acestep",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 117.0,
+            "peak_db": -4.85,
+            "lufs": -18.01,
+            "silent": false
+          },
+          "prompt": "Modern 16-bit JRPG battle theme, instrumental video game music, fast and upbeat. Rolling tribal tom drums and chiptune percussion, bouncy pulse-wave bass, an adventurous square-wave lead, marimba and wooden flute, SNES strings, a fight on an overgrown jungle trail, lively and wild, punchy modern production with retro 8-bit synths, loopable.",
+          "seconds": 120,
+          "bpm": 140
+        },
+        {
+          "n": 3,
+          "seed": 371237286,
+          "engine": "acestep",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 117.0,
+            "peak_db": -4.47,
+            "lufs": -18.0,
+            "silent": false
+          },
+          "prompt": "Modern 16-bit JRPG battle theme, instrumental video game music, fast and upbeat. Rolling tribal tom drums and chiptune percussion, bouncy pulse-wave bass, an adventurous square-wave lead, marimba and wooden flute, SNES strings, a fight on an overgrown jungle trail, lively and wild, punchy modern production with retro 8-bit synths, loopable.",
+          "seconds": 120,
+          "bpm": 140
+        }
+      ],
+      "status": "approved",
+      "approvedTake": 1,
+      "note": "user liked all takes; take 1 by default",
+      "approvedSha256": "18fbf33fb07f6e03bd1e963e81aba51c273dc9f9e3d12e3df70a634417a042ef"
+    },
+    {
+      "id": "wing_jungle_ruin_crossing",
+      "cue": "music.wing.jungle_ruin_crossing",
+      "bpm": 144,
+      "prompt": "Modern 16-bit JRPG battle theme, instrumental video game music, fast and upbeat. Driving tribal drums and chiptune snare, pulse-wave bass, a daring minor-key square-wave lead, pan flute and kalimba, SNES strings and brass stabs, a fight crossing crumbling ancient ruins, tense and adventurous, punchy modern production with retro 8-bit synths, loopable.",
+      "takes": [
+        {
+          "n": 1,
+          "seed": 1361351711,
+          "engine": "acestep",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 117.0,
+            "peak_db": -5.91,
+            "lufs": -18.0,
+            "silent": false
+          },
+          "prompt": "Modern 16-bit JRPG battle theme, instrumental video game music, fast and upbeat. Driving tribal drums and chiptune snare, pulse-wave bass, a daring minor-key square-wave lead, pan flute and kalimba, SNES strings and brass stabs, a fight crossing crumbling ancient ruins, tense and adventurous, punchy modern production with retro 8-bit synths, loopable.",
+          "seconds": 120,
+          "bpm": 144
+        },
+        {
+          "n": 2,
+          "seed": 664181531,
+          "engine": "acestep",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 117.0,
+            "peak_db": -3.6,
+            "lufs": -18.0,
+            "silent": false
+          },
+          "prompt": "Modern 16-bit JRPG battle theme, instrumental video game music, fast and upbeat. Driving tribal drums and chiptune snare, pulse-wave bass, a daring minor-key square-wave lead, pan flute and kalimba, SNES strings and brass stabs, a fight crossing crumbling ancient ruins, tense and adventurous, punchy modern production with retro 8-bit synths, loopable.",
+          "seconds": 120,
+          "bpm": 144
+        },
+        {
+          "n": 3,
+          "seed": 2066814316,
+          "engine": "acestep",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 117.0,
+            "peak_db": -6.01,
+            "lufs": -18.0,
+            "silent": false
+          },
+          "prompt": "Modern 16-bit JRPG battle theme, instrumental video game music, fast and upbeat. Driving tribal drums and chiptune snare, pulse-wave bass, a daring minor-key square-wave lead, pan flute and kalimba, SNES strings and brass stabs, a fight crossing crumbling ancient ruins, tense and adventurous, punchy modern production with retro 8-bit synths, loopable.",
+          "seconds": 120,
+          "bpm": 144
+        }
+      ],
+      "status": "approved",
+      "approvedTake": 1,
+      "note": "user liked all takes; take 1 by default",
+      "approvedSha256": "e7e19ad2f9dc19c0844248ec7fc12d7ba0e72daeec7db459a69d06a751ff9440"
+    },
+    {
+      "id": "wing_jungle_temple_courtyard",
+      "cue": "music.wing.jungle_temple_courtyard",
+      "bpm": 146,
+      "prompt": "Modern 16-bit JRPG battle theme, instrumental video game music, fast and upbeat. Big ritual drums and chiptune percussion, pulse-wave bass, an exotic minor-key square-wave lead, gongs, marimba and flute, SNES strings and choir pads, a fight in a sacred jungle temple courtyard, mystical and intense, punchy modern production with retro 8-bit synths, loopable.",
+      "takes": [
+        {
+          "n": 1,
+          "seed": 1844135641,
+          "engine": "acestep",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 117.0,
+            "peak_db": -5.24,
+            "lufs": -18.0,
+            "silent": false
+          },
+          "prompt": "Modern 16-bit JRPG battle theme, instrumental video game music, fast and upbeat. Big ritual drums and chiptune percussion, pulse-wave bass, an exotic minor-key square-wave lead, gongs, marimba and flute, SNES strings and choir pads, a fight in a sacred jungle temple courtyard, mystical and intense, punchy modern production with retro 8-bit synths, loopable.",
+          "seconds": 120,
+          "bpm": 146
+        },
+        {
+          "n": 2,
+          "seed": 1622785098,
+          "engine": "acestep",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 117.0,
+            "peak_db": -3.73,
+            "lufs": -18.0,
+            "silent": false
+          },
+          "prompt": "Modern 16-bit JRPG battle theme, instrumental video game music, fast and upbeat. Big ritual drums and chiptune percussion, pulse-wave bass, an exotic minor-key square-wave lead, gongs, marimba and flute, SNES strings and choir pads, a fight in a sacred jungle temple courtyard, mystical and intense, punchy modern production with retro 8-bit synths, loopable.",
+          "seconds": 120,
+          "bpm": 146
+        },
+        {
+          "n": 3,
+          "seed": 1541994659,
+          "engine": "acestep",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 117.0,
+            "peak_db": -6.4,
+            "lufs": -18.0,
+            "silent": false
+          },
+          "prompt": "Modern 16-bit JRPG battle theme, instrumental video game music, fast and upbeat. Big ritual drums and chiptune percussion, pulse-wave bass, an exotic minor-key square-wave lead, gongs, marimba and flute, SNES strings and choir pads, a fight in a sacred jungle temple courtyard, mystical and intense, punchy modern production with retro 8-bit synths, loopable.",
+          "seconds": 120,
+          "bpm": 146
+        }
+      ],
+      "status": "approved",
+      "approvedTake": 1,
+      "note": "user liked all takes; take 1 by default",
+      "approvedSha256": "ba89d9ab34e7f044a02c35e3af078b64bfb0a9312bd33d05c43dc15bb4c868a2"
+    },
+    {
+      "id": "wing_jungle_boss_crater",
+      "cue": "music.wing.jungle_boss_crater",
+      "bpm": 158,
+      "prompt": "Modern 16-bit JRPG boss battle theme, instrumental video game music, fast, intense and epic. Huge pounding tribal drums and fast chiptune drums, roaring distorted pulse bass, a savage minor-key square-wave lead, SNES brass, timpani and choir, battling a giant thunder beast in a stormy crater, punchy modern production with retro 8-bit synths, loopable.",
+      "takes": [
+        {
+          "n": 1,
+          "seed": 80297430,
+          "engine": "acestep",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 117.0,
+            "peak_db": -4.13,
+            "lufs": -18.0,
+            "silent": false
+          },
+          "prompt": "Modern 16-bit JRPG boss battle theme, instrumental video game music, fast, intense and epic. Huge pounding tribal drums and fast chiptune drums, roaring distorted pulse bass, a savage minor-key square-wave lead, SNES brass, timpani and choir, battling a giant thunder beast in a stormy crater, punchy modern production with retro 8-bit synths, loopable.",
+          "seconds": 120,
+          "bpm": 158
+        },
+        {
+          "n": 2,
+          "seed": 1534256493,
+          "engine": "acestep",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 117.0,
+            "peak_db": -1.52,
+            "lufs": -17.99,
+            "silent": false
+          },
+          "prompt": "Modern 16-bit JRPG boss battle theme, instrumental video game music, fast, intense and epic. Huge pounding tribal drums and fast chiptune drums, roaring distorted pulse bass, a savage minor-key square-wave lead, SNES brass, timpani and choir, battling a giant thunder beast in a stormy crater, punchy modern production with retro 8-bit synths, loopable.",
+          "seconds": 120,
+          "bpm": 158
+        },
+        {
+          "n": 3,
+          "seed": 1124585203,
+          "engine": "acestep",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 117.0,
+            "peak_db": -5.46,
+            "lufs": -18.0,
+            "silent": false
+          },
+          "prompt": "Modern 16-bit JRPG boss battle theme, instrumental video game music, fast, intense and epic. Huge pounding tribal drums and fast chiptune drums, roaring distorted pulse bass, a savage minor-key square-wave lead, SNES brass, timpani and choir, battling a giant thunder beast in a stormy crater, punchy modern production with retro 8-bit synths, loopable.",
+          "seconds": 120,
+          "bpm": 158
+        }
+      ],
+      "status": "approved",
+      "approvedTake": 1,
+      "note": "user liked all takes; take 1 by default",
+      "approvedSha256": "c945afeaad6dce2b6453a3cc5aa045271737d58a878f6c4551b3a1700c6861a3"
+    },
+    {
+      "id": "wing_office_cubes",
+      "cue": "music.wing.office_cubes",
+      "bpm": 150,
+      "prompt": "Modern 16-bit JRPG boss battle theme with a playful comedic twist, instrumental video game music, fast and upbeat. Funky slap-style pulse-wave bass, bouncy chiptune drums, a cheeky square-wave lead, jazzy electric piano and SNES brass stabs, a silly but epic boss fight in an office full of cubicles, punchy modern production with retro 8-bit synths, loopable.",
+      "takes": [
+        {
+          "n": 1,
+          "seed": 1098901099,
+          "engine": "acestep",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 117.0,
+            "peak_db": -4.54,
+            "lufs": -18.0,
+            "silent": false
+          },
+          "prompt": "Modern 16-bit JRPG boss battle theme with a playful comedic twist, instrumental video game music, fast and upbeat. Funky slap-style pulse-wave bass, bouncy chiptune drums, a cheeky square-wave lead, jazzy electric piano and SNES brass stabs, a silly but epic boss fight in an office full of cubicles, punchy modern production with retro 8-bit synths, loopable.",
+          "seconds": 120,
+          "bpm": 150
+        },
+        {
+          "n": 2,
+          "seed": 26288340,
+          "engine": "acestep",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 117.0,
+            "peak_db": -5.59,
+            "lufs": -18.0,
+            "silent": false
+          },
+          "prompt": "Modern 16-bit JRPG boss battle theme with a playful comedic twist, instrumental video game music, fast and upbeat. Funky slap-style pulse-wave bass, bouncy chiptune drums, a cheeky square-wave lead, jazzy electric piano and SNES brass stabs, a silly but epic boss fight in an office full of cubicles, punchy modern production with retro 8-bit synths, loopable.",
+          "seconds": 120,
+          "bpm": 150
+        },
+        {
+          "n": 3,
+          "seed": 2011902815,
+          "engine": "acestep",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 117.0,
+            "peak_db": -4.36,
+            "lufs": -18.0,
+            "silent": false
+          },
+          "prompt": "Modern 16-bit JRPG boss battle theme with a playful comedic twist, instrumental video game music, fast and upbeat. Funky slap-style pulse-wave bass, bouncy chiptune drums, a cheeky square-wave lead, jazzy electric piano and SNES brass stabs, a silly but epic boss fight in an office full of cubicles, punchy modern production with retro 8-bit synths, loopable.",
+          "seconds": 120,
+          "bpm": 150
+        }
+      ],
+      "status": "approved",
+      "approvedTake": 1,
+      "note": "user liked all takes; take 1 by default",
+      "approvedSha256": "62a8bab16f84db969566956f01986f0eb700ba2aeb8691f4c39c8475b0c53814"
+    },
+    {
+      "id": "tourney_lobby",
+      "cue": "music.tourney.lobby",
+      "bpm": 108,
+      "prompt": "Modern 16-bit JRPG town and tournament grounds theme, instrumental video game music, mid-tempo and upbeat. Cheerful square-wave lead, bouncy pulse bass, SNES strings, festive brass and light chiptune drums, excited crowd anticipation before the tournament, punchy modern production with retro 8-bit synths, loopable.",
+      "takes": [
+        {
+          "n": 1,
+          "seed": 1616365182,
+          "engine": "acestep",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 117.0,
+            "peak_db": -4.63,
+            "lufs": -18.0,
+            "silent": false
+          },
+          "prompt": "Modern 16-bit JRPG town and tournament grounds theme, instrumental video game music, mid-tempo and upbeat. Cheerful square-wave lead, bouncy pulse bass, SNES strings, festive brass and light chiptune drums, excited crowd anticipation before the tournament, punchy modern production with retro 8-bit synths, loopable.",
+          "seconds": 120,
+          "bpm": 108
+        },
+        {
+          "n": 2,
+          "seed": 1947050671,
+          "engine": "acestep",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 117.0,
+            "peak_db": -4.65,
+            "lufs": -18.0,
+            "silent": false
+          },
+          "prompt": "Modern 16-bit JRPG town and tournament grounds theme, instrumental video game music, mid-tempo and upbeat. Cheerful square-wave lead, bouncy pulse bass, SNES strings, festive brass and light chiptune drums, excited crowd anticipation before the tournament, punchy modern production with retro 8-bit synths, loopable.",
+          "seconds": 120,
+          "bpm": 108
+        },
+        {
+          "n": 3,
+          "seed": 494571982,
+          "engine": "acestep",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 117.0,
+            "peak_db": -5.4,
+            "lufs": -18.0,
+            "silent": false
+          },
+          "prompt": "Modern 16-bit JRPG town and tournament grounds theme, instrumental video game music, mid-tempo and upbeat. Cheerful square-wave lead, bouncy pulse bass, SNES strings, festive brass and light chiptune drums, excited crowd anticipation before the tournament, punchy modern production with retro 8-bit synths, loopable.",
+          "seconds": 120,
+          "bpm": 108
+        }
+      ],
+      "status": "approved",
+      "approvedTake": 1,
+      "note": "user liked all takes; take 1 by default",
+      "approvedSha256": "f53f0d1cbe4f864df94645fa9adcb0dbbd4b97c924c85569a0b10fe14227bc0f"
+    },
+    {
+      "id": "champion",
+      "cue": "music.champion",
+      "bpm": 120,
+      "prompt": "Modern 16-bit JRPG victory and champion celebration theme, instrumental video game music, triumphant and upbeat. Grand SNES fanfare brass, a soaring heroic square-wave lead, sweeping strings, timpani and bright chiptune drums, crowning the tournament champion, glorious and joyful, punchy modern production with retro 8-bit synths, loopable.",
+      "takes": [
+        {
+          "n": 1,
+          "seed": 421538017,
+          "engine": "acestep",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 117.0,
+            "peak_db": -3.01,
+            "lufs": -18.0,
+            "silent": false
+          },
+          "prompt": "Modern 16-bit JRPG victory and champion celebration theme, instrumental video game music, triumphant and upbeat. Grand SNES fanfare brass, a soaring heroic square-wave lead, sweeping strings, timpani and bright chiptune drums, crowning the tournament champion, glorious and joyful, punchy modern production with retro 8-bit synths, loopable.",
+          "seconds": 120,
+          "bpm": 120
+        },
+        {
+          "n": 2,
+          "seed": 1421715228,
+          "engine": "acestep",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 117.0,
+            "peak_db": -4.66,
+            "lufs": -18.0,
+            "silent": false
+          },
+          "prompt": "Modern 16-bit JRPG victory and champion celebration theme, instrumental video game music, triumphant and upbeat. Grand SNES fanfare brass, a soaring heroic square-wave lead, sweeping strings, timpani and bright chiptune drums, crowning the tournament champion, glorious and joyful, punchy modern production with retro 8-bit synths, loopable.",
+          "seconds": 120,
+          "bpm": 120
+        },
+        {
+          "n": 3,
+          "seed": 20083110,
+          "engine": "acestep",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 117.0,
+            "peak_db": -3.0,
+            "lufs": -18.0,
+            "silent": false
+          },
+          "prompt": "Modern 16-bit JRPG victory and champion celebration theme, instrumental video game music, triumphant and upbeat. Grand SNES fanfare brass, a soaring heroic square-wave lead, sweeping strings, timpani and bright chiptune drums, crowning the tournament champion, glorious and joyful, punchy modern production with retro 8-bit synths, loopable.",
+          "seconds": 120,
+          "bpm": 120
+        }
+      ],
+      "status": "approved",
+      "approvedTake": 1,
+      "note": "user liked all takes; take 1 by default",
+      "approvedSha256": "48a3a86ead02a732e45584f182309808a77e72b3274e7b67ff2ed90827eb417e"
+    }
+  ]
+}

@@ -1,0 +1,880 @@
+{
+  "set": "ui",
+  "engine": "sfxr",
+  "about": "Menu and card sounds, 8-bit (sfxr). Short and quiet; the seed picks each take's variation of the preset.",
+  "defaults": {
+    "seconds": 1,
+    "loop": false,
+    "takes": 4
+  },
+  "items": [
+    {
+      "id": "tap",
+      "cue": "ui.tap",
+      "prompt": {
+        "preset": "blip",
+        "params": {
+          "env_sustain": 0.08,
+          "env_decay": 0.18
+        }
+      },
+      "takes": [
+        {
+          "n": 1,
+          "seed": 106556998,
+          "engine": "sfxr",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 0.08768707482993197,
+            "peak_db": -1.0,
+            "lufs": null,
+            "silent": false
+          },
+          "prompt": {
+            "preset": "blip",
+            "params": {
+              "env_sustain": 0.08,
+              "env_decay": 0.18
+            }
+          },
+          "seconds": 1
+        },
+        {
+          "n": 2,
+          "seed": 1608376578,
+          "engine": "sfxr",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 0.08723356009070295,
+            "peak_db": -1.0,
+            "lufs": null,
+            "silent": false
+          },
+          "prompt": {
+            "preset": "blip",
+            "params": {
+              "env_sustain": 0.08,
+              "env_decay": 0.18
+            }
+          },
+          "seconds": 1
+        },
+        {
+          "n": 3,
+          "seed": 1852513260,
+          "engine": "sfxr",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 0.08734693877551021,
+            "peak_db": -1.0,
+            "lufs": null,
+            "silent": false
+          },
+          "prompt": {
+            "preset": "blip",
+            "params": {
+              "env_sustain": 0.08,
+              "env_decay": 0.18
+            }
+          },
+          "seconds": 1
+        },
+        {
+          "n": 4,
+          "seed": 2049713574,
+          "engine": "sfxr",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 0.08782312925170067,
+            "peak_db": -1.0,
+            "lufs": null,
+            "silent": false
+          },
+          "prompt": {
+            "preset": "blip",
+            "params": {
+              "env_sustain": 0.08,
+              "env_decay": 0.18
+            }
+          },
+          "seconds": 1
+        }
+      ],
+      "status": "approved",
+      "approvedTake": 1,
+      "note": "user liked all takes; take 1 by default",
+      "approvedSha256": "e1a19c7b2e93acb359339ea8aac24b6e0894f2314329a50addd2b1c919e4a3c7"
+    },
+    {
+      "id": "back",
+      "cue": "ui.back",
+      "prompt": {
+        "preset": "blip",
+        "params": {
+          "base_freq": 0.25,
+          "freq_ramp": -0.15,
+          "env_sustain": 0.08,
+          "env_decay": 0.2
+        }
+      },
+      "takes": [
+        {
+          "n": 1,
+          "seed": 1816266152,
+          "engine": "sfxr",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 0.10485260770975056,
+            "peak_db": -1.0,
+            "lufs": null,
+            "silent": false
+          },
+          "prompt": {
+            "preset": "blip",
+            "params": {
+              "base_freq": 0.25,
+              "freq_ramp": -0.15,
+              "env_sustain": 0.08,
+              "env_decay": 0.2
+            }
+          },
+          "seconds": 1
+        },
+        {
+          "n": 2,
+          "seed": 1549686845,
+          "engine": "sfxr",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 0.10458049886621315,
+            "peak_db": -1.0,
+            "lufs": null,
+            "silent": false
+          },
+          "prompt": {
+            "preset": "blip",
+            "params": {
+              "base_freq": 0.25,
+              "freq_ramp": -0.15,
+              "env_sustain": 0.08,
+              "env_decay": 0.2
+            }
+          },
+          "seconds": 1
+        },
+        {
+          "n": 3,
+          "seed": 177567410,
+          "engine": "sfxr",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 0.10489795918367346,
+            "peak_db": -1.0,
+            "lufs": null,
+            "silent": false
+          },
+          "prompt": {
+            "preset": "blip",
+            "params": {
+              "base_freq": 0.25,
+              "freq_ramp": -0.15,
+              "env_sustain": 0.08,
+              "env_decay": 0.2
+            }
+          },
+          "seconds": 1
+        },
+        {
+          "n": 4,
+          "seed": 1757524502,
+          "engine": "sfxr",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 0.10489795918367346,
+            "peak_db": -1.0,
+            "lufs": null,
+            "silent": false
+          },
+          "prompt": {
+            "preset": "blip",
+            "params": {
+              "base_freq": 0.25,
+              "freq_ramp": -0.15,
+              "env_sustain": 0.08,
+              "env_decay": 0.2
+            }
+          },
+          "seconds": 1
+        }
+      ],
+      "status": "approved",
+      "approvedTake": 1,
+      "note": "user liked all takes; take 1 by default",
+      "approvedSha256": "ac6ba8889444301715467ade1e06e3d45dc98ebda5f31fd40e24c26c4e933d5b"
+    },
+    {
+      "id": "join",
+      "cue": "ui.join",
+      "prompt": {
+        "preset": "powerup"
+      },
+      "takes": [
+        {
+          "n": 1,
+          "seed": 141594762,
+          "engine": "sfxr",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 0.19594104308390023,
+            "peak_db": -1.0,
+            "lufs": null,
+            "silent": false
+          },
+          "prompt": {
+            "preset": "powerup"
+          },
+          "seconds": 1
+        },
+        {
+          "n": 2,
+          "seed": 871352521,
+          "engine": "sfxr",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 0.2510430839002268,
+            "peak_db": -1.0,
+            "lufs": null,
+            "silent": false
+          },
+          "prompt": {
+            "preset": "powerup"
+          },
+          "seconds": 1
+        },
+        {
+          "n": 3,
+          "seed": 1377593918,
+          "engine": "sfxr",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 0.31909297052154195,
+            "peak_db": -1.0,
+            "lufs": null,
+            "silent": false
+          },
+          "prompt": {
+            "preset": "powerup"
+          },
+          "seconds": 1
+        },
+        {
+          "n": 4,
+          "seed": 738512306,
+          "engine": "sfxr",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 0.21326530612244898,
+            "peak_db": -1.0,
+            "lufs": null,
+            "silent": false
+          },
+          "prompt": {
+            "preset": "powerup"
+          },
+          "seconds": 1
+        }
+      ],
+      "status": "approved",
+      "approvedTake": 1,
+      "note": "user liked all takes; take 1 by default",
+      "approvedSha256": "9b7ae317ff54dfb40e681b39a87f04cfc278ef7444a9732e5e972bbc3e4738bb"
+    },
+    {
+      "id": "ready",
+      "cue": "ui.ready",
+      "prompt": {
+        "preset": "pickup"
+      },
+      "takes": [
+        {
+          "n": 1,
+          "seed": 781266039,
+          "engine": "sfxr",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 0.2680045351473923,
+            "peak_db": -1.0,
+            "lufs": null,
+            "silent": false
+          },
+          "prompt": {
+            "preset": "pickup"
+          },
+          "seconds": 1
+        },
+        {
+          "n": 2,
+          "seed": 1344374671,
+          "engine": "sfxr",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 0.2561904761904762,
+            "peak_db": -1.0,
+            "lufs": null,
+            "silent": false
+          },
+          "prompt": {
+            "preset": "pickup"
+          },
+          "seconds": 1
+        },
+        {
+          "n": 3,
+          "seed": 1228944352,
+          "engine": "sfxr",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 0.42671201814058957,
+            "peak_db": -1.09,
+            "lufs": -4.05,
+            "silent": false
+          },
+          "prompt": {
+            "preset": "pickup"
+          },
+          "seconds": 1
+        },
+        {
+          "n": 4,
+          "seed": 2103137561,
+          "engine": "sfxr",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 0.5551700680272109,
+            "peak_db": -1.08,
+            "lufs": -2.92,
+            "silent": false
+          },
+          "prompt": {
+            "preset": "pickup"
+          },
+          "seconds": 1
+        }
+      ],
+      "status": "approved",
+      "approvedTake": 1,
+      "note": "user liked all takes; take 1 by default",
+      "approvedSha256": "f0c46bc01de30f35bed15eb84ffe8c7ca5a44340066e8d1596bb47f103878cfe"
+    },
+    {
+      "id": "card_pickup",
+      "cue": "ui.card.pickup",
+      "prompt": {
+        "preset": "blip",
+        "params": {
+          "base_freq": 0.45,
+          "freq_ramp": 0.15,
+          "env_sustain": 0.07,
+          "env_decay": 0.15
+        }
+      },
+      "takes": [
+        {
+          "n": 1,
+          "seed": 749965109,
+          "engine": "sfxr",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 0.06199546485260771,
+            "peak_db": -1.0,
+            "lufs": null,
+            "silent": false
+          },
+          "prompt": {
+            "preset": "blip",
+            "params": {
+              "base_freq": 0.45,
+              "freq_ramp": 0.15,
+              "env_sustain": 0.07,
+              "env_decay": 0.15
+            }
+          },
+          "seconds": 1
+        },
+        {
+          "n": 2,
+          "seed": 1260757297,
+          "engine": "sfxr",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 0.06199546485260771,
+            "peak_db": -1.0,
+            "lufs": null,
+            "silent": false
+          },
+          "prompt": {
+            "preset": "blip",
+            "params": {
+              "base_freq": 0.45,
+              "freq_ramp": 0.15,
+              "env_sustain": 0.07,
+              "env_decay": 0.15
+            }
+          },
+          "seconds": 1
+        },
+        {
+          "n": 3,
+          "seed": 19093431,
+          "engine": "sfxr",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 0.061859410430839,
+            "peak_db": -1.0,
+            "lufs": null,
+            "silent": false
+          },
+          "prompt": {
+            "preset": "blip",
+            "params": {
+              "base_freq": 0.45,
+              "freq_ramp": 0.15,
+              "env_sustain": 0.07,
+              "env_decay": 0.15
+            }
+          },
+          "seconds": 1
+        },
+        {
+          "n": 4,
+          "seed": 1080619561,
+          "engine": "sfxr",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 0.06190476190476191,
+            "peak_db": -1.0,
+            "lufs": null,
+            "silent": false
+          },
+          "prompt": {
+            "preset": "blip",
+            "params": {
+              "base_freq": 0.45,
+              "freq_ramp": 0.15,
+              "env_sustain": 0.07,
+              "env_decay": 0.15
+            }
+          },
+          "seconds": 1
+        }
+      ],
+      "status": "approved",
+      "approvedTake": 1,
+      "note": "user liked all takes; take 1 by default",
+      "approvedSha256": "c5c85de360c6b90c965a725fab0d2bcc6ea4bfba314cba1edd74a74db19986ee"
+    },
+    {
+      "id": "card_drag",
+      "cue": "ui.card.drag",
+      "prompt": {
+        "preset": "blip",
+        "params": {
+          "wave_type": 3,
+          "base_freq": 0.5,
+          "env_sustain": 0.06,
+          "env_decay": 0.12
+        }
+      },
+      "takes": [
+        {
+          "n": 1,
+          "seed": 705484624,
+          "engine": "sfxr",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 0.04077097505668934,
+            "peak_db": -1.0,
+            "lufs": null,
+            "silent": false
+          },
+          "prompt": {
+            "preset": "blip",
+            "params": {
+              "wave_type": 3,
+              "base_freq": 0.5,
+              "env_sustain": 0.06,
+              "env_decay": 0.12
+            }
+          },
+          "seconds": 1
+        },
+        {
+          "n": 2,
+          "seed": 1920647133,
+          "engine": "sfxr",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 0.040680272108843535,
+            "peak_db": -1.0,
+            "lufs": null,
+            "silent": false
+          },
+          "prompt": {
+            "preset": "blip",
+            "params": {
+              "wave_type": 3,
+              "base_freq": 0.5,
+              "env_sustain": 0.06,
+              "env_decay": 0.12
+            }
+          },
+          "seconds": 1
+        },
+        {
+          "n": 3,
+          "seed": 551554277,
+          "engine": "sfxr",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 0.040680272108843535,
+            "peak_db": -1.0,
+            "lufs": null,
+            "silent": false
+          },
+          "prompt": {
+            "preset": "blip",
+            "params": {
+              "wave_type": 3,
+              "base_freq": 0.5,
+              "env_sustain": 0.06,
+              "env_decay": 0.12
+            }
+          },
+          "seconds": 1
+        },
+        {
+          "n": 4,
+          "seed": 1660957085,
+          "engine": "sfxr",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 0.04074829931972789,
+            "peak_db": -1.0,
+            "lufs": null,
+            "silent": false
+          },
+          "prompt": {
+            "preset": "blip",
+            "params": {
+              "wave_type": 3,
+              "base_freq": 0.5,
+              "env_sustain": 0.06,
+              "env_decay": 0.12
+            }
+          },
+          "seconds": 1
+        }
+      ],
+      "status": "approved",
+      "approvedTake": 1,
+      "note": "user liked all takes; take 1 by default",
+      "approvedSha256": "6f05f6663964de393b19375a879e99d03ec948f831c33c999bb2cb99744482a7"
+    },
+    {
+      "id": "card_cast",
+      "cue": "ui.card.cast",
+      "prompt": {
+        "preset": "laser"
+      },
+      "takes": [
+        {
+          "n": 1,
+          "seed": 277494906,
+          "engine": "sfxr",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 0.25945578231292515,
+            "peak_db": -1.0,
+            "lufs": null,
+            "silent": false
+          },
+          "prompt": {
+            "preset": "laser"
+          },
+          "seconds": 1
+        },
+        {
+          "n": 2,
+          "seed": 292489811,
+          "engine": "sfxr",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 0.12471655328798185,
+            "peak_db": -1.0,
+            "lufs": null,
+            "silent": false
+          },
+          "prompt": {
+            "preset": "laser"
+          },
+          "seconds": 1
+        },
+        {
+          "n": 3,
+          "seed": 1804235772,
+          "engine": "sfxr",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 0.18086167800453515,
+            "peak_db": -1.0,
+            "lufs": null,
+            "silent": false
+          },
+          "prompt": {
+            "preset": "laser"
+          },
+          "seconds": 1
+        },
+        {
+          "n": 4,
+          "seed": 774841250,
+          "engine": "sfxr",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 0.08349206349206349,
+            "peak_db": -1.0,
+            "lufs": null,
+            "silent": false
+          },
+          "prompt": {
+            "preset": "laser"
+          },
+          "seconds": 1
+        }
+      ],
+      "status": "approved",
+      "approvedTake": 1,
+      "note": "user liked all takes; take 1 by default",
+      "approvedSha256": "89708e2c4f204d218c00a8f362f4950d7c12bf74e2627d1b879161fa98c597be"
+    },
+    {
+      "id": "card_return",
+      "cue": "ui.card.return",
+      "prompt": {
+        "preset": "blip",
+        "params": {
+          "base_freq": 0.4,
+          "freq_ramp": -0.2,
+          "env_sustain": 0.08,
+          "env_decay": 0.18
+        }
+      },
+      "takes": [
+        {
+          "n": 1,
+          "seed": 141961892,
+          "engine": "sfxr",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 0.08766439909297052,
+            "peak_db": -1.0,
+            "lufs": null,
+            "silent": false
+          },
+          "prompt": {
+            "preset": "blip",
+            "params": {
+              "base_freq": 0.4,
+              "freq_ramp": -0.2,
+              "env_sustain": 0.08,
+              "env_decay": 0.18
+            }
+          },
+          "seconds": 1
+        },
+        {
+          "n": 2,
+          "seed": 78705712,
+          "engine": "sfxr",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 0.08768707482993197,
+            "peak_db": -1.0,
+            "lufs": null,
+            "silent": false
+          },
+          "prompt": {
+            "preset": "blip",
+            "params": {
+              "base_freq": 0.4,
+              "freq_ramp": -0.2,
+              "env_sustain": 0.08,
+              "env_decay": 0.18
+            }
+          },
+          "seconds": 1
+        },
+        {
+          "n": 3,
+          "seed": 1101103611,
+          "engine": "sfxr",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 0.08764172335600907,
+            "peak_db": -1.0,
+            "lufs": null,
+            "silent": false
+          },
+          "prompt": {
+            "preset": "blip",
+            "params": {
+              "base_freq": 0.4,
+              "freq_ramp": -0.2,
+              "env_sustain": 0.08,
+              "env_decay": 0.18
+            }
+          },
+          "seconds": 1
+        },
+        {
+          "n": 4,
+          "seed": 1097146376,
+          "engine": "sfxr",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 0.08780045351473922,
+            "peak_db": -1.0,
+            "lufs": null,
+            "silent": false
+          },
+          "prompt": {
+            "preset": "blip",
+            "params": {
+              "base_freq": 0.4,
+              "freq_ramp": -0.2,
+              "env_sustain": 0.08,
+              "env_decay": 0.18
+            }
+          },
+          "seconds": 1
+        }
+      ],
+      "status": "approved",
+      "approvedTake": 1,
+      "note": "user liked all takes; take 1 by default",
+      "approvedSha256": "634d791603b60db45fcdb1486f88590b02d826fa7fee46e1fc2bdd73406b8c02"
+    },
+    {
+      "id": "card_draw",
+      "cue": "ui.card.draw",
+      "prompt": {
+        "preset": "blip",
+        "params": {
+          "wave_type": 3,
+          "base_freq": 0.6,
+          "freq_ramp": -0.3,
+          "env_sustain": 0.1,
+          "env_decay": 0.22
+        }
+      },
+      "takes": [
+        {
+          "n": 1,
+          "seed": 165492056,
+          "engine": "sfxr",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 0.13224489795918368,
+            "peak_db": -1.0,
+            "lufs": null,
+            "silent": false
+          },
+          "prompt": {
+            "preset": "blip",
+            "params": {
+              "wave_type": 3,
+              "base_freq": 0.6,
+              "freq_ramp": -0.3,
+              "env_sustain": 0.1,
+              "env_decay": 0.22
+            }
+          },
+          "seconds": 1
+        },
+        {
+          "n": 2,
+          "seed": 1374038619,
+          "engine": "sfxr",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 0.13219954648526078,
+            "peak_db": -1.0,
+            "lufs": null,
+            "silent": false
+          },
+          "prompt": {
+            "preset": "blip",
+            "params": {
+              "wave_type": 3,
+              "base_freq": 0.6,
+              "freq_ramp": -0.3,
+              "env_sustain": 0.1,
+              "env_decay": 0.22
+            }
+          },
+          "seconds": 1
+        },
+        {
+          "n": 3,
+          "seed": 468111879,
+          "engine": "sfxr",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 0.13219954648526078,
+            "peak_db": -1.0,
+            "lufs": null,
+            "silent": false
+          },
+          "prompt": {
+            "preset": "blip",
+            "params": {
+              "wave_type": 3,
+              "base_freq": 0.6,
+              "freq_ramp": -0.3,
+              "env_sustain": 0.1,
+              "env_decay": 0.22
+            }
+          },
+          "seconds": 1
+        },
+        {
+          "n": 4,
+          "seed": 1853017172,
+          "engine": "sfxr",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 0.13224489795918368,
+            "peak_db": -1.0,
+            "lufs": null,
+            "silent": false
+          },
+          "prompt": {
+            "preset": "blip",
+            "params": {
+              "wave_type": 3,
+              "base_freq": 0.6,
+              "freq_ramp": -0.3,
+              "env_sustain": 0.1,
+              "env_decay": 0.22
+            }
+          },
+          "seconds": 1
+        }
+      ],
+      "status": "approved",
+      "approvedTake": 1,
+      "note": "user liked all takes; take 1 by default",
+      "approvedSha256": "187d1e28871e456c10cef07cba65a27e8477dc920161ceffe33eeb6ac64fcdc1"
+    }
+  ]
+}
