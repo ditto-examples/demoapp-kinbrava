@@ -1,0 +1,37 @@
+using Google.Protobuf;
+using Runeraid.V1;
+
+namespace RuneRaid;
+
+internal static class Program
+{
+    [STAThread]
+    static void Main(string[] args)
+    {
+        if (args is ["--check-tournament", var format] && format is "1v1" or "2v2") { BoothCheck.Run(format == "1v1" ? 2 : 4).GetAwaiter().GetResult(); return; }
+        if (args is ["--check-practice"]) { PracticeCheck.Run().GetAwaiter().GetResult(); return; }
+        if (args is ["--check-host"]) { TableCheck.Host().GetAwaiter().GetResult(); return; }
+        if (args is ["--check-player", var code]) { TableCheck.Play(code).GetAwaiter().GetResult(); return; }
+        if (args is ["--check-arena-result"]) { ArenaCheck.Run(true).GetAwaiter().GetResult(); return; }
+        if (args is ["--check-arena"]) { ArenaCheck.Run().GetAwaiter().GetResult(); return; }
+        if (args is ["--check-table"]) { TableCheck.Run().GetAwaiter().GetResult(); return; }
+        if (args is ["--check-streams"]) { StreamCheck.Run().GetAwaiter().GetResult(); return; }
+        if (args is ["--check-fixtures", var directory])
+        {
+            var files = Directory.GetFiles(directory, "*.bin");
+            if (files.Length == 0) throw new InvalidDataException("No fixtures found");
+            foreach (var path in files)
+            {
+                var bytes = File.ReadAllBytes(path);
+                var message = Envelope.Parser.ParseFrom(bytes);
+                var expected = JsonParser.Default.Parse<Envelope>(File.ReadAllText(Path.ChangeExtension(path, ".expected.json")));
+                if (!message.Equals(expected) || !message.ToByteArray().SequenceEqual(bytes))
+                    throw new InvalidDataException(path);
+            }
+            Console.WriteLine($"{files.Length} protobuf fixtures passed");
+            return;
+        }
+        using var game = new DesktopGame();
+        game.Run();
+    }
+}

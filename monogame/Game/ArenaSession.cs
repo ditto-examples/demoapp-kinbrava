@@ -1,0 +1,310 @@
+using System.Collections.Concurrent;
+using System.Text.Json.Nodes;
+using DittoSDK;
+using DittoSDK.DataStreams;
+using DittoSDK.Transport;
+using Google.Protobuf;
+using Runeraid.V1;
+
+namespace RuneRaid;
+
+internal sealed record ArenaListing(string Id, string Name);
+internal sealed record ArenaFighter(string Name, string Class, int Portrait);
+
+// Observe the same match documents as the phones. The smaller peer key opens both topics.
+internal sealed class ArenaSession : Session
+{
+    readonly CancellationTokenSource stop = new();
+    readonly ConcurrentQueue<string> choices = new();
+    readonly ConcurrentQueue<Envelope> inputs = new();
+    readonly Task worker;
+    readonly Profile profile;
+    readonly int version;
+    readonly string storage;
+    readonly string? connect;
+    readonly int port;
+    public volatile ArenaListing[] Listings = [];
+    public volatile int Seed;
+    public volatile ArenaFighter? Opponent;
+    public volatile string MatchId = "";
+
+    public ArenaSession(Profile profile, string? storage = null, string? connect = null, int port = 0)
+    {
+        this.profile = profile;
+        this.storage = storage ?? Path.Combine(Profile.Folder, "arena");
+        this.connect = connect ?? Environment.GetEnvironmentVariable("RR_TCP_CONNECT");
+        this.port = port;
+        version = (int)JsonNode.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Assets", "balance.json")))!["version"]!;
+        worker = Task.Run(Run);
+    }
+
+    public void Choose(string id) => choices.Enqueue(id);
+    public override void Send(Envelope e) => inputs.Enqueue(e);
+    public override void Dispose() { stop.Cancel(); worker.GetAwaiter().GetResult(); stop.Dispose(); }
+
+    async Task Run()
+    {
+        try
+        {
+            using var ditto = MeshSession.Open(storage);
+            using var relay = new EventRelay(ditto);
+            DesktopMesh.Player(ditto, profile, "arena");
+            DesktopMesh.Configure(ditto, profile, connect, port, true);
+            ditto.Sync.Start();
+            var key = ditto.Presence.Graph.LocalPeer.PeerKey;
+            var player = EventSession.PlayerId(profile);
+            Dictionary<string, object> entry = new()
+            {
+                [player] = new
+                {
+                    name = profile.Name,
+                    portraitId = profile.Portrait,
+                    peerKey = key,
+                    heroClass = profile.ClassId,
+                    team = 0,
+                    protocol = 13
+                }
+            };
+            const string select = "SELECT * FROM arenaMatches WHERE _id.eventId = :eventId";
+            Dictionary<string, object> args = new() { ["eventId"] = "dev" };
+            using var sub = ditto.Sync.RegisterSubscription(select, args);
+            async Task Write(Dictionary<string, object> doc)
+            {
+                doc["_id"] = new { eventId = "dev", matchId = MatchId };
+                using var result = await ditto.Store.ExecuteAsync("INSERT INTO arenaMatches DOCUMENTS (:doc) ON ID CONFLICT DO UPDATE", new() { ["doc"] = doc });
+            }
+            bool created = false;
+            try
+            {
+                while (!stop.IsCancellationRequested)
+                {
+                    using var query = await ditto.Store.ExecuteAsync(select, args);
+                    var docs = query.Items.Select(row => JsonNode.Parse(row.JsonString())!).ToList();
+                    string Id(JsonNode doc) => (string)doc["_id"]!["matchId"]!;
+                    Listings = docs.Where(d => (string?)d["status"] == "lobby" && (int?)d["rules"] == version &&
+                        d["players"] is JsonObject p && p.Count == 1 && !p.ContainsKey(player) && (int?)p.First().Value?["protocol"] == 13 &&
+                        ditto.Presence.Graph.RemotePeers.Any(peer => peer.PeerKey == (string?)p.First().Value?["peerKey"]))
+                        .Select(d => new ArenaListing(Id(d), (string?)d["players"]!.AsObject().First().Value?["name"] ?? "Hero")).ToArray();
+                    if (MatchId == "" && choices.TryDequeue(out var choice))
+                    {
+                        created = choice == "";
+                        if (created)
+                        {
+                            MatchId = string.Concat(Enumerable.Range(0, 4).Select(_ => "ACDEFHJKMNPRTUVWXY"[Random.Shared.Next("ACDEFHJKMNPRTUVWXY".Length)]));
+                            await Write(new()
+                            {
+                                ["format"] = "1v1",
+                                ["status"] = "lobby",
+                                ["seed"] = Random.Shared.Next(1, 1000001),
+                                ["rules"] = version,
+                                ["createdAt"] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+                                ["players"] = entry
+                            });
+                        }
+                        else if (Listings.Any(l => l.Id == choice)) { MatchId = choice; await Write(new() { ["players"] = entry }); }
+                    }
+                    var doc = docs.FirstOrDefault(d => Id(d) == MatchId);
+                    if (doc?["players"] is JsonObject players && players.Count >= 2)
+                    {
+                        Seed = (int?)doc["seed"] ?? 0;
+                        var rival = players.OrderBy(k => k.Key, StringComparer.Ordinal).First(k => k.Key != player);
+                        var other = rival.Value!;
+                        if ((int?)other["protocol"] != 13 || (int?)doc["rules"] != version) { status = "Different game version"; return; }
+                        if (created) await Write(new() { ["status"] = "live" });
+                        var peer = (string)other["peerKey"]!;
+                        Opponent = new((string)other["name"]!, (string)other["heroClass"]!, (int?)other["portraitId"] ?? 1);
+                        await Fight(ditto, peer, string.CompareOrdinal(key, peer) < 0, Write, player, rival.Key);
+                        return;
+                    }
+                    status = MatchId == "" ? "Choose an opponent" : $"Waiting for an opponent   ·   {MatchId}";
+                    await Task.Delay(200, stop.Token);
+                }
+            }
+            finally { if (MatchId != "" && created && Opponent == null) await Write(new() { ["status"] = "cancelled" }); }
+        }
+        catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
+        catch (Exception e) { status = e.Message; }
+    }
+
+    async Task Fight(Ditto ditto, string peer, bool owner, Func<Dictionary<string, object>, Task> write, string player, string opponentId)
+    {
+        status = "Connecting to " + Opponent!.Name;
+        var hello = new Envelope
+        {
+            ArenaHello = new()
+            {
+                MatchId = MatchId,
+                PlayerId = profile.Hello.Hello.PlayerId,
+                ProtocolVersion = 13,
+                HeroClass = profile.Class,
+                HeroId = profile.HeroId,
+                PortraitId = (uint)profile.Portrait,
+                BotMode = profile.AutoPlay,
+                Format = (ArenaFormat)1
+            }
+        };
+        using var rules = new RulesSession("arena", [MatchId, profile.ClassId, Opponent.Class, owner.ToString().ToLowerInvariant()]);
+        Session link = owner ? new MeshSession(ditto, peer, hello, false) : new ArenaAcceptor(ditto, peer, hello);
+        try
+        {
+            bool wroteEnd = false, readEnd = false, opponentBot = false;
+            string rivalHero = opponentId;
+            uint hp = 0;
+            long lastRead = 0;
+            using var records = new EventRpc();
+            async Task RetainResult(TourneyOutcome result)
+            {
+                var code = await records.Call(new() { ["action"] = "code" }, stop.Token);
+                var me = new { heroId = profile.HeroId, deviceCode = profile.DeviceId[..4].ToUpperInvariant(), characterName = profile.Name, classId = profile.ClassId, portraitId = profile.Portrait };
+                var theirPeer = ditto.Presence.Graph.RemotePeers.FirstOrDefault(p => p.PeerKey == peer);
+                var them = new { heroId = rivalHero, deviceCode = theirPeer.PeerMetadata?.GetValueOrDefault("code")?.ToString() ?? "", characterName = Opponent.Name, classId = Opponent.Class, portraitId = Opponent.Portrait };
+                var record = new
+                {
+                    matchId = MatchId,
+                    playedAtMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+                    eventName = profile.EventName,
+                    me,
+                    opponent = them,
+                    outcome = result.WinnerSlot < 0 ? "DRAW" : result.WinnerSlot == 0 ? "WIN" : "LOSE",
+                    hpLeft = hp,
+                    damageDealt = result.DamageDealt[0],
+                    hasBots = opponentBot || profile.AutoPlay,
+                    codeHash = profile.AutoPlay ? null : (string?)code["hash"],
+                    selfBot = profile.AutoPlay
+                };
+                var doc = await records.Call(new() { ["action"] = "arenaRecord", ["record"] = System.Text.Json.JsonSerializer.SerializeToNode(record) }, stop.Token);
+                using var update = await ditto.Store.ExecuteAsync("INSERT INTO arenaResults DOCUMENTS (:doc) ON ID CONFLICT DO UPDATE", new() { ["doc"] = Documents.Value(doc)! });
+                await write(new() { ["status"] = "done", ["results"] = new Dictionary<string, object> { [player] = new { outcome = record.outcome.ToLowerInvariant(), hpLeft = hp, damageDealt = record.damageDealt } } });
+                if (!profile.AutoPlay) { profile.AddPrize(MatchId, (string)code["code"]!, (string)code["hash"]!); profile.Save(); }
+            }
+            while (!stop.IsCancellationRequested)
+            {
+                while (inputs.TryDequeue(out var fromUi)) { if (fromUi.ArenaAim != null) link.Send(fromUi); else rules.Send(fromUi); }
+                while (link.Messages.TryDequeue(out var packet))
+                {
+                    if (packet.ArenaHello is { } friend) { if (friend.HeroId != "") rivalHero = friend.HeroId; opponentBot = friend.BotMode; }
+                    if (packet.ArenaKo != null) readEnd = true;
+                    if (packet.ArenaAim != null) Messages.Enqueue(packet); else rules.Send(packet);
+                }
+                if (!readEnd && Environment.TickCount64 - lastRead >= 1000)
+                {
+                    lastRead = Environment.TickCount64;
+                    using var rows = await ditto.Store.ExecuteAsync("SELECT * FROM arenaMatches WHERE _id.eventId = 'dev' AND _id.matchId = :id", new() { ["id"] = MatchId });
+                    var doc = rows.Items.FirstOrDefault();
+                    if (doc != null && JsonNode.Parse(doc.JsonString())?["ends"]?[opponentId] is { } end)
+                    {
+                        bool dead = (bool)end["dead"]!;
+                        rules.Send(new()
+                        {
+                            ArenaKo = new()
+                            {
+                                Standing = !dead,
+                                Hlc = dead ? new() { Ms = (ulong)end["ms"]!, Counter = (uint)end["counter"]! } : null,
+                                HpPerMille = (uint)end["hp"]!,
+                                AtMs = (uint)end["at"]!,
+                                LogSeq = (uint)end["seq"]!
+                            }
+                        });
+                        readEnd = true;
+                    }
+                }
+                while (rules.Messages.TryDequeue(out var e))
+                {
+                    if (e.TourneyState is { Heroes.Count: > 0 } state) hp = state.Heroes[0].Hp;
+                    if (e.TourneyMatch?.Outcome is { } result) await RetainResult(result);
+                    if (e.TourneyState != null || e.TourneyHit != null || e.TourneyCastResult != null || e.TourneyMatch != null)
+                        Messages.Enqueue(e);
+                    else link.Send(e);
+                    if (e.ArenaKo is { } ko && !wroteEnd)
+                    {
+                        await write(new()
+                        {
+                            ["ends"] = new Dictionary<string, object>
+                            {
+                                [player] = new
+                                {
+                                    dead = !ko.Standing,
+                                    ms = ko.Hlc?.Ms ?? 0,
+                                    counter = ko.Hlc?.Counter ?? 0,
+                                    hp = ko.HpPerMille,
+                                    at = ko.AtMs,
+                                    seq = ko.LogSeq
+                                }
+                            }
+                        });
+                        wroteEnd = true;
+                    }
+                }
+                await Task.Delay(12, stop.Token);
+            }
+        }
+        finally { link.Dispose(); if (link is MeshSession mesh) await mesh.Stopped; }
+    }
+}
+
+internal sealed class ArenaAcceptor : Session
+{
+    readonly object gate = new();
+    readonly Dictionary<string, DittoDataStream> links = [];
+    readonly Dictionary<string, uint> sequence = [];
+    readonly List<DittoDataStreamAcceptor> listeners = [];
+    bool closed;
+
+    public ArenaAcceptor(Ditto ditto, string peer, Envelope hello)
+    {
+        try
+        {
+            foreach (var topic in new[] { "rr_ctrl", "rr_live" })
+            {
+                bool live = topic == "rr_live";
+                listeners.Add(ditto.DataStreams.BindTopic(topic, live ? DittoDataStreamReliability.Unreliable : DittoDataStreamReliability.Reliable, candidate =>
+                {
+                    if (candidate.PeerKey != peer) return;
+                    lock (gate)
+                    {
+                        if (closed) return;
+                        uint? last = null;
+                        if (links.Remove(topic, out var old)) old.Dispose();
+                        links[topic] = candidate.Open(inbound =>
+                        {
+                            Envelope e;
+                            try { e = Envelope.Parser.ParseFrom(inbound.Payload); } catch (InvalidProtocolBufferException) { return; }
+                            lock (gate)
+                            {
+                                if (closed) return;
+                                if (live && last.HasValue && unchecked((int)(e.Seq - last.Value)) <= 0) return;
+                                last = e.Seq;
+                                if (e.ArenaHello != null)
+                                {
+                                    if (live || e.ArenaHello.MatchId != hello.ArenaHello.MatchId || e.ArenaHello.ProtocolVersion != 13) return;
+                                    Write(topic, hello.Clone());
+                                }
+                                if (live && e.Ping != null) { Write(topic, new() { Pong = new() { ClientTimeMs = e.Ping.ClientTimeMs, ResponderTimeMs = (ulong)Environment.TickCount64 } }); return; }
+                                if (live && e.Pong != null) return;
+                                Messages.Enqueue(e);
+                            }
+                        });
+                    }
+                }));
+            }
+        }
+        catch { Dispose(); throw; }
+    }
+
+    void Write(string topic, Envelope e)
+    {
+        lock (gate)
+        {
+            if (!links.TryGetValue(topic, out var link) || link.CurrentStatus != DittoDataStreamStatus.Open) return;
+            e.Seq = sequence[topic] = unchecked(sequence.GetValueOrDefault(topic) + 1);
+            var data = e.ToByteArray(); DesktopMesh.Send(link, data);
+        }
+    }
+    public override void Send(Envelope e) => Write(e.ArenaState != null || e.ArenaAim != null ? "rr_live" : "rr_ctrl", e);
+    public override void Dispose()
+    {
+        lock (gate) closed = true;
+        foreach (var listener in listeners) listener.Dispose();
+        foreach (var stream in links.Values) stream.Dispose();
+    }
+}

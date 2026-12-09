@@ -7,6 +7,8 @@ Rune Raid is a pixel-art, real-time co-op card battler built to show off **Ditto
 
 Status: **pre-prototype**. These docs are the agreed concept to prototype against. Expect them to change after the first playtests.
 
+Desktop worktree build instructions and article draft are available in the [MonoGame guide](../monogame/README.md).
+
 ## Documents
 
 **Current status / handoff:** [STATUS.md](STATUS.md)

@@ -1,0 +1,278 @@
+using System.Collections.Concurrent;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using DittoSDK;
+using Google.Protobuf;
+using Runeraid.V1;
+
+namespace RuneRaid;
+
+internal sealed class TournamentBooth : Session
+{
+    internal sealed record Seat(int Slot, string PlayerId, string Name, string HeroClass, string PortraitId, bool Bot, int Team);
+    sealed record Guest(string Peer, string Id, TourneyRole Role, int Slot);
+    readonly ConcurrentQueue<JsonObject> actions = new();
+    readonly Dictionary<string, Guest> guests = [];
+    readonly HashSet<int> ready = [];
+    readonly Dictionary<int, TourneyAimLine> aims = [];
+    readonly CancellationTokenSource stop = new();
+    readonly Profile profile;
+    readonly Task worker;
+    readonly string storage;
+    readonly int port;
+    BoothStreams? hub;
+    RulesSession? match;
+    JsonNode? view;
+    public JsonNode? View => Volatile.Read(ref view);
+    public volatile bool NeedsResume, AllReady;
+    bool first = true, finishing;
+    long countdown, clockPing;
+    string current = "", phase = "", stage = "";
+    Seat[] seats = [];
+    string[] arenas;
+    HashSet<string> entrants = [];
+    readonly Dictionary<string, long> lastPing = [];
+    internal sealed record PingSample(long Time, int Milliseconds);
+    readonly ConcurrentDictionary<string, PingSample[]> pings = new();
+    public PingSample[] Pings(string player) => pings.GetValueOrDefault(player) ?? [];
+    public int Watchers { get; private set; }
+    void RecordPing(string player, long now, int milliseconds)
+    {
+        var current = Pings(player);
+        pings[player] = [.. current.Where(p => p.Time / 1000 < now / 1000 && p.Time / 1000 > now / 1000 - 60), new(now, milliseconds)];
+    }
+    TourneyOutcome? completion;
+    JsonObject? pending;
+    long retryAt;
+    int attempts;
+    public TournamentBooth(Profile profile, string? storage = null, int port = 0)
+    {
+        this.profile = profile; this.storage = storage ?? Path.Combine(Profile.Folder, "mesh"); this.port = port;
+        arenas = JsonNode.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Assets", "arenas.json")))!["items"]!.AsArray().Select(v => (string)v!["id"]!).ToArray();
+        worker = Task.Run(Run);
+    }
+
+    public void Action(string action, JsonObject? args = null)
+    {
+        var cmd = args ?? new(); cmd["action"] = "booth/" + action;
+        cmd["id"] = (string?)View?["id"] ?? "";
+        if (!cmd.ContainsKey("match")) cmd["match"] = (string?)View?["current"] ?? "";
+        actions.Enqueue(cmd);
+    }
+    public override void Send(Envelope e) { }
+    public override void Dispose() { stop.Cancel(); worker.GetAwaiter().GetResult(); stop.Dispose(); }
+    void StopFight() { match?.Dispose(); match = null; countdown = 0; aims.Clear(); }
+    async Task Run()
+    {
+        try
+        {
+            using var ditto = MeshSession.Open(storage);
+            using var relay = new EventRelay(ditto, "tournaments", "tournamentEntries");
+            DesktopMesh.Configure(ditto, profile, listen: port, loopback: true);
+            ditto.Presence.SetPeerMetadataJsonString(JsonSerializer.Serialize(new { role = "host", code = profile.DeviceId[..4].ToUpperInvariant(), table = profile.TableLabel }));
+            using var streams = new BoothStreams(ditto); hub = streams;
+            using var rules = new EventRpc();
+            using var ts = ditto.Sync.RegisterSubscription("SELECT * FROM tournaments WHERE _id.eventId = 'dev'", new Dictionary<string, object>());
+            using var es = ditto.Sync.RegisterSubscription("SELECT * FROM tournamentEntries", new Dictionary<string, object>());
+            ditto.Sync.Start();
+            long lastRead = -1000;
+            while (!stop.IsCancellationRequested)
+            {
+                long now = Environment.TickCount64;
+                Tick(now);
+                if (now - lastRead >= 300 || !actions.IsEmpty || (pending != null && now >= retryAt))
+                {
+                    var q = new JsonObject { ["action"] = "booth/view", ["hero"] = new JsonObject { ["peerKey"] = ditto.Presence.Graph.LocalPeer.PeerKey, ["name"] = profile.Name, ["eventName"] = profile.EventName, ["tableLabel"] = profile.TableLabel } };
+                    foreach (var (collection, field) in new[] { ("tournaments", "tournaments"), ("tournamentEntries", "entries") })
+                    {
+                        using var rows = await ditto.Store.ExecuteAsync($"SELECT * FROM {collection}");
+                        q[field] = new JsonArray(rows.Items.Select(row => JsonNode.Parse(row.JsonString())).ToArray());
+                    }
+                    var model = await rules.Call(q, stop.Token);
+                    Refresh(model, now);
+                    if (pending == null && actions.TryDequeue(out var next))
+                    {
+                        try
+                        {
+                            var action = (string)next["action"]!;
+                            if (NeedsResume && action is not ("booth/resume" or "booth/cancel")) throw new InvalidOperationException("Resume the tournament first");
+                            if (action == "booth/live" && !AllReady) throw new InvalidOperationException("Waiting for fighters");
+                            foreach (var pair in next) q[pair.Key] = pair.Value?.DeepClone();
+                            pending = (JsonObject)await rules.Call(q, stop.Token);
+                            if (action is "booth/cancel" or "booth/restart" or "booth/forfeit") { StopFight(); completion = null; finishing = true; }
+                            if (action is "booth/resume" or "booth/cancel") NeedsResume = false;
+                            if (action == "booth/forfeit") { int team = (int)next["side"]!; completion = new() { End = TourneyEnd.Forfeit, WinnerSlot = seats.Length == 2 ? 1 - team : 0, WinnerTeam = seats.Length == 4 ? 1 - team : 0 }; }
+                            attempts = 0; retryAt = now;
+                        }
+                        catch (InvalidOperationException e) { status = e.Message; finishing = false; }
+                    }
+                    if (pending != null && now >= retryAt)
+                    {
+                        try
+                        {
+                            using var write = await ditto.Store.ExecuteAsync("INSERT INTO tournaments DOCUMENTS (:doc) ON ID CONFLICT DO UPDATE", new()
+                            {
+                                ["doc"] = Documents.Value(pending)!
+                            });
+                            if (completion != null) Broadcast(new()
+                            {
+                                TourneyMatch = new()
+                                {
+                                    MatchId = current,
+                                    Phase = completion.WinnerSlot < 0 || completion.WinnerTeam < 0 ? TourneyPhase.Replay : TourneyPhase.Finished,
+                                    Outcome = completion
+                                }
+                            });
+                            completion = null; pending = null; status = ""; finishing = false;
+                            lastRead = -1000; continue;
+                        }
+                        catch (Exception e) when (!stop.IsCancellationRequested) { retryAt = now + Math.Min(5000, 1000L << Math.Min(attempts++, 3)); status = "Saving tournament: " + e.Message; }
+                    }
+                    lastRead = now;
+                }
+                await Task.Delay(20, stop.Token);
+            }
+        }
+        catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
+        catch (Exception e) { status = e.Message; }
+        finally { StopFight(); }
+    }
+
+    void Refresh(JsonNode model, long now)
+    {
+        var id = (string?)model["current"] ?? "";
+        var nextPhase = (string?)model["phase"] ?? "";
+        if (first) { NeedsResume = (string?)model["status"] == "running"; first = false; }
+        entrants = model["entrants"]?.AsArray().Select(v => v!.ToString()).ToHashSet() ?? [];
+        var nextSeats = model["seats"]?.Deserialize<Seat[]>(JsonSerializerOptions.Web) ?? [];
+        Volatile.Write(ref view, model);
+        if (current != id || phase != nextPhase)
+        {
+            StopFight();
+            if (current != id || nextPhase == "called") ready.Clear();
+            seats = nextSeats;
+            current = id; phase = nextPhase;
+            stage = arenas[(int)((uint)((int?)model["stageSeed"] ?? 0) % arenas.Length)];
+            foreach (var g in guests.Values.ToArray()) Welcome(g.Peer, g.Id, g.Role == TourneyRole.Spectator);
+            if (phase == "live" && !NeedsResume) countdown = now + 3000;
+            if (current != "") Broadcast(MatchMessage());
+        }
+    }
+
+    Envelope MatchMessage()
+    {
+        var m = new TourneyMatch
+        {
+            MatchId = current,
+            StageId = stage,
+            Phase = phase == "called" ? TourneyPhase.Called : countdown > 0 ? TourneyPhase.Countdown : TourneyPhase.Live,
+            MsLeft = (uint)Math.Max(0, countdown - Environment.TickCount64)
+        };
+        foreach (var seat in seats)
+        {
+            byte[] id;
+            try { id = Convert.FromHexString(seat.PlayerId); } catch (FormatException) { id = System.Text.Encoding.UTF8.GetBytes(seat.PlayerId); }
+            m.Seats.Add(new TourneySeat
+            {
+                Slot = (uint)seat.Slot,
+                PlayerId = ByteString.CopyFrom(id),
+                HeroClass = seat.HeroClass,
+                Bot = seat.Bot,
+                Ready = seat.Bot || ready.Contains(seat.Slot),
+                Team = seats.Length == 4 ? (uint)seat.Team : 0
+            });
+        }
+        return new() { TourneyMatch = m };
+    }
+    void Welcome(string peer, string player, bool watch)
+    {
+        var s = seats.FirstOrDefault(s => s.PlayerId == player && !s.Bot);
+        var role = s != null ? TourneyRole.Fighter : !entrants.Contains(player) ? TourneyRole.None :
+            watch && current != "" ? TourneyRole.Spectator : TourneyRole.Linked;
+        bool bluetooth = (Environment.GetEnvironmentVariable("RR_TRANSPORTS") ?? profile.Transport) == "ble";
+        int watchCap = int.TryParse(Environment.GetEnvironmentVariable("RR_TOURNEY_WATCH_CAP"), out int chosen) && chosen is >= 0 and <= 40 ? chosen : bluetooth ? 0 : 4;
+        int cap = role == TourneyRole.Spectator ? watchCap : bluetooth ? 0 : 16;
+        bool full = (role is TourneyRole.Linked or TourneyRole.Spectator) && guests.Values.Count(g => g.Peer != peer && g.Role == role) >= cap;
+        if (full) role = TourneyRole.None;
+        if (role == TourneyRole.None) guests.Remove(peer); else guests[peer] = new(peer, player, role, s?.Slot ?? -1);
+        hub!.Transmit(peer, "rr_ctrl", new()
+        {
+            TourneyWelcome = new()
+            {
+                Role = role,
+                Full = full,
+                Slot = (uint)(s?.Slot ?? 0),
+                MatchId = role is TourneyRole.Fighter or TourneyRole.Spectator ? current : "",
+                Team = seats.Length == 4 ? (uint)(s?.Team ?? 0) : 0
+            }
+        });
+        if (current != "" && role is TourneyRole.Fighter or TourneyRole.Spectator) hub.Transmit(peer, "rr_ctrl", MatchMessage());
+    }
+    void Broadcast(Envelope packet)
+    {
+        foreach (var g in guests.Values.Where(g => g.Role is TourneyRole.Fighter or TourneyRole.Spectator)) hub!.Transmit(g.Peer, "rr_ctrl", packet);
+        Messages.Enqueue(packet);
+    }
+    void Tick(long now)
+    {
+        foreach (var g in guests.Values.Where(g => !hub!.Connected(g.Peer, "rr_ctrl")).ToArray())
+        { guests.Remove(g.Peer); if (g.Slot >= 0) ready.Remove(g.Slot); }
+        foreach (var p in hub!.Drain())
+        {
+            var e = p.Message;
+            if (e.Ping != null) { hub.Transmit(p.Peer, p.Topic, new() { Pong = new() { ClientTimeMs = e.Ping.ClientTimeMs, ResponderTimeMs = (ulong)now } }); continue; }
+            if (e.Pong != null) { if (p.Topic == "rr_ctrl" && lastPing.TryGetValue(p.Peer, out long sent) && (uint)sent == e.Pong.ClientTimeMs && guests.TryGetValue(p.Peer, out var guest)) RecordPing(guest.Id, now, (int)(now - sent)); continue; }
+            if (e.TourneyHello is { } h)
+            {
+                if (p.Topic == "rr_ctrl" && h.ProtocolVersion == 13 && (string?)View?["id"] == h.TournamentId) Welcome(p.Peer, Convert.ToHexStringLower(h.PlayerId.Span), h.Watch);
+                continue;
+            }
+            if (!guests.TryGetValue(p.Peer, out var g) || g.Role != TourneyRole.Fighter) continue;
+            if (e.TourneyReady?.MatchId == current && p.Topic == "rr_ctrl") ready.Add(g.Slot);
+            if (e.TourneyCast != null && p.Topic == "rr_ctrl" && !finishing) { e.Slot = (uint)g.Slot; match?.Send(e); }
+            if (e.TourneyAim is { } a && p.Topic == "rr_live") aims[g.Slot] = new() { Slot = (uint)g.Slot, CardId = a.CardId, TargetSlot = a.TargetSlot, Progress = a.Progress };
+        }
+        AllReady = seats.Length > 0 && seats.All(s => s.Bot || ready.Contains(s.Slot));
+        if (now - clockPing >= 1000)
+        {
+            clockPing = now;
+            Watchers = guests.Values.Count(g => g.Role == TourneyRole.Spectator);
+            foreach (var (id, samples) in pings)
+                if (samples.Length > 0 && now - samples[^1].Time > 60_000) pings.TryRemove(id, out _);
+            foreach (var g in guests.Values)
+            {
+                if (g.Role == TourneyRole.Linked && phase == "live") continue;
+                lastPing[g.Peer] = now;
+                hub.Transmit(g.Peer, "rr_ctrl", new() { Ping = new() { ClientTimeMs = (uint)now } });
+            }
+            if (countdown > 0) Broadcast(MatchMessage());
+        }
+        if (countdown > 0 && now >= countdown && !finishing)
+        {
+            countdown = 0; match = new("booth", seats.Select(s => s.HeroClass).ToArray(), matchId: current,
+                botSeats: string.Join(",", seats.Where(s => s.Bot).Select(s => s.Slot))); Broadcast(MatchMessage());
+        }
+        while (match != null && match.Messages.TryDequeue(out var e))
+        {
+            if (e.TourneyState is { } state)
+            {
+                state.Aims.AddRange(aims.Values.Where(a => a.CardId != 0));
+                foreach (var g in guests.Values.Where(g => g.Slot == (int)e.Slot && g.Role == TourneyRole.Fighter)) hub.Transmit(g.Peer, "rr_live", e);
+                if (e.Slot == 0)
+                {
+                    var publicView = e.Clone(); publicView.TourneyState.Hand.Clear(); publicView.TourneyState.PowerMilli = 0;
+                    foreach (var g in guests.Values.Where(g => g.Role == TourneyRole.Spectator)) hub.Transmit(g.Peer, "rr_live", publicView);
+                    Messages.Enqueue(publicView);
+                }
+            }
+            else if (e.TourneyCastResult != null)
+            { foreach (var g in guests.Values.Where(g => g.Role == TourneyRole.Fighter && g.Slot == (int)e.Slot)) hub.Transmit(g.Peer, "rr_ctrl", e); }
+            else if (e.TourneyMatch?.Outcome is { } result)
+            {
+                completion = result; finishing = true;
+                Action("result", new() { ["side"] = seats.Length == 4 ? result.WinnerTeam : result.WinnerSlot }); StopFight();
+            }
+            else Broadcast(e);
+        }
+    }
+}

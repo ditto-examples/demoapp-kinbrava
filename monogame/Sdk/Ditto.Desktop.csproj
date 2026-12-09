@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Compile the managed desktop API from the same checkout used for the native FFI. -->
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <AssemblyName>Ditto</AssemblyName>
+    <RootNamespace>DittoSDK</RootNamespace>
+    <DittoSource Condition="'$(DittoSource)' == ''">$(MSBuildThisFileDirectory)../../build/ditto-sdk</DittoSource>
+    <DittoBindings>$(DittoSource)/sdks/dotnet/Ditto</DittoBindings>
+    <Version>5.4.0-dev</Version>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="$(DittoBindings)/**/*.cs" Exclude="$(DittoBindings)/Native/**;$(DittoBindings)/obj/**;$(DittoBindings)/bin/**" />
+    <PackageReference Include="PeterO.Cbor" Version="4.5.2" />
+  </ItemGroup>
+  <Target Name="CheckStreamsSource" BeforeTargets="CoreCompile">
+    <Error Condition="!Exists('$(DittoBindings)/DataStreams/DittoDataStreamsEndpoint.cs')" Text="Build from the Ditto 5.4 Data Streams checkout. Set DittoSource to its absolute path." />
+  </Target>
+</Project>

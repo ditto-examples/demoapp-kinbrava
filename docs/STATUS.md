@@ -3,6 +3,10 @@
 Where the Rune Raid prototype stands, for the next agent session (Claude Code on the Mac).
 Read `AGENTS.md` first, then this file, then `docs/07-prototype-plan.md` (Phase 0 checklist).
 
+## MonoGame desktop worktree (2026-12-09)
+
+The Windows and Linux port, build commands, interoperability results and outstanding parity checks are in the [desktop guide](../monogame/README.md).
+
 ## SpriteKit duel and PvP hit effects (built 2026-12-04 to 12-05; branch `pvp-tournament-rules`, uncommitted; `docs/superpowers/plans/2026-12-04-spritekit-duel-and-hit-effects.md`, reports `.superpowers/sdd/2026-12-04-spritekit-duel-and-hit-effects/`)
 
 Project 1 of 6 in moving the Apple apps to SpriteKit (spec `docs/superpowers/specs/2026-12-04-spritekit-duel-and-hit-effects-design.md`), and the "PvP hit effects" phase after phase 7.

@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <LangVersion>15.0</LangVersion>
+    <RuntimeFrameworkVersion>10.0.16</RuntimeFrameworkVersion>
+    <RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == ''">$(NETCoreSdkRuntimeIdentifier)</RuntimeIdentifier>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <RepoRoot>$(MSBuildThisFileDirectory)../../</RepoRoot>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Sdk/Ditto.Desktop.csproj" />
+    <PackageReference Include="MonoGame.Framework.DesktopGL" Version="3.8.6.1" />
+    <PackageReference Include="FontStashSharp.MonoGame" Version="1.6.2" />
+    <PackageReference Include="ZXing.Net" Version="0.16.11" />
+    <PackageReference Include="ppy.SDL3-CS" Version="2026.1002.1" />
+    <PackageReference Include="Google.Protobuf" Version="3.36.2" />
+    <PackageReference Include="Grpc.Tools" Version="2.86.0" PrivateAssets="All" />
+    <Protobuf Include="$(RepoRoot)proto/runeraid/v1/messages.proto" ProtoRoot="$(RepoRoot)proto" GrpcServices="None" />
+    <Content Include="$(RepoRoot)apple/Packages/RRNet/Sources/RRNet/Resources/**/*.png;$(RepoRoot)apple/Packages/RRNet/Sources/RRNet/Resources/Animations/*.json;$(RepoRoot)apple/Packages/RRNet/Sources/RRNet/Resources/Fonts/*.*;$(RepoRoot)art/branding/kinbrava/wordmark.png;$(RepoRoot)art/arenas/arenas.json" Link="Assets/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="$(RepoRoot)balance/balance.json" Link="Assets/balance.json" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="$(RepoRoot)build/desktop-native/$(RuntimeIdentifier)/*" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="$(RepoRoot)build/desktop-rules/*.jar" Link="Rules/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,58 @@
+# Kinbrava Mesh for MonoGame
+
+This desktop worktree contains a playable Raid host and player, peer Arena, and tournament booth and fighter. The UI, input, Ditto integration and renderer run in C# 15 with the .NET 11.0.101 SDK and MonoGame DesktopGL 3.8.6.1. The packages ship the .NET 10.0.16 LTS runtime. Repeated 2v2 tests exposed an intermittent runtime-async crash under Linux x64 emulation on .NET 11.0.0 and 11.0.1. The LTS runtime passed five consecutive four-fighter tournaments and a complete Arena match. A bundled Java 17 process runs the existing Kotlin game rules. The project generates C# messages from the mobile protobuf schema, calls the shared C++ effects engine through its C ABI, and packages the original artwork and fonts.
+
+## Play a build
+
+Extract the whole archive. On Windows run `win-x64/RuneRaid.exe`. On Linux run `./linux-x64/RuneRaid` or `./linux-arm64/RuneRaid` from a graphical session with OpenGL. Both runtimes and the native game libraries travel with the executable.
+
+Choose **Hero** to pick a name, portrait and class. **Raid with bots**, **1v1 duel** and **2v2 duel** work offline. The Player setting switches between human input and the shared bot policy for network games. For one launch use `RR_AUTOPLAY=1`. Drag a card onto a target, or select the card and then the target. Number keys select cards. Tab or the controller D-pad moves between controls, Enter or A activates one, Escape or B goes back, and F11 toggles fullscreen.
+
+For multiplayer, set `RR_DITTO_PROPERTIES` to the absolute path of the same private `ditto.properties` file used by the mobile apps. Alternatively set `DITTO_DATABASE_ID` and `DITTO_OFFLINE_LICENSE`. Each peer needs credentials for the same database. The archives contain no credentials. A configured desktop relays event records and tournament documents while the menu is open and during local play. The optional `RR_USE_SERVER=1` uses `dittoConnectUrl` and `dittoDevelopmentToken` from the properties file. As on mobile, the server must supply a compatible Data Streams identity. End-to-end networking was tested with the offline license. Choose **Host a Raid table** on one device and **Join a Raid table** on another, using the displayed code. **Find an Arena opponent** and **Tournament** discover matches through synced documents. **Host tournament** runs the registration desk and bracket. **My prize codes**, **Leaderboard** and **Prize claims** use the same event records as mobile.
+
+Hero profiles, prize codes and the Ditto store live under the user's local application-data directory in `KinbravaMesh`. Set `RR_DESKTOP_DATA` to use a different data directory per instance. For a controlled TCP test, set `RR_TCP_LISTEN` on the Raid host and `RR_TCP_CONNECT=address:port` on the player.
+
+## Build from source
+
+Install the .NET 11.0.101 SDK or a later stable .NET 11 feature band, JDK 17 with jlink, Python 3, Git, CMake and a C++ compiler. The private Ditto checkout also needs its pinned Rust toolchain, native build prerequisites and access to its Cargo dependencies. The wrapper uses the repository's Gradle wrapper and downloads NuGet packages and the pinned AccessKit C release. Run from the root on the target OS and architecture.
+
+```sh
+python3 monogame/tools/build.py --ditto-repo ~/Developer/ditto
+```
+
+The wrapper creates a detached Ditto worktree at revision `0012ab6e9d8950a356a3b05a9c0bffc7310c1b02` from the 5.4.0 development line. It compiles the managed SDK from that tree and builds its native FFI and the game's C++ library. On a native build it also runs C++ and protobuf fixture checks. Output is the complete directory under `build/desktop/<rid>/`. Add `--archive` to create a ZIP for Windows or a tar.gz for Linux under `build/desktop-downloads/`.
+
+On an Apple Silicon Mac, start an ARM64 Linux Docker VM. The development machine uses Colima's `vz` backend. Use `--vm-native` to build Ditto and rrfx from source in disposable Ubuntu 24.04 containers. Windows uses MinGW-w64, Linux x64 uses the GNU cross-compiler, and Linux ARM64 builds natively. The Windows and Linux x64 packages use the pinned AccessKit release. Linux ARM64 also builds AccessKit from source.
+
+Supply a Java 17 runtime for the target. The x64 builds here use Eclipse Temurin JRE 17.0.21+2. A trimmed runtime requires both `java.base` and `jdk.unsupported`. From the game worktree:
+
+```sh
+python3 monogame/tools/build.py --rid win-x64 --vm-native --archive --runtime /path/to/windows-x64-jre
+python3 monogame/tools/build.py --rid linux-x64 --vm-native --archive --runtime /path/to/linux-x64-jre
+```
+
+For subsequent managed-only changes, `--staged-native` reuses the libraries in `build/desktop-native/<rid>/`.
+
+## Verification
+
+Run the following from a published Linux directory. Use `RuneRaid.exe` on Windows. Pass an absolute fixture directory. The networking checks use independent temporary stores and the test database credentials described above.
+
+```sh
+./RuneRaid --check-fixtures /path/to/poc-monogame/proto/fixtures
+./RuneRaid --check-practice
+./RuneRaid --check-streams
+./RuneRaid --check-table
+./RuneRaid --check-arena-result
+./RuneRaid --check-tournament 1v1
+./RuneRaid --check-tournament 2v2
+```
+
+| Area | Evidence and remaining checks |
+| --- | --- |
+| Linux | ARM64 Ubuntu ran under Apple's Virtualization.framework. The graphical game rendered and handled input there. Linux x64 rendered a playable 2v2 duel from a read-only install and exercised the network modes inside Valve's Steam Linux Runtime 4 under emulation. Native x64 GPU, Steam client launch and Steam Deck remain to test. |
+| Windows | The self-contained x64 build includes the Windows Ditto, rrfx and AccessKit DLLs. An attempted compatibility-layer check stopped during Wine initialization on the ARM host. Startup, gameplay, Narrator, camera and GPU behavior on Windows remain to test. |
+| Protocol and rules | All 66 mobile protobuf fixtures round-tripped. The desktop Raid player joined the Swift simulator host and cast a card. A Kotlin/Cocos emulator player joined the packaged x64 host in the Steam Linux Runtime and cast a card. The shared tests, balance simulations and all 13 steps of this main revision's build-all passed. The x64 Steam Linux Runtime player also joined the physical iPad host, received its private hand and cast successfully over LAN TCP. A graphical ARM64 Linux player and two host bots played the hidden Office raid through a defeat at 1,880 points on the same iPad. The iPad was then relaunched with only its usual LABX host code. Bluetooth, native peer-to-peer Wi-Fi, suspension and reconnection still need mixed-device tests. |
+| Events | Integration checks cover independent peers, private hands, Raid record and prize redemption, peer Arena results, tournament registration, forfeit and final correction in both formats. Larger brackets, spectator fan-out, disconnects during staff writes and booth performance remain to validate against mobile. |
+| Presentation and input | Shared art and native duel effects are integrated. Linux AT-SPI activated Hero and Save hero. The hidden Office boss uses its animation sheet and match telegraphs. The booth plots 60 seconds of fighter ping samples. A tournament call plays a chime and requests controller vibration. Full scene-by-scene visual and accessibility parity, system alerts, power-saving behavior, camera capture and physical controller tests remain open. Upstream main at this revision has the shared C++ effects module. The separate game-sound branch contains the additional audio module. Desktop uses small peers for the verified multiplayer path. Platform-specific mobile launch switches, booth recovery under prolonged write failures, and complete screen-reader and controller navigation remain part of the parity audit. |
+
+The article draft follows a single card cast through all three renderers. [One card cast in SpriteKit, Cocos2d-x, and MonoGame](../docs/articles/monogame-desktop.md)
