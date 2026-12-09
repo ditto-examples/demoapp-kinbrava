@@ -57,10 +57,13 @@ add_library(runeraid_cocos SHARED ${RUNERAID_COCOS_SOURCES})
 add_subdirectory(${COCOS2DX_ROOT_PATH}/cocos/platform/android ${ENGINE_BINARY_PATH}/cocos/platform)
 # The duel's hit effects, shared with the Apple apps (repo cpp/fx). Its tests build only at its own top level.
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../../../../../cpp/fx ${CMAKE_BINARY_DIR}/rrfx)
+# The sound rules (which cue plays, music, voice limiter, gain), shared with the Apple apps (repo cpp/sfx).
+add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../../../../../cpp/sfx ${CMAKE_BINARY_DIR}/rrsfx)
 target_link_libraries(runeraid_cocos
     -Wl,--whole-archive cpp_android_spec -Wl,--no-whole-archive
     cocos2d
     rrfx
+    rrsfx
     android # ATrace_setCounter (Task 7's per-frame latency counters)
 )
 if(ENABLE_DITTO_CPP)

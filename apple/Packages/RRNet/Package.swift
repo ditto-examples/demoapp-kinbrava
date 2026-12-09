@@ -35,9 +35,12 @@ let package = Package(
         // ../../../../cpp/fx, as RRProto's .proto is a symlink. The C bridge, not Swift's C++ interop: interop would spread to
         // every importer of RRFormat and RRNet (DittoSwift, both apps). `FxEngine` in RRFormat wraps it.
         .target(name: "RRFx", exclude: ["tests", "CMakeLists.txt"], cxxSettings: [.headerSearchPath(".")]),
+        // The sound rules, the shared C++17 module cpp/sfx (cue catalog, effect and Raid mapping, music, voice limiter, gain),
+        // the same way: Sources/RRSfx is a directory symlink to ../../../../cpp/sfx, only include/rrsfx.h is public.
+        .target(name: "RRSfx", exclude: ["tests", "CMakeLists.txt"], cxxSettings: [.headerSearchPath(".")]),
         .target(name: "RRFormat", dependencies: ["RRFx", .product(name: "RRProto", package: "RRProto")]),
         // `swift test --package-path apple/Packages/RRNet --filter RRFormatTests`
-        .testTarget(name: "RRFormatTests", dependencies: ["RRFormat", .product(name: "RRProto", package: "RRProto")]),
+        .testTarget(name: "RRFormatTests", dependencies: ["RRFormat", "RRSfx", .product(name: "RRProto", package: "RRProto")]),
     ],
     swiftLanguageModes: [.v5],
     cxxLanguageStandard: .cxx17

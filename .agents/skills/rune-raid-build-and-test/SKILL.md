@@ -9,7 +9,7 @@ Full detail: [repo and build](../../../docs/guide/01-repo-and-build.md) · [tool
 
 ## Done means
 
-`tools/build-all.sh` ends with `ALL BUILDS PASSED` (13 steps: shared tests, fixtures check, Swift + Kotlin proto tests, the `cpp/fx` C++ tests (`cpp-fx-test`), Android debug + release, host and player × iOS simulator / iOS device / macOS). Logs: `build/logs/<step>.log`; summary: `build/logs/summary.txt`. It takes minutes; for a quick loop run the single command for what you changed.
+`tools/build-all.sh` ends with `ALL BUILDS PASSED` (14 steps: shared tests, fixtures check, Swift + Kotlin proto tests, the `cpp/fx` C++ tests (`cpp-fx-test`), the `cpp/sfx` C++ tests with the sound catalog check (`cpp-sfx-test`), Android debug + release, host and player × iOS simulator / iOS device / macOS). Logs: `build/logs/<step>.log`; summary: `build/logs/summary.txt`. It takes minutes; for a quick loop run the single command for what you changed.
 
 Then, for finished work: `./gradlew :shared:simulate` (balance gates), `./gradlew :shared:simulateArena` (Arena 1v1 and 2v2), `tools/rrnet-view-tests.sh` (Apple scenes, headless), install the final build on the **physical** lab devices (iPad host, iPhone 14, Galaxy Z Fold5, Pixel 10a) and play a run on them. Simulators and the emulator are fine (and fastest) for UI work while building, but they can't test Bluetooth, P2P Wi-Fi/AWDL, radio range or real touch, so the last pass is always on hardware. Report what ran where and list anything seen only on a simulator as "not verified on hardware". Leave the iPad host on plain `RR_HOST_CODE=LABX` and no test state (bot mode, test heroes, switches) on any device. Policy: `AGENTS.md` §How we test.
 

@@ -1,4 +1,5 @@
 #include "TestMain.h"
+#include "rrsfx.h"
 #include "rrsfx/Sfx.h"
 
 #include <fstream>
@@ -70,4 +71,5 @@ TEST(sameTrackNeedsARealCue) {
     CHECK(!sameTrack(3, 4));
     CHECK(kCrossfadeMs == 1500);
     CHECK(kStingDuckDb == -12.f);
+    CHECK(RRSFX_STING_DUCK_DB == kStingDuckDb);
 }

@@ -1,0 +1,116 @@
+// The C API (include/rrsfx.h): copy in, copy out, no rules of its own.
+#include "rrsfx.h"
+
+#include "rrsfx/Sfx.h"
+
+#include <new>
+
+struct rrsfx_limiter {
+    rrsfx::Limiter limiter;
+};
+
+namespace {
+using namespace rrsfx;
+
+static_assert(static_cast<int>(Category::Music) == RRSFX_CATEGORY_MUSIC && static_cast<int>(Category::Sting) == RRSFX_CATEGORY_STING &&
+                  static_cast<int>(Category::Effect) == RRSFX_CATEGORY_EFFECT && static_cast<int>(Category::Ui) == RRSFX_CATEGORY_UI,
+              "RRSFX_CATEGORY_* follow rrsfx::Category");
+static_assert(static_cast<int>(MusicContext::Menu) == RRSFX_MUSIC_MENU &&
+                  static_cast<int>(MusicContext::RaidWing) == RRSFX_MUSIC_RAID_WING &&
+                  static_cast<int>(MusicContext::Arena) == RRSFX_MUSIC_ARENA &&
+                  static_cast<int>(MusicContext::TourneyLobby) == RRSFX_MUSIC_TOURNEY_LOBBY &&
+                  static_cast<int>(MusicContext::TourneyMatch) == RRSFX_MUSIC_TOURNEY_MATCH &&
+                  static_cast<int>(MusicContext::Champion) == RRSFX_MUSIC_CHAMPION,
+              "RRSFX_MUSIC_* follow rrsfx::MusicContext");
+#define RRSFX_SAME(K, C) static_cast<int>(RaidKind::K) == RRSFX_RAID_##C
+static_assert(RRSFX_SAME(OwnCast, OWN_CAST) && RRSFX_SAME(CastHit, CAST_HIT) && RRSFX_SAME(CastHeal, CAST_HEAL) &&
+                  RRSFX_SAME(CastBlocked, CAST_BLOCKED) && RRSFX_SAME(CastNoPower, CAST_NO_POWER) &&
+                  RRSFX_SAME(CastKill, CAST_KILL) && RRSFX_SAME(Targeted, TARGETED) && RRSFX_SAME(HitOnMe, HIT_ON_ME) &&
+                  RRSFX_SAME(MonsterAbility, MONSTER_ABILITY) && RRSFX_SAME(MonsterDeath, MONSTER_DEATH) &&
+                  RRSFX_SAME(BossEnter, BOSS_ENTER) && RRSFX_SAME(RoomCleared, ROOM_CLEARED) && RRSFX_SAME(Enrage, ENRAGE) &&
+                  RRSFX_SAME(LootPickup, LOOT_PICKUP) && RRSFX_SAME(KnockedOut, KNOCKED_OUT) &&
+                  RRSFX_SAME(RunStart, RUN_START) && RRSFX_SAME(RunWon, RUN_WON) && RRSFX_SAME(RunLost, RUN_LOST) &&
+                  RRSFX_SAME(DoorChosen, DOOR_CHOSEN),
+              "RRSFX_RAID_* follow rrsfx::RaidKind");
+#undef RRSFX_SAME
+static_assert(RRSFX_CROSSFADE_MS == kCrossfadeMs, "one source: rrsfx/Sfx.h"); // RRSFX_STING_DUCK_DB: CApiTests (a float)
+static_assert(RRSFX_MAX_VOICES == kMaxVoices && RRSFX_MAX_PER_CUE == kMaxPerCue && RRSFX_MIN_GAP_MS == kMinGapMs,
+              "one source: rrsfx/Sfx.h");
+
+int32_t copyOut(const Plays& p, rrsfx_play* out, int32_t cap) {
+    for (int i = 0; out != nullptr && i < p.count && i < cap; ++i) {
+        out[i].cue = p.items[i].cue;
+        out[i].gain_db = p.items[i].gainDb;
+    }
+    return p.count;
+}
+} // namespace
+
+extern "C" {
+
+int32_t rrsfx_cue_count(void) {
+    int n = 0;
+    catalog(&n);
+    return n;
+}
+
+bool rrsfx_cue_at(int32_t index, rrsfx_cue* out) {
+    const Cue* c = cueAt(index);
+    if (c == nullptr || out == nullptr) return false;
+    out->id = c->id;
+    out->category = static_cast<int32_t>(c->category);
+    out->gain_db = c->gainDb;
+    out->loop = c->loop;
+    out->duration_ms = c->durationMs;
+    return true;
+}
+
+int32_t rrsfx_cue_index(const char* id) { return id != nullptr ? cueIndex(id) : -1; }
+
+int32_t rrsfx_map_fx(int32_t kind, int32_t element, bool weakness, bool pop_only, rrsfx_play* out, int32_t cap) {
+    FxEvent ev;
+    ev.kind = kind;
+    ev.element = element;
+    ev.weakness = weakness;
+    ev.popOnly = pop_only;
+    return copyOut(mapFx(ev), out, cap);
+}
+
+int32_t rrsfx_map_raid(int32_t kind, int32_t element, bool weakness, rrsfx_play* out, int32_t cap) {
+    RaidCue c;
+    c.kind = kind;
+    c.element = element;
+    c.weakness = weakness;
+    return copyOut(mapRaid(c), out, cap);
+}
+
+int32_t rrsfx_music_for(int32_t context, const char* wing) {
+    const MusicContext ctx =
+        context >= RRSFX_MUSIC_MENU && context <= RRSFX_MUSIC_CHAMPION ? static_cast<MusicContext>(context) : MusicContext::Menu;
+    return musicFor(ctx, wing != nullptr ? std::string_view(wing) : std::string_view());
+}
+
+rrsfx_limiter* rrsfx_limiter_new(void) { return new (std::nothrow) rrsfx_limiter(); }
+
+void rrsfx_limiter_free(rrsfx_limiter* l) { delete l; }
+
+bool rrsfx_limiter_admit(rrsfx_limiter* l, int32_t cue, int64_t now_ms) {
+    return l != nullptr && l->limiter.admit(cue, now_ms);
+}
+
+void rrsfx_limiter_reset(rrsfx_limiter* l) {
+    if (l != nullptr) l->limiter.reset();
+}
+
+float rrsfx_gain(int32_t master_pct, int32_t category_pct, float cue_db, bool muted) {
+    return linearGain(master_pct, category_pct, cue_db, muted);
+}
+
+int32_t rrsfx_category_pct(int32_t category, int32_t music_pct, int32_t effects_pct) {
+    const Category c = category == RRSFX_CATEGORY_MUSIC ? Category::Music
+                       : category == RRSFX_CATEGORY_STING ? Category::Sting
+                                                          : Category::Effect;
+    return categoryPctFor(c, music_pct, effects_pct);
+}
+
+} // extern "C"

@@ -96,7 +96,7 @@ Each Apple build runs a pre-build phase, `./gradlew :shared:embedAndSignAppleFra
 
 ## What `tools/build-all.sh` does
 
-It runs 13 steps in order and prints PASS or FAIL for each. It doesn't stop at the first failure. Exit code = number of failures.
+It runs 14 steps in order and prints PASS or FAIL for each. It doesn't stop at the first failure. Exit code = number of failures.
 
 | # | Step name | Command |
 | --- | --- | --- |
@@ -105,12 +105,13 @@ It runs 13 steps in order and prints PASS or FAIL for each. It doesn't stop at t
 | 3 | `proto-swift-test` | `swift test --package-path apple/Packages/RRProto` |
 | 4 | `proto-kotlin-test` | `./gradlew :android:proto:test` |
 | 5 | `cpp-fx-test` | `cmake -S cpp/fx -B build/cpp-fx -DCMAKE_BUILD_TYPE=Debug && cmake --build build/cpp-fx && ctest --test-dir build/cpp-fx --output-on-failure` (the effects module's C++ tests, `rrfx_tests`) |
-| 6 | `android-debug` | bootstrap, then `./gradlew :android:core:test :android-cocos:app:testKotlinDittoDebugUnitTest :android-cocos:app:assembleKotlinDittoDebug` |
-| 7 | `android-release` | bootstrap, then `./gradlew :android-cocos:app:assembleKotlinDittoRelease` |
-| 8–10 | `host-ios-simulator`, `host-ios-device`, `host-macos` | `xcodebuild … -scheme RuneRaidHost` |
-| 11–13 | `player-ios-simulator`, `player-ios-device`, `player-macos` | `xcodebuild … -scheme RuneRaidPlayer` |
+| 6 | `cpp-sfx-test` | `uv run tools/audio/gen_catalog.py --check && cmake -S cpp/sfx -B build/cpp-sfx -DCMAKE_BUILD_TYPE=Debug && cmake --build build/cpp-sfx && ctest --test-dir build/cpp-sfx --output-on-failure` (the sound rules' C++ tests, `rrsfx_tests`; the check fails when `cpp/sfx/src/CatalogData.inc` is stale against the approved sets) |
+| 7 | `android-debug` | bootstrap, then `./gradlew :android:core:test :android-cocos:app:testKotlinDittoDebugUnitTest :android-cocos:app:assembleKotlinDittoDebug` |
+| 8 | `android-release` | bootstrap, then `./gradlew :android-cocos:app:assembleKotlinDittoRelease` |
+| 9–11 | `host-ios-simulator`, `host-ios-device`, `host-macos` | `xcodebuild … -scheme RuneRaidHost` |
+| 12–14 | `player-ios-simulator`, `player-ios-device`, `player-macos` | `xcodebuild … -scheme RuneRaidPlayer` |
 
-The bootstrap is `python3 android-cocos/tools/bootstrap.py --kotlin-only --android-x86-64`. CI runs the same C++ tests in its `apple` job, after the RRProto tests.
+The bootstrap is `python3 android-cocos/tools/bootstrap.py --kotlin-only --android-x86-64`. CI runs the same C++ tests (both modules, with the catalog check) in its `apple` job, after the RRProto tests.
 
 Apple steps use `-configuration Debug -skipPackagePluginValidation -derivedDataPath build/DerivedData -allowProvisioningUpdates ARCHS=arm64` and the generic destinations `generic/platform=iOS Simulator`, `generic/platform=iOS`, `generic/platform=macOS`.
 
