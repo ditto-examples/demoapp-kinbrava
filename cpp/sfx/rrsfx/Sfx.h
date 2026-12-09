@@ -63,4 +63,19 @@ struct RaidCue {
 
 Plays mapRaid(const RaidCue& cue);
 
+// ── Music ─────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+// One loop per context (the Raid lobby and results use Menu).
+enum class MusicContext { Menu, RaidWing, Arena, TourneyLobby, TourneyMatch, Champion };
+
+// The track's cue index. RaidWing → music.wing.<wing> (balance.json's wing id); an unknown or empty wing, or an
+// unknown context, → music.menu.
+int musicFor(MusicContext context, std::string_view wing = {});
+
+constexpr int kCrossfadeMs = 1500;   // one track into the next
+constexpr float kStingDuckDb = -12.f; // music under a sting, for the sting's length (stings never loop)
+
+// True when the wanted track is the one already playing (then nothing changes).
+bool sameTrack(int playingCue, int wantedCue);
+
 } // namespace rrsfx

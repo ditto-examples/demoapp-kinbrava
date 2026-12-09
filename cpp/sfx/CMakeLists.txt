@@ -22,5 +22,7 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
   set_target_properties(rrsfx_tests PROPERTIES C_STANDARD 99 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
   target_compile_options(rrsfx_tests PRIVATE ${RRSFX_WARNINGS})
   target_link_libraries(rrsfx_tests PRIVATE rrsfx rrfx)
+  # MusicTests.everyBalanceWingHasMusic reads the real wing list: a new wing with no music fails the build.
+  target_compile_definitions(rrsfx_tests PRIVATE RRSFX_BALANCE_JSON="${CMAKE_CURRENT_SOURCE_DIR}/../../balance/balance.json")
   add_test(NAME rrsfx_tests COMMAND rrsfx_tests)
 endif()
