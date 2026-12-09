@@ -115,3 +115,13 @@ TEST(catalogFitsTheLimiter) {
     catalog(&n);
     CHECK(n <= kMaxCatalog);
 }
+
+TEST(aClockThatGoesBackwardsFreesOldVoices) {
+    const std::vector<int> fx = cuesOf(Category::Effect);
+    const int tap = cueIndex("ui.tap");
+    Limiter l;
+    for (int i = 0; i < 6; ++i) CHECK(l.admit(fx[static_cast<size_t>(i)], 1000000000));
+    // A new player clock (restarted near 0): voices started on the old clock don't hold the new one silent.
+    CHECK(l.admit(tap, 5000));
+    CHECK(l.admit(fx[0], 5000));
+}

@@ -33,6 +33,12 @@ def approved_root(tmp_root):
     return tmp_root
 
 
+def _untouched(root):
+    """The files a refused install must not write: the catalog and the manifest (bytes, or None when absent)."""
+    paths = [root / "cpp" / "sfx" / "src" / "CatalogData.inc", root / "audio" / "installed.json"]
+    return {p: p.read_bytes() if p.exists() else None for p in paths}
+
+
 def _dirs(root):
     return root / "apple-sound", root / "android-sound"
 
@@ -69,21 +75,31 @@ def test_refuses_unapproved_or_changed(approved_root):
     with sf.SoundFile(approved_path("sfx", "heal", approved_root), "r+") as f:
         f.seek(0)
         f.write(np.zeros(100, dtype=np.float32))
+    before = _untouched(approved_root)
     with pytest.raises(InstallError, match="heal"):
         install(approved_root, apple, android)
     assert not apple.exists() and not android.exists()
+    assert _untouched(approved_root) == before
 
 
 def test_refuses_a_pending_item(approved_root):
     from install_audio import InstallError, install
     path = approved_root / "audio" / "sfx" / "sfx.json"
     data = json.loads(path.read_text())
+    apple, android = _dirs(approved_root)
+    install(approved_root, apple, android)  # a previous good install: catalog and manifest exist
+    for d in (apple, android):
+        for f in d.iterdir():
+            f.unlink()
+        d.rmdir()
     data["items"].append({"id": "block", "cue": "sfx.block", "takes": [], "status": "pending", "approvedTake": None})
     path.write_text(json.dumps(data))
-    apple, android = _dirs(approved_root)
+    before = _untouched(approved_root)
+    assert all(v is not None for v in before.values())
     with pytest.raises(InstallError, match="block"):
         install(approved_root, apple, android)
     assert not apple.exists() and not android.exists()
+    assert _untouched(approved_root) == before
 
 
 def test_removes_stale_files(approved_root):

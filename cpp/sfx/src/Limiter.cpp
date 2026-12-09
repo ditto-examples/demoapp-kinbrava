@@ -13,7 +13,7 @@ bool Limiter::admit(int cue, int64_t nowMs) {
     int live = 0, sameCue = 0, free = -1;
     for (int i = 0; i < kMaxVoices; ++i) {
         Voice& v = voices_[i];
-        if (v.cue >= 0 && nowMs >= v.endMs) v.cue = -1; // ended
+        if (v.cue >= 0 && (nowMs >= v.endMs || nowMs < v.startMs)) v.cue = -1; // ended, or from an older clock
         if (v.cue < 0) {
             if (free < 0) free = i;
             continue;
@@ -24,6 +24,7 @@ bool Limiter::admit(int cue, int64_t nowMs) {
     if (live >= kMaxVoices || sameCue >= kMaxPerCue || free < 0) return false;
 
     voices_[free].cue = cue;
+    voices_[free].startMs = nowMs;
     voices_[free].endMs = nowMs + c->durationMs;
     lastStart_[cue] = nowMs;
     started_[cue] = true;

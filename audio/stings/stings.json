@@ -61,7 +61,7 @@
       ],
       "status": "approved",
       "approvedTake": 1,
-      "note": "user liked all takes; take 1 by default",
+      "note": "",
       "bpm": 120,
       "approvedSha256": "aa5c2acf066d3f6a8eafe77d342b77f9dbf6b7f0f8fc3a755c45efd1cc03439d"
     },
@@ -118,7 +118,7 @@
       ],
       "status": "approved",
       "approvedTake": 1,
-      "note": "user liked all takes; take 1 by default",
+      "note": "",
       "bpm": 70,
       "approvedSha256": "32de34a89fed95347f4b9cff978ef2aa6bc96a887559575bbca4a30c78e4153b"
     },
@@ -174,10 +174,10 @@
         }
       ],
       "status": "approved",
-      "approvedTake": 1,
-      "note": "user liked all takes; take 1 by default",
+      "approvedTake": 2,
+      "note": "",
       "bpm": 140,
-      "approvedSha256": "5590d22913e11bbcb889e1620a2b349c5b177cea93705202651ad7072e0c8a63"
+      "approvedSha256": "b2fa367eb3552dfd6d2e6251f3b0e07c21e57f872b2ea28a7683cb6949947de6"
     },
     {
       "id": "run_start",
@@ -232,7 +232,7 @@
       ],
       "status": "approved",
       "approvedTake": 1,
-      "note": "user liked all takes; take 1 by default",
+      "note": "",
       "bpm": 128,
       "approvedSha256": "f348dd9fcbbcc54dcc834c9aa8d01efaafe9b9963ab79f21f4ff422e3dd19863"
     }

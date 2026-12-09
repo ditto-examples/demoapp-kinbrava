@@ -102,7 +102,7 @@
       ],
       "status": "approved",
       "approvedTake": 1,
-      "note": "user liked all takes; take 1 by default",
+      "note": "",
       "approvedSha256": "e1a19c7b2e93acb359339ea8aac24b6e0894f2314329a50addd2b1c919e4a3c7"
     },
     {
@@ -209,7 +209,7 @@
       ],
       "status": "approved",
       "approvedTake": 1,
-      "note": "user liked all takes; take 1 by default",
+      "note": "",
       "approvedSha256": "ac6ba8889444301715467ade1e06e3d45dc98ebda5f31fd40e24c26c4e933d5b"
     },
     {
@@ -285,9 +285,9 @@
         }
       ],
       "status": "approved",
-      "approvedTake": 1,
-      "note": "user liked all takes; take 1 by default",
-      "approvedSha256": "9b7ae317ff54dfb40e681b39a87f04cfc278ef7444a9732e5e972bbc3e4738bb"
+      "approvedTake": 3,
+      "note": "",
+      "approvedSha256": "791e302a0845b765fb47373939ede3fe7062db6d3c96eb5fee9d50a14a1a1123"
     },
     {
       "id": "ready",
@@ -363,7 +363,7 @@
       ],
       "status": "approved",
       "approvedTake": 1,
-      "note": "user liked all takes; take 1 by default",
+      "note": "",
       "approvedSha256": "f0c46bc01de30f35bed15eb84ffe8c7ca5a44340066e8d1596bb47f103878cfe"
     },
     {
@@ -470,7 +470,7 @@
       ],
       "status": "approved",
       "approvedTake": 1,
-      "note": "user liked all takes; take 1 by default",
+      "note": "",
       "approvedSha256": "c5c85de360c6b90c965a725fab0d2bcc6ea4bfba314cba1edd74a74db19986ee"
     },
     {
@@ -576,9 +576,9 @@
         }
       ],
       "status": "approved",
-      "approvedTake": 1,
-      "note": "user liked all takes; take 1 by default",
-      "approvedSha256": "6f05f6663964de393b19375a879e99d03ec948f831c33c999bb2cb99744482a7"
+      "approvedTake": 4,
+      "note": "",
+      "approvedSha256": "96ce943c273da770315a8633577b9d8cfb884cb12212c191322dd5d976fe9e1c"
     },
     {
       "id": "card_cast",
@@ -653,9 +653,9 @@
         }
       ],
       "status": "approved",
-      "approvedTake": 1,
-      "note": "user liked all takes; take 1 by default",
-      "approvedSha256": "89708e2c4f204d218c00a8f362f4950d7c12bf74e2627d1b879161fa98c597be"
+      "approvedTake": 4,
+      "note": "",
+      "approvedSha256": "89ab10fee4a458835f8c464fb7f63f9edc2f3087c4528bbe429b44a6b1925c9b"
     },
     {
       "id": "card_return",
@@ -761,7 +761,7 @@
       ],
       "status": "approved",
       "approvedTake": 1,
-      "note": "user liked all takes; take 1 by default",
+      "note": "",
       "approvedSha256": "634d791603b60db45fcdb1486f88590b02d826fa7fee46e1fc2bdd73406b8c02"
     },
     {
@@ -873,7 +873,7 @@
       ],
       "status": "approved",
       "approvedTake": 1,
-      "note": "user liked all takes; take 1 by default",
+      "note": "",
       "approvedSha256": "187d1e28871e456c10cef07cba65a27e8477dc920161ceffe33eeb6ac64fcdc1"
     }
   ]

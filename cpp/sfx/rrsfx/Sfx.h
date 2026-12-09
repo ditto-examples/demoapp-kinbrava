@@ -88,7 +88,7 @@ constexpr int kMaxCatalog = 128; // the limiter's per-cue storage (a test checks
 
 // Decides whether a sound may start, so a 2v2 flurry or the backlog after a reset doesn't stack into noise. Only
 // Effect and Ui cues count; Music and Sting cues are always admitted and never counted. A voice is live from its start
-// until start + the cue's durationMs. Fixed storage: no allocation. Not thread-safe; one per player.
+// until start + the cue's durationMs (a clock that goes back before a voice's start ends it: a new player clock). Fixed storage: no allocation. Not thread-safe; one per player.
 class Limiter {
 public:
     bool admit(int cue, int64_t nowMs);
@@ -97,7 +97,7 @@ public:
 private:
     struct Voice {
         int cue = -1;
-        int64_t endMs = 0;
+        int64_t startMs = 0, endMs = 0;
     };
     Voice voices_[kMaxVoices];
     int64_t lastStart_[kMaxCatalog];

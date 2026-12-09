@@ -322,7 +322,7 @@
       ],
       "status": "approved",
       "approvedTake": 1,
-      "note": "user liked all takes; take 1 by default",
+      "note": "",
       "approvedSha256": "7a7d5e6ffe4bd89040b35883abbc2e70ee365fe9bb94e3b0ecb62487c607302d"
     },
     {
@@ -379,7 +379,7 @@
       ],
       "status": "approved",
       "approvedTake": 1,
-      "note": "user liked all takes; take 1 by default",
+      "note": "",
       "approvedSha256": "7e3da4ca9c681fe8d57aaed03d6aeda7a299cae35ace9eabf2f171e1de4c00fc"
     },
     {
@@ -436,7 +436,7 @@
       ],
       "status": "approved",
       "approvedTake": 1,
-      "note": "user liked all takes; take 1 by default",
+      "note": "",
       "approvedSha256": "561edf6087c46b7ad4e17b2a0b32d407ee330fc967608c1d8a005b3990e8cb0b"
     },
     {
@@ -493,7 +493,7 @@
       ],
       "status": "approved",
       "approvedTake": 1,
-      "note": "user liked all takes; take 1 by default",
+      "note": "",
       "approvedSha256": "b65dd1b2e155d9a7b6dbcc6bf38b10bbf78d25645c4a8b0481fe4ae6a6b81595"
     },
     {
@@ -550,7 +550,7 @@
       ],
       "status": "approved",
       "approvedTake": 1,
-      "note": "user liked all takes; take 1 by default",
+      "note": "",
       "approvedSha256": "cdd08eebe2d6e1976f761f4371240c53ea7b6b1a981d07e61c646e3583a50544"
     },
     {
@@ -607,7 +607,7 @@
       ],
       "status": "approved",
       "approvedTake": 1,
-      "note": "user liked all takes; take 1 by default",
+      "note": "",
       "approvedSha256": "75df760b54d0950bf468d03304d7e1beb423e0508bfcb664cdd37900f5d800e9"
     },
     {
@@ -664,7 +664,7 @@
       ],
       "status": "approved",
       "approvedTake": 1,
-      "note": "user liked all takes; take 1 by default",
+      "note": "",
       "approvedSha256": "bacd2d4efdf18c232b57d59987bf36817464fb0c14410c3c865dfd0d2157c0f4"
     },
     {
@@ -721,7 +721,7 @@
       ],
       "status": "approved",
       "approvedTake": 1,
-      "note": "user liked all takes; take 1 by default",
+      "note": "",
       "approvedSha256": "18fbf33fb07f6e03bd1e963e81aba51c273dc9f9e3d12e3df70a634417a042ef"
     },
     {
@@ -778,7 +778,7 @@
       ],
       "status": "approved",
       "approvedTake": 1,
-      "note": "user liked all takes; take 1 by default",
+      "note": "",
       "approvedSha256": "e7e19ad2f9dc19c0844248ec7fc12d7ba0e72daeec7db459a69d06a751ff9440"
     },
     {
