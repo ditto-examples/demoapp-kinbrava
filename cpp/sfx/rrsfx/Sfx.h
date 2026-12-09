@@ -24,4 +24,43 @@ int cueIndex(std::string_view id);
 // The cue at an index, or nullptr when out of range.
 const Cue* cueAt(int index);
 
+// ── Duel effects and Raid moments → cues (one table both platforms use) ─────────────────────────────────────────────
+
+// The same numbers as rrfx::Kind and rrfx::Element (pinned by the kindNumbersMatchRrfx test, which links both).
+enum class FxKind { Cast, Hit, Heal, Shield, Block, KnockOut, NoPower, Poison, PowerGift };
+enum class Element { None, Physical, Fire, Ice, Holy, Poison };
+
+// One mapped effect event (rrfx_event's kind, element and flags). Plain ints, so any number from the C side is safe:
+// an unknown kind plays nothing, an unknown element on a hit is a physical hit.
+struct FxEvent {
+    int kind = 0;
+    int element = 0;
+    bool weakness = false, popOnly = false;
+};
+
+// One sound to start: a catalog index and a gain in dB added to the cue's base gain.
+struct Play {
+    int cue = -1;
+    float gainDb = 0;
+};
+struct Plays {
+    Play items[2];
+    int count = 0;
+};
+
+Plays mapFx(const FxEvent& event);
+
+// The Raid's moments (spec 1b): each phone plays its own hero's, the host the room's.
+enum class RaidKind {
+    OwnCast, CastHit, CastHeal, CastBlocked, CastNoPower, CastKill, Targeted, HitOnMe, MonsterAbility, MonsterDeath,
+    BossEnter, RoomCleared, Enrage, LootPickup, KnockedOut, RunStart, RunWon, RunLost, DoorChosen
+};
+struct RaidCue {
+    int kind = 0;
+    int element = 0;
+    bool weakness = false;
+};
+
+Plays mapRaid(const RaidCue& cue);
+
 } // namespace rrsfx
