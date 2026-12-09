@@ -10,8 +10,17 @@ namespace RuneRaid;
 
 internal sealed class RaidTable : Session
 {
-    sealed record Seat(string Id, string Peer, Hello Hero, bool LocalBot = false);
-    readonly Dictionary<string, Difficulty> votes = [];
+    sealed record Seat(string Id, string Peer, Hello Hero, bool LocalBot = false)
+    {
+        public Hello NextHero { get; set; } = Hero;
+        public bool BotThisRun { get; set; }
+        public string RunHash { get; set; } = "";
+        public Difficulty? Vote { get; set; }
+    }
+    readonly HashSet<(string Player, string Hash)> usedHashes = [];
+    internal sealed record Reticle(string Name, uint Card, float X, float Y);
+    readonly Dictionary<int, Reticle> reticles = [];
+    public IReadOnlyDictionary<int, Reticle> Reticles => reticles;
     readonly Dictionary<string, long> seen = [];
     readonly HashSet<int> away = [];
     int botCount;
@@ -41,7 +50,17 @@ internal sealed class RaidTable : Session
     readonly string storage;
     readonly Profile profile;
     readonly string records = Path.Combine(Profile.Folder, "booth-records");
-    public string Difficulty { get; set; } = "normal";
+    string difficulty = "normal";
+    public string Difficulty
+    {
+        get => difficulty;
+        set
+        {
+            if (difficulty == value) return;
+            difficulty = value;
+            if (game == null) PublishLobby();
+        }
+    }
     public bool Office { get; set; }
     public string Code { get; }
     public bool Playing => game != null;
@@ -148,7 +167,24 @@ internal sealed class RaidTable : Session
         else
         {
             var previous = seats[slot];
-            seats[slot] = previous with { Peer = p.Peer, Hero = game == null ? h : previous.Hero };
+            // A delayed Hello on the other topic must not replace a fresh hash with a spent one.
+            if (!h.BotMode && h.HeroId == previous.NextHero.HeroId &&
+                (h.CodeHash.Length == 0 || usedHashes.Contains((id, h.CodeHash))))
+            {
+                h = h.Clone();
+                h.CodeHash = previous.NextHero.CodeHash;
+            }
+            var seat = previous with { Peer = p.Peer, Hero = game == null ? h : previous.Hero, NextHero = h };
+            seats[slot] = seat;
+            if (game != null && lastPhase?.Phase != Phase.Results)
+            {
+                bool becameBot = !seat.BotThisRun && h.BotMode;
+                seat.BotThisRun |= h.BotMode;
+                // Hero identity is frozen, while a phone arriving from another run may rotate
+                // its code after this run starts. Never restore an older consumed hash.
+                if (becameBot || (seat.Hero.HeroId == h.HeroId && TakeRunHash(seat, h)))
+                    game.Send(new() { Slot = (uint)slot, Hello = h });
+            }
         }
         Transmit(p.Peer, "rr_ctrl", new() { Welcome = new() { Slot = (uint)slot, PlayerCount = (uint)seats.Count } });
         Transmit(p.Peer, "rr_ctrl", new() { Phase = lastPhase ?? LobbyPhase() });
@@ -163,10 +199,20 @@ internal sealed class RaidTable : Session
             if (e.Hello != null) { Hello(p, e.Hello); continue; }
             if (e.Ping != null) { Transmit(p.Peer, p.Topic, new() { Pong = new() { ClientTimeMs = e.Ping.ClientTimeMs, ResponderTimeMs = (ulong)Environment.TickCount64 } }); continue; }
             int slot = seats.FindIndex(s => s.Peer == p.Peer);
-            if (slot >= 0 && e.DifficultyVote != null && game == null)
+            if (slot >= 0 && game != null && p.Topic == "rr_live" && e.Aim is { } aim)
             {
-                votes[p.Peer] = e.DifficultyVote.Difficulty;
-                foreach (var s in seats.Where(s => !s.LocalBot)) Transmit(s.Peer, "rr_ctrl", new() { Phase = LobbyPhase() });
+                if (aim.CardId == 0 || !float.IsFinite(aim.X) || !float.IsFinite(aim.Y)) reticles.Remove(slot);
+                else reticles[slot] = new(NameOf(seats[slot]), aim.CardId, Math.Clamp(aim.X, 0, 1), Math.Clamp(aim.Y, 0, 1));
+                continue;
+            }
+            if (slot >= 0 && e.DifficultyVote != null && p.Topic == "rr_ctrl" && game == null)
+            {
+                var choice = e.DifficultyVote.Difficulty;
+                if (choice != Runeraid.V1.Difficulty.Unspecified && Enum.IsDefined(choice))
+                {
+                    seats[slot].Vote = choice;
+                    PublishLobby();
+                }
             }
             if (slot < 0 || p.Topic != "rr_ctrl" || game == null) continue;
             e.Slot = (uint)slot;
@@ -175,16 +221,24 @@ internal sealed class RaidTable : Session
         if (Environment.TickCount64 - lastPing >= 1000)
         {
             lastPing = Environment.TickCount64;
+            bool lobbyVoteRemoved = false;
             for (int i = seats.Count - 1; i >= 0; i--)
             {
                 var s = seats[i]; if (s.LocalBot) continue;
                 bool missing = lastPing - seen.GetValueOrDefault(s.Peer) > 5000;
-                if (game == null && missing) { seats.RemoveAt(i); continue; }
+                if (game == null && missing)
+                {
+                    lobbyVoteRemoved |= s.Vote.HasValue;
+                    seats.RemoveAt(i);
+                    continue;
+                }
+                if (hub?.Connected(s.Peer, "rr_live") != true) reticles.Remove(i);
                 if (game != null && (missing ? away.Add(i) : away.Remove(i)))
                 {
                     var state = new State(); state.Heroes.Add(new HeroState { Slot = (uint)i, Away = missing }); game.Send(new() { Slot = (uint)i, State = state });
                 }
             }
+            if (lobbyVoteRemoved) PublishLobby();
             foreach (var seat in seats.Where(s => !s.LocalBot))
                 foreach (var topic in new[] { "rr_ctrl", "rr_live" }) Transmit(seat.Peer, topic, new() { Ping = new() { ClientTimeMs = (uint)lastPing } });
         }
@@ -204,14 +258,32 @@ internal sealed class RaidTable : Session
     {
         if (lastPhase?.Phase != Phase.Results) return;
         game?.Dispose(); game = null; away.Clear(); lastPhase = null;
-        foreach (var s in seats.Where(s => !s.LocalBot)) Transmit(s.Peer, "rr_ctrl", new() { Phase = LobbyPhase() });
+        reticles.Clear();
+        for (int i = 0; i < seats.Count; i++) seats[i] = seats[i] with { Hero = seats[i].NextHero };
+        PublishLobby();
         Messages.Enqueue(new() { Phase = LobbyPhase() });
+    }
+
+    void PublishLobby()
+    {
+        var update = new Envelope { Phase = LobbyPhase() };
+        foreach (var seat in seats.Where(s => !s.LocalBot)) Transmit(seat.Peer, "rr_ctrl", update);
     }
 
     PhaseChange LobbyPhase()
     {
-        var pick = Enum.TryParse<Difficulty>(Difficulty, true, out var fixedPick) ? fixedPick : votes.Values.GroupBy(v => v).OrderByDescending(g => g.Count()).ThenBy(g => g.Key).Select(g => g.Key).FirstOrDefault(Runeraid.V1.Difficulty.Normal);
+        if (!Enum.TryParse<Difficulty>(Difficulty, true, out var pick))
+            pick = seats.Where(s => s.Vote.HasValue).GroupBy(s => s.Vote!.Value)
+                .OrderByDescending(group => group.Count()).ThenBy(group => group.Key)
+                .Select(group => group.Key).FirstOrDefault(Runeraid.V1.Difficulty.Normal);
         return new() { Phase = Phase.Lobby, Difficulty = pick, DifficultySetByHost = Difficulty != "vote" };
+    }
+
+    bool TakeRunHash(Seat seat, Hello latest)
+    {
+        if (seat.BotThisRun || latest.BotMode || latest.CodeHash.Length == 0 || !usedHashes.Add((seat.Id, latest.CodeHash))) return false;
+        seat.RunHash = latest.CodeHash;
+        return true;
     }
 
     public void EndMatch() => game?.Send(new() { Phase = new() { Phase = Phase.Results } });
@@ -219,11 +291,17 @@ internal sealed class RaidTable : Session
     {
         if (game != null || seats.Count == 0) return;
         acceptedSlot = 0;
+        foreach (var seat in seats)
+        {
+            seat.RunHash = "";
+            seat.BotThisRun = seat.Hero.BotMode;
+            TakeRunHash(seat, seat.Hero);
+        }
         var config = JsonSerializer.Serialize(new
         {
             runId = Guid.NewGuid().ToString(),
             botSlots = seats.Select((s, i) => (s, i)).Where(x => x.s.LocalBot).Select(x => x.i),
-            votes = seats.Select(s => votes.GetValueOrDefault(s.Peer).ToString()),
+            votes = seats.Select(s => s.Vote?.ToString() ?? ""),
             hostCode = Code,
             eventName = profile.EventName,
             tableLabel = profile.TableLabel,
@@ -238,7 +316,7 @@ internal sealed class RaidTable : Session
                 characterName = NameOf(s),
                 portraitId = s.Hero.PortraitId,
                 isBot = s.Hero.BotMode,
-                codeHash = s.Hero.CodeHash
+                codeHash = s.RunHash
             })
         });
         game = new("table", seats.Select(s => s.Hero.HeroClass.ToString().ToLowerInvariant()).ToArray(), config);

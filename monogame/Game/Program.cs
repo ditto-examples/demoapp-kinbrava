@@ -9,6 +9,7 @@ internal static class Program
     static void Main(string[] args)
     {
         if (args is ["--check-tournament", var format] && format is "1v1" or "2v2") { BoothCheck.Run(format == "1v1" ? 2 : 4).GetAwaiter().GetResult(); return; }
+        if (args is ["--check-profile"]) { ProfileCheck.Run(); return; }
         if (args is ["--check-practice"]) { PracticeCheck.Run().GetAwaiter().GetResult(); return; }
         if (args is ["--check-host"]) { TableCheck.Host().GetAwaiter().GetResult(); return; }
         if (args is ["--check-player", var code]) { TableCheck.Play(code).GetAwaiter().GetResult(); return; }

@@ -35,10 +35,13 @@ For subsequent managed-only changes, `--staged-native` reuses the libraries in `
 
 ## Verification
 
+The three-reviewer assessment records the approved fixes, regression tests and outstanding Steam release gates. [Production readiness review](../docs/monogame-production-review.md)
+
 Run the following from a published Linux directory. Use `RuneRaid.exe` on Windows. Pass an absolute fixture directory. The networking checks use independent temporary stores and the test database credentials described above.
 
 ```sh
 ./RuneRaid --check-fixtures /path/to/poc-monogame/proto/fixtures
+./RuneRaid --check-profile
 ./RuneRaid --check-practice
 ./RuneRaid --check-streams
 ./RuneRaid --check-table

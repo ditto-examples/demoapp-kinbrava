@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Sockets;
+using System.Text.Json.Nodes;
 using Runeraid.V1;
 
 namespace RuneRaid;
@@ -73,58 +74,114 @@ internal static class TableCheck
         Environment.SetEnvironmentVariable("RR_TCP_CONNECT", $"127.0.0.1:{port}");
         using var table = new RaidTable(new Profile(), Path.Combine(folder.FullName, "booth"));
         var profile = new Profile { Code = table.Code, Class = HeroClass.Mage };
-        using var player = new MeshSession(profile);
-        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(65));
-        bool cast = false, accepted = false, ended = false;
-        try
+        var player = new MeshSession(profile);
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(100));
+
+        async Task<Envelope> WaitForMessage(Func<Envelope, bool> accept, string step)
         {
             while (!deadline.IsCancellationRequested)
             {
                 table.Poll();
-                if (table.Players.Count > 0 && !table.Playing) table.StartMatch();
-                while (player.Messages.TryDequeue(out var e))
-                {
-                    if (e.State is { Hand.Count: > 0 } state && !cast)
-                    {
-                        var card = state.Hand.First();
-                        player.Send(new() { Cast = new() { CastId = 1, CardId = card, Target = new() { MonsterIndex = 0 } } });
-                        cast = true;
-                    }
-                    if (e.CastResult is { CastId: 1, Outcome: CastOutcome.Ok })
-                    {
-                        accepted = true; table.EndMatch(); continue;
-                    }
-                    if (e.Phase?.Phase == Phase.Results) ended = true;
-                    if (e.CastResult is { } refused) throw new InvalidDataException(refused.ToString());
-                }
-                if (accepted && ended && table.StoredRecords > 0 && profile.Prizes.Count == 1)
-                {
-                    var code = profile.Prizes[0].Code;
-                    var qr = PrizeQr.Encode(code);
-                    int width = qr.Width * 4, height = qr.Height * 4;
-                    var rgb = new byte[width * height * 3];
-                    for (int y = 0; y < height; y++)
-                        for (int x = 0; x < width; x++)
-                            if (!qr[x / 4, y / 4]) Array.Fill(rgb, (byte)255, (y * width + x) * 3, 3);
-                    if (PrizeQr.Decode(rgb, width, height) != code) throw new InvalidDataException("Prize QR did not round trip");
-                    using var stats = new EventSession(profile, "claims", Path.Combine(folder.FullName, "booth-query"), $"127.0.0.1:{port}");
-                    stats.Queue("lookup", new() { ["method"] = "code", ["query"] = profile.Prizes[0].Code });
-                    bool marked = false;
-                    while (!deadline.IsCancellationRequested)
-                    {
-                        var row = stats.View?.AsArray().FirstOrDefault();
-                        if (row?["state"]?.ToString() == "CLAIMED") { Console.WriteLine("Raid lookup, streams, seat, hand, authoritative cast, run record and prize claim passed"); return; }
-                        if (!marked && row?["state"]?.ToString() == "UNCLAIMED")
-                        {
-                            stats.Queue("claim", new() { ["record"] = row["record"]!.ToString(), ["hash"] = row["hash"]!.ToString(), ["method"] = "code", ["query"] = profile.Prizes[0].Code }); marked = true;
-                        }
-                        await Task.Delay(100);
-                    }
-                    throw new TimeoutException($"Claim: {stats.Message}, {stats.View}");
-                }
-                await Task.Delay(25);
+                while (player.Messages.TryDequeue(out var packet))
+                    if (accept(packet)) return packet;
+                await Task.Delay(20);
             }
-            throw new TimeoutException($"Table: {table.Status}. Player: {player.Status}. Seats: {table.Players.Count}. Cast: {cast}.");
+            throw new TimeoutException($"{step}: {player.Status}, {table.Status}");
+        }
+
+        async Task WaitForHost(Func<bool> ready, string step)
+        {
+            while (!deadline.IsCancellationRequested)
+            {
+                table.Poll();
+                if (ready()) return;
+                await Task.Delay(20);
+            }
+            throw new TimeoutException(step);
+        }
+
+        try
+        {
+            await WaitForMessage(e => e.Welcome != null, "first join");
+            table.Difficulty = "vote";
+            await WaitForMessage(e => e.Phase is { Phase: Phase.Lobby, DifficultySetByHost: false }, "vote mode broadcast");
+            player.Send(new() { DifficultyVote = new() { Difficulty = Difficulty.Hard } });
+            await WaitForMessage(e => e.Phase?.Difficulty == Difficulty.Hard, "count active vote");
+            player.Dispose();
+            await WaitForHost(() => table.Players.Count == 0, "remove departed voter");
+            player = new MeshSession(profile);
+            await WaitForMessage(e => e.Phase is { Phase: Phase.Lobby, Difficulty: Difficulty.Normal }, "discard departed vote");
+            table.Difficulty = "easy";
+            await WaitForMessage(e => e.Phase is { Difficulty: Difficulty.Easy, DifficultySetByHost: true }, "fixed difficulty broadcast");
+
+            for (int round = 1; round <= 3; round++)
+            {
+                table.StartMatch();
+                var hand = (await WaitForMessage(e => e.State is { Hand.Count: > 0 }, "private hand")).State.Hand;
+                uint card = hand[0];
+                async Task Aim(uint id, bool visible)
+                {
+                    // Unreliable aim packets are normally repeated by the game while dragging.
+                    long retry = 0;
+                    await WaitForHost(() =>
+                    {
+                        if (Environment.TickCount64 >= retry)
+                        {
+                            player.Send(new() { Aim = new() { CardId = id, X = .25f, Y = .75f } });
+                            retry = Environment.TickCount64 + 70;
+                        }
+                        return visible ? table.Reticles.TryGetValue(0, out var aim) && aim.Card == card && aim.X == .25f && aim.Y == .75f
+                            : table.Reticles.Count == 0;
+                    }, "host aim reticle");
+                }
+                await Aim(card, true);
+                await Aim(0, false);
+                player.Send(new() { Cast = new() { CastId = (uint)round, CardId = card, Target = new() { MonsterIndex = 0 } } });
+                var cast = (await WaitForMessage(e => e.CastResult != null, "authoritative cast")).CastResult;
+                if (cast.Outcome != CastOutcome.Ok) throw new InvalidDataException(cast.ToString());
+                await WaitForHost(() => profile.Prizes.Count == round, "player retained this run's code");
+                table.EndMatch();
+                await WaitForMessage(e => e.Phase?.Phase == Phase.Results, "raid results");
+                // Leave the first Results up for the refreshed Hello. After the second, start immediately
+                // so a new hash may arrive while the following raid is underway.
+                if (round == 1) await WaitForMessage(e => e.Welcome != null, "next claim hash received by the host");
+                table.BackToLobby();
+            }
+            await WaitForHost(() => table.StoredRecords == 3, "persist all three raids");
+            if (profile.Prizes.Select(p => p.Hash).Distinct().Count() != 3) throw new InvalidDataException("Duplicate prize hash");
+
+            using var stats = new EventSession(profile, "claims", Path.Combine(folder.FullName, "booth-query"), $"127.0.0.1:{port}");
+            foreach (var prize in profile.Prizes)
+            {
+                var qr = PrizeQr.Encode(prize.Code);
+                int width = qr.Width * 4, height = qr.Height * 4;
+                var rgb = new byte[width * height * 3];
+                for (int y = 0; y < height; y++)
+                    for (int x = 0; x < width; x++)
+                        if (!qr[x / 4, y / 4]) Array.Fill(rgb, (byte)255, (y * width + x) * 3, 3);
+                if (PrizeQr.Decode(rgb, width, height) != prize.Code) throw new InvalidDataException("Prize QR did not round trip");
+                stats.Queue("lookup", new() { ["method"] = "code", ["query"] = prize.Code });
+                bool marked = false;
+                await WaitForHost(() =>
+                {
+                    var row = stats.View?.AsArray().FirstOrDefault();
+                    if (row?["record"]?.ToString() != prize.RunId || row["hash"]?.ToString() != prize.Hash) return false;
+                    if (!marked && row["state"]?.ToString() == "UNCLAIMED")
+                    {
+                        stats.Queue("claim", new() { ["record"] = prize.RunId, ["hash"] = prize.Hash, ["method"] = "code", ["query"] = prize.Code });
+                        marked = true;
+                    }
+                    return marked && row["state"]?.ToString() == "CLAIMED";
+                }, "redeem prize for " + prize.RunId);
+            }
+            Console.WriteLine("Raid lobby votes, aim reticle, authoritative casts and three independently redeemable run prizes passed");
+            table.StartMatch();
+            var abandoned = (await WaitForMessage(e => e.Phase?.Phase == Phase.Room, "start interrupted raid")).Phase.RunId;
+            await WaitForHost(() => profile.CurrentRun == abandoned, "player saved interrupted run identity");
+            // Leave before the Results phase would have rotated the player's code.
+            player.Dispose();
+            table.Dispose();
+            await CheckInterruptedPlayer(folder.FullName, port, profile, deadline.Token);
         }
         finally
         {
@@ -133,5 +190,79 @@ internal static class TableCheck
             await Task.WhenAll(player.Stopped, table.Stopped);
             folder.Delete(true);
         }
+    }
+
+    static async Task CheckInterruptedPlayer(string folder, int port, Profile profile, CancellationToken token)
+    {
+        string abandonedHash = profile.NextHash;
+        using var booth = new RaidTable(new Profile(), Path.Combine(folder, "next-booth"));
+        using var ditto = MeshSession.Open(Path.Combine(folder, "returning-player"));
+        using var relay = new EventRelay(ditto);
+        DesktopMesh.Configure(ditto, profile, $"127.0.0.1:{port}");
+        ditto.Sync.Start();
+        string? boothPeer = null;
+        while (boothPeer == null)
+        {
+            boothPeer = ditto.Presence.Graph.RemotePeers.FirstOrDefault(p =>
+                p.PeerMetadata?.GetValueOrDefault("code")?.ToString() == booth.Code).PeerKey;
+            if (boothPeer == null) await Task.Delay(40, token);
+        }
+        // Control when the phone's phase handler runs, so the old Hello seats it at
+        // the new host before the phone rotates its hash. Both topics are real Ditto streams.
+        var previousHello = profile.Hello;
+        using var phone = new MeshSession(ditto, boothPeer, previousHello, false);
+        using var rules = new EventRpc();
+        async Task<Envelope> Read(Func<Envelope, bool> accept)
+        {
+            while (true)
+            {
+                token.ThrowIfCancellationRequested();
+                booth.Poll();
+                while (phone.Messages.TryDequeue(out var packet))
+                    if (accept(packet)) return packet;
+                await Task.Delay(20, token);
+            }
+        }
+        async Task Refresh(Envelope hello)
+        {
+            phone.Send(hello);
+            await Read(e => e.Welcome != null);
+        }
+        await Read(e => e.Welcome != null);
+        for (int round = 0; round < 3; round++)
+        {
+            booth.StartMatch();
+            var phase = (await Read(e => e.Phase?.Phase == Phase.Room)).Phase;
+            await profile.NotePhase(phase, rules, token);
+            string expectedHash = profile.NextHash;
+            if (expectedHash == abandonedHash) throw new InvalidDataException("The returning player reused its interrupted run's hash.");
+            await Refresh(profile.Hello);
+            if (round == 0) await Refresh(previousHello); // Delayed duplicate must not overwrite the replacement.
+            if (round == 1)
+            {
+                profile.BotMode = true;
+                await Refresh(profile.Hello);
+                profile.BotMode = false;
+                await Refresh(profile.Hello);
+            }
+            booth.EndMatch();
+            var end = (await Read(e => e.Phase is { Phase: Phase.Results } f && f.RunId == phase.RunId)).Phase;
+            await profile.NotePhase(end, rules, token);
+            await Refresh(profile.Hello);
+            booth.BackToLobby();
+
+            JsonNode? row = null;
+            while (row == null)
+            {
+                booth.Poll();
+                using var records = await ditto.Store.ExecuteAsync("SELECT * FROM runs WHERE _id.runId = :run", new() { ["run"] = phase.RunId });
+                row = records.Items.Select(r => JsonNode.Parse(r.JsonString())?["players"]?[profile.HeroId]).FirstOrDefault();
+                if (row == null) await Task.Delay(50, token);
+            }
+            bool bot = round == 1;
+            if ((bool?)row["isBot"] != bot || (string?)row["codeHash"] != (bot ? null : expectedHash))
+                throw new InvalidDataException($"Incorrect bot/prize eligibility in returning player's round {round + 1}.");
+        }
+        Console.WriteLine("Interrupted run hash, delayed Hello, sticky bot eligibility and clean following human run passed");
     }
 }

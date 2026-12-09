@@ -107,7 +107,7 @@ internal sealed partial class DesktopGame
                     }
                 }
             }
-            if (state != "done") Button(new(35, 563, 252, 40), "Cancel tournament", () => Confirm("Cancel this tournament?", "cancel"));
+            if (state != "done") Button(new(35, 563, 252, 40), "Cancel tournament", () => Confirm("Cancel this tournament?", "cancel", new() { ["id"] = Text(v, "id") }));
             if (correction != "" && v["corrections"]?[correction] is { } sheet)
             {
                 buttons.Clear(); Fill(new(154, 172, 720, 320), Ink);

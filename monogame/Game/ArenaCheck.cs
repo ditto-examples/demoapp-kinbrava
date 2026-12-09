@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Sockets;
+using System.Text.Json.Nodes;
 using Runeraid.V1;
 
 namespace RuneRaid;
@@ -12,6 +13,8 @@ internal static class ArenaCheck
         Environment.SetEnvironmentVariable("RR_DESKTOP_DATA", folder.FullName);
         try
         {
+            await CheckAwardRecovery();
+            await CheckProvisionalAward();
             using var listener = new TcpListener(IPAddress.Loopback, 0);
             listener.Start(); int port = ((IPEndPoint)listener.LocalEndpoint).Port; listener.Stop();
             using var a = new ArenaSession(new() { Class = HeroClass.Mage, Name = "Mage" }, Path.Combine(folder.FullName, "a"), port: port);
@@ -41,7 +44,7 @@ internal static class ArenaCheck
                     if (e.TourneyHit is { TargetSlot: 0, Damage: > 0 }) defended = true;
                     if (e.TourneyMatch?.Outcome is { } result) otherWinner = result.WinnerSlot;
                 }
-                if (finish && winner.HasValue && otherWinner.HasValue)
+                if (finish && winner.HasValue && otherWinner.HasValue && a.ResultPublished && b.ResultPublished)
                 {
                     if (!landed || !defended || winner == otherWinner && winner != -1) throw new InvalidDataException("Peers disagree on result");
                     Console.WriteLine("Both Arena peers confirmed the result and saved their records"); return;
@@ -53,4 +56,84 @@ internal static class ArenaCheck
         }
         finally { folder.Delete(true); }
     }
+    static async Task CheckAwardRecovery()
+    {
+        var profile = new Profile();
+        profile.Save();
+        var prize = new PrizeCode("TEST", "RR-SAMPLE", "sample-hash", profile.HeroId);
+        var result = new JsonObject { ["codeHash"] = prize.Hash };
+        var match = new JsonObject { ["status"] = "done" };
+        ArenaOutbox.Stage(profile, prize.RunId, prize, result, match);
+
+        // The last good backup predates the award. The ready outbox still owns its cleartext.
+        File.WriteAllText(Path.Combine(Profile.Folder, "desktop.json"), "{");
+        var backup = Profile.Load();
+        if (backup.DeviceId != profile.DeviceId || backup.Prizes.Single() != prize || Profile.Load().Prizes.Single() != prize)
+            throw new InvalidDataException("Backup recovery lost a queued Arena prize");
+
+        // A process interruption after journalling, before copying the prize into the profile.
+        var ready = Directory.GetFiles(Path.Combine(Profile.Folder, "arena-outbox"), "*.json", SearchOption.AllDirectories).Single();
+        File.Move(ready, Path.ChangeExtension(ready, ".pending"));
+        var otherProfile = new Profile();
+        ArenaOutbox.RestorePrizes(otherProfile);
+        if (otherProfile.Prizes.Count != 0) throw new InvalidDataException("Award restored onto another device");
+        var restarted = new Profile { DeviceId = profile.DeviceId, HeroId = Guid.NewGuid().ToString() };
+        ArenaOutbox.RestorePrizes(restarted);
+        if (restarted.Prizes.Single() != prize) throw new InvalidDataException("Lost the original hero's Arena prize");
+
+        var attempts = new List<string>();
+        Task Write(string collection, JsonObject doc)
+        {
+            attempts.Add(collection);
+            var expected = collection == "arenaResults" ? result : match;
+            if (!JsonNode.DeepEquals(expected, doc)) throw new InvalidDataException("Arena result changed on retry");
+            if (attempts.Count == 2) throw new IOException("simulated second write failure");
+            return Task.CompletedTask;
+        }
+        if (await ArenaOutbox.Publish(restarted, Write) || !await ArenaOutbox.Publish(restarted, Write))
+            throw new InvalidDataException("Interrupted Arena award did not recover");
+        await ArenaOutbox.Publish(restarted, Write);
+        if (!attempts.SequenceEqual(new[] { "arenaResults", "arenaMatches", "arenaResults", "arenaMatches" }))
+            throw new InvalidDataException("Arena award replay did not finish exactly once");
+        Console.WriteLine("Interrupted Arena reward restored its original prize and retried both documents");
+    }
+
+    static async Task CheckProvisionalAward()
+    {
+        var profile = new Profile();
+        var prize = new PrizeCode("LATE", "RR-LATE", "confirmed-hash", profile.HeroId);
+        var id = new JsonObject { ["matchId"] = prize.RunId, ["heroId"] = profile.HeroId };
+        var provisional = new JsonObject { ["_id"] = id.DeepClone(), ["outcome"] = "draw", ["codeHash"] = null };
+        var confirmed = new JsonObject { ["_id"] = id.DeepClone(), ["outcome"] = "win", ["codeHash"] = prize.Hash };
+        var match = new JsonObject { ["_id"] = prize.RunId, ["confirmed"] = false };
+        ArenaOutbox.Stage(profile, prize.RunId, null, provisional, match, confirmed: false);
+        JsonObject? attendance = null;
+        var sent = await ArenaOutbox.Publish(profile, (collection, doc) =>
+        {
+            if (collection == "arenaMatches") throw new IOException("simulated interrupted provisional write");
+            attendance = doc;
+            return Task.CompletedTask;
+        });
+        if (sent || profile.Prizes.Count != 0 || !JsonNode.DeepEquals(attendance, provisional))
+            throw new InvalidDataException("Unconfirmed Arena attendance awarded a prize or failed to publish");
+
+        match["confirmed"] = true;
+        ArenaOutbox.Stage(profile, prize.RunId, prize, confirmed, match);
+        var reloaded = Profile.Load();
+        // Delayed duplicates cannot downgrade the queued result or mint a second prize.
+        ArenaOutbox.Stage(reloaded, prize.RunId, null, provisional, new(), confirmed: false);
+        ArenaOutbox.Stage(reloaded, prize.RunId, prize with { Code = "unexpected" }, confirmed, match);
+        int writes = 0;
+        sent = await ArenaOutbox.Publish(reloaded, (collection, doc) =>
+        {
+            writes++;
+            if (!JsonNode.DeepEquals(doc, collection == "arenaResults" ? confirmed : match))
+                throw new InvalidDataException("A stale provisional Arena result overwrote the confirmed result");
+            return Task.CompletedTask;
+        });
+        if (!sent || writes != 2 || reloaded.Prizes.Single() != prize)
+            throw new InvalidDataException("The late Arena confirmation failed to replace provisional attendance");
+        Console.WriteLine("Late Arena confirmation replaced no-code attendance and retained one prize");
+    }
+
 }

@@ -155,6 +155,11 @@ internal sealed partial class DesktopGame
             }
             return;
         }
+        if (results is { } roomResults && outcome.Length == 0)
+        {
+            DrawRoomResults(roomResults, raid);
+            return;
+        }
         if (session is MeshSession mesh) Label($"{mesh.LastRtt} ms", 780, 24, 19, Jade);
         int i = 0;
         foreach (var h in raid.Heroes)
@@ -175,7 +180,19 @@ internal sealed partial class DesktopGame
             if (mon.Ability > 0) Label($"{catalog.Name(mon.Ability)}  {mon.AbilityMs / 1000f:0.0}s", 32 + m * (mw + 5), 196, 16, Gold);
             if (mon.Frozen || mon.Poisoned || mon.Marked) Label(mon.Frozen ? "Frozen" : mon.Poisoned ? "Poison" : "Marked", 38 + m * (mw + 5), 225, 16, Jade);
         }
-        if (session is not RaidTable) DrawHand(raid.Hand, raid.YourPowerTenths / 10f);
+        if (session is RaidTable host)
+        {
+            foreach (var aim in host.Reticles.Values)
+            {
+                int x = 28 + (int)(aim.X * (Width - 56)), yAim = 218 + (int)(aim.Y * 177);
+                Fill(new(x - 9, yAim - 1, 19, 3), Gold);
+                Fill(new(x - 1, yAim - 9, 3, 19), Gold);
+                string text = $"{aim.Name} · {catalog.Name(aim.Card)}";
+                float labelWidth = fonts.GetFont(16).MeasureString(text).X;
+                Label(text, Math.Clamp(x + 12, 0f, Math.Max(0f, Width - labelWidth)), yAim - 19, 16, Gold);
+            }
+        }
+        else DrawHand(raid.Hand, raid.YourPowerTenths / 10f);
         if (raid.InterruptReady)
             Button(new(782, 211, 202, 37), "Interrupt", () => { selected = catalog.Interrupt; }, true);
         int y = 252;
@@ -205,20 +222,30 @@ internal sealed partial class DesktopGame
                 session?.Send(new() { Slot = slot, CatchResult = new() { CatchId = catchPrompt.CatchId, Success = true, Accuracy = Math.Clamp(1 - Math.Abs(2 * elapsed - 1), 0, 1) } });
                 prompt = null;
             }, true);
-        if (results is { } r && outcome.Length == 0)
-        {
-            buttons.Clear();
-            Fill(new(264, 152, 496, 260), Ink);
-            Label("Room cleared", 300, 177, 35, Gold);
-            Label($"{r.RoomPoints} points   ·   {r.Score} total", 300, 244);
-            var scores = r.Heroes.FirstOrDefault(h => h.Slot == slot)?.Room;
-            if (scores != null) Label($"{scores.Damage} damage   ·   {scores.Healing} healing   ·   {scores.Saves} saves", 300, 283, 18, Muted);
-            Button(new(300, 327, 420, 48), "Continue", () => session?.Send(new() { Slot = slot, ContinueRoom = new() { RoomIndex = r.RoomIndex } }), true);
-            Button(new(892, 14, 104, 42), "Back", Home);
-        }
         if (session is RaidTable booth && outcome.Length == 0)
             Button(new(790, 542, 196, 44), "End Raid", booth.EndMatch);
         if (outcome.Length > 0) Result(outcome);
+    }
+
+    void DrawRoomResults(RoomResults result, State state)
+    {
+        Fill(new(40, 88, 944, 524), Ink);
+        Label("Room cleared", 72, 106, 35, Gold);
+        Label($"{result.RoomPoints} points   ·   {result.Score} total", 72, 165);
+        var scores = result.Heroes.FirstOrDefault(h => h.Slot == slot)?.Room;
+        if (scores != null) Label($"{scores.Damage} damage   ·   {scores.Healing} healing   ·   {scores.Saves} saves", 72, 204, 18, Muted);
+        for (int i = 0; i < state.Loot.Count; i++)
+        {
+            var drop = state.Loot[i];
+            var box = new Rectangle(72 + i % 3 * 296, 252 + i / 3 * 53, 283, 46);
+            var name = catalog.Name(drop.ItemId);
+            if (drop.Claimed || session is RaidTable)
+                Label(drop.Claimed ? $"{name} · Claimed" : name, box.X + 8, box.Y + 9, 20, Muted);
+            else
+                Button(box, name, () => session?.Send(new() { Slot = slot, ItemClaim = new() { ItemId = drop.LootId, TapTimeMs = Environment.TickCount64 } }));
+        }
+        if (session is RaidTable host) Button(new(72, 501, 320, 48), "End Raid", host.EndMatch);
+        else Button(new(72, 501, 320, 48), "Continue", () => session?.Send(new() { Slot = slot, ContinueRoom = new() { RoomIndex = result.RoomIndex } }), true);
     }
 
     void Result(string title)

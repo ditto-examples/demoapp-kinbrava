@@ -24,6 +24,7 @@ internal class DesktopRaid(classes: List<String>, hosted: Boolean) {
     private val seed = Random.nextLong()
     private val room = RaidRoom(balance, seed)
     private val config = System.getenv("RR_DESKTOP_TABLE")?.let { Gson().fromJson(it, BoothConfig::class.java) }
+    private val recordSeats = config?.seats?.toMutableList()
     private val startedAt = System.currentTimeMillis()
     private val ids = config?.seats?.map { it.playerId } ?: classes.indices.map { "seat-$it" }
     private val bots = classes.mapIndexed { slot, cls ->
@@ -86,6 +87,13 @@ internal class DesktopRaid(classes: List<String>, hosted: Boolean) {
         if (finished) return
         for (message in messages) {
             if (message.phase?.phase == Phase.PHASE_RESULTS && config != null) room.end()
+            else if (message.hello != null && recordSeats != null) {
+                val seat = recordSeats[message.slot]
+                val hello = message.hello!!
+                if (hello.bot_mode) recordSeats[message.slot] = seat.copy(isBot = true, codeHash = null)
+                else if (!seat.isBot && hello.hero_id == seat.heroId && hello.code_hash.isNotEmpty())
+                    recordSeats[message.slot] = seat.copy(codeHash = hello.code_hash)
+            }
             else if(message.state!=null && config!=null) room.setAway(ids[message.slot],message.state!!.heroes.first().away,now)
             else wire.handle(message.slot, Envelope.ADAPTER.encode(message), now)
         }
@@ -99,7 +107,7 @@ internal class DesktopRaid(classes: List<String>, hosted: Boolean) {
         if (room.lost || room.won || room.ended) {
             config?.let { c ->
                 val record = RunRecords.fromRoom(room, now, c.runId, startedAt, System.currentTimeMillis(),
-                    c.hostCode, c.tableLabel.orEmpty(), c.eventName, c.seats)
+                    c.hostCode, c.tableLabel.orEmpty(), c.eventName, requireNotNull(recordSeats))
                 if (record != null) {
                     val directory = Path.of(c.directory)
                     Files.createDirectories(directory)

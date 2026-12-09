@@ -12,6 +12,9 @@ internal sealed class TournamentBooth : Session
     internal sealed record Seat(int Slot, string PlayerId, string Name, string HeroClass, string PortraitId, bool Bot, int Team);
     sealed record Guest(string Peer, string Id, TourneyRole Role, int Slot);
     readonly ConcurrentQueue<JsonObject> actions = new();
+    readonly ConcurrentQueue<JsonObject> cancellations = new();
+    readonly Func<Ditto, JsonObject, Task> writeDocument;
+    readonly SpectatorSnapshots spectatorSnapshots = new();
     readonly Dictionary<string, Guest> guests = [];
     readonly HashSet<int> ready = [];
     readonly Dictionary<int, TourneyAimLine> aims = [];
@@ -25,7 +28,7 @@ internal sealed class TournamentBooth : Session
     JsonNode? view;
     public JsonNode? View => Volatile.Read(ref view);
     public volatile bool NeedsResume, AllReady;
-    bool first = true, finishing;
+    bool first = true, finishing, resuming;
     long countdown, clockPing;
     string current = "", phase = "", stage = "";
     Seat[] seats = [];
@@ -45,8 +48,9 @@ internal sealed class TournamentBooth : Session
     JsonObject? pending;
     long retryAt;
     int attempts;
-    public TournamentBooth(Profile profile, string? storage = null, int port = 0)
+    public TournamentBooth(Profile profile, string? storage = null, int port = 0, Func<Ditto, JsonObject, Task>? writeDocument = null)
     {
+        this.writeDocument = writeDocument ?? WriteDocument;
         this.profile = profile; this.storage = storage ?? Path.Combine(Profile.Folder, "mesh"); this.port = port;
         arenas = JsonNode.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Assets", "arenas.json")))!["items"]!.AsArray().Select(v => (string)v!["id"]!).ToArray();
         worker = Task.Run(Run);
@@ -55,13 +59,21 @@ internal sealed class TournamentBooth : Session
     public void Action(string action, JsonObject? args = null)
     {
         var cmd = args ?? new(); cmd["action"] = "booth/" + action;
-        cmd["id"] = (string?)View?["id"] ?? "";
+        if (!cmd.ContainsKey("id")) cmd["id"] = (string?)View?["id"] ?? "";
         if (!cmd.ContainsKey("match")) cmd["match"] = (string?)View?["current"] ?? "";
-        actions.Enqueue(cmd);
+        if (action == "cancel") cancellations.Enqueue(cmd);
+        else actions.Enqueue(cmd);
     }
     public override void Send(Envelope e) { }
     public override void Dispose() { stop.Cancel(); worker.GetAwaiter().GetResult(); stop.Dispose(); }
-    void StopFight() { match?.Dispose(); match = null; countdown = 0; aims.Clear(); }
+    void StopFight() { match?.Dispose(); match = null; countdown = 0; aims.Clear(); spectatorSnapshots.Reset(); }
+
+    internal static async Task WriteDocument(Ditto ditto, JsonObject document)
+    {
+        using var result = await ditto.Store.ExecuteAsync("INSERT INTO tournaments DOCUMENTS (:doc) ON ID CONFLICT DO UPDATE",
+            new() { ["doc"] = Documents.Value(document)! });
+    }
+
     async Task Run()
     {
         try
@@ -75,12 +87,23 @@ internal sealed class TournamentBooth : Session
             using var ts = ditto.Sync.RegisterSubscription("SELECT * FROM tournaments WHERE _id.eventId = 'dev'", new Dictionary<string, object>());
             using var es = ditto.Sync.RegisterSubscription("SELECT * FROM tournamentEntries", new Dictionary<string, object>());
             ditto.Sync.Start();
+            string ownershipPath = Path.Combine(storage, "booth-owner.json");
+            var ownership = File.Exists(ownershipPath) ? JsonNode.Parse(File.ReadAllText(ownershipPath))!.AsObject() : new JsonObject();
+            void Remember(string id, JsonObject? opening = null)
+            {
+                var record = new JsonObject { ["id"] = id, ["opening"] = opening?.DeepClone() };
+                string temp = ownershipPath + ".tmp";
+                File.WriteAllText(temp, record.ToJsonString());
+                File.Move(temp, ownershipPath, true);
+                ownership = record;
+            }
+            string peerKey = ditto.Presence.Graph.LocalPeer.PeerKey;
             long lastRead = -1000;
             while (!stop.IsCancellationRequested)
             {
                 long now = Environment.TickCount64;
                 Tick(now);
-                if (now - lastRead >= 300 || !actions.IsEmpty || (pending != null && now >= retryAt))
+                if (now - lastRead >= 300 || !cancellations.IsEmpty || (pending == null && !actions.IsEmpty) || (pending != null && now >= retryAt))
                 {
                     var q = new JsonObject { ["action"] = "booth/view", ["hero"] = new JsonObject { ["peerKey"] = ditto.Presence.Graph.LocalPeer.PeerKey, ["name"] = profile.Name, ["eventName"] = profile.EventName, ["tableLabel"] = profile.TableLabel } };
                     foreach (var (collection, field) in new[] { ("tournaments", "tournaments"), ("tournamentEntries", "entries") })
@@ -88,32 +111,54 @@ internal sealed class TournamentBooth : Session
                         using var rows = await ditto.Store.ExecuteAsync($"SELECT * FROM {collection}");
                         q[field] = new JsonArray(rows.Items.Select(row => JsonNode.Parse(row.JsonString())).ToArray());
                     }
+                    string owned = (string?)ownership["id"] ?? "";
+                    q["ownedTournament"] = owned;
                     var model = await rules.Call(q, stop.Token);
+                    string modelId = (string?)model["id"] ?? "";
+                    // An opening is recorded locally before its first store write, so a crash cannot orphan it.
+                    if (ownership["opening"] is JsonObject opening)
+                    {
+                        bool stored = q["tournaments"]!.AsArray().Any(doc => (string?)doc?["_id"]?["tournamentId"] == owned);
+                        if (stored) Remember(owned);
+                        else if (pending == null) pending = opening.DeepClone().AsObject();
+                    }
+                    if (modelId.Length > 0 && owned.Length == 0) Remember(modelId);
                     Refresh(model, now);
-                    if (pending == null && actions.TryDequeue(out var next))
+                    if (pending == null && modelId.Length > 0 && (string?)model["status"] == "registration" &&
+                        (string?)model["hostPeerKey"] != peerKey && (bool?)model["compatible"] == true)
+                    {
+                        var adoption = q.DeepClone().AsObject();
+                        adoption["action"] = "booth/adoptRegistration"; adoption["id"] = modelId;
+                        pending = (await rules.Call(adoption, stop.Token)).AsObject();
+                        retryAt = now; attempts = 0;
+                    }
+                    // A confirmed cancellation can replace a failed write for that same tournament.
+                    // The replacement is validated by the shared rules before dropping the old document.
+                    if (cancellations.TryDequeue(out var next) || (pending == null && actions.TryDequeue(out next)))
                     {
                         try
                         {
                             var action = (string)next["action"]!;
+                            if (pending != null && (string?)pending["_id"]?["tournamentId"] != (string?)next["id"])
+                                throw new InvalidOperationException("The tournament changed");
                             if (NeedsResume && action is not ("booth/resume" or "booth/cancel")) throw new InvalidOperationException("Resume the tournament first");
                             if (action == "booth/live" && !AllReady) throw new InvalidOperationException("Waiting for fighters");
                             foreach (var pair in next) q[pair.Key] = pair.Value?.DeepClone();
-                            pending = (JsonObject)await rules.Call(q, stop.Token);
+                            var document = (JsonObject)await rules.Call(q, stop.Token);
+                            if (action == "booth/open") Remember((string)document["_id"]!["tournamentId"]!, document);
+                            pending = document;
+                            resuming = action == "booth/resume";
                             if (action is "booth/cancel" or "booth/restart" or "booth/forfeit") { StopFight(); completion = null; finishing = true; }
-                            if (action is "booth/resume" or "booth/cancel") NeedsResume = false;
                             if (action == "booth/forfeit") { int team = (int)next["side"]!; completion = new() { End = TourneyEnd.Forfeit, WinnerSlot = seats.Length == 2 ? 1 - team : 0, WinnerTeam = seats.Length == 4 ? 1 - team : 0 }; }
                             attempts = 0; retryAt = now;
                         }
-                        catch (InvalidOperationException e) { status = e.Message; finishing = false; }
+                        catch (InvalidOperationException e) { status = e.Message; if (pending == null) finishing = false; }
                     }
                     if (pending != null && now >= retryAt)
                     {
                         try
                         {
-                            using var write = await ditto.Store.ExecuteAsync("INSERT INTO tournaments DOCUMENTS (:doc) ON ID CONFLICT DO UPDATE", new()
-                            {
-                                ["doc"] = Documents.Value(pending)!
-                            });
+                            await writeDocument(ditto, pending);
                             if (completion != null) Broadcast(new()
                             {
                                 TourneyMatch = new()
@@ -123,7 +168,9 @@ internal sealed class TournamentBooth : Session
                                     Outcome = completion
                                 }
                             });
-                            completion = null; pending = null; status = ""; finishing = false;
+                            if (resuming) NeedsResume = false;
+                            if ((string?)pending["status"] == "registration" && ownership["opening"] != null) Remember((string)ownership["id"]!);
+                            resuming = false; completion = null; pending = null; status = ""; finishing = false;
                             lastRead = -1000; continue;
                         }
                         catch (Exception e) when (!stop.IsCancellationRequested) { retryAt = now + Math.Min(5000, 1000L << Math.Min(attempts++, 3)); status = "Saving tournament: " + e.Message; }
@@ -142,7 +189,8 @@ internal sealed class TournamentBooth : Session
     {
         var id = (string?)model["current"] ?? "";
         var nextPhase = (string?)model["phase"] ?? "";
-        if (first) { NeedsResume = (string?)model["status"] == "running"; first = false; }
+        if (first && model["id"] != null) { NeedsResume = (string?)model["status"] == "running"; first = false; }
+        if (model["id"] == null) NeedsResume = false;
         entrants = model["entrants"]?.AsArray().Select(v => v!.ToString()).ToHashSet() ?? [];
         var nextSeats = model["seats"]?.Deserialize<Seat[]>(JsonSerializerOptions.Web) ?? [];
         Volatile.Write(ref view, model);
@@ -153,6 +201,7 @@ internal sealed class TournamentBooth : Session
             seats = nextSeats;
             current = id; phase = nextPhase;
             stage = arenas[(int)((uint)((int?)model["stageSeed"] ?? 0) % arenas.Length)];
+            if (NeedsResume) return;
             foreach (var g in guests.Values.ToArray()) Welcome(g.Peer, g.Id, g.Role == TourneyRole.Spectator);
             if (phase == "live" && !NeedsResume) countdown = now + 3000;
             if (current != "") Broadcast(MatchMessage());
@@ -224,7 +273,11 @@ internal sealed class TournamentBooth : Session
             if (e.Pong != null) { if (p.Topic == "rr_ctrl" && lastPing.TryGetValue(p.Peer, out long sent) && (uint)sent == e.Pong.ClientTimeMs && guests.TryGetValue(p.Peer, out var guest)) RecordPing(guest.Id, now, (int)(now - sent)); continue; }
             if (e.TourneyHello is { } h)
             {
-                if (p.Topic == "rr_ctrl" && h.ProtocolVersion == 13 && (string?)View?["id"] == h.TournamentId) Welcome(p.Peer, Convert.ToHexStringLower(h.PlayerId.Span), h.Watch);
+                if (p.Topic == "rr_ctrl" && h.ProtocolVersion == 13 && (string?)View?["id"] == h.TournamentId)
+                {
+                    if (NeedsResume) hub.Transmit(p.Peer, p.Topic, new() { TourneyWelcome = new() { Role = TourneyRole.None, Full = true } });
+                    else Welcome(p.Peer, Convert.ToHexStringLower(h.PlayerId.Span), h.Watch);
+                }
                 continue;
             }
             if (!guests.TryGetValue(p.Peer, out var g) || g.Role != TourneyRole.Fighter) continue;
@@ -252,6 +305,7 @@ internal sealed class TournamentBooth : Session
             countdown = 0; match = new("booth", seats.Select(s => s.HeroClass).ToArray(), matchId: current,
                 botSeats: string.Join(",", seats.Where(s => s.Bot).Select(s => s.Slot))); Broadcast(MatchMessage());
         }
+        Envelope? newestPublicState = null;
         while (match != null && match.Messages.TryDequeue(out var e))
         {
             if (e.TourneyState is { } state)
@@ -261,7 +315,7 @@ internal sealed class TournamentBooth : Session
                 if (e.Slot == 0)
                 {
                     var publicView = e.Clone(); publicView.TourneyState.Hand.Clear(); publicView.TourneyState.PowerMilli = 0;
-                    foreach (var g in guests.Values.Where(g => g.Role == TourneyRole.Spectator)) hub.Transmit(g.Peer, "rr_live", publicView);
+                    newestPublicState = publicView;
                     Messages.Enqueue(publicView);
                 }
             }
@@ -274,5 +328,21 @@ internal sealed class TournamentBooth : Session
             }
             else Broadcast(e);
         }
+        if (newestPublicState != null && match != null && spectatorSnapshots.CanSend(now))
+            foreach (var guest in guests.Values.Where(g => g.Role == TourneyRole.Spectator))
+                hub.Transmit(guest.Peer, "rr_live", newestPublicState);
+    }
+
+    // Fighters and the local booth keep their own cadence. A delayed tick sends only the newest public snapshot.
+    internal sealed class SpectatorSnapshots
+    {
+        long? lastSent;
+        internal bool CanSend(long now)
+        {
+            if (lastSent is long previous && now - previous < 200) return false;
+            lastSent = now;
+            return true;
+        }
+        internal void Reset() => lastSent = null;
     }
 }

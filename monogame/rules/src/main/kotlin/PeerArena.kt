@@ -15,7 +15,10 @@ import com.ditto.runeraid.rules.Hlc
 import com.ditto.runeraid.rules.HlcClock
 
 /** Each peer owns its hero. The opponent resolves a hit and sends back its result. */
-internal class PeerArena(private val match: String, private val cls: String, other: String, private val owner: Boolean) {
+internal class PeerArena(
+    private val match: String, private val cls: String, other: String, private val owner: Boolean,
+    private val emit: (Envelope) -> Unit = ::emit,
+) {
     private val b = Balance.default
     private val flow = ArenaStartFlow(owner, b.arena.countdownMs)
     private val witness=com.ditto.runeraid.rules.ArenaWitness(b,other)
@@ -30,6 +33,7 @@ internal class PeerArena(private val match: String, private val cls: String, oth
     private var lastPing = -1_000L
     private var lastEnd = -1_000L
     private var reported = false
+    private var reportedNoAnswer = false
     private val casts = mutableMapOf<Int, Int>()
     private val received = mutableSetOf<Int>()
     private var endMessage: Envelope? = null
@@ -119,6 +123,11 @@ internal class PeerArena(private val match: String, private val cls: String, oth
             lastSnapshot=now
         }
         val verdict=ends.verdict(now)
+        if (verdict == EndVerdict.NoAnswer && !reportedNoAnswer) {
+            // Private UI projection. A missing Outcome signals an unconfirmed end and earns no prize.
+            emit(Envelope(tourney_match = TourneyMatch(match_id = match, phase = TourneyPhase.TOURNEY_PHASE_FINISHED)))
+            reportedNoAnswer = true
+        }
         if(!reported && verdict is EndVerdict.Decided) {
             val winner=when(verdict.result){ArenaResult.WIN->0;ArenaResult.LOSE->1;ArenaResult.DRAW->-1}
             emit(Envelope(tourney_match=TourneyMatch(match_id=match,phase=TourneyPhase.TOURNEY_PHASE_FINISHED,

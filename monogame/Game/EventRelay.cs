@@ -61,7 +61,11 @@ internal sealed class MenuMesh : IDisposable
                 DesktopMesh.Configure(ditto, profile, Environment.GetEnvironmentVariable("RR_TCP_CONNECT"));
                 DesktopMesh.Player(ditto, profile, "menu");
                 ditto.Sync.Start();
-                await Task.Delay(Timeout.Infinite, stop.Token);
+                while (!stop.IsCancellationRequested)
+                {
+                    await ArenaOutbox.Publish(profile, ditto);
+                    await Task.Delay(5000, stop.Token);
+                }
             }
             catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
             catch (Exception error) { Console.Error.WriteLine($"Menu mesh: {error.Message}"); }

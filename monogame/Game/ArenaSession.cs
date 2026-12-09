@@ -27,6 +27,7 @@ internal sealed class ArenaSession : Session
     public volatile int Seed;
     public volatile ArenaFighter? Opponent;
     public volatile string MatchId = "";
+    internal volatile bool ResultPublished;
 
     public ArenaSession(Profile profile, string? storage = null, string? connect = null, int port = 0)
     {
@@ -51,6 +52,7 @@ internal sealed class ArenaSession : Session
             DesktopMesh.Player(ditto, profile, "arena");
             DesktopMesh.Configure(ditto, profile, connect, port, true);
             ditto.Sync.Start();
+            await ArenaOutbox.Publish(profile, ditto);
             var key = ditto.Presence.Graph.LocalPeer.PeerKey;
             var player = EventSession.PlayerId(profile);
             Dictionary<string, object> entry = new()
@@ -149,12 +151,13 @@ internal sealed class ArenaSession : Session
         {
             bool wroteEnd = false, readEnd = false, opponentBot = false;
             string rivalHero = opponentId;
-            uint hp = 0;
+            uint hp = 0, damage = 0;
             long lastRead = 0;
             using var records = new EventRpc();
-            async Task RetainResult(TourneyOutcome result)
+            async Task StageResult(TourneyOutcome? result)
             {
-                var code = await records.Call(new() { ["action"] = "code" }, stop.Token);
+                bool confirmed = result != null;
+                var code = profile.AutoPlay || !confirmed ? null : await records.Call(new() { ["action"] = "code" }, CancellationToken.None);
                 var me = new { heroId = profile.HeroId, deviceCode = profile.DeviceId[..4].ToUpperInvariant(), characterName = profile.Name, classId = profile.ClassId, portraitId = profile.Portrait };
                 var theirPeer = ditto.Presence.Graph.RemotePeers.FirstOrDefault(p => p.PeerKey == peer);
                 var them = new { heroId = rivalHero, deviceCode = theirPeer.PeerMetadata?.GetValueOrDefault("code")?.ToString() ?? "", characterName = Opponent.Name, classId = Opponent.Class, portraitId = Opponent.Portrait };
@@ -165,18 +168,25 @@ internal sealed class ArenaSession : Session
                     eventName = profile.EventName,
                     me,
                     opponent = them,
-                    outcome = result.WinnerSlot < 0 ? "DRAW" : result.WinnerSlot == 0 ? "WIN" : "LOSE",
+                    outcome = result == null || result.WinnerSlot < 0 ? "DRAW" : result.WinnerSlot == 0 ? "WIN" : "LOSE",
                     hpLeft = hp,
-                    damageDealt = result.DamageDealt[0],
+                    damageDealt = result?.DamageDealt[0] ?? damage,
                     hasBots = opponentBot || profile.AutoPlay,
-                    codeHash = profile.AutoPlay ? null : (string?)code["hash"],
+                    codeHash = (string?)code?["hash"],
                     selfBot = profile.AutoPlay
                 };
-                var doc = await records.Call(new() { ["action"] = "arenaRecord", ["record"] = System.Text.Json.JsonSerializer.SerializeToNode(record) }, stop.Token);
-                using var update = await ditto.Store.ExecuteAsync("INSERT INTO arenaResults DOCUMENTS (:doc) ON ID CONFLICT DO UPDATE", new() { ["doc"] = Documents.Value(doc)! });
-                await write(new() { ["status"] = "done", ["results"] = new Dictionary<string, object> { [player] = new { outcome = record.outcome.ToLowerInvariant(), hpLeft = hp, damageDealt = record.damageDealt } } });
-                if (!profile.AutoPlay) { profile.AddPrize(MatchId, (string)code["code"]!, (string)code["hash"]!); profile.Save(); }
+                var doc = await records.Call(new() { ["action"] = "arenaRecord", ["record"] = System.Text.Json.JsonSerializer.SerializeToNode(record) }, CancellationToken.None);
+                var match = new JsonObject
+                {
+                    ["_id"] = new JsonObject { ["eventId"] = "dev", ["matchId"] = MatchId },
+                    ["status"] = "done",
+                    ["results"] = new JsonObject { [player] = new JsonObject { ["outcome"] = record.outcome.ToLowerInvariant(), ["confirmed"] = confirmed, ["hpLeft"] = hp, ["damageDealt"] = record.damageDealt } }
+                };
+                var prize = code == null ? null : new PrizeCode(MatchId, (string)code["code"]!, (string)code["hash"]!, profile.HeroId);
+                ArenaOutbox.Stage(profile, MatchId, prize, doc.AsObject(), match, confirmed);
             }
+            long nextPublish = 0, nextEndWrite = 0;
+            bool staged = false;
             while (!stop.IsCancellationRequested)
             {
                 while (inputs.TryDequeue(out var fromUi)) { if (fromUi.ArenaAim != null) link.Send(fromUi); else rules.Send(fromUi); }
@@ -189,51 +199,77 @@ internal sealed class ArenaSession : Session
                 if (!readEnd && Environment.TickCount64 - lastRead >= 1000)
                 {
                     lastRead = Environment.TickCount64;
-                    using var rows = await ditto.Store.ExecuteAsync("SELECT * FROM arenaMatches WHERE _id.eventId = 'dev' AND _id.matchId = :id", new() { ["id"] = MatchId });
-                    var doc = rows.Items.FirstOrDefault();
-                    if (doc != null && JsonNode.Parse(doc.JsonString())?["ends"]?[opponentId] is { } end)
+                    try
                     {
-                        bool dead = (bool)end["dead"]!;
-                        rules.Send(new()
+                        using var rows = await ditto.Store.ExecuteAsync("SELECT * FROM arenaMatches WHERE _id.eventId = 'dev' AND _id.matchId = :id", new() { ["id"] = MatchId });
+                        var doc = rows.Items.FirstOrDefault();
+                        if (doc != null && JsonNode.Parse(doc.JsonString())?["ends"]?[opponentId] is { } end)
                         {
-                            ArenaKo = new()
+                            bool dead = (bool)end["dead"]!;
+                            rules.Send(new()
                             {
-                                Standing = !dead,
-                                Hlc = dead ? new() { Ms = (ulong)end["ms"]!, Counter = (uint)end["counter"]! } : null,
-                                HpPerMille = (uint)end["hp"]!,
-                                AtMs = (uint)end["at"]!,
-                                LogSeq = (uint)end["seq"]!
-                            }
-                        });
-                        readEnd = true;
+                                ArenaKo = new()
+                                {
+                                    Standing = !dead,
+                                    Hlc = dead ? new() { Ms = (ulong)end["ms"]!, Counter = (uint)end["counter"]! } : null,
+                                    HpPerMille = (uint)end["hp"]!,
+                                    AtMs = (uint)end["at"]!,
+                                    LogSeq = (uint)end["seq"]!
+                                }
+                            });
+                            readEnd = true;
+                        }
                     }
+                    catch (DittoSDK.Exceptions.DittoException error) { status = error.Message; }
                 }
                 while (rules.Messages.TryDequeue(out var e))
                 {
                     if (e.TourneyState is { Heroes.Count: > 0 } state) hp = state.Heroes[0].Hp;
-                    if (e.TourneyMatch?.Outcome is { } result) await RetainResult(result);
+                    if (e.TourneyHit is { CasterSlot: 0 } hit) damage += hit.Damage;
+                    if (e.TourneyMatch is { Phase: TourneyPhase.Finished } finished)
+                    {
+                        try
+                        {
+                            await StageResult(finished.Outcome);
+                            staged = true;
+                            nextPublish = 0;
+                            ResultPublished = false;
+                        }
+                        finally { Messages.Enqueue(e); }
+                        continue;
+                    }
                     if (e.TourneyState != null || e.TourneyHit != null || e.TourneyCastResult != null || e.TourneyMatch != null)
                         Messages.Enqueue(e);
                     else link.Send(e);
-                    if (e.ArenaKo is { } ko && !wroteEnd)
+                    if (e.ArenaKo is { } ko && !wroteEnd && Environment.TickCount64 >= nextEndWrite)
                     {
-                        await write(new()
+                        nextEndWrite = Environment.TickCount64 + 1000;
+                        try
                         {
-                            ["ends"] = new Dictionary<string, object>
+                            await write(new()
                             {
-                                [player] = new
+                                ["ends"] = new Dictionary<string, object>
                                 {
-                                    dead = !ko.Standing,
-                                    ms = ko.Hlc?.Ms ?? 0,
-                                    counter = ko.Hlc?.Counter ?? 0,
-                                    hp = ko.HpPerMille,
-                                    at = ko.AtMs,
-                                    seq = ko.LogSeq
+                                    [player] = new
+                                    {
+                                        dead = !ko.Standing,
+                                        ms = ko.Hlc?.Ms ?? 0,
+                                        counter = ko.Hlc?.Counter ?? 0,
+                                        hp = ko.HpPerMille,
+                                        at = ko.AtMs,
+                                        seq = ko.LogSeq
+                                    }
                                 }
-                            }
-                        });
-                        wroteEnd = true;
+                            });
+                            wroteEnd = true;
+                        }
+                        catch (DittoSDK.Exceptions.DittoException error) { status = error.Message; }
                     }
+                }
+                if (staged && !ResultPublished && Environment.TickCount64 >= nextPublish)
+                {
+                    ResultPublished = await ArenaOutbox.Publish(profile, ditto);
+                    nextPublish = Environment.TickCount64 + 5000;
                 }
                 await Task.Delay(12, stop.Token);
             }

@@ -12,7 +12,12 @@ internal object BoothRules {
         val cmd=q["action"].asString.removePrefix("booth/")
         val host=q["hero"].asJsonObject["peerKey"].asString
         val balance=Balance.default
-        val t=tournaments.filter { it.hostPeerKey==host && it.status!=TourneyStatus.CANCELLED }.maxByOrNull { it.createdAtMs }
+        val owned = q["ownedTournament"]?.asString.orEmpty()
+        val t = if (owned.isEmpty()) {
+            tournaments.filter { it.hostPeerKey == host && it.status != TourneyStatus.CANCELLED }.maxByOrNull { it.createdAtMs }
+        } else {
+            tournaments.firstOrNull { it.tournamentId == owned && it.status != TourneyStatus.CANCELLED }
+        }
         val id=t?.tournamentId
         fun doc(id: String, body: Map<String,Any?>) = body + mapOf("_id" to mapOf("eventId" to TourneyDocs.EVENT_ID,"tournamentId" to id),"updatedAt" to now)
         if(cmd=="open") {
@@ -26,13 +31,20 @@ internal object BoothRules {
         val view=Registration.view(t,entries)
         val bracket=Ladder.bracketOf(t)
         val current=bracket?.let(Match::current)
-        if(cmd=="view") return mapOf("id" to id,"status" to t.status.wire,"board" to Registration.board(view,balance),
+        val compatible = t.rules == balance.version && t.protocol == 13
+        val hostFields = mapOf("hostPeerKey" to host, "hostName" to q["hero"].asJsonObject["name"].asString)
+        if(cmd=="view") return mapOf("id" to id, "hostPeerKey" to t.hostPeerKey, "compatible" to compatible,"status" to t.status.wire,"board" to Registration.board(view,balance),
             "ladder" to Ladder.host(t),"champion" to Ladder.championsLine(t),"current" to current?.id,"phase" to current?.status?.wire,
             "seats" to current?.let { Match.seats(bracket,it.id) },"stageSeed" to current?.let { Match.stageSeed(bracket,it.id) },
             "entrants" to (bracket?.entrants?.keys ?: view.accepted.map { it.playerId }),"format" to TourneyDocs.formatWire(t.format),
             "corrections" to bracket?.matches?.filter { Match.correctable(bracket,it.id) }?.associate { it.id to Match.correctionSheet(bracket,it.id,Registration.hostText) })
         require(q["id"]?.asString==id) { "The tournament changed" }
         if(cmd=="cancel") return doc(id,mapOf("status" to "cancelled"))
+        require(compatible) { "This tournament requires a different game version" }
+        if (cmd == "adoptRegistration") {
+            require(t.status == TourneyStatus.REGISTRATION)
+            return doc(id, hostFields)
+        }
         if(cmd=="remove") {
             require(t.status==TourneyStatus.REGISTRATION)
             return doc(id,mapOf("removed" to mapOf(q["entrant"].asString to now)))
@@ -62,6 +74,7 @@ internal object BoothRules {
             else->null
         } ?: error("The bracket changed. Check this match again.")
         val body=mutableMapOf<String,Any?>()
+        if(cmd=="resume") body.putAll(hostFields)
         if(change.matches.isNotEmpty()) body["matches"]=change.matches.associate { it.id to match(it) }
         if(change.champion!=null) { body["champion"]=change.champion;body["status"]="done" }
         if(change.reopen) {body["champion"]=null;body["status"]="running"}

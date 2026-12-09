@@ -11,6 +11,9 @@ internal sealed class Profile
 {
     internal static readonly string Folder = Environment.GetEnvironmentVariable("RR_DESKTOP_DATA") ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolderOption.Create), "KinbravaMesh");
     static readonly string FilePath = Path.Combine(Folder, "desktop.json");
+    static readonly string BackupPath = FilePath + ".bak";
+    static readonly JsonSerializerOptions ReadOptions = new() { RespectNullableAnnotations = true };
+    internal string? RecoveryNotice { get; private set; }
     public string DeviceId { get; set; } = Guid.NewGuid().ToString();
     public string HeroId { get; set; } = Guid.NewGuid().ToString();
     public string Name { get; set; } = "Adventurer";
@@ -47,11 +50,47 @@ internal sealed class Profile
 
     internal static Profile Load()
     {
-        if (File.Exists(FilePath)) return JsonSerializer.Deserialize<Profile>(File.ReadAllText(FilePath)) ?? new();
-        var p = new Profile();
-        p.Save();
-        return p;
+        Profile? profile = ReadProfile(FilePath, out bool damaged);
+        if (profile == null)
+        {
+            profile = ReadProfile(BackupPath, out bool damagedBackup);
+            bool restored = profile != null;
+            profile ??= new Profile();
+            if (restored)
+            {
+                // A previous snapshot can contain a code that has since been spent.
+                profile.NextCode = profile.NextHash = profile.CurrentRun = "";
+                profile.RecoveryNotice = "Your previous profile was recovered.";
+            }
+            else if (damaged || damagedBackup)
+                profile.RecoveryNotice = "A new profile was created. Your damaged profile was kept in the data folder.";
+            profile.Save();
+        }
+        ArenaOutbox.RestorePrizes(profile);
+        return profile;
     }
+
+    static Profile? ReadProfile(string path, out bool damaged)
+    {
+        damaged = false;
+        if (!File.Exists(path)) return null;
+        try
+        {
+            var p = JsonSerializer.Deserialize<Profile>(File.ReadAllText(path), ReadOptions);
+            if (p == null || p.DeviceId.Length < 8 || !uint.TryParse(p.DeviceId.AsSpan(0, 8),
+                    System.Globalization.NumberStyles.AllowHexSpecifier, System.Globalization.CultureInfo.InvariantCulture, out _) || string.IsNullOrWhiteSpace(p.HeroId) ||
+                p.Heroes.Any(h => h == null) || p.Prizes.Any(prize => prize == null))
+                throw new JsonException("Invalid saved profile");
+            return p;
+        }
+        catch (JsonException)
+        {
+            File.Move(path, path + ".damaged-" + Guid.NewGuid().ToString("N"));
+            damaged = true;
+            return null;
+        }
+    }
+
     internal void SelectHero(HeroProfile hero)
     {
         HeroId = hero.Id; Name = hero.Name; Class = hero.Class; Portrait = hero.Portrait;
@@ -91,17 +130,33 @@ internal sealed class Profile
         DeviceId = Guid.NewGuid().ToString(); HeroId = Guid.NewGuid().ToString();
         Name = "Adventurer"; Class = HeroClass.Warrior; Portrait = 1;
         NextCode = NextHash = CurrentRun = Code = "";
-        Save();
+        WriteProfile(keepPrevious: false);
     }
-    internal void Save()
+    internal void Save() => WriteProfile(keepPrevious: true);
+
+    void WriteProfile(bool keepPrevious)
     {
         int index = Heroes.FindIndex(h => h.Id == HeroId);
         var current = new HeroProfile(HeroId, Name, Class, Portrait);
         if (index < 0) Heroes.Add(current); else Heroes[index] = current;
         Directory.CreateDirectory(Folder);
         var temp = Path.Combine(Folder, Path.GetRandomFileName());
-        File.WriteAllText(temp, JsonSerializer.Serialize(this));
-        File.Move(temp, FilePath, true);
+        try
+        {
+            using (var stream = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                JsonSerializer.Serialize(stream, this);
+                stream.Flush(flushToDisk: true);
+            }
+            if (keepPrevious && File.Exists(FilePath))
+                File.Replace(temp, FilePath, BackupPath);
+            else
+            {
+                if (!keepPrevious) File.Delete(BackupPath);
+                File.Move(temp, FilePath, true);
+            }
+        }
+        finally { File.Delete(temp); }
     }
 }
 

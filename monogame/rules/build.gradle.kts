@@ -6,6 +6,7 @@ plugins {
 kotlin { jvmToolchain(17) }
 
 dependencies {
+    testImplementation(kotlin("test"))
     implementation(libs.gson)
     implementation(project(":shared"))
     implementation(project(":shared:proto"))
