@@ -188,6 +188,16 @@ Layouts follow `PlayerLayout` (wide / tight / short = wide and tight, by size): 
 - Apple stdout lines start with `[RuneRaid]` (peer key, transports, `hub(<role>): …` stats every 5 s). Android: `adb logcat -s RuneRaid`.
 - RTT CSVs: `Documents/latency/` (Apple), `files/latency/` (Android: `adb shell run-as com.ditto.runeraid.player cat files/latency/<f> > <f>`), Mac `~/Library/Containers/com.ditto.runeraid.<host|player>/Data/Documents/latency`. Summarize: `tools/latency/summarize.py rtt-*.csv --markdown`; results go in `docs/latency.md`.
 
+## Sound recipe (local models, `tools/audio/`)
+
+1. `uv run tools/audio/make_audio.py <set> [ids…]` (sets `music`, `stings`, `sfx`, `ui`; ACE-Step in `$RR_ACESTEP_HOME`, MOSS in `$TTRPG_SFX_HOME`, sfxr built in). Slow; never part of a build.
+2. `uv run tools/audio/review_audio.py <set> --open`: listen, APPROVE or REJECT with a note (writes `audio/<set>/<set>.json` and `build/audio/approved/`; back that folder up).
+3. `uv run tools/audio/audiolib.py --summary` must print `all sets complete`.
+4. `uv run tools/audio/install_audio.py`, then `--check`: RRNet `Resources/Sound/<cue>.m4a|.caf`, Android `assets/sound/<cue>.ogg`, and `cpp/sfx/src/CatalogData.inc` regenerated (generated: never edit). Rebuild.
+5. Tests: `uv run --with pytest --with numpy --with soundfile pytest tools/audio/tests -q`; the C++ rules `cmake -S cpp/sfx -B build/cpp-sfx && cmake --build build/cpp-sfx && ctest --test-dir build/cpp-sfx`.
+
+Details: guide 02, "Sound pipeline".
+
 ## Art recipe (PixelLab)
 
 1. Edit `art/<set>/<set>.json` (sets: portraits, monsters, backgrounds, icons, ui, cards (one picture per balance card id), plus castle_monsters, castle_rooms, dungeon_extra_monsters, dungeon_extra_rooms, jungle_monsters, jungle_rooms, and `booth` (the iPad tournament booth's three backdrops `hall`, `bracket`, `champion`, 576×432)).
