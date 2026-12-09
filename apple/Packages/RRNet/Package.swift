@@ -25,8 +25,9 @@ let package = Package(
                 .product(name: "RRProto", package: "RRProto"),
             ],
             // Generated art (art/portraits, art/monsters, art/backgrounds, art/cards, art/ui, art/icons, art/fonts) and animated monsters
-            // (Animations: art/hidden_boss_adam), copied in by tools/art/install_art.py.
-            resources: [.copy("Resources/Portraits"), .copy("Resources/Monsters"), .copy("Resources/Cards"), .copy("Resources/Animations"), .copy("Resources/Backgrounds"), .copy("Resources/UI"), .copy("Resources/Icons"), .copy("Resources/Fonts"), .copy("Resources/Branding")]
+            // (Animations: art/hidden_boss_adam), copied in by tools/art/install_art.py; the approved sounds (Sound: <cue>.m4a / .caf),
+            // copied in by tools/audio/install_audio.py.
+            resources: [.copy("Resources/Portraits"), .copy("Resources/Monsters"), .copy("Resources/Cards"), .copy("Resources/Animations"), .copy("Resources/Backgrounds"), .copy("Resources/UI"), .copy("Resources/Icons"), .copy("Resources/Fonts"), .copy("Resources/Branding"), .copy("Resources/Sound")]
         ),
         // Pure helpers with no Ditto dependency (NumberText, FeedbackLine, FightScreen…), so they can be unit tested on the Mac.
         // RRProto (no Ditto) for the tournament match engine's core, `TourneyMatchCore`, which speaks the stream messages.
