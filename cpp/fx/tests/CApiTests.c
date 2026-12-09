@@ -270,3 +270,46 @@ void rrfx_c_test_knock_out_and_maxima(void) {
     C_CHECK(texts <= RRFX_MAX_TEXTS);
     rrfx_engine_free(e);
 }
+
+void rrfx_c_test_map_hands_out_events(void) {
+    rrfx_event out[8];
+    int32_t n, i, hits = 0;
+    rrfx_input in = rrfx_input_defaults();
+    in.seq = 7;
+    in.source = RRFX_SOURCE_ARENA_HIT;
+    in.caster = 0;
+    in.target = 1;
+    in.element = RRFX_ELEMENT_FIRE;
+    in.amount = 12;
+    in.weakness = true;
+    memset(out, 0, sizeof out);
+    n = rrfx_map(&in, out, 8);
+    C_CHECK(n >= 1 && n <= 8);
+    for (i = 0; i < n && i < 8; ++i) {
+        C_CHECK(out[i].seq == 7);
+        if (out[i].kind == RRFX_KIND_HIT && out[i].element == RRFX_ELEMENT_FIRE && out[i].weakness && out[i].target == 1)
+            ++hits;
+    }
+    C_CHECK(hits == 1);
+
+    {
+        rrfx_event untouched;
+        memset(&untouched, 0x5a, sizeof untouched);
+        C_CHECK(rrfx_map(&in, &untouched, 0) == n);
+        C_CHECK(untouched.kind == 0x5a5a5a5a); /* nothing written */
+    }
+    C_CHECK(rrfx_map(NULL, out, 4) == 0);
+
+    in = rrfx_input_defaults();
+    in.seq = 8;
+    in.source = RRFX_SOURCE_NO_POWER;
+    in.caster = 0;
+    n = rrfx_map(&in, out, 8);
+    C_CHECK(n >= 1);
+    {
+        bool found = false;
+        for (i = 0; i < n && i < 8; ++i)
+            if (out[i].kind == RRFX_KIND_NO_POWER) found = true;
+        C_CHECK(found);
+    }
+}

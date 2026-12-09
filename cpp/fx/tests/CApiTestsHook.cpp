@@ -7,3 +7,4 @@ extern "C" void rrfx_c_fail(const char* file, int line, const char* expr) { rrfx
 TEST(cApiRoundTrip) { rrfx_c_test_api_round_trip(); }
 TEST(cApiInputGate) { rrfx_c_test_input_gate(); }
 TEST(cApiKnockOutAndMaxima) { rrfx_c_test_knock_out_and_maxima(); }
+TEST(cApiMapHandsOutEvents) { rrfx_c_test_map_hands_out_events(); }

@@ -45,6 +45,17 @@ static const int32_t RRFX_ELEMENT_ICE = 3;
 static const int32_t RRFX_ELEMENT_HOLY = 4;
 static const int32_t RRFX_ELEMENT_POISON = 5;
 
+/* Effect kinds (rrfx::Kind), as rrfx_map hands them out. */
+static const int32_t RRFX_KIND_CAST = 0;
+static const int32_t RRFX_KIND_HIT = 1;
+static const int32_t RRFX_KIND_HEAL = 2;
+static const int32_t RRFX_KIND_SHIELD = 3;
+static const int32_t RRFX_KIND_BLOCK = 4;
+static const int32_t RRFX_KIND_KNOCK_OUT = 5;
+static const int32_t RRFX_KIND_NO_POWER = 6;
+static const int32_t RRFX_KIND_POISON = 7;
+static const int32_t RRFX_KIND_POWER_GIFT = 8;
+
 /* Layers (rrfx::Layer). */
 static const int32_t RRFX_LAYER_STAGE = 0;
 static const int32_t RRFX_LAYER_PARTY = 1;
@@ -117,6 +128,13 @@ typedef struct rrfx_input {
     bool revived, shielded, guarded;
 } rrfx_input;
 
+/* One mapped effect event (rrfx::Event), the part a sound needs: kind (RRFX_KIND_*), heroes by slot, element. */
+typedef struct rrfx_event {
+    int64_t seq;
+    int32_t kind, actor, target, element;
+    bool weakness, pop_only;
+} rrfx_event;
+
 /* A hero's place on screen (rrfx::Anchor). */
 typedef struct rrfx_anchor {
     int32_t slot;
@@ -159,6 +177,9 @@ void rrfx_set_cast_origin(rrfx_engine* e, int32_t slot, float x, float y);
 void rrfx_set_cast_origin_for(rrfx_engine* e, int32_t slot, int64_t seq, float x, float y);
 void rrfx_clear_hand_rect(rrfx_engine* e);     /* no hand on screen: NO POWER shows over my anchor */
 void rrfx_push(rrfx_engine* e, const rrfx_input* input);
+/* The effect events one input maps to (rrfx::map), with no engine: copies up to cap of them into out and returns how
+ * many map produced (may exceed cap; then only the first cap are written). NULL input or an unknown source → 0. */
+int32_t rrfx_map(const rrfx_input* input, rrfx_event* out, int32_t cap);
 void rrfx_push_result(rrfx_engine* e, int32_t outcome /* 1 win, -1 lose, 0 other */, float cx, float cy, float h);
 void rrfx_step(rrfx_engine* e, float dt);
 bool rrfx_active(const rrfx_engine* e);

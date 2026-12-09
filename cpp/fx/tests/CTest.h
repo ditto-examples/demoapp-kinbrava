@@ -13,6 +13,7 @@ void rrfx_c_fail(const char* file, int line, const char* expr);
 void rrfx_c_test_api_round_trip(void);
 void rrfx_c_test_input_gate(void);
 void rrfx_c_test_knock_out_and_maxima(void);
+void rrfx_c_test_map_hands_out_events(void);
 
 #ifdef __cplusplus
 }
