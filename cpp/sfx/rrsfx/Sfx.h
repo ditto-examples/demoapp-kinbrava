@@ -1,6 +1,7 @@
 #pragma once
 // rrsfx: which sound plays for every duel effect, Raid moment and screen, and how loud. Pure rules, no audio I/O;
 // the Apple and Cocos players ask it and play files named by cue id. C API for Swift: include/rrsfx.h.
+#include <cstdint>
 #include <string_view>
 
 namespace rrsfx {
@@ -77,5 +78,38 @@ constexpr float kStingDuckDb = -12.f; // music under a sting, for the sting's le
 
 // True when the wanted track is the one already playing (then nothing changes).
 bool sameTrack(int playingCue, int wantedCue);
+
+// ── Voice limiting ────────────────────────────────────────────────────────────────────────────────────────────────
+
+constexpr int kMaxVoices = 6;   // effects and UI sounds playing at once
+constexpr int kMaxPerCue = 3;   // of one cue at once
+constexpr int kMinGapMs = 40;   // a cue started again sooner is dropped, not queued
+constexpr int kMaxCatalog = 128; // the limiter's per-cue storage (a test checks the catalog fits)
+
+// Decides whether a sound may start, so a 2v2 flurry or the backlog after a reset doesn't stack into noise. Only
+// Effect and Ui cues count; Music and Sting cues are always admitted and never counted. A voice is live from its start
+// until start + the cue's durationMs. Fixed storage: no allocation. Not thread-safe; one per player.
+class Limiter {
+public:
+    bool admit(int cue, int64_t nowMs);
+    void reset();
+
+private:
+    struct Voice {
+        int cue = -1;
+        int64_t endMs = 0;
+    };
+    Voice voices_[kMaxVoices];
+    int64_t lastStart_[kMaxCatalog];
+    bool started_[kMaxCatalog] = {};
+};
+
+// ── Gain ──────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+// A slider at p % is amplitude (p/100)² (-12 dB at 50 %), so it sounds the same on both platforms. The linear gain is
+// master² × category² × 10^(cueDb/20); 0 when muted or either slider is 0. Percents are clamped to 0..100.
+float linearGain(int masterPct, int categoryPct, float cueDb, bool muted);
+// Which slider a category follows: Music and Sting the music slider, Effect and Ui the effects slider.
+int categoryPctFor(Category category, int musicPct, int effectsPct);
 
 } // namespace rrsfx
