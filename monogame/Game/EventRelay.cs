@@ -22,7 +22,7 @@ internal sealed class EventRelay : IDisposable
     {
         if (!MeshSession.HasConfiguration) return;
         using var ditto = MeshSession.Open(Path.Combine(Profile.Folder, "mesh"));
-        using var rules = new EventRpc();
+        var rules = EventRpc.Shared;
         var request = new JsonObject { ["action"] = "withdrawAll", ["player"] = EventSession.PlayerId(profile) };
         foreach (var (collection, field) in new[] { ("tournaments", "tournaments"), ("tournamentEntries", "entries") })
         {
@@ -62,17 +62,12 @@ internal sealed class MenuMesh : IDisposable
                 DesktopMesh.Configure(ditto, profile, connect ?? Environment.GetEnvironmentVariable("RR_TCP_CONNECT"));
                 DesktopMesh.Player(ditto, profile, "menu");
                 ditto.Sync.Start();
-                EventRpc? rules = null;
-                try
+                while (!stop.IsCancellationRequested)
                 {
-                    while (!stop.IsCancellationRequested)
-                    {
-                        await ArenaOutbox.Publish(profile, ditto);
-                        await hero.FollowFromMenu(ditto, () => rules ??= new EventRpc(), stop.Token);
-                        await Task.Delay(5000, stop.Token);
-                    }
+                    await ArenaOutbox.Publish(profile, ditto);
+                    await hero.FollowFromMenu(ditto, EventRpc.Shared, stop.Token);
+                    await Task.Delay(5000, stop.Token);
                 }
-                finally { rules?.Dispose(); }
             }
             catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
             catch (Exception error) { Console.Error.WriteLine($"Menu mesh: {error.Message}"); }

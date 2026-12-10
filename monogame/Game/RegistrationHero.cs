@@ -15,7 +15,7 @@ internal sealed class RegistrationHero(Profile profile, HeroProfile? savedHero =
         ((string?)row["heroId"] != hero.Id || (string?)row["name"] != hero.Name ||
          (string?)row["heroClass"] != hero.Class.ToString().ToLowerInvariant() || (int?)row["portraitId"] != hero.Portrait);
 
-    public async Task FollowFromMenu(Ditto ditto, Func<EventRpc> rules, CancellationToken token)
+    public async Task FollowFromMenu(Ditto ditto, EventRpc rules, CancellationToken token)
     {
         using var own = await ditto.Store.ExecuteAsync("SELECT * FROM tournamentEntries WHERE _id.playerId = :player",
             new() { ["player"] = player });
@@ -28,7 +28,7 @@ internal sealed class RegistrationHero(Profile profile, HeroProfile? savedHero =
             ["entries"] = entries,
             ["tournaments"] = new JsonArray(open.Items.Select(row => JsonNode.Parse(row.JsonString())).ToArray())
         };
-        await Reconcile(ditto, rules(), request, token);
+        await Reconcile(ditto, rules, request, token);
     }
 
     public async Task<bool> Reconcile(Ditto ditto, EventRpc rules, JsonObject request, CancellationToken token)

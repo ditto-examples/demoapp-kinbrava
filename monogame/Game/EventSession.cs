@@ -1,36 +1,10 @@
 using System.Collections.Concurrent;
-using System.Diagnostics;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using DittoSDK;
 using Runeraid.V1;
 
 namespace RuneRaid;
-
-internal sealed class EventRpc : IDisposable
-{
-    readonly Process rules = Process.Start(RulesCommand.Create(["events"]))!;
-    public EventRpc()
-    {
-        rules.ErrorDataReceived += (_, e) => { if (e.Data != null) Console.Error.WriteLine(e.Data); };
-        rules.BeginErrorReadLine();
-    }
-    public async Task<JsonNode> Call(JsonObject request, CancellationToken token)
-    {
-        await rules.StandardInput.WriteLineAsync(request.ToJsonString().AsMemory(), token);
-        await rules.StandardInput.FlushAsync(token);
-        var line = await rules.StandardOutput.ReadLineAsync(token) ?? throw new EndOfStreamException("Event rules stopped");
-        var result = JsonNode.Parse(line)!;
-        if (result["error"] is { } error) throw new InvalidOperationException(error.ToString());
-        return result["value"] ?? throw new InvalidDataException("Missing result from event rules");
-    }
-    public void Dispose()
-    {
-        rules.StandardInput.Close();
-        if (!rules.WaitForExit(1000)) rules.Kill(entireProcessTree: true);
-        rules.Dispose();
-    }
-}
 
 internal sealed class EventSession : IDisposable
 {
@@ -70,7 +44,7 @@ internal sealed class EventSession : IDisposable
     {
         try
         {
-            using var rules = new EventRpc();
+            var rules = EventRpc.Shared;
             var hero = new RegistrationHero(profile);
             using var ditto = MeshSession.Open(storage);
             using var relay = new EventRelay(ditto, mode == "tournament" ? ["tournaments", "tournamentEntries"] : ["runs", "arenaResults", "claims"]);
@@ -167,13 +141,11 @@ internal sealed class EventSession : IDisposable
                                         Watch = watching
                                     }
                                 };
-                                if (key.Length > 0) link = new(ditto, host, greeting, idle);
+                                if (key.Length > 0) link = new(ditto, host, greeting, idle, fighterMatch: up);
                             }
                             while (link != null && link.Messages.TryDequeue(out var e))
                             {
-                                if (e.TourneyWelcome is { } welcome) retryHello = welcome.Role == TourneyRole.None ? Environment.TickCount64 + (watching ? 15_000 : 30_000) : 0;
-                                if (e.TourneyWelcome is { Role: TourneyRole.Fighter } w && w.MatchId == up)
-                                    link.Send(new() { TourneyReady = new() { MatchId = w.MatchId } });
+                                if (up == null && e.TourneyWelcome is { } welcome) retryHello = welcome.Role == TourneyRole.None ? Environment.TickCount64 + (watching ? 15_000 : 30_000) : 0;
                                 Packets.Enqueue(e);
                             }
                             if (link != null && greeting != null && retryHello > 0 && Environment.TickCount64 >= retryHello)

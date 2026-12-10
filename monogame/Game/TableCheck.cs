@@ -221,7 +221,7 @@ internal static class TableCheck
         // the new host before the phone rotates its hash. Both topics are real Ditto streams.
         var previousHello = profile.Hello;
         using var phone = new MeshSession(ditto, boothPeer, previousHello, false);
-        using var rules = new EventRpc();
+        var rules = EventRpc.Shared;
         async Task<Envelope> Read(Func<Envelope, bool> accept)
         {
             while (true)

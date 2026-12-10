@@ -8,6 +8,9 @@ internal static class Program
     [STAThread]
     static void Main(string[] args)
     {
+        using var eventRules = EventRpc.Shared;
+        if (args is ["--check-event-rpc"]) { EventRpcCheck.Run().GetAwaiter().GetResult(); return; }
+        if (args is ["--check-event-rpc-child", var childDirectory]) { EventRpcCheck.Child(childDirectory); return; }
         if (args is ["--check-tournament-ui"]) { DesktopGame.CheckTournamentInput(); return; }
         if (args is ["--check-tournament", var format] && format is "1v1" or "2v2") { BoothCheck.Run(format == "1v1" ? 2 : 4).GetAwaiter().GetResult(); return; }
         if (args is ["--check-profile"]) { ProfileCheck.Run(); return; }

@@ -25,14 +25,29 @@ internal static class ArenaCheck
             int? winner = null, otherWinner = null;
             uint cast = 0;
             long next = 0;
-            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(finish ? 220 : 60));
-            while (!timeout.IsCancellationRequested)
+            string Diagnostic() => $"Arena {a.MatchId}/{b.MatchId}, status {a.Status}/{b.Status}, casts {cast}, " +
+                $"landed {landed}, defended {defended}, winners {winner}/{otherWinner}, records {a.ResultPublished}/{b.ResultPublished}";
+            using var matchDeadline = new CancellationTokenSource(TimeSpan.FromSeconds(finish ? 220 : 60));
+            var stage = new CheckStage("discovering the Arena listing", Diagnostic, overall: matchDeadline.Token);
+            bool fighting = false, awaitingPublication = false;
+            while (true)
             {
-                if (!joined && a.MatchId.Length > 0 && b.Listings.Any(l => l.Id == a.MatchId)) { b.Choose(a.MatchId); joined = true; }
+                stage.CheckTime();
+                if (!joined && a.MatchId.Length > 0 && b.Listings.Any(l => l.Id == a.MatchId))
+                {
+                    stage.Next("Arena connection, countdown and first private hand");
+                    b.Choose(a.MatchId); joined = true;
+                }
                 while (a.Messages.TryDequeue(out var e))
                 {
                     if (e.TourneyState is { Hand.Count: > 0 } state && Environment.TickCount64 >= next)
                     {
+                        if (!fighting)
+                        {
+                            stage.Next(finish ? "both Arena peers finishing the match" : "defender-resolved Arena damage",
+                                finish ? 220 : 60);
+                            fighting = true;
+                        }
                         var card = state.Hand[(int)(cast % (uint)state.Hand.Count)];
                         a.Send(new() { TourneyCast = new() { CastId = ++cast, CardId = card, TargetSlot = 1 } });
                         next = Environment.TickCount64 + 550;
@@ -45,6 +60,11 @@ internal static class ArenaCheck
                     if (e.TourneyHit is { TargetSlot: 0, Damage: > 0 }) defended = true;
                     if (e.TourneyMatch?.Outcome is { } result) otherWinner = result.WinnerSlot;
                 }
+                if (finish && !awaitingPublication && winner.HasValue && otherWinner.HasValue)
+                {
+                    stage.Next("publishing both Arena records");
+                    awaitingPublication = true;
+                }
                 if (finish && winner.HasValue && otherWinner.HasValue && a.ResultPublished && b.ResultPublished)
                 {
                     if (!landed || !defended || winner == otherWinner && winner != -1) throw new InvalidDataException("Peers disagree on result");
@@ -53,14 +73,13 @@ internal static class ArenaCheck
                 if (!finish && landed && defended) { Console.WriteLine("Arena lobby, peer clock, private hands and defender-resolved damage passed"); return; }
                 await Task.Delay(30);
             }
-            throw new TimeoutException($"Arena {a.MatchId}/{b.MatchId}, {a.Status}/{b.Status}, casts {cast}");
         }
         finally { folder.Delete(true); }
     }
     static async Task CheckOfflineStores()
     {
         var profile = new Profile { Name = "Store keeper", Transport = "none" };
-        using var rules = new EventRpc();
+        var rules = EventRpc.Shared;
         var award = await rules.Call(new() { ["action"] = "code" }, CancellationToken.None);
         string code = (string)award["code"]!, hash = (string)award["hash"]!;
         var result = new JsonObject
@@ -92,16 +111,24 @@ internal static class ArenaCheck
         var next = result.DeepClone().AsObject();
         next["_id"]!["matchId"] = "NEW1"; next["codeHash"] = null;
         ArenaOutbox.Stage(profile, "NEW1", null, next, new() { ["_id"] = new JsonObject { ["eventId"] = "dev", ["matchId"] = "NEW1" }, ["status"] = "done" });
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
         using (var arena = new ArenaSession(profile))
-            while (!arena.Status.StartsWith("Choose an opponent", StringComparison.Ordinal)) await Task.Delay(35, timeout.Token);
+        {
+            var open = new CheckStage("opening Arena with the migrated records", () => $"Arena status: {arena.Status}", 20);
+            await open.Until(() => arena.Status.StartsWith("Choose an opponent", StringComparison.Ordinal));
+        }
         using (var claims = new EventSession(profile, "claims"))
         {
             claims.Queue("lookup", new() { ["method"] = "code", ["query"] = code });
-            while (claims.View?.AsArray().FirstOrDefault()?["state"]?.ToString() != "CLAIMED") await Task.Delay(35, timeout.Token);
+            var lookup = new CheckStage("offline lookup of the migrated claim", () =>
+                $"Claims rows: {claims.View?.AsArray().Count}, first state: {claims.View?.AsArray().FirstOrDefault()?["state"]}", 20);
+            await lookup.Until(() => claims.View?.AsArray().FirstOrDefault()?["state"]?.ToString() == "CLAIMED");
         }
         using (var board = new EventSession(profile, "leaderboard"))
-            while ((int?)board.View?["arena"]?.AsArray().FirstOrDefault()?["wins"] != 2) await Task.Delay(35, timeout.Token);
+        {
+            var ranking = new CheckStage("offline leaderboard showing both Arena wins", () =>
+                $"Arena ranking rows: {board.View?["arena"]?.AsArray().Count}, first wins: {board.View?["arena"]?.AsArray().FirstOrDefault()?["wins"]}", 20);
+            await ranking.Until(() => (int?)board.View?["arena"]?.AsArray().FirstOrDefault()?["wins"] == 2);
+        }
         Console.WriteLine("Offline leaderboard and claims recovered the prior Arena award and saw the new Arena result");
     }
     static async Task CheckAwardRecovery()

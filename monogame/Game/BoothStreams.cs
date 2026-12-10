@@ -61,27 +61,42 @@ internal sealed class BoothStreams : IDisposable
         lock (gate) { remaining = streams.Values.ToArray(); streams.Clear(); }
         foreach (var link in remaining) link.Stream.Dispose();
     }
+
     DittoDataStreamAcceptor Bind(Ditto ditto, string topic, DittoDataStreamReliability reliability) =>
         ditto.DataStreams.BindTopic(topic, reliability, candidate =>
+            Accept(candidate.PeerKey, topic, receive => candidate.Open(inbound => receive(inbound.Payload))));
+
+    internal void Accept(string peer, string topic, Func<Action<byte[]>, DittoDataStream> open)
+    {
+        Link? previous;
+        lock (gate)
         {
-            var peer = candidate.PeerKey;
-            Link? previous;
-            lock (gate)
+            if (closed) return;
+            DittoDataStream? stream = null;
+            List<Envelope>? early = null;
+            stream = open(bytes =>
             {
-                if (closed) return;
-                DittoDataStream? stream = null;
-                stream = candidate.Open(inbound =>
+                Envelope message;
+                try { message = Envelope.Parser.ParseFrom(bytes); }
+                catch (InvalidProtocolBufferException) { return; }
+                lock (gate)
                 {
-                    Envelope e;
-                    try { e = Envelope.Parser.ParseFrom(inbound.Payload); } catch (InvalidProtocolBufferException) { return; }
-                    lock (gate) if (stream != null && !closed)
-                        packets.Enqueue(new(peer, topic, stream, e));
-                });
-                streams.Remove((peer, topic), out previous);
-                streams[(peer, topic)] = new Link(stream);
+                    if (closed) return;
+                    // Ditto may deliver buffered messages synchronously, before Open returns the handle.
+                    if (stream == null) (early ??= []).Add(message);
+                    else packets.Enqueue(new(peer, topic, stream, message));
+                }
+            });
+            streams.Remove((peer, topic), out previous);
+            streams[(peer, topic)] = new Link(stream);
+            if (early != null)
+            {
+                foreach (var message in early) packets.Enqueue(new(peer, topic, stream, message));
+                early = null;
             }
-            previous?.Stream.Dispose();
-        });
+        }
+        previous?.Stream.Dispose();
+    }
 
     public void Transmit(string peer, string topic, Envelope e)
     {

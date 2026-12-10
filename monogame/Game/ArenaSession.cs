@@ -153,7 +153,7 @@ internal sealed class ArenaSession : Session
             string rivalHero = opponentId;
             uint hp = 0, damage = 0;
             long lastRead = 0;
-            using var records = new EventRpc();
+            var records = EventRpc.Shared;
             async Task StageResult(TourneyOutcome? result)
             {
                 bool confirmed = result != null;

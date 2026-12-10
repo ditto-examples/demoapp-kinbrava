@@ -39,6 +39,7 @@ internal static class StreamCheck
             await Task.Delay(100, deadline.Token);
 
         using var booth = new BoothStreams(host);
+        await CheckBufferedOpen(booth, host, client, hostKey, deadline.Token);
         foreach (var topic in new[] { "rr_ctrl", "rr_live" })
         {
             var reliability = topic == "rr_ctrl" ? DittoDataStreamReliability.Reliable : DittoDataStreamReliability.Unreliable;
@@ -73,5 +74,33 @@ internal static class StreamCheck
             }
             Console.WriteLine($"{topic} {reliability} protobuf round trips, native stream cleanup and reconnect passed");
         }
+    }
+
+    static async Task CheckBufferedOpen(BoothStreams booth, Ditto host, Ditto client, string hostKey, CancellationToken token)
+    {
+        const string topic = "rr_buf";
+        using var acceptor = host.DataStreams.BindTopic(topic, DittoDataStreamReliability.Reliable, candidate =>
+            booth.Accept(candidate.PeerKey, topic, receive =>
+            {
+                // Exercise the SDK's synchronous drain order deterministically on an actual stream.
+                receive(new Envelope { TourneyHello = new() { ProtocolVersion = 13 } }.ToByteArray());
+                receive(new Envelope { TourneyReady = new() { MatchId = "r1m0" } }.ToByteArray());
+                return candidate.Open(inbound => receive(inbound.Payload));
+            }));
+        var options = new DittoDataStreamConnectOptions { Reliability = DittoDataStreamReliability.Reliable };
+        using var candidate = await client.DataStreams.ConnectAsync(hostKey, topic, options, token);
+        using var player = candidate.Open(_ => { });
+        player.SendAndForget(new Envelope { Ping = new() { ClientTimeMs = 42 } }.ToByteArray());
+        var received = new List<BoothStreams.Packet>();
+        while (received.All(packet => packet.Message.Ping == null))
+        {
+            received.AddRange(booth.Drain());
+            if (received.All(packet => packet.Message.Ping == null)) await Task.Delay(20, token);
+        }
+        if (received.Count != 3 || received[0].Message.TourneyHello?.ProtocolVersion != 13 ||
+            received[1].Message.TourneyReady?.MatchId != "r1m0" || received[2].Message.Ping?.ClientTimeMs != 42 ||
+            received.Any(packet => packet.Topic != topic || packet.Stream != received[0].Stream))
+            throw new InvalidDataException("Buffered opening messages did not arrive once, in order, on the accepted stream");
+        Console.WriteLine("Buffered HELLO and READY arrived before the subsequent live message on the same stream");
     }
 }

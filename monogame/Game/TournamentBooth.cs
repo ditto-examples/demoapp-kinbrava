@@ -10,7 +10,7 @@ namespace RuneRaid;
 internal sealed class TournamentBooth : Session
 {
     internal sealed record Seat(int Slot, string PlayerId, string Name, string HeroClass, string PortraitId, bool Bot, int Team);
-    sealed record Guest(string Peer, string Id, TourneyRole Role, int Slot)
+    internal sealed record Guest(string Peer, string Id, TourneyRole Role, int Slot)
     {
         public long? PingSentAt { get; set; }
     }
@@ -86,7 +86,7 @@ internal sealed class TournamentBooth : Session
             DesktopMesh.Configure(ditto, profile, listen: port, loopback: true);
             ditto.Presence.SetPeerMetadataJsonString(JsonSerializer.Serialize(new { role = "host", code = profile.DeviceId[..4].ToUpperInvariant(), table = profile.TableLabel }));
             using var streams = new BoothStreams(ditto); hub = streams;
-            using var rules = new EventRpc();
+            var rules = EventRpc.Shared;
             using var ts = ditto.Sync.RegisterSubscription("SELECT * FROM tournaments WHERE _id.eventId = 'dev'", new Dictionary<string, object>());
             using var es = ditto.Sync.RegisterSubscription("SELECT * FROM tournamentEntries", new Dictionary<string, object>());
             ditto.Sync.Start();
@@ -245,12 +245,9 @@ internal sealed class TournamentBooth : Session
         bool bluetooth = (Environment.GetEnvironmentVariable("RR_TRANSPORTS") ?? profile.Transport) == "ble";
         int watchCap = int.TryParse(Environment.GetEnvironmentVariable("RR_TOURNEY_WATCH_CAP"), out int chosen) && chosen is >= 0 and <= 40 ? chosen : bluetooth ? 0 : 4;
         int cap = role == TourneyRole.Spectator ? watchCap : bluetooth ? 0 : 16;
-        bool full = (role is TourneyRole.Linked or TourneyRole.Spectator) && guests.Values.Count(g => g.Peer != peer && g.Role == role) >= cap;
+        bool full = (role is TourneyRole.Linked or TourneyRole.Spectator) && guests.Values.Count(g => g.Peer != peer && g.Id != player && g.Role == role) >= cap;
         if (full) role = TourneyRole.None;
-        if (role == TourneyRole.None) guests.Remove(peer);
-        else if (guests.TryGetValue(peer, out var previous) && previous.Id == player)
-            guests[peer] = previous with { Role = role, Slot = s?.Slot ?? -1 };
-        else guests[peer] = new(peer, player, role, s?.Slot ?? -1);
+        BindGuest(guests, ready, new(peer, player, role, s?.Slot ?? -1));
         hub!.Transmit(peer, "rr_ctrl", new()
         {
             TourneyWelcome = new()
@@ -264,6 +261,23 @@ internal sealed class TournamentBooth : Session
         });
         if (current != "" && role is TourneyRole.Fighter or TourneyRole.Spectator) hub.Transmit(peer, "rr_ctrl", MatchMessage());
     }
+    internal static void BindGuest(Dictionary<string, Guest> guests, HashSet<int> ready, Guest guest)
+    {
+        if (guest.Role == TourneyRole.None) { DisconnectGuest(guests, ready, guest.Peer); return; }
+        // The player keeps their seat when their peer key changes. The old link may close much later.
+        var old = guests.Values.FirstOrDefault(g => g.Id == guest.Id && g.Peer != guest.Peer);
+        if (old != null) guests.Remove(old.Peer);
+        if (guests.TryGetValue(guest.Peer, out var previous))
+        {
+            if (previous.Id == guest.Id) guest.PingSentAt = previous.PingSentAt;
+            else DisconnectGuest(guests, ready, guest.Peer);
+        }
+        guests[guest.Peer] = guest;
+    }
+    internal static void DisconnectGuest(Dictionary<string, Guest> guests, HashSet<int> ready, string peer)
+    {
+        if (guests.Remove(peer, out var guest) && guest.Slot >= 0) ready.Remove(guest.Slot);
+    }
     void Broadcast(Envelope packet)
     {
         foreach (var g in guests.Values.Where(g => g.Role is TourneyRole.Fighter or TourneyRole.Spectator)) hub!.Transmit(g.Peer, "rr_ctrl", packet);
@@ -272,7 +286,7 @@ internal sealed class TournamentBooth : Session
     void Tick(long now)
     {
         foreach (var g in guests.Values.Where(g => !hub!.Connected(g.Peer, "rr_ctrl")).ToArray())
-        { guests.Remove(g.Peer); if (g.Slot >= 0) ready.Remove(g.Slot); }
+            DisconnectGuest(guests, ready, g.Peer);
         foreach (var p in hub!.Drain())
         {
             var e = p.Message;
@@ -299,7 +313,11 @@ internal sealed class TournamentBooth : Session
                 continue;
             }
             if (!guests.TryGetValue(p.Peer, out var g) || g.Role != TourneyRole.Fighter) continue;
-            if (e.TourneyReady?.MatchId == current && p.Topic == "rr_ctrl") ready.Add(g.Slot);
+            if (e.TourneyReady?.MatchId == current && p.Topic == "rr_ctrl" && phase == "called" && !NeedsResume && !finishing && pending == null)
+            {
+                if (ready.Add(g.Slot)) Broadcast(MatchMessage());
+                else hub.Transmit(p.Peer, "rr_ctrl", MatchMessage());
+            }
             if (e.TourneyCast is { } cast && p.Topic == "rr_ctrl" && match != null && !finishing)
             {
                 if (!castIds.TryGetValue(g.Slot, out var recent)) castIds[g.Slot] = recent = new();

@@ -29,14 +29,14 @@ internal sealed class MeshSession : Session
     }
 
     // A tournament entrant keeps the same peer identity that registered its entry.
-    internal MeshSession(Ditto ditto, string peer, Envelope hello, bool idle)
+    internal MeshSession(Ditto ditto, string peer, Envelope hello, bool idle, string? fighterMatch = null)
     {
         status = "Connecting to the booth";
         worker = Task.Run(async () =>
         {
             try
             {
-                var ctrl = Link(ditto, peer, "rr_ctrl", hello, stop.Token);
+                var ctrl = Link(ditto, peer, "rr_ctrl", hello, stop.Token, fighterMatch: fighterMatch);
                 if (idle) await ctrl;
                 else await Task.WhenAll(ctrl, Link(ditto, peer, "rr_live", hello, stop.Token));
             }
@@ -106,7 +106,7 @@ internal sealed class MeshSession : Session
         {
             using var ditto = Open(Path.Combine(Profile.Folder, "mesh"));
             using var relay = new EventRelay(ditto);
-            using var rules = new EventRpc();
+            var rules = EventRpc.Shared;
             if (profile.NextCode.Length == 0) await profile.GenerateCode(rules, token);
             DesktopMesh.Player(ditto, profile, "raid");
             DesktopMesh.Configure(ditto, profile, Environment.GetEnvironmentVariable("RR_TCP_CONNECT"));
@@ -156,7 +156,7 @@ internal sealed class MeshSession : Session
         catch (Exception error) { status = error.Message; }
     }
 
-    async Task Link(Ditto ditto, string peer, string topic, Envelope hello, CancellationToken token, Profile? profile = null)
+    async Task Link(Ditto ditto, string peer, string topic, Envelope hello, CancellationToken token, Profile? profile = null, string? fighterMatch = null)
     {
         bool live = topic == "rr_live";
         var options = new DittoDataStreamConnectOptions
@@ -171,6 +171,8 @@ internal sealed class MeshSession : Session
                 using var candidate = await ditto.DataStreams.ConnectAsync(peer, topic, options, token);
                 long lastReceived = Environment.TickCount64;
                 uint? lastSequence = null;
+                var fighter = fighterMatch == null ? null : new FighterHandshake(fighterMatch, hello);
+                bool opened = false;
                 object inboundGate = new();
                 using var stream = candidate.Open(inbound =>
                 {
@@ -179,6 +181,11 @@ internal sealed class MeshSession : Session
                         Envelope e;
                         try { e = Envelope.Parser.ParseFrom(inbound.Payload); } catch (InvalidProtocolBufferException) { return; }
                         Interlocked.Exchange(ref lastReceived, Environment.TickCount64);
+                        if (fighter != null && (e.TourneyWelcome != null || e.TourneyMatch != null))
+                        {
+                            fighter.Receive(e);
+                            if (opened && fighter.Due(Environment.TickCount64) is { } response) SendOn(topic, response);
+                        }
                         if (e.Ping != null && (live || hello.ArenaHello == null))
                         {
                             SendOn(topic, new()
@@ -207,9 +214,15 @@ internal sealed class MeshSession : Session
                 try
                 {
                     SendOn(topic, profile?.Hello ?? hello.Clone());
+                    lock (inboundGate) opened = true;
                     if (!live) status = "Connected";
                     while (stream.CurrentStatus == DittoDataStreamStatus.Open && Environment.TickCount64 - Interlocked.Read(ref lastReceived) < 10_000)
                     {
+                        if (fighter != null)
+                        {
+                            lock (inboundGate)
+                                if (fighter.Due(Environment.TickCount64) is { } retry) SendOn(topic, retry);
+                        }
                         if (live || hello.ArenaHello == null) SendOn(topic, new() { Ping = new() { ClientTimeMs = (uint)Environment.TickCount64 } });
                         await Task.Delay(1000, token);
                     }

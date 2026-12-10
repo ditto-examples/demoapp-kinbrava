@@ -12,6 +12,8 @@ internal object EventRules {
     private val json = GsonBuilder().serializeNulls().create()
     private const val protocol = 13
     private val balance = Balance.default
+    // The event worker processes requests sequentially. Only the current code's digest is reusable.
+    private var lastCodeHash: Pair<String, String>? = null
     private fun JsonObject.string(key: String) = get(key)?.takeUnless { it.isJsonNull }?.asString.orEmpty()
     private fun JsonObject.docs(key: String) = getAsJsonArray(key)?.map { it.toString() }.orEmpty()
 
@@ -24,6 +26,7 @@ internal object EventRules {
 
     private fun apply(q: JsonObject): Any? {
         val action = q.string("action")
+        if ((action != "lookup" && action != "claim") || q.string("method") != "code") lastCodeHash = null
         val now = System.currentTimeMillis()
         if (action == "code") {
             val code = ClaimCode.generate()
@@ -97,13 +100,25 @@ internal object EventRules {
         return TourneyDocs.entryWriteDocument(updated)
     }
 
+    private fun lookupHash(input: String): String {
+        val body = ClaimCode.body(input)
+        if (body == null) {
+            lastCodeHash = null
+            throw IllegalArgumentException("Enter a valid prize code")
+        }
+        lastCodeHash?.let { (previous, hash) -> if (previous == body) return hash }
+        val hash = requireNotNull(ClaimCode.digestOf(body))
+        lastCodeHash = body to hash
+        return hash
+    }
+
     private fun records(q: JsonObject, action: String, now: Long): Any {
         val runs = RecordDocs.runsFromJson(q.docs("runs"))
         val arena = RecordDocs.arenaResultsFromJson(q.docs("arena"))
         if (action == "rank") return Leaderboard.build(runs, arena, q.string("event").ifBlank { null })
         val claims = RecordDocs.claimsFromJson(q.docs("claims"))
         val hits = if (q.string("method") == "code") {
-            val hash = requireNotNull(ClaimCode.digestOf(q.string("query"))) { "Enter a valid prize code" }
+            val hash = lookupHash(q.string("query"))
             RecordLookup.byCodeHash(hash, runs, arena)
         } else RecordLookup.byName(q.string("query"), q.get("from")?.asLong ?: 0, now, runs, arena)
         if (action == "claim") {

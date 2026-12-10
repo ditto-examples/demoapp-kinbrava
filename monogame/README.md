@@ -42,6 +42,7 @@ Run the following from a published Linux directory. Use `RuneRaid.exe` on Window
 ```sh
 ./RuneRaid --check-fixtures /path/to/poc-monogame/proto/fixtures
 ./RuneRaid --check-profile
+./RuneRaid --check-event-rpc
 ./RuneRaid --check-practice
 ./RuneRaid --check-streams
 ./RuneRaid --check-table
@@ -51,12 +52,14 @@ Run the following from a published Linux directory. Use `RuneRaid.exe` on Window
 ./RuneRaid --check-tournament-ui  # requires a graphical session
 ```
 
+The event-rules check exercises worker cancellation and restart, then looks up prize codes with the bundled Kotlin rules. Tournament and Arena checks print the phase they are waiting for, including host recovery and offline claim lookup.
+
 | Area | Evidence and remaining checks |
 | --- | --- |
 | Linux | ARM64 Ubuntu ran under Apple's Virtualization.framework. The graphical game rendered and handled input there. Linux x64 rendered a playable 2v2 duel from a read-only install and exercised the network modes inside Valve's Steam Linux Runtime 4 under emulation. Native x64 GPU, Steam client launch and Steam Deck remain to test. |
 | Windows | The self-contained x64 build includes the Windows Ditto, rrfx and AccessKit DLLs. An attempted compatibility-layer check stopped during Wine initialization on the ARM host. Startup, gameplay, Narrator, camera and GPU behavior on Windows remain to test. |
 | Protocol and rules | All 66 mobile protobuf fixtures round-tripped. The desktop Raid player joined the Swift simulator host and cast a card. A Kotlin/Cocos emulator player joined the packaged x64 host in the Steam Linux Runtime and cast a card. The shared tests, balance simulations and all 13 steps of this main revision's build-all passed. The x64 Steam Linux Runtime player also joined the physical iPad host, received its private hand and cast successfully over LAN TCP. A graphical ARM64 Linux player and two host bots played the hidden Office raid through a defeat at 1,880 points on the same iPad. The iPad was then relaunched with only its usual LABX host code. Bluetooth, native peer-to-peer Wi-Fi, suspension and reconnection still need mixed-device tests. |
-| Events | Integration checks cover independent peers, private hands, Raid record and prize redemption, peer Arena results, tournament registration, forfeit and final correction in both formats. Larger brackets, spectator fan-out, disconnects during staff writes and booth performance remain to validate against mobile. |
+| Events | Integration checks cover independent peers, private hands, Raid record and prize redemption, peer Arena results, tournament registration, forfeit and final correction in both formats. On each Linux architecture, a booth and four fighters in separate processes played a 2v2 final and agreed on the winner. Larger brackets, spectator fan-out, disconnects during staff writes and booth performance remain to validate against mobile. |
 | Presentation and input | Shared art and native duel effects are integrated. Linux AT-SPI activated Hero and Save hero. The hidden Office boss uses its animation sheet and match telegraphs. The booth plots 60 seconds of fighter ping samples. A tournament call plays a chime and requests controller vibration. Full scene-by-scene visual and accessibility parity, system alerts, power-saving behavior, camera capture and physical controller tests remain open. Upstream main at this revision has the shared C++ effects module. The separate game-sound branch contains the additional audio module. Desktop uses small peers for the verified multiplayer path. Platform-specific mobile launch switches, booth recovery under prolonged write failures, and complete screen-reader and controller navigation remain part of the parity audit. |
 
 The article draft follows a single card cast through all three renderers. [One card cast in SpriteKit, Cocos2d-x, and MonoGame](../docs/articles/monogame-desktop.md)
