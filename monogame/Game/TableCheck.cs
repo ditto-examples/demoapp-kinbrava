@@ -109,6 +109,9 @@ internal static class TableCheck
             await WaitForMessage(e => e.Phase?.Difficulty == Difficulty.Hard, "count active vote");
             player.Dispose();
             await WaitForHost(() => table.Players.Count == 0, "remove departed voter");
+            table.AddBot(HeroClass.Cleric);
+            if (table.Players.Single() != "Bot Cleric") throw new InvalidDataException("Lost local bot identity");
+            table.RemoveBot();
             player = new MeshSession(profile);
             await WaitForMessage(e => e.Phase is { Phase: Phase.Lobby, Difficulty: Difficulty.Normal }, "discard departed vote");
             table.Difficulty = "easy";
@@ -136,9 +139,15 @@ internal static class TableCheck
                 }
                 await Aim(card, true);
                 await Aim(0, false);
-                player.Send(new() { Cast = new() { CastId = (uint)round, CardId = card, Target = new() { MonsterIndex = 0 } } });
+                var move = new Envelope { Cast = new() { CastId = (uint)round, CardId = card, Target = new() { MonsterIndex = 0 } } };
+                player.Send(move);
+                player.Send(move.Clone());
+                uint barrier = (uint)(100 + round);
+                player.Send(new() { Cast = new() { CastId = barrier } });
                 var cast = (await WaitForMessage(e => e.CastResult != null, "authoritative cast")).CastResult;
-                if (cast.Outcome != CastOutcome.Ok) throw new InvalidDataException(cast.ToString());
+                if (cast.Outcome != CastOutcome.Ok || cast.CastId != (uint)round) throw new InvalidDataException(cast.ToString());
+                if ((await WaitForMessage(e => e.CastResult != null, "next distinct cast")).CastResult.CastId != barrier)
+                    throw new InvalidDataException("Raid host processed one cast twice");
                 await WaitForHost(() => profile.Prizes.Count == round, "player retained this run's code");
                 table.EndMatch();
                 await WaitForMessage(e => e.Phase?.Phase == Phase.Results, "raid results");
@@ -199,6 +208,7 @@ internal static class TableCheck
         using var ditto = MeshSession.Open(Path.Combine(folder, "returning-player"));
         using var relay = new EventRelay(ditto);
         DesktopMesh.Configure(ditto, profile, $"127.0.0.1:{port}");
+        DesktopMesh.Player(ditto, profile, "raid");
         ditto.Sync.Start();
         string? boothPeer = null;
         while (boothPeer == null)
@@ -229,6 +239,12 @@ internal static class TableCheck
             await Read(e => e.Welcome != null);
         }
         await Read(e => e.Welcome != null);
+        while (booth.Players.SingleOrDefault() != profile.Name)
+        {
+            booth.Poll();
+            await Task.Delay(20, token);
+        }
+        ditto.Presence.SetPeerMetadataJsonString("{}");
         for (int round = 0; round < 3; round++)
         {
             booth.StartMatch();
@@ -260,6 +276,8 @@ internal static class TableCheck
                 if (row == null) await Task.Delay(50, token);
             }
             bool bot = round == 1;
+            if ((string?)row["characterName"] != profile.Name || (string?)row["deviceCode"] != profile.DeviceId[..4].ToUpperInvariant())
+                throw new InvalidDataException("An already seated hero lost its last known name or device code");
             if ((bool?)row["isBot"] != bot || (string?)row["codeHash"] != (bot ? null : expectedHash))
                 throw new InvalidDataException($"Incorrect bot/prize eligibility in returning player's round {round + 1}.");
         }

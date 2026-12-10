@@ -36,6 +36,7 @@ internal class PeerArena(
     private var reportedNoAnswer = false
     private val casts = mutableMapOf<Int, Int>()
     private val received = mutableSetOf<Int>()
+    private var knockoutBlow: ArenaHit? = null
     private var endMessage: Envelope? = null
     private fun matchClock(now: Long) = now + if (owner) 0L else offset.offsetMs ?: 0L
 
@@ -85,6 +86,7 @@ internal class PeerArena(
                 val card = casts.remove(hit.cast_id) ?: return@let
                 witness.theyTook(hit.log_seq,hit.at_ms.toLong() and 0xffffffffL,hit.cast_id,com.ditto.runeraid.rules.ArenaHitOutcome(-hit.hp_change,hit.weakness,hit.knocked_out,hit.blocked,hit.reflected),now)
                 h.recordHit(card,-hit.hp_change,hit.weakness,hit.reflected,now)
+                if (hit.knocked_out && hit.hp_change < 0) knockoutBlow = hit
                 if (ends.mine == null) emit(Envelope(arena_note = ArenaNote(log_seq = ++log,at_ms = at,cast_id = hit.cast_id)))
                 emit(Envelope(tourney_hit = TourneyHit(caster_slot = 0,target_slot = 1,card_id = card,
                     damage = -hit.hp_change,weakness = hit.weakness,blocked = hit.blocked,knocked_out = hit.knocked_out)))
@@ -94,9 +96,18 @@ internal class PeerArena(
                 if(note.card_id!=0) witness.theyCast(note.log_seq,atMs,0,note.card_id,now)
                 else witness.theyRecorded(note.log_seq,atMs,note.cast_id,now)
             }
-            e.arena_ko?.let {
-                val death = it.hlc?.let { stamp -> Hlc(stamp.ms,stamp.counter) }
-                if (it.standing || death != null) ends.theyEnded(witness.theirEnd(!it.standing,death?.ms ?: 0L,death?.counter ?: 0,it.hp_per_mille,it.at_ms.toLong() and 0xffffffffL,it.log_seq,now,matchClock(now)-now,owner || offset.offsetMs!=null))
+            e.arena_ko?.let { ko ->
+                if (ends.theirs != null) return@let
+                val matchNow = matchClock(now)
+                val death = if (ko.standing) null else ko.hlc?.let {
+                    Hlc.fromWire(it.ms, it.counter).noLaterThan(matchNow, ArenaEndRules.STAMP_WINDOW_MS)
+                }
+                val hp = if (death == null) ko.hp_per_mille.coerceIn(0, 1000) else 0
+                witness.theirEnd(death != null, death?.ms ?: 0L, death?.counter ?: 0,
+                    hp, ko.at_ms.toLong() and 0xffffffffL, ko.log_seq, now,
+                    matchNow - now, owner || offset.offsetMs != null)
+                witness.dispute?.let { System.err.println("Arena $match disputed: $it") }
+                ends.theyEnded(ArenaEnd(death, hp))
             }
         }
         if (hero == null && flow.targetLocalMs != null) flow.tick(now,offset.offsetMs)?.let {
@@ -104,32 +115,44 @@ internal class PeerArena(
         }
         val h=hero ?: return
         if (ends.mine == null) h.tick(now)
-        val v=h.view(now)
         if (ends.mine==null && (h.knockedOut || now-start>=b.arena.matchMs || ends.theirs!=null)) {
             val death=if(h.knockedOut) clock.tick(matchClock(now)) else null
-            ends.iEnded(ArenaEnd(death,v.hpPerMille),now)
-            endMessage=Envelope(arena_ko=ArenaKo(standing=death==null,hp_per_mille=v.hpPerMille,at_ms=(now-start).toInt(),
+            val finalHp = h.view(now).hpPerMille
+            ends.iEnded(ArenaEnd(death,finalHp),now)
+            endMessage=Envelope(arena_ko=ArenaKo(standing=death==null,hp_per_mille=finalHp,at_ms=(now-start).toInt(),
                 log_seq=log,hlc=death?.let { HlcStamp(ms=it.ms,counter=it.counter) }))
         }
         if(now-lastEnd>=ArenaEndRules.RESEND_MS) endMessage?.let { emit(it); lastEnd=now }
-        if(now-lastSnapshot>=100) {
+        val verdict = ends.verdict(now)
+        val decision = (verdict as? EndVerdict.Decided)?.takeUnless { reported }
+        if (decision != null && ends.doubleKnockout) {
+            when (decision.result) {
+                ArenaResult.WIN -> h.voidKnockout()
+                ArenaResult.LOSE -> knockoutBlow?.let { h.voidBlow(-it.hp_change, it.weakness) }
+                ArenaResult.DRAW -> Unit
+            }
+        }
+        val v = h.view(now)
+        if (decision != null || now - lastSnapshot >= 100) {
             val glow=if(v.glowing) Element.valueOf("ELEMENT_"+v.weakness.name) else Element.ELEMENT_UNSPECIFIED
             emit(Envelope(arena_state=ArenaState(hp=v.hp,max_hp=v.maxHp,power_tenths=v.powerMilli/100,glow=glow,
                 knocked_out=v.knockedOut,shielded=v.shielded)))
             emit(Envelope(tourney_state=TourneyState(match_id=match,ms_left=(b.arena.matchMs-(now-start)).coerceAtLeast(0).toInt(),
-                heroes=listOf(TourneyHeroState(slot=0,hp=v.hp,max_hp=v.maxHp,glowing=v.glowing,weakness=v.weakness.name.lowercase(),shielded=v.shielded),
-                    TourneyHeroState(slot=1,hp=remote.hp,max_hp=remote.max_hp,glowing=remote.glow!=Element.ELEMENT_UNSPECIFIED,shielded=remote.shielded)),
+                heroes=listOf(TourneyHeroState(slot=0,hp=v.hp,max_hp=v.maxHp,glowing=v.glowing,weakness=v.weakness.name.lowercase(),knocked_out=v.knockedOut,shielded=v.shielded),
+                    TourneyHeroState(slot=1,hp=remote.hp,max_hp=remote.max_hp,
+                        glowing=remote.glow!=Element.ELEMENT_UNSPECIFIED,
+                        weakness=remote.glow.takeUnless { it == Element.ELEMENT_UNSPECIFIED }?.name?.removePrefix("ELEMENT_")?.lowercase().orEmpty(),
+                        knocked_out=remote.knocked_out,shielded=remote.shielded)),
                 hand=v.hand,power_milli=v.powerMilli)))
             lastSnapshot=now
         }
-        val verdict=ends.verdict(now)
         if (verdict == EndVerdict.NoAnswer && !reportedNoAnswer) {
             // Private UI projection. A missing Outcome signals an unconfirmed end and earns no prize.
             emit(Envelope(tourney_match = TourneyMatch(match_id = match, phase = TourneyPhase.TOURNEY_PHASE_FINISHED)))
             reportedNoAnswer = true
         }
-        if(!reported && verdict is EndVerdict.Decided) {
-            val winner=when(verdict.result){ArenaResult.WIN->0;ArenaResult.LOSE->1;ArenaResult.DRAW->-1}
+        if (decision != null) {
+            val winner=when(decision.result){ArenaResult.WIN->0;ArenaResult.LOSE->1;ArenaResult.DRAW->-1}
             emit(Envelope(tourney_match=TourneyMatch(match_id=match,phase=TourneyPhase.TOURNEY_PHASE_FINISHED,
                 outcome=TourneyOutcome(winner_slot=winner,damage_dealt=listOf(h.damageDealt,0),hp_per_mille=listOf(v.hpPerMille,remote.hp*1000/remote.max_hp.coerceAtLeast(1))))))
             reported=true

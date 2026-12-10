@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using DittoSDK.Transport;
 using System.Text.Json;
 using DittoSDK;
@@ -16,20 +15,23 @@ internal sealed class RaidTable : Session
         public bool BotThisRun { get; set; }
         public string RunHash { get; set; } = "";
         public Difficulty? Vote { get; set; }
+        public RecentCastIds CastIds { get; } = new();
+        public long LastSeen { get; set; }
+        public string Name { get; set; } = "";
+        public string DeviceCode { get; set; } = "";
     }
     readonly HashSet<(string Player, string Hash)> usedHashes = [];
     internal sealed record Reticle(string Name, uint Card, float X, float Y);
     readonly Dictionary<int, Reticle> reticles = [];
     public IReadOnlyDictionary<int, Reticle> Reticles => reticles;
-    readonly Dictionary<string, long> seen = [];
     readonly HashSet<int> away = [];
     int botCount;
     internal void AddBot(HeroClass cls)
     {
         if (game != null || seats.Count >= 4) return;
         string id = $"bot-{Code}-{++botCount}";
-        seats.Add(new(id, id, new() { HeroClass = cls, HeroId = id, BotMode = true }, true));
-        identities[id] = ($"Bot {cls}", Code);
+        seats.Add(new(id, id, new() { HeroClass = cls, HeroId = id, BotMode = true }, true)
+            { Name = $"Bot {cls}", DeviceCode = Code });
     }
     internal void RemoveBot()
     {
@@ -38,7 +40,7 @@ internal sealed class RaidTable : Session
     internal bool HasBot => seats.Any(s => s.LocalBot);
     public int StoredRecords { get; private set; }
     volatile BoothStreams? hub;
-    readonly ConcurrentDictionary<string, (string Name, string Code)> identities = new();
+    volatile Dictionary<string, (string Name, string Code)> visiblePeers = [];
     readonly List<Seat> seats = [];
     readonly CancellationTokenSource stop = new();
     readonly Task worker;
@@ -67,7 +69,7 @@ internal sealed class RaidTable : Session
     internal Task Stopped => worker;
     public IReadOnlyList<string> Players => seats.Select(s => NameOf(s)).ToArray();
 
-    string NameOf(Seat seat) => identities.TryGetValue(seat.Peer, out var id) && id.Name.Length > 0 ? id.Name : seat.Hero.HeroClass.ToString();
+    static string NameOf(Seat seat) => seat.Name.Length > 0 ? seat.Name : seat.Hero.HeroClass.ToString();
 
     public RaidTable(Profile profile, string? storage = null)
     {
@@ -115,8 +117,9 @@ internal sealed class RaidTable : Session
                 Directory.CreateDirectory(records);
                 while (!token.IsCancellationRequested)
                 {
-                    foreach (var peer in ditto.Presence.Graph.RemotePeers)
-                        identities[peer.PeerKey] = (peer.PeerMetadata.GetValueOrDefault("name")?.ToString() ?? "", peer.PeerMetadata.GetValueOrDefault("code")?.ToString() ?? "");
+                    visiblePeers = ditto.Presence.Graph.RemotePeers.ToDictionary(peer => peer.PeerKey,
+                        peer => (peer.PeerMetadata.GetValueOrDefault("name")?.ToString() ?? "",
+                            peer.PeerMetadata.GetValueOrDefault("code")?.ToString() ?? ""));
                     if (advertisedAt == 0 || Environment.TickCount64 - advertisedAt > 60_000)
                     {
                         await Advertise("open");
@@ -151,7 +154,6 @@ internal sealed class RaidTable : Session
     void Hello(BoothStreams.Packet p, Hello h)
     {
         if (h.ProtocolVersion != 13 || h.PlayerId.IsEmpty || h.HeroClass == HeroClass.Unspecified || !Enum.IsDefined(h.HeroClass)) return;
-        seen[p.Peer] = Environment.TickCount64;
         var id = Convert.ToHexStringLower(h.PlayerId.Span);
         int slot = seats.FindIndex(s => s.Id == id);
         if (slot < 0)
@@ -186,6 +188,8 @@ internal sealed class RaidTable : Session
                     game.Send(new() { Slot = (uint)slot, Hello = h });
             }
         }
+        seats[slot].LastSeen = Environment.TickCount64;
+        if (p.Topic == "rr_ctrl") seats[slot].CastIds.Clear();
         Transmit(p.Peer, "rr_ctrl", new() { Welcome = new() { Slot = (uint)slot, PlayerCount = (uint)seats.Count } });
         Transmit(p.Peer, "rr_ctrl", new() { Phase = lastPhase ?? LobbyPhase() });
     }
@@ -195,10 +199,10 @@ internal sealed class RaidTable : Session
         foreach (var p in hub?.Drain() ?? [])
         {
             var e = p.Message;
-            seen[p.Peer] = Environment.TickCount64;
+            int slot = seats.FindIndex(s => s.Peer == p.Peer);
+            if (slot >= 0) seats[slot].LastSeen = Environment.TickCount64;
             if (e.Hello != null) { Hello(p, e.Hello); continue; }
             if (e.Ping != null) { Transmit(p.Peer, p.Topic, new() { Pong = new() { ClientTimeMs = e.Ping.ClientTimeMs, ResponderTimeMs = (ulong)Environment.TickCount64 } }); continue; }
-            int slot = seats.FindIndex(s => s.Peer == p.Peer);
             if (slot >= 0 && game != null && p.Topic == "rr_live" && e.Aim is { } aim)
             {
                 if (aim.CardId == 0 || !float.IsFinite(aim.X) || !float.IsFinite(aim.Y)) reticles.Remove(slot);
@@ -215,8 +219,17 @@ internal sealed class RaidTable : Session
                 }
             }
             if (slot < 0 || p.Topic != "rr_ctrl" || game == null) continue;
+            if (e.Cast is { } cast && !seats[slot].CastIds.Remember(cast.CastId)) continue;
             e.Slot = (uint)slot;
             if (e.Cast != null || e.ContinueRoom != null || e.CatchResult != null || e.ItemClaim != null) game.Send(e);
+        }
+        // Keep a seated hero's last known identity while its radio is away or its peer key changes.
+        var visible = visiblePeers;
+        foreach (var seat in seats)
+        {
+            if (seat.LocalBot || !visible.TryGetValue(seat.Peer, out var identity)) continue;
+            if (identity.Name.Length > 0) seat.Name = identity.Name;
+            if (identity.Code.Length > 0) seat.DeviceCode = identity.Code;
         }
         if (Environment.TickCount64 - lastPing >= 1000)
         {
@@ -225,7 +238,7 @@ internal sealed class RaidTable : Session
             for (int i = seats.Count - 1; i >= 0; i--)
             {
                 var s = seats[i]; if (s.LocalBot) continue;
-                bool missing = lastPing - seen.GetValueOrDefault(s.Peer) > 5000;
+                bool missing = lastPing - s.LastSeen > 5000;
                 if (game == null && missing)
                 {
                     lobbyVoteRemoved |= s.Vote.HasValue;
@@ -312,7 +325,7 @@ internal sealed class RaidTable : Session
             {
                 playerId = s.Id,
                 heroId = s.Hero.HeroId,
-                deviceCode = identities.GetValueOrDefault(s.Peer).Code ?? "",
+                deviceCode = s.DeviceCode,
                 characterName = NameOf(s),
                 portraitId = s.Hero.PortraitId,
                 isBot = s.Hero.BotMode,

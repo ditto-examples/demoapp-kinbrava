@@ -35,7 +35,7 @@ For subsequent managed-only changes, `--staged-native` reuses the libraries in `
 
 ## Verification
 
-The three-reviewer assessment records the approved fixes, regression tests and outstanding Steam release gates. [Production readiness review](../docs/monogame-production-review.md)
+Two independent three-reviewer panels assessed the desktop release. Their reports record the approved fixes, regression tests and outstanding Steam release gates. [First review](../docs/monogame-production-review.md) · [Second review](../docs/monogame-production-review-2.md)
 
 Run the following from a published Linux directory. Use `RuneRaid.exe` on Windows. Pass an absolute fixture directory. The networking checks use independent temporary stores and the test database credentials described above.
 
@@ -48,6 +48,7 @@ Run the following from a published Linux directory. Use `RuneRaid.exe` on Window
 ./RuneRaid --check-arena-result
 ./RuneRaid --check-tournament 1v1
 ./RuneRaid --check-tournament 2v2
+./RuneRaid --check-tournament-ui  # requires a graphical session
 ```
 
 | Area | Evidence and remaining checks |

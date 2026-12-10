@@ -15,6 +15,7 @@ internal static class ArenaCheck
         {
             await CheckAwardRecovery();
             await CheckProvisionalAward();
+            await CheckOfflineStores();
             using var listener = new TcpListener(IPAddress.Loopback, 0);
             listener.Start(); int port = ((IPEndPoint)listener.LocalEndpoint).Port; listener.Stop();
             using var a = new ArenaSession(new() { Class = HeroClass.Mage, Name = "Mage" }, Path.Combine(folder.FullName, "a"), port: port);
@@ -55,6 +56,53 @@ internal static class ArenaCheck
             throw new TimeoutException($"Arena {a.MatchId}/{b.MatchId}, {a.Status}/{b.Status}, casts {cast}");
         }
         finally { folder.Delete(true); }
+    }
+    static async Task CheckOfflineStores()
+    {
+        var profile = new Profile { Name = "Store keeper", Transport = "none" };
+        using var rules = new EventRpc();
+        var award = await rules.Call(new() { ["action"] = "code" }, CancellationToken.None);
+        string code = (string)award["code"]!, hash = (string)award["hash"]!;
+        var result = new JsonObject
+        {
+            ["_id"] = new JsonObject { ["matchId"] = "OLD1", ["heroId"] = profile.HeroId },
+            ["v"] = 1L, ["playedAtMs"] = 1234L, ["deviceCode"] = "DESK",
+            ["characterName"] = profile.Name, ["classId"] = "mage", ["portraitId"] = 1L,
+            ["opponent"] = new JsonObject { ["heroId"] = "other", ["deviceCode"] = "OTHR",
+                ["characterName"] = "Opponent", ["classId"] = "rogue", ["portraitId"] = 2L },
+            ["outcome"] = "win", ["hpLeft"] = 40L, ["damageDealt"] = 75L, ["hasBots"] = false, ["codeHash"] = hash
+        };
+        async Task Write(DittoSDK.Ditto db, string collection, JsonObject document)
+        {
+            using var saved = await db.Store.ExecuteAsync($"INSERT INTO {collection} DOCUMENTS (:doc) ON ID CONFLICT DO UPDATE",
+                new() { ["doc"] = Documents.Value(document)! });
+        }
+        using (var old = MeshSession.OpenStore(Path.Combine(Profile.Folder, "arena")))
+        {
+            await Write(old, "arenaResults", result);
+            await Write(old, "claims", new() { ["_id"] = new JsonObject { ["codeHash"] = hash, ["hostCode"] = "DESK" },
+                ["v"] = 1L, ["kind"] = "arena", ["recordId"] = "OLD1", ["claimedAtMs"] = 1235L });
+        }
+        using (var main = MeshSession.OpenStore(MeshSession.StoreFolder))
+        {
+            var provisional = result.DeepClone().AsObject();
+            provisional["codeHash"] = null; provisional["outcome"] = "draw";
+            await Write(main, "arenaResults", provisional);
+        }
+        var next = result.DeepClone().AsObject();
+        next["_id"]!["matchId"] = "NEW1"; next["codeHash"] = null;
+        ArenaOutbox.Stage(profile, "NEW1", null, next, new() { ["_id"] = new JsonObject { ["eventId"] = "dev", ["matchId"] = "NEW1" }, ["status"] = "done" });
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using (var arena = new ArenaSession(profile))
+            while (!arena.Status.StartsWith("Choose an opponent", StringComparison.Ordinal)) await Task.Delay(35, timeout.Token);
+        using (var claims = new EventSession(profile, "claims"))
+        {
+            claims.Queue("lookup", new() { ["method"] = "code", ["query"] = code });
+            while (claims.View?.AsArray().FirstOrDefault()?["state"]?.ToString() != "CLAIMED") await Task.Delay(35, timeout.Token);
+        }
+        using (var board = new EventSession(profile, "leaderboard"))
+            while ((int?)board.View?["arena"]?.AsArray().FirstOrDefault()?["wins"] != 2) await Task.Delay(35, timeout.Token);
+        Console.WriteLine("Offline leaderboard and claims recovered the prior Arena award and saw the new Arena result");
     }
     static async Task CheckAwardRecovery()
     {

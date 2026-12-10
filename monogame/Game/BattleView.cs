@@ -254,7 +254,7 @@ internal sealed partial class DesktopGame
         Fill(new(220, 180, 584, 230), Ink);
         Label(title, 260, 221, 36, Gold);
         if (session is RaidTable table) Button(new(260, 318, 500, 52), "Back to lobby", table.BackToLobby, true);
-        else if (page == Page.Tournament) Button(new(260, 318, 500, 52), "Tournament ladder", () => { duel = null; currentMatch = ""; outcome = ""; tournamentPhase = TourneyPhase.Unspecified; }, true);
+        else if (page == Page.Tournament) Button(new(260, 318, 500, 52), "Tournament ladder", DismissTournamentResult, true);
         else Button(new(260, 318, 500, 52), "Return to menu", Home, true);
     }
 

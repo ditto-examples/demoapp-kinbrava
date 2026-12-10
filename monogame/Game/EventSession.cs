@@ -40,6 +40,7 @@ internal sealed class EventSession : IDisposable
     readonly ConcurrentQueue<JsonObject> commands = new();
     readonly CancellationTokenSource stop = new();
     readonly Task worker;
+    int disposed;
     string selectedId = "", message = "";
     JsonNode? view;
     JsonObject lookup = new() { ["method"] = "name", ["query"] = "" };
@@ -70,6 +71,7 @@ internal sealed class EventSession : IDisposable
         try
         {
             using var rules = new EventRpc();
+            var hero = new RegistrationHero(profile);
             using var ditto = MeshSession.Open(storage);
             using var relay = new EventRelay(ditto, mode == "tournament" ? ["tournaments", "tournamentEntries"] : ["runs", "arenaResults", "claims"]);
             DesktopMesh.Player(ditto, profile, "lobby"); DesktopMesh.Configure(ditto, profile, connect);
@@ -108,6 +110,7 @@ internal sealed class EventSession : IDisposable
                         foreach (var result in records.Items) docs.Add(JsonNode.Parse(result.JsonString()));
                         request[name switch { "tournamentEntries" => "entries", "arenaResults" => "arena", _ => name }] = docs;
                     }
+                    if (mode == "tournament" && await hero.Reconcile(ditto, rules, request, token)) continue;
                     bool wrote = false;
                     while (commands.TryDequeue(out var cmd))
                     {
@@ -192,6 +195,7 @@ internal sealed class EventSession : IDisposable
 
     public void Dispose()
     {
+        if (Interlocked.Exchange(ref disposed, 1) != 0) return;
         stop.Cancel();
         worker.GetAwaiter().GetResult();
         stop.Dispose();

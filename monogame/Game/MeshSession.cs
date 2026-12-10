@@ -48,7 +48,24 @@ internal sealed class MeshSession : Session
     internal static bool HasConfiguration => !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("RR_DITTO_PROPERTIES")) ||
         !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("DITTO_DATABASE_ID"));
 
+    internal static string StoreFolder => Path.Combine(Profile.Folder, "mesh");
+
     internal static Ditto Open(string folder)
+    {
+        var ditto = OpenStore(folder);
+        if (folder == StoreFolder)
+        {
+            try { ArenaStoreMigration.Import(ditto, folder).GetAwaiter().GetResult(); }
+            catch (Exception error)
+            {
+                // Keep the main store usable. The next open retries the legacy import.
+                Console.Error.WriteLine("Could not import previous Arena records: " + error.Message);
+            }
+        }
+        return ditto;
+    }
+
+    internal static Ditto OpenStore(string folder)
     {
         // Credentials remain in local environment or the developer's ignored properties file.
         var configFile = Environment.GetEnvironmentVariable("RR_DITTO_PROPERTIES");

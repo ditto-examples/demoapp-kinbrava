@@ -34,24 +34,44 @@ internal static class StreamCheck
         client.TransportConfig = dial;
         host.Sync.Start(); client.Sync.Start();
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+        var hostKey = host.Presence.Graph.LocalPeer.PeerKey;
+        while (!client.Presence.Graph.RemotePeers.Any(p => p.PeerKey == hostKey))
+            await Task.Delay(100, deadline.Token);
+
+        using var booth = new BoothStreams(host);
         foreach (var topic in new[] { "rr_ctrl", "rr_live" })
         {
             var reliability = topic == "rr_ctrl" ? DittoDataStreamReliability.Reliable : DittoDataStreamReliability.Unreliable;
-            var incoming = new TaskCompletionSource<DittoDataStream>(TaskCreationOptions.RunContinuationsAsynchronously);
-            var ping = new TaskCompletionSource<Envelope>(TaskCreationOptions.RunContinuationsAsynchronously);
-            var pong = new TaskCompletionSource<Envelope>(TaskCreationOptions.RunContinuationsAsynchronously);
-            using var acceptor = host.DataStreams.BindTopic(topic, reliability, c =>
-                incoming.TrySetResult(c.Open(msg => ping.TrySetResult(Envelope.Parser.ParseFrom(msg.Payload)))));
-            var key = host.Presence.Graph.LocalPeer.PeerKey;
-            while (!client.Presence.Graph.RemotePeers.Any(p => p.PeerKey == key)) await Task.Delay(100, deadline.Token);
-            using var candidate = await client.DataStreams.ConnectAsync(key, topic, new() { Reliability = reliability, Timeout = TimeSpan.FromSeconds(8) }, deadline.Token);
-            using var player = candidate.Open(msg => pong.TrySetResult(Envelope.Parser.ParseFrom(msg.Payload)));
-            using var server = await incoming.Task.WaitAsync(deadline.Token);
-            player.SendAndForget(new Envelope { Ping = new() { ClientTimeMs = 314 } }.ToByteArray());
-            var request = await ping.Task.WaitAsync(deadline.Token);
-            server.SendAndForget(new Envelope { Pong = new() { ClientTimeMs = request.Ping.ClientTimeMs } }.ToByteArray());
-            if ((await pong.Task.WaitAsync(deadline.Token)).Pong.ClientTimeMs != 314) throw new InvalidDataException(topic);
-            Console.WriteLine($"{topic} {reliability} protobuf round trip passed");
+            var options = new DittoDataStreamConnectOptions { Reliability = reliability, Timeout = TimeSpan.FromSeconds(8) };
+            for (uint attempt = 1; attempt <= 2; attempt++)
+            {
+                var response = new TaskCompletionSource<Envelope>(TaskCreationOptions.RunContinuationsAsynchronously);
+                using var candidate = await client.DataStreams.ConnectAsync(hostKey, topic, options, deadline.Token);
+                using var player = candidate.Open(msg => response.TrySetResult(Envelope.Parser.ParseFrom(msg.Payload)));
+                player.SendAndForget(new Envelope { Ping = new() { ClientTimeMs = attempt } }.ToByteArray());
+                BoothStreams.Packet? request = null;
+                while (request == null)
+                {
+                    request = booth.Drain().FirstOrDefault();
+                    if (request == null) await Task.Delay(20, deadline.Token);
+                }
+                if (request.Topic != topic || request.Message.Ping?.ClientTimeMs != attempt)
+                    throw new InvalidDataException("Wrong stream request");
+                booth.Transmit(request.Peer, topic, new() { Pong = new() { ClientTimeMs = attempt } });
+                var reply = await response.Task.WaitAsync(deadline.Token);
+                if (reply.Seq != 1 || reply.Pong?.ClientTimeMs != attempt)
+                    throw new InvalidDataException("Wrong response or stale stream sequence");
+
+                await player.CloseAsync(deadline.Token);
+                while (true)
+                {
+                    foreach (var unused in booth.Drain()) { }
+                    try { _ = request.Stream.CurrentStatus; }
+                    catch (ObjectDisposedException) { break; }
+                    await Task.Delay(50, deadline.Token);
+                }
+            }
+            Console.WriteLine($"{topic} {reliability} protobuf round trips, native stream cleanup and reconnect passed");
         }
     }
 }

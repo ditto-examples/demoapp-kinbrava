@@ -11,6 +11,11 @@ internal static class BoothCheck
     public static async Task Run(int count)
     {
         CheckSpectatorCadence();
+        var recent = new RecentCastIds();
+        for (ulong i = 0; i <= 64; i++) if (!recent.Remember(i)) throw new InvalidDataException("Distinct cast was refused");
+        if (recent.Remember(1) || !recent.Remember(0)) throw new InvalidDataException("Wrong cast history window");
+        recent.Clear();
+        if (!recent.Remember(64)) throw new InvalidDataException("Cast ID did not reset for a new session");
         var dir = Directory.CreateTempSubdirectory("kinbrava-tournament-");
         var phones = new List<EventSession>();
         TournamentBooth? booth = null;
@@ -31,10 +36,14 @@ internal static class BoothCheck
             booth = new(hostProfile, hostStore, port, WriteBeforeRestart);
             var format = count == 2 ? "1v1" : "2v2";
             booth.Action("open", new() { ["format"] = format });
-            for (int i = 0; i < count; i++) phones.Add(new EventSession(new() { Name = $"Hero {i + 1}", Class = (HeroClass)(i + 1) }, "tournament", Path.Combine(dir.FullName, i.ToString()), $"127.0.0.1:{port}"));
+            var profiles = Enumerable.Range(0, count).Select(i => new Profile { Name = $"Hero {i + 1}", Class = (HeroClass)(i + 1) }).ToArray();
+            string connect = $"127.0.0.1:{port}";
+            for (int i = 0; i < count; i++)
+                phones.Add(new EventSession(profiles[i], "tournament", Path.Combine(dir.FullName, i.ToString()), connect));
             var catalog = new Catalog(Path.Combine(AppContext.BaseDirectory, "Assets", "balance.json"));
             uint? mySlot = null;
             var register = new bool[count]; var hands = new bool[count];
+            bool sawFirstCast = false;
             bool started = false, called = false, live = false, cast = false, acknowledged = false, forfeit = false, corrected = false;
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(90));
             string last = "";
@@ -48,8 +57,17 @@ internal static class BoothCheck
                 {
                     var phone = phones[i];
                     if (id != null && phone.SelectedId == "" && phone.View?["lobby"]?.AsArray().Any(x => (string?)x?["tournamentId"] == id) == true) phone.Select(id);
-                    if (!register[i] && (bool?)phone.View?["mine"]?[count == 2 ? "canRegister" : "canPlaySolo"] == true)
-                    { phone.Queue(count == 2 ? "register" : "solo"); register[i] = true; }
+                    if (!register[i])
+                    {
+                        var mine = phone.View?["mine"];
+                        if (count == 4 && i == 0 && (bool?)mine?["canCreateTeam"] == true)
+                        { phone.Queue("create"); register[i] = true; }
+                        else if (count == 4 && i == 1 && (bool?)mine?["canPickTeam"] == true &&
+                                 (string?)phones[0].View?["mine"]?["teamCode"] is { Length: > 0 } code)
+                        { phone.Queue("join", new() { ["team"] = code }); register[i] = true; }
+                        else if ((count == 2 || i >= 2) && (bool?)mine?[count == 2 ? "canRegister" : "canPlaySolo"] == true)
+                        { phone.Queue(count == 2 ? "register" : "solo"); register[i] = true; }
+                    }
                     while (phone.Packets.TryDequeue(out var e))
                     {
                         if (i == 0 && e.TourneyWelcome is { Role: TourneyRole.Fighter } seat) mySlot = seat.Slot;
@@ -62,23 +80,66 @@ internal static class BoothCheck
                                 if (card > 0)
                                 {
                                     uint opponent = caster < count / 2 ? (uint)(count / 2) : 0;
-                                    phone.Send(new() { TourneyCast = new() { CardId = card, CastId = 42, TargetSlot = opponent } });
+                                    var move = new Envelope { TourneyCast = new() { CardId = card, CastId = 42, TargetSlot = opponent } };
+                                    phone.Send(move);
+                                    phone.Send(move.Clone());
+                                    phone.Send(new() { TourneyCast = new() { CastId = 43 } });
                                     cast = true;
                                 }
                             }
                         }
                         if (e.TourneyCastResult is { CastId: 42 } result)
                         {
-                            if (result.Status != TourneyCastStatus.TourneyCastOk) throw new InvalidDataException(result.ToString());
-                            acknowledged = true;
+                            if (sawFirstCast || result.Status != TourneyCastStatus.TourneyCastOk) throw new InvalidDataException(result.ToString());
+                            sawFirstCast = true;
                         }
+                        if (e.TourneyCastResult is { CastId: 43 }) acknowledged = sawFirstCast;
                     }
                 }
                 if (!started && (bool?)v?["board"]?["canStart"] == true && v["board"]!["rows"]!.AsArray().Count == count)
-                { booth.Action("start"); started = true; }
-                if (!called && (string?)v?["status"] == "running") { booth.Action("next"); called = true; }
+                {
+                    string store = Path.Combine(dir.FullName, "0");
+                    phones[0].Dispose();
+                    var original = await OwnEntry(store, profiles[0], id!);
+                    profiles[0].SelectHero(new(Guid.NewGuid().ToString(), "New hero", HeroClass.Cleric, 11));
+                    using (var menu = new MenuMesh(profiles[0], storage: store, connect: connect))
+                        await WaitForHero(booth, profiles[0], timeout.Token);
+                    profiles[0].Name = "Renamed hero";
+                    phones[0] = new EventSession(profiles[0], "tournament", store, connect);
+                    phones[0].Select(id!);
+                    await WaitForHero(booth, profiles[0], timeout.Token);
+                    phones[0].Dispose();
+                    var updated = await OwnEntry(store, profiles[0], id!);
+                    if ((string?)updated["heroId"] != profiles[0].HeroId || (int?)updated["portraitId"] != 11 ||
+                        (string?)updated["heroClass"] != "cleric" || (string?)updated["name"] != "Renamed hero")
+                        throw new InvalidDataException("Saved hero did not reach registration");
+                    foreach (var key in new[] { "_id", "registeredAt", "teamCode", "teamCreator", "teamAt", "withdrawn" })
+                        if (!JsonNode.DeepEquals(original[key], updated[key]))
+                            throw new InvalidDataException($"Changing hero modified {key}");
+                    if (count == 4 && string.IsNullOrEmpty((string?)updated["teamCode"]))
+                        throw new InvalidDataException("The 2v2 check needs a paired team");
+                    phones[0] = new EventSession(profiles[0], "tournament", store, connect);
+                    phones[0].Select(id!);
+                    booth.Action("start"); started = true;
+                }
+                if (!called && (string?)v?["status"] == "running" && (string?)phones[0].View?["status"] == "running")
+                {
+                    string store = Path.Combine(dir.FullName, "0");
+                    phones[0].Dispose();
+                    profiles[0].Name = "After the freeze";
+                    phones[0] = new EventSession(profiles[0], "tournament", store, connect);
+                    phones[0].Select(id!);
+                    while ((string?)phones[0].View?["status"] != "running") await Task.Delay(30, timeout.Token);
+                    phones[0].Dispose();
+                    var frozenEntry = await OwnEntry(store, profiles[0], id!);
+                    if ((string?)frozenEntry["name"] != "Renamed hero") throw new InvalidDataException("A frozen entry changed");
+                    phones[0] = new EventSession(profiles[0], "tournament", store, connect);
+                    phones[0].Select(id!);
+                    booth.Action("next"); called = true;
+                }
                 if (!live && (string?)v?["phase"] == "called" && booth.AllReady) { booth.Action("live"); live = true; }
-                if (!forfeit && acknowledged && hands.All(x => x)) { booth.Action("forfeit", new() { ["side"] = 1 }); forfeit = true; }
+                if (!forfeit && acknowledged && hands.All(x => x) && booth.Pings(EventSession.PlayerId(profiles[0])).Length > 0)
+                { booth.Action("forfeit", new() { ["side"] = 1 }); forfeit = true; }
                 if ((string?)v?["status"] == "done" && !corrected)
                 { string final = v["corrections"]!.AsObject().First().Key; booth.Action("correct", new() { ["match"] = final, ["side"] = -1 }); corrected = true; }
                 if (corrected && (string?)v?["status"] == "running") {
@@ -87,7 +148,7 @@ internal static class BoothCheck
                     booth.Dispose(); booth = null;
                     await CheckRestartAndCancel(hostProfile, hostStore, port, owned, formerPeer, timeout.Token);
                     await CheckRegistrationRestart(hostProfile, hostStore, port, formerPeer, timeout.Token);
-                    Console.WriteLine($"{format} registration, bracket, fighter links, private hands, forfeit, correction, restart and cancellation recovery passed");
+                    Console.WriteLine($"{format} registration hero updates, frozen roster, bracket, fighter links, private hands, forfeit, correction, restart and cancellation recovery passed");
                     return;
                 }
                 await Task.Delay(45);
@@ -95,6 +156,23 @@ internal static class BoothCheck
             throw new TimeoutException($"Booth: {booth.Status}, view: {booth.View}, guests: {string.Join("; ", phones.Select(p => p.Message))}, registered {string.Join(',', register)}, hands {string.Join(',', hands)}, live {live}");
         }
         finally { foreach (var p in phones) p.Dispose(); booth?.Dispose(); dir.Delete(true); }
+    }
+
+    static async Task WaitForHero(TournamentBooth booth, Profile profile, CancellationToken token)
+    {
+        while (booth.View?["board"]?["rows"]?.AsArray().Any(row =>
+                   (string?)row?["playerId"] == EventSession.PlayerId(profile) &&
+                   (string?)row?["name"] == profile.Name && (string?)row?["classId"] == profile.ClassId) != true)
+            await Task.Delay(30, token);
+    }
+
+    static async Task<JsonNode> OwnEntry(string store, Profile profile, string tournament)
+    {
+        using var ditto = MeshSession.Open(store);
+        using var rows = await ditto.Store.ExecuteAsync(
+            "SELECT * FROM tournamentEntries WHERE _id.playerId = :player AND _id.tournamentId = :tournament",
+            new() { ["player"] = EventSession.PlayerId(profile), ["tournament"] = tournament });
+        return JsonNode.Parse(rows.Items.Single().JsonString())!;
     }
 
     static void CheckSpectatorCadence()

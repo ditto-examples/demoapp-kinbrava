@@ -37,6 +37,40 @@ internal sealed partial class DesktopGame
         for (int r = 0; r < qr.Height; r++) for (int c = 0; c < qr.Width; c++) if (qr[c, r]) Fill(new(x + c * k, y + r * k, k, k), Color.Black);
     }
     string currentMatch = "";
+    bool tournamentResultDismissed;
+    long countdownEndsAt;
+    bool previousAttempt;
+    (string Status, int? Winner)? supersededVerdict;
+
+    (string Status, int? Winner) DocumentVerdict(JsonNode? tournament)
+    {
+        var verdict = tournament?["verdicts"]?[currentMatch];
+        return (Text(verdict, "status"), (int?)verdict?["winner"]);
+    }
+
+    void ApplyTournamentVerdict(JsonNode? tournament)
+    {
+        if (tournament == null || currentMatch.Length == 0 || tournamentResultDismissed) return;
+        if (Text(tournament, "status") == "cancelled")
+        {
+            tournamentPhase = TourneyPhase.Replay;
+            outcome = "Tournament cancelled";
+            return;
+        }
+        var verdict = DocumentVerdict(tournament);
+        if (supersededVerdict == verdict) return;
+        supersededVerdict = null;
+        if (verdict.Winner is int winner)
+        {
+            tournamentPhase = TourneyPhase.Finished;
+            outcome = spectating ? "Match finished" : winner == (classes.Length == 4 ? slot / 2 : slot) ? "Victory" : "Defeat";
+        }
+        else if (verdict.Status == "pending")
+        {
+            tournamentPhase = TourneyPhase.Replay;
+            outcome = "Replay";
+        }
+    }
     string[] names = [];
     int[] portraits = [];
 
@@ -45,7 +79,7 @@ internal sealed partial class DesktopGame
         Home();
         events = new(profile, mode);
         listOffset = 0; page = target; field = ""; editing = target is Page.Claims or Page.Tournament;
-        claim = null; currentMatch = "";
+        claim = null; currentMatch = ""; tournamentResultDismissed = false; spectating = false;
     }
 
     static string Text(JsonNode? n, string key) => n?[key]?.ToString() ?? "";
@@ -57,21 +91,72 @@ internal sealed partial class DesktopGame
         if (listOffset + limit < count) Button(new(880, 565, 110, 40), "Next", () => listOffset += limit);
     }
 
-    void ReceiveEvent(Envelope packet)
+    void ClearTournamentDuel()
     {
-        if (events == null) return;
+        StopPlayerBot();
+        duel = null;
+        outcome = "";
+        selected = draggedCard = incomingCard = 0;
+        aiming = false;
+        fx.Reset();
+    }
+
+    void DismissTournamentResult()
+    {
+        ClearTournamentDuel();
+        tournamentResultDismissed = true;
+    }
+
+    void ReceiveEvent(Envelope packet, JsonNode? tournament)
+    {
         if (packet.TourneyWelcome is { } w)
         {
             if (w.Role is not (TourneyRole.Fighter or TourneyRole.Spectator)) return;
             slot = w.Slot; spectating = w.Role == TourneyRole.Spectator;
-            if (currentMatch != w.MatchId) { StopPlayerBot(); currentMatch = w.MatchId; duel = null; outcome = ""; selected = 0; fx.Reset(); }
-            var seats = Rows(events.View?["seats"]).OrderBy(s => (int?)s["slot"]).ToList();
+            if (currentMatch != w.MatchId)
+            {
+                currentMatch = w.MatchId;
+                previousAttempt = false;
+                supersededVerdict = null;
+                ClearTournamentDuel();
+                tournamentPhase = TourneyPhase.Unspecified;
+                tournamentResultDismissed = false;
+            }
+            var seats = Rows(tournament?["seats"]).OrderBy(s => (int?)s["slot"]).ToList();
             classes = seats.Select(s => Text(s, "heroClass")).ToArray();
             names = seats.Select(s => Text(s, "name")).ToArray();
             portraits = seats.Select(s => int.TryParse(Text(s, "portraitId").Replace("portrait_", ""), out var id) ? id : 0).ToArray();
         }
-        if (packet.TourneyState is { } state && currentMatch != state.MatchId) return;
-        if (packet.TourneyMatch is { } match && match.MatchId != currentMatch) return;
+        if (packet.TourneyState is { } state &&
+            (currentMatch != state.MatchId || tournamentPhase != TourneyPhase.Live || tournamentResultDismissed)) return;
+        if (packet.TourneyMatch is { } match)
+        {
+            if (currentMatch != match.MatchId) return;
+            // A restart or tie uses the same bracket ID. The reliable phase transition identifies the new attempt.
+            bool newAttempt = match.Phase switch
+            {
+                TourneyPhase.Called => tournamentPhase is TourneyPhase.Countdown or TourneyPhase.Live,
+                TourneyPhase.Countdown => tournamentPhase != TourneyPhase.Countdown,
+                TourneyPhase.Live => tournamentPhase is not (TourneyPhase.Countdown or TourneyPhase.Live),
+                _ => false
+            };
+            if (newAttempt)
+            {
+                // A repeated match can be live on the stream before the document shows its new call.
+                // Ignore only the old verdict. The next changed document, including a correction, still wins.
+                if (previousAttempt && supersededVerdict == null)
+                {
+                    var old = DocumentVerdict(tournament);
+                    if (old.Status is "pending" or "done") supersededVerdict = old;
+                }
+                ClearTournamentDuel();
+                tournamentResultDismissed = false;
+            }
+            if (match.Phase is TourneyPhase.Live or TourneyPhase.Replay or TourneyPhase.Finished) previousAttempt = true;
+            if (tournamentResultDismissed && match.Phase is TourneyPhase.Finished or TourneyPhase.Replay) return;
+        }
+        if (packet.TourneyMatch is { Phase: TourneyPhase.Countdown } countdown)
+            countdownEndsAt = Environment.TickCount64 + countdown.MsLeft;
         if (packet.TourneyMatch is { StageId.Length: > 0 } stage && stages.Contains(stage.StageId)) stageId = stage.StageId;
         Receive(packet);
         if (packet.TourneyMatch?.Outcome is { } final)
@@ -175,7 +260,17 @@ internal sealed partial class DesktopGame
     void DrawTournament()
     {
         var v = events?.View;
-        if (duel != null && currentMatch.Length > 0) { DrawDuel(); return; }
+        if (currentMatch.Length > 0 && !tournamentResultDismissed)
+        {
+            if (duel != null) { DrawDuel(); return; }
+            if (tournamentPhase is TourneyPhase.Countdown or TourneyPhase.Live)
+            {
+                EventHeader("Tournament match");
+                var seconds = Math.Max(0, (countdownEndsAt - Environment.TickCount64 + 999) / 1000);
+                Label(tournamentPhase == TourneyPhase.Countdown ? $"Starting in {seconds}" : "Waiting for match state…", 35, 130);
+                return;
+            }
+        }
         EventHeader("Tournament");
         if (events == null || v == null) { Label("Looking for tournaments…", 36, 113); return; }
         if (v["board"] == null)

@@ -14,6 +14,22 @@ internal abstract class Session : IDisposable
     public abstract void Dispose();
 }
 
+// Reliable delivery can repeat a cast. Each seated player has an independent window.
+internal sealed class RecentCastIds
+{
+    readonly Queue<ulong> ids = new(64);
+
+    public bool Remember(ulong id)
+    {
+        if (ids.Contains(id)) return false;
+        if (ids.Count == 64) ids.Dequeue();
+        ids.Enqueue(id);
+        return true;
+    }
+
+    public void Clear() => ids.Clear();
+}
+
 internal sealed class RulesSession : Session
 {
     readonly Process process;

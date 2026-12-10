@@ -50,22 +50,29 @@ internal sealed class MenuMesh : IDisposable
 {
     readonly CancellationTokenSource stop = new();
     readonly Task worker;
-    public MenuMesh(Profile profile)
+    public MenuMesh(Profile profile, HeroProfile? savedHero = null, string? storage = null, string? connect = null)
     {
+        var hero = new RegistrationHero(profile, savedHero);
         worker = Task.Run(async () =>
         {
             try
             {
-                using var ditto = MeshSession.Open(Path.Combine(Profile.Folder, "mesh"));
+                using var ditto = MeshSession.Open(storage ?? Path.Combine(Profile.Folder, "mesh"));
                 using var relay = new EventRelay(ditto);
-                DesktopMesh.Configure(ditto, profile, Environment.GetEnvironmentVariable("RR_TCP_CONNECT"));
+                DesktopMesh.Configure(ditto, profile, connect ?? Environment.GetEnvironmentVariable("RR_TCP_CONNECT"));
                 DesktopMesh.Player(ditto, profile, "menu");
                 ditto.Sync.Start();
-                while (!stop.IsCancellationRequested)
+                EventRpc? rules = null;
+                try
                 {
-                    await ArenaOutbox.Publish(profile, ditto);
-                    await Task.Delay(5000, stop.Token);
+                    while (!stop.IsCancellationRequested)
+                    {
+                        await ArenaOutbox.Publish(profile, ditto);
+                        await hero.FollowFromMenu(ditto, () => rules ??= new EventRpc(), stop.Token);
+                        await Task.Delay(5000, stop.Token);
+                    }
                 }
+                finally { rules?.Dispose(); }
             }
             catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
             catch (Exception error) { Console.Error.WriteLine($"Menu mesh: {error.Message}"); }

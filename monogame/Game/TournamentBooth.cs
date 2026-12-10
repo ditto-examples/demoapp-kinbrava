@@ -10,13 +10,17 @@ namespace RuneRaid;
 internal sealed class TournamentBooth : Session
 {
     internal sealed record Seat(int Slot, string PlayerId, string Name, string HeroClass, string PortraitId, bool Bot, int Team);
-    sealed record Guest(string Peer, string Id, TourneyRole Role, int Slot);
+    sealed record Guest(string Peer, string Id, TourneyRole Role, int Slot)
+    {
+        public long? PingSentAt { get; set; }
+    }
     readonly ConcurrentQueue<JsonObject> actions = new();
     readonly ConcurrentQueue<JsonObject> cancellations = new();
     readonly Func<Ditto, JsonObject, Task> writeDocument;
     readonly SpectatorSnapshots spectatorSnapshots = new();
     readonly Dictionary<string, Guest> guests = [];
     readonly HashSet<int> ready = [];
+    readonly Dictionary<int, RecentCastIds> castIds = [];
     readonly Dictionary<int, TourneyAimLine> aims = [];
     readonly CancellationTokenSource stop = new();
     readonly Profile profile;
@@ -34,7 +38,6 @@ internal sealed class TournamentBooth : Session
     Seat[] seats = [];
     string[] arenas;
     HashSet<string> entrants = [];
-    readonly Dictionary<string, long> lastPing = [];
     internal sealed record PingSample(long Time, int Milliseconds);
     readonly ConcurrentDictionary<string, PingSample[]> pings = new();
     public PingSample[] Pings(string player) => pings.GetValueOrDefault(player) ?? [];
@@ -197,6 +200,7 @@ internal sealed class TournamentBooth : Session
         if (current != id || phase != nextPhase)
         {
             StopFight();
+            if (current != id) castIds.Clear();
             if (current != id || nextPhase == "called") ready.Clear();
             seats = nextSeats;
             current = id; phase = nextPhase;
@@ -243,7 +247,10 @@ internal sealed class TournamentBooth : Session
         int cap = role == TourneyRole.Spectator ? watchCap : bluetooth ? 0 : 16;
         bool full = (role is TourneyRole.Linked or TourneyRole.Spectator) && guests.Values.Count(g => g.Peer != peer && g.Role == role) >= cap;
         if (full) role = TourneyRole.None;
-        if (role == TourneyRole.None) guests.Remove(peer); else guests[peer] = new(peer, player, role, s?.Slot ?? -1);
+        if (role == TourneyRole.None) guests.Remove(peer);
+        else if (guests.TryGetValue(peer, out var previous) && previous.Id == player)
+            guests[peer] = previous with { Role = role, Slot = s?.Slot ?? -1 };
+        else guests[peer] = new(peer, player, role, s?.Slot ?? -1);
         hub!.Transmit(peer, "rr_ctrl", new()
         {
             TourneyWelcome = new()
@@ -270,19 +277,36 @@ internal sealed class TournamentBooth : Session
         {
             var e = p.Message;
             if (e.Ping != null) { hub.Transmit(p.Peer, p.Topic, new() { Pong = new() { ClientTimeMs = e.Ping.ClientTimeMs, ResponderTimeMs = (ulong)now } }); continue; }
-            if (e.Pong != null) { if (p.Topic == "rr_ctrl" && lastPing.TryGetValue(p.Peer, out long sent) && (uint)sent == e.Pong.ClientTimeMs && guests.TryGetValue(p.Peer, out var guest)) RecordPing(guest.Id, now, (int)(now - sent)); continue; }
+            if (e.Pong != null)
+            {
+                if (p.Topic == "rr_ctrl" && guests.TryGetValue(p.Peer, out var guest) &&
+                    guest.PingSentAt is long sent && (uint)sent == e.Pong.ClientTimeMs)
+                    RecordPing(guest.Id, now, (int)(now - sent));
+                continue;
+            }
             if (e.TourneyHello is { } h)
             {
                 if (p.Topic == "rr_ctrl" && h.ProtocolVersion == 13 && (string?)View?["id"] == h.TournamentId)
                 {
                     if (NeedsResume) hub.Transmit(p.Peer, p.Topic, new() { TourneyWelcome = new() { Role = TourneyRole.None, Full = true } });
-                    else Welcome(p.Peer, Convert.ToHexStringLower(h.PlayerId.Span), h.Watch);
+                    else
+                    {
+                        Welcome(p.Peer, Convert.ToHexStringLower(h.PlayerId.Span), h.Watch);
+                        if (guests.TryGetValue(p.Peer, out var fighter) && fighter.Role == TourneyRole.Fighter)
+                            castIds.Remove(fighter.Slot);
+                    }
                 }
                 continue;
             }
             if (!guests.TryGetValue(p.Peer, out var g) || g.Role != TourneyRole.Fighter) continue;
             if (e.TourneyReady?.MatchId == current && p.Topic == "rr_ctrl") ready.Add(g.Slot);
-            if (e.TourneyCast != null && p.Topic == "rr_ctrl" && !finishing) { e.Slot = (uint)g.Slot; match?.Send(e); }
+            if (e.TourneyCast is { } cast && p.Topic == "rr_ctrl" && match != null && !finishing)
+            {
+                if (!castIds.TryGetValue(g.Slot, out var recent)) castIds[g.Slot] = recent = new();
+                if (!recent.Remember(cast.CastId)) continue;
+                e.Slot = (uint)g.Slot;
+                match.Send(e);
+            }
             if (e.TourneyAim is { } a && p.Topic == "rr_live") aims[g.Slot] = new() { Slot = (uint)g.Slot, CardId = a.CardId, TargetSlot = a.TargetSlot, Progress = a.Progress };
         }
         AllReady = seats.Length > 0 && seats.All(s => s.Bot || ready.Contains(s.Slot));
@@ -295,7 +319,7 @@ internal sealed class TournamentBooth : Session
             foreach (var g in guests.Values)
             {
                 if (g.Role == TourneyRole.Linked && phase == "live") continue;
-                lastPing[g.Peer] = now;
+                g.PingSentAt = now;
                 hub.Transmit(g.Peer, "rr_ctrl", new() { Ping = new() { ClientTimeMs = (uint)now } });
             }
             if (countdown > 0) Broadcast(MatchMessage());

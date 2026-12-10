@@ -199,7 +199,7 @@ internal sealed partial class DesktopGame : Game
     protected override void Update(GameTime time)
     {
         if (clearingPlayers == null && menuMesh == null && events == null && (session == null || session is RulesSession) && MeshSession.HasConfiguration)
-            menuMesh = new MenuMesh(profile);
+            menuMesh = new MenuMesh(profile, editingHero);
         clock = time.TotalGameTime.TotalSeconds;
         if (clearingPlayers is { IsCompleted: true } cleared)
         {
@@ -267,23 +267,10 @@ internal sealed partial class DesktopGame : Game
         ReadScanner();
         if (events != null)
         {
-            while (events.Packets.TryDequeue(out var packet)) ReceiveEvent(packet);
+            while (events.Packets.TryDequeue(out var packet)) ReceiveEvent(packet, events.View);
             if (page == Page.Tournament && IsActive && events.View?["ladder"]?["up"]?["matchId"] is { } called)
                 callAlert.Play(events.SelectedId, called.ToString());
-            if (currentMatch.Length > 0 && events.View is { } tournament)
-            {
-                var verdict = tournament["verdicts"]?[currentMatch];
-                if (verdict?["winner"] is { } winningTeam)
-                {
-                    tournamentPhase = TourneyPhase.Finished;
-                    outcome = spectating ? "Match finished" : (int)winningTeam == (classes.Length == 4 ? slot / 2 : slot) ? "Victory" : "Defeat";
-                }
-                else if (Text(tournament, "status") == "cancelled" || Text(verdict, "status") == "pending")
-                {
-                    tournamentPhase = TourneyPhase.Replay;
-                    outcome = Text(tournament, "status") == "cancelled" ? "Tournament cancelled" : "Replay";
-                }
-            }
+            ApplyTournamentVerdict(events.View);
             if (next.ScrollWheelValue != mouse.ScrollWheelValue)
                 listOffset = Math.Max(0, listOffset + Math.Sign(mouse.ScrollWheelValue - next.ScrollWheelValue));
         }
@@ -291,11 +278,9 @@ internal sealed partial class DesktopGame : Game
         {
             if (session is RaidTable table) table.Poll();
             while (session.Messages.TryDequeue(out var e)) Receive(e);
-            var hand = raid?.Hand ?? duel?.Hand;
-            if (hand != null) for (int i = 0; i < Math.Min(hand.Count, 9); i++)
-                if (Key(Keys.D1 + i)) selected = hand[i];
             if (prompt != null && Environment.TickCount64 - catchStart >= prompt.WindowMs) prompt = null;
         }
+        SelectCardByKey(keys);
         if (playerBot != null && outcome.Length == 0)
             while (playerBot.Messages.TryDequeue(out var move))
             {
@@ -306,6 +291,16 @@ internal sealed partial class DesktopGame : Game
         fx.Step((float)time.ElapsedGameTime.TotalSeconds);
         mouse = next; keyboard = keys;
         base.Update(time);
+    }
+
+    void SelectCardByKey(KeyboardState keys)
+    {
+        if (outcome.Length != 0 || page is not (Page.Duel or Page.Arena or Page.Raid or Page.Tournament)) return;
+        if (session is RaidTable || (page == Page.Tournament && (spectating || tournamentPhase != TourneyPhase.Live))) return;
+        var hand = raid?.Hand ?? duel?.Hand;
+        if (hand == null) return;
+        for (int i = 0; i < Math.Min(hand.Count, 9); i++)
+            if (keys.IsKeyDown(Keys.D1 + i) && keyboard.IsKeyUp(Keys.D1 + i)) selected = hand[i];
     }
 
     void Receive(Envelope e)

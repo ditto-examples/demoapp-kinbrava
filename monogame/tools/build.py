@@ -204,6 +204,14 @@ def main():
         else:
             run("jlink", "--add-modules", "java.base,jdk.unsupported", "--strip-debug",
                 "--no-header-files", "--no-man-pages", "--output", stage / "runtime")
+        if args.rid == "win-x64":
+            # AccessKit imports this DLL in the game process, outside the bundled JVM.
+            vc_runtime = stage / "runtime/bin/vcruntime140.dll"
+            if not (stage / "vcruntime140.dll").is_file():
+                if not vc_runtime.is_file():
+                    raise SystemExit("The Windows depot requires an x64 vcruntime140.dll. "
+                                     "Use a target JRE that includes it or stage its redistributable in desktop-native/win-x64.")
+                shutil.copy2(vc_runtime, stage)
         notices(stage, source, access)
         if args.rid == host_rid():
             binary = stage / ("RuneRaid.exe" if os.name == "nt" else "RuneRaid")

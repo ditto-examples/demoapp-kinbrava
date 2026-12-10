@@ -32,7 +32,7 @@ internal sealed class ArenaSession : Session
     public ArenaSession(Profile profile, string? storage = null, string? connect = null, int port = 0)
     {
         this.profile = profile;
-        this.storage = storage ?? Path.Combine(Profile.Folder, "arena");
+        this.storage = storage ?? MeshSession.StoreFolder;
         this.connect = connect ?? Environment.GetEnvironmentVariable("RR_TCP_CONNECT");
         this.port = port;
         version = (int)JsonNode.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Assets", "balance.json")))!["version"]!;
