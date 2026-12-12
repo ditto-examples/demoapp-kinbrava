@@ -362,7 +362,8 @@ public final class TourneyMatchClient: DuelModel {
         case (.countdown, .countdown), (.finished, .finished): return
         case (_, .countdown): SoundPlayer.shared.cue("ui.ready")
         case (_, .finished(let won, _)):
-            if let mid = core.matchID, let cue = resultSting.next(matchID: mid, won: won) { SoundPlayer.shared.cue(cue) }
+            if let tid = core.tournamentID, let mid = core.matchID,
+               let cue = resultSting.next(tournamentID: tid, matchID: mid, won: won) { SoundPlayer.shared.cue(cue) }
         default: break
         }
     }

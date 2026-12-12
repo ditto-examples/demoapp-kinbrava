@@ -31,7 +31,10 @@ class CocosSoundTest {
         assertEquals(MusicChoice.MENU_TRACK, CocosMusic.choice(page("MENU"), null))
         assertEquals(MusicChoice(MusicChoice.RAID_WING, "crypt"),
             CocosMusic.choice(page("RAID_TABLE").put("phase", "fight").put("wing", "crypt"), null))
-        assertEquals(MusicChoice.MENU_TRACK, CocosMusic.choice(page("RAID_TABLE").put("phase", "results").put("wing", "crypt"), null))
+        // Room results keep the wing playing between rooms (Swift: inRoom while the run lasts); the run's end is the menu.
+        assertEquals(MusicChoice(MusicChoice.RAID_WING, "crypt"),
+            CocosMusic.choice(page("RAID_TABLE").put("phase", "results").put("wing", "crypt"), null))
+        assertEquals(MusicChoice.MENU_TRACK, CocosMusic.choice(page("RAID_TABLE").put("phase", "end").put("wing", "crypt"), null))
         assertEquals(MusicChoice.MENU_TRACK, CocosMusic.choice(page("RAID_TABLE").put("phase", "lobby"), null))
         assertEquals(MusicChoice.MENU_TRACK, CocosMusic.choice(page("RAID"), null))
         assertEquals(MusicChoice(MusicChoice.ARENA, null), CocosMusic.choice(page("ARENA"), null))
@@ -57,9 +60,9 @@ class CocosSoundTest {
         CocosSound.music(MusicChoice(MusicChoice.ARENA, null))
         CocosSound.music(MusicChoice(MusicChoice.RAID_WING, "crypt"))
         assertEquals(listOf("settings 80 60 80 true", "music 2 ", "music 1 crypt"), sink.calls)
-        assertTrue(CocosSound.soundOn)
+        assertTrue(CocosSound.stingAudible)
         CocosSound.settings(SoundSettings(on = false))
-        assertFalse(CocosSound.soundOn)
+        assertFalse(CocosSound.stingAudible)
     }
 
     /** The app's runtime starts before the native library loads: what couldn't be delivered is sent again. */
@@ -98,5 +101,14 @@ class CocosSoundTest {
         assertEquals(false, CocosSoundSection.apply("sound/off", SoundSettings())?.on)
         assertEquals(100, CocosSoundSection.apply("sound/master/up", SoundSettings(master = 100))?.master)
         assertNull(CocosSoundSection.apply("effects/FULL", SoundSettings()))
+    }
+
+    /** A tap on a monster or hero that casts the selected card clicks like a drag cast (the drop's click is C++'s). */
+    @Test fun raidTapCastPlaysTheCastCue() {
+        val card = Balance.default.card("firebolt")
+        assertEquals("ui.card.cast", CocosRaidSound.after(RaidPlay.Cast(card, monster = 2), viaDrop = false))
+        assertNull(CocosRaidSound.after(RaidPlay.Cast(card, monster = 2), viaDrop = true))
+        assertNull(CocosRaidSound.after(RaidPlay.Potion(601, 0), viaDrop = false))
+        assertNull(CocosRaidSound.after(null, viaDrop = false))
     }
 }

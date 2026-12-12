@@ -8,6 +8,9 @@ package com.ditto.runeraid.net
 enum class SoundSlider { MASTER, MUSIC, EFFECTS }
 
 data class SoundSettings(val on: Boolean = true, val master: Int = 80, val music: Int = 60, val effects: Int = 80) {
+    /** A sting will be heard: SOUND on and Master and Music above 0 (stings follow Master × Music). Swift twin. */
+    val stingAudible: Boolean get() = on && master > 0 && music > 0
+
     fun value(slider: SoundSlider): Int = when (slider) {
         SoundSlider.MASTER -> master
         SoundSlider.MUSIC -> music

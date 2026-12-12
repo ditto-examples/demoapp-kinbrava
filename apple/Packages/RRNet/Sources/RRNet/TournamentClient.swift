@@ -774,7 +774,7 @@ enum CallAlert {
         #if canImport(UIKit)
         UINotificationFeedbackGenerator().notificationOccurred(.warning)
         #endif
-        if SoundPlayer.shared.soundOn {
+        if SoundPlayer.shared.stingAudible {
             SoundPlayer.shared.cue("sting.youre_up")
             return
         }

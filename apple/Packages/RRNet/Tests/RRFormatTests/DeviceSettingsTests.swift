@@ -216,6 +216,15 @@ struct DeviceSettingsTests {
         #expect(corrupt.sound == SoundSettings(music: 40), "each bad field reads as its default")
     }
 
+    /// Stings follow Master × Music: YOU'RE UP falls back to the system sound unless the sting will be heard.
+    @Test func stingAudibleNeedsSoundMasterAndMusic() {
+        #expect(SoundSettings().stingAudible)
+        #expect(!SoundSettings(on: false).stingAudible)
+        #expect(!SoundSettings(master: 0).stingAudible)
+        #expect(!SoundSettings(music: 0).stingAudible)
+        #expect(SoundSettings(effects: 0).stingAudible)
+    }
+
     @Test func soundTextWords() {
         #expect(SoundText.section == "SOUND")
         #expect(SoundText.on == "ON")

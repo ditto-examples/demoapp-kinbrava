@@ -276,8 +276,14 @@ bool RaidPage::init() {
 }
 
 void RaidPage::send(const std::string& action) {
-    if (!action.empty())
-        JniHelper::callStaticVoidMethod(bridge, "pick", context + action);
+    if (action.empty()) return;
+    // Game sound: a button on the Raid page clicks. Cards, potions and targets have their own card cues (pickup here, a
+    // tap-cast in Kotlin's CocosRaidActions), and the gesture traffic is silent.
+    static const char* const silent[] = {"aim/", "endAim", "drop/", "card/", "potion/", "hero/", "monster/"};
+    bool tap = true;
+    for (const char* prefix : silent) tap = tap && !starts(action, prefix);
+    if (tap) SoundPlayer::shared().cue("ui.tap");
+    JniHelper::callStaticVoidMethod(bridge, "pick", context + action);
 }
 
 void RaidPage::cancelGesture() {

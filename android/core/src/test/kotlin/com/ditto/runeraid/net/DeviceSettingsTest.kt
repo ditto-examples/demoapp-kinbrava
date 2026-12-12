@@ -229,6 +229,16 @@ class DeviceSettingsTest {
         assertEquals(SoundSettings(music = 40), PhoneSettingsStore(corrupt).effective.value.sound)
     }
 
+    /** Stings follow Master × Music: YOU'RE UP falls back to the ringtone unless the sting will be heard. */
+    @Test
+    fun stingAudibleNeedsSoundMasterAndMusic() {
+        assertTrue(SoundSettings().stingAudible)
+        assertFalse(SoundSettings(on = false).stingAudible)
+        assertFalse(SoundSettings(master = 0).stingAudible)
+        assertFalse(SoundSettings(music = 0).stingAudible)
+        assertTrue(SoundSettings(effects = 0).stingAudible)
+    }
+
     @Test
     fun soundTextWords() {
         assertEquals("SOUND", SoundText.SECTION)

@@ -45,14 +45,15 @@ public enum ArenaSting {
     }
 }
 
-/// A tournament phone's result sting: once per match id (a later booth correction of the same match plays nothing).
+/// A tournament phone's result sting: once per match of a tournament (a later booth correction of the same match plays
+/// nothing). Keyed by tournament and match id: every bracket names its matches r1m0, r1m1….
 /// Kotlin twin: `TourneyResultSting` (android/core).
 public struct TourneyResultSting: Sendable {
     private var played: Set<String> = []
     public init() {}
 
-    public mutating func next(matchID: String, won: Bool) -> String? {
-        guard played.insert(matchID).inserted else { return nil }
+    public mutating func next(tournamentID: String, matchID: String, won: Bool) -> String? {
+        guard played.insert(tournamentID + "/" + matchID).inserted else { return nil }
         return won ? "sting.victory" : "sting.defeat"
     }
 }

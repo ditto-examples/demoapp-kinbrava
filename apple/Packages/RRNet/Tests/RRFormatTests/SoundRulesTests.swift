@@ -31,8 +31,15 @@ struct SoundRulesTests {
 
     @Test func tourneyStingOncePerMatch() {
         var s = TourneyResultSting()
-        #expect(s.next(matchID: "r1m0", won: true) == "sting.victory")
-        #expect(s.next(matchID: "r1m0", won: false) == nil)
-        #expect(s.next(matchID: "r1m1", won: false) == "sting.defeat")
+        #expect(s.next(tournamentID: "t1", matchID: "r1m0", won: true) == "sting.victory")
+        #expect(s.next(tournamentID: "t1", matchID: "r1m0", won: false) == nil)
+        #expect(s.next(tournamentID: "t1", matchID: "r1m1", won: false) == "sting.defeat")
+    }
+
+    /// Every bracket names its matches r1m0, r1m1…: a second tournament the same day still plays its stings.
+    @Test func tourneyStingInTheNextTournament() {
+        var s = TourneyResultSting()
+        #expect(s.next(tournamentID: "t1", matchID: "r1m0", won: true) == "sting.victory")
+        #expect(s.next(tournamentID: "t2", matchID: "r1m0", won: false) == "sting.defeat")
     }
 }

@@ -57,10 +57,10 @@ object CocosSound {
     private var lastSettings: SoundSettings? = null
     private var lastMusic: MusicChoice? = null
 
-    /** SOUND is ON (the call alert then plays its sting instead of the ringtone). */
-    val soundOn: Boolean @Synchronized get() = lastSettings?.on ?: true
+    /** A sting will be heard by the settings (the call alert then plays it instead of the ringtone). */
+    val stingAudible: Boolean @Synchronized get() = lastSettings?.stingAudible ?: true
 
-    // Kept (for soundOn) even when undelivered; sent again until delivered.
+    // Kept (for stingAudible) even when undelivered; sent again until delivered.
     private var settingsDelivered = false
 
     @Synchronized fun settings(s: SoundSettings) {
@@ -108,7 +108,8 @@ object CocosMusic {
             "ARENA" -> MusicChoice(MusicChoice.ARENA, null)
             "TOURNAMENT" -> MusicChoice(MusicChoice.TOURNEY_LOBBY, null)
             "RAID_TABLE" ->
-                if (snapshot.optString("phase") == "fight") MusicChoice(MusicChoice.RAID_WING, snapshot.optString("wing"))
+                // A room being fought and its results (the wing plays on between rooms, as on Swift); lobby and the run's end: menu.
+                if (snapshot.optString("phase") in setOf("fight", "results")) MusicChoice(MusicChoice.RAID_WING, snapshot.optString("wing"))
                 else MusicChoice.MENU_TRACK
             else -> MusicChoice.MENU_TRACK
         }

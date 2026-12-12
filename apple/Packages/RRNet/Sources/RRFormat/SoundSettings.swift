@@ -31,6 +31,10 @@ public struct SoundSettings: Codable, Equatable, Sendable {
         effects = pct(.effects, d.effects)
     }
 
+    /// A sting will be heard: SOUND on and Master and Music above 0 (stings follow Master × Music). YOU'RE UP plays the
+    /// system sound otherwise.
+    public var stingAudible: Bool { on && master > 0 && music > 0 }
+
     public func value(_ slider: SoundSlider) -> Int {
         switch slider {
         case .master: master

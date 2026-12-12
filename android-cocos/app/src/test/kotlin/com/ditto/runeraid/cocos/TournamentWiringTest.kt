@@ -302,4 +302,18 @@ class TournamentWiringTest {
         assertEquals(1, rings)
         CocosSound.resetForTest()
     }
+
+    /** Music at 0 (or the media volume at 0) silences the sting, so the call falls back to the ringtone. */
+    @Test fun callAlertPlaysTheRingtoneWhenTheStingWouldBeSilent() {
+        val sink = CueSink()
+        CocosSound.sink = sink
+        CocosSound.settings(com.ditto.runeraid.net.SoundSettings(music = 0))
+        var rings = 0
+        CocosHaptics.callAlertSound { rings++ }
+        CocosSound.settings(com.ditto.runeraid.net.SoundSettings())
+        CocosHaptics.callAlertSound(mediaAudible = false) { rings++ }
+        assertEquals(emptyList(), sink.cues)
+        assertEquals(2, rings)
+        CocosSound.resetForTest()
+    }
 }

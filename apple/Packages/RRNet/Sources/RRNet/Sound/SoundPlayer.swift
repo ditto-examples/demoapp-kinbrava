@@ -153,7 +153,8 @@ public final class SoundPlayer {
     // MARK: What happened
 
     /// SOUND is ON and the player started: the call alert plays its sting instead of the system sound.
-    public var soundOn: Bool { started && settings.on }
+    /// YOU'RE UP's sting will be heard (started, SOUND on, Master and Music above 0); else the call plays the system sound.
+    public var stingAudible: Bool { started && settings.stingAudible }
     private var settings = SoundSettings()
 
     public func apply(_ s: SoundSettings) {

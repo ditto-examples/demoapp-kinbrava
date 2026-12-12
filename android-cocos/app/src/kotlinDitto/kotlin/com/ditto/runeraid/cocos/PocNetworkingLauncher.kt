@@ -116,8 +116,9 @@ object PocNetworkingLauncher {
                 tournamentClient.matchClient.view.collect { v ->
                     val step = v.step
                     val id = tournamentClient.matchClient.matchId
-                    if (step is TourneyMatchStep.Finished && !v.watching && id != null)
-                        sting.next(id, step.won)?.let { CocosSound.cue(it) }
+                    val tid = tournamentClient.matchClient.tournamentId
+                    if (step is TourneyMatchStep.Finished && !v.watching && id != null && tid != null)
+                        sting.next(tid, id, step.won)?.let { CocosSound.cue(it) }
                 }
             }
             // Game sound: the SOUND settings in effect (saved, or this launch's switches) go to the native player.

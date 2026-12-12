@@ -38,7 +38,9 @@ object CocosHaptics {
             }
             vibrator?.vibrate(VibrationEffect.createOneShot(300, VibrationEffect.DEFAULT_AMPLITUDE))
         }.onFailure { Log.w("RuneRaid", "call alert: no vibration (${it.message})") }
-        callAlertSound {
+        val audio = context.getSystemService(android.media.AudioManager::class.java)
+        val mediaAudible = audio == null || audio.getStreamVolume(android.media.AudioManager.STREAM_MUSIC) > 0
+        callAlertSound(mediaAudible) {
             runCatching {
                 val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
                 RingtoneManager.getRingtone(context, uri)?.play()
@@ -46,9 +48,13 @@ object CocosHaptics {
         }
     }
 
-    /** The call alert's sound: the game's YOU'RE UP sting while SOUND is on, else [ringtone] (the system's, as before). */
-    fun callAlertSound(ringtone: () -> Unit) {
-        if (CocosSound.soundOn) CocosSound.cue("sting.youre_up") else ringtone()
+    /**
+     * The call alert's sound: the game's YOU'RE UP sting when it will be heard (SOUND on, Master and Music above 0, and
+     * the media volume up: [mediaAudible]), else [ringtone] (the system's notification sound, as before): a call must
+     * be heard at a booth.
+     */
+    fun callAlertSound(mediaAudible: Boolean = true, ringtone: () -> Unit) {
+        if (mediaAudible && CocosSound.stingAudible) CocosSound.cue("sting.youre_up") else ringtone()
     }
 
     /** Telegraph warning on the local player: two short pulses (`[0, 70, 60, 70]`). */
