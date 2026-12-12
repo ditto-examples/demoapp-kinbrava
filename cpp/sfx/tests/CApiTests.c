@@ -80,3 +80,37 @@ void rrsfx_c_test_music_limiter_gain(void) {
     C_CHECK(rrsfx_category_pct(RRSFX_CATEGORY_UI, 30, 70) == 70);
     C_CHECK(rrsfx_category_pct(9, 30, 70) == 70);
 }
+
+void rrsfx_c_test_director_null_is_safe(void) {
+    rrsfx_command out[4];
+    rrsfx_director_free(NULL);
+    rrsfx_director_settings(NULL, 80, 60, 80, true, 0);
+    rrsfx_director_other_audio(NULL, true, 0);
+    rrsfx_director_music(NULL, RRSFX_MUSIC_MENU, NULL, 0);
+    rrsfx_director_fx(NULL, RRFX_KIND_HIT, RRFX_ELEMENT_FIRE, false, false, 0);
+    rrsfx_director_cue(NULL, 0, 0);
+    rrsfx_director_tick(NULL, 0);
+    rrsfx_director_resume(NULL, 0);
+    C_CHECK(!rrsfx_director_busy(NULL));
+    C_CHECK(rrsfx_director_drain(NULL, out, 4) == 0);
+    C_CHECK(RRSFX_DUCK_RAMP_MS == 200);
+    C_CHECK(RRSFX_OP_START == 0 && RRSFX_OP_GAIN == 1 && RRSFX_OP_STOP == 2 && RRSFX_OP_STOP_ALL == 3);
+}
+
+void rrsfx_c_test_director_drains_in_pieces(void) {
+    rrsfx_command out[2];
+    rrsfx_director* d = rrsfx_director_new();
+    C_CHECK(d != NULL);
+    if (d == NULL) return;
+    C_CHECK(rrsfx_director_drain(d, out, 2) == 0);
+    rrsfx_director_music(d, RRSFX_MUSIC_MENU, NULL, 0);
+    rrsfx_director_cue(d, rrsfx_cue_index("ui.tap"), 0);
+    C_CHECK(rrsfx_director_busy(d));
+    C_CHECK(rrsfx_director_drain(d, out, 1) == 1);
+    C_CHECK(out[0].op == RRSFX_OP_START && same(out[0].cue, "music.menu") && out[0].loop && out[0].gain == 0.0f);
+    C_CHECK(rrsfx_director_drain(d, NULL, 0) == 0);
+    C_CHECK(rrsfx_director_drain(d, out, 1) == 1);
+    C_CHECK(out[0].op == RRSFX_OP_START && same(out[0].cue, "ui.tap") && !out[0].loop);
+    C_CHECK(rrsfx_director_drain(d, out, 1) == 0);
+    rrsfx_director_free(d);
+}

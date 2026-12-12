@@ -1,12 +1,21 @@
 // The C API (include/rrsfx.h): copy in, copy out, no rules of its own.
 #include "rrsfx.h"
 
+#include "rrsfx/Director.h"
 #include "rrsfx/Sfx.h"
+
+#include <algorithm>
+#include <deque>
 
 #include <new>
 
 struct rrsfx_limiter {
     rrsfx::Limiter limiter;
+};
+
+struct rrsfx_director {
+    rrsfx::Director director;
+    std::deque<rrsfx::Command> out; // drained from the Director, waiting for the caller's next drain
 };
 
 namespace {
@@ -34,6 +43,10 @@ static_assert(RRSFX_SAME(OwnCast, OWN_CAST) && RRSFX_SAME(CastHit, CAST_HIT) && 
               "RRSFX_RAID_* follow rrsfx::RaidKind");
 #undef RRSFX_SAME
 static_assert(RRSFX_CROSSFADE_MS == kCrossfadeMs, "one source: rrsfx/Sfx.h"); // RRSFX_STING_DUCK_DB: CApiTests (a float)
+static_assert(static_cast<int>(Op::Start) == RRSFX_OP_START && static_cast<int>(Op::Gain) == RRSFX_OP_GAIN &&
+                  static_cast<int>(Op::Stop) == RRSFX_OP_STOP && static_cast<int>(Op::StopAll) == RRSFX_OP_STOP_ALL,
+              "RRSFX_OP_* follow rrsfx::Op");
+static_assert(RRSFX_DUCK_RAMP_MS == kDuckRampMs, "one source: rrsfx/Director.h");
 static_assert(RRSFX_MAX_VOICES == kMaxVoices && RRSFX_MAX_PER_CUE == kMaxPerCue && RRSFX_MIN_GAP_MS == kMinGapMs,
               "one source: rrsfx/Sfx.h");
 
@@ -111,6 +124,72 @@ int32_t rrsfx_category_pct(int32_t category, int32_t music_pct, int32_t effects_
                        : category == RRSFX_CATEGORY_STING ? Category::Sting
                                                           : Category::Effect;
     return categoryPctFor(c, music_pct, effects_pct);
+}
+
+rrsfx_director* rrsfx_director_new(void) { return new (std::nothrow) rrsfx_director(); }
+
+void rrsfx_director_free(rrsfx_director* d) { delete d; }
+
+void rrsfx_director_settings(rrsfx_director* d, int32_t master, int32_t music, int32_t effects, bool on, int64_t now_ms) {
+    if (d == nullptr) return;
+    Settings s;
+    s.masterPct = master;
+    s.musicPct = music;
+    s.effectsPct = effects;
+    s.soundOn = on;
+    d->director.setSettings(s, now_ms);
+}
+
+void rrsfx_director_other_audio(rrsfx_director* d, bool playing, int64_t now_ms) {
+    if (d != nullptr) d->director.setOtherAudio(playing, now_ms);
+}
+
+void rrsfx_director_music(rrsfx_director* d, int32_t context, const char* wing, int64_t now_ms) {
+    if (d == nullptr) return;
+    const MusicContext ctx =
+        context >= RRSFX_MUSIC_MENU && context <= RRSFX_MUSIC_CHAMPION ? static_cast<MusicContext>(context) : MusicContext::Menu;
+    d->director.setMusic(ctx, wing != nullptr ? std::string(wing) : std::string(), now_ms);
+}
+
+void rrsfx_director_fx(rrsfx_director* d, int32_t kind, int32_t element, bool weakness, bool pop_only, int64_t now_ms) {
+    if (d == nullptr) return;
+    FxEvent ev;
+    ev.kind = kind;
+    ev.element = element;
+    ev.weakness = weakness;
+    ev.popOnly = pop_only;
+    d->director.playFx(ev, now_ms);
+}
+
+void rrsfx_director_cue(rrsfx_director* d, int32_t cue, int64_t now_ms) {
+    if (d != nullptr) d->director.playCue(cue, now_ms);
+}
+
+void rrsfx_director_tick(rrsfx_director* d, int64_t now_ms) {
+    if (d != nullptr) d->director.tick(now_ms);
+}
+
+void rrsfx_director_resume(rrsfx_director* d, int64_t now_ms) {
+    if (d != nullptr) d->director.resume(now_ms);
+}
+
+bool rrsfx_director_busy(const rrsfx_director* d) { return d != nullptr && d->director.busy(); }
+
+int32_t rrsfx_director_drain(rrsfx_director* d, rrsfx_command* out, int32_t cap) {
+    if (d == nullptr || out == nullptr || cap <= 0) return 0;
+    for (const Command& c : d->director.drain()) d->out.push_back(c);
+    int32_t n = 0;
+    while (n < cap && !d->out.empty()) {
+        const Command& c = d->out.front();
+        out[n].op = static_cast<int32_t>(c.op);
+        out[n].voice = c.voice;
+        out[n].cue = c.cue;
+        out[n].gain = c.gain;
+        out[n].loop = c.loop;
+        d->out.pop_front();
+        ++n;
+    }
+    return n;
 }
 
 } // extern "C"

@@ -13,6 +13,8 @@ void rrsfx_c_fail(const char* file, int line, const char* expr);
 void rrsfx_c_test_catalog(void);
 void rrsfx_c_test_mapping(void);
 void rrsfx_c_test_music_limiter_gain(void);
+void rrsfx_c_test_director_null_is_safe(void);
+void rrsfx_c_test_director_drains_in_pieces(void);
 
 #ifdef __cplusplus
 }

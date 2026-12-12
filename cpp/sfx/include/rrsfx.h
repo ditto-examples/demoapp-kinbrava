@@ -101,6 +101,47 @@ float rrsfx_gain(int32_t master_pct, int32_t category_pct, float cue_db, bool mu
 /* Which slider a category follows: MUSIC and STING the music slider, EFFECT and UI (and any other) the effects one. */
 int32_t rrsfx_category_pct(int32_t category, int32_t music_pct, int32_t effects_pct);
 
+/* ── The Director (rrsfx::Director): every playback decision, as commands for a thin player ─────────────────────
+ * A player feeds it what happened (settings, other audio, a music context, an effect event, a cue) with its own ms
+ * clock, ticks it (~30 Hz) while busy, and carries out the drained commands in order:
+ * START: play cue on the new voice at gain (loop for music; music starts at 0 and fades in through GAIN);
+ * GAIN: set voice's gain; STOP: stop voice; STOP_ALL: stop every voice. Voice ids start at 1 and only grow.
+ * Not thread-safe: one per player, used from one thread. Every function is a no-op for NULL. */
+static const int32_t RRSFX_OP_START = 0;
+static const int32_t RRSFX_OP_GAIN = 1;
+static const int32_t RRSFX_OP_STOP = 2;
+static const int32_t RRSFX_OP_STOP_ALL = 3;
+static const int32_t RRSFX_DUCK_RAMP_MS = 200; /* music ramps down under a sting, and back, over this long */
+
+typedef struct rrsfx_command {
+    int32_t op;    /* RRSFX_OP_* */
+    int32_t voice; /* -1 for STOP_ALL */
+    int32_t cue;   /* START only, else -1 */
+    float gain;    /* linear */
+    bool loop;
+} rrsfx_command;
+
+typedef struct rrsfx_director rrsfx_director;
+
+rrsfx_director* rrsfx_director_new(void); /* NULL if out of memory */
+void rrsfx_director_free(rrsfx_director* d);
+/* Sliders 0..100; on = SOUND ON. Defaults before the first call: 80, 60, 80, on. */
+void rrsfx_director_settings(rrsfx_director* d, int32_t master, int32_t music, int32_t effects, bool on, int64_t now_ms);
+/* Other audio playing (the user's music): the game's music is silenced, effects keep playing. */
+void rrsfx_director_other_audio(rrsfx_director* d, bool playing, int64_t now_ms);
+/* RRSFX_MUSIC_*; wing for RAID_WING (NULL or unknown → the menu track). The same track again changes nothing. */
+void rrsfx_director_music(rrsfx_director* d, int32_t context, const char* wing, int64_t now_ms);
+/* One rrfx effect event (rrfx_event's kind, element, flags). */
+void rrsfx_director_fx(rrsfx_director* d, int32_t kind, int32_t element, bool weakness, bool pop_only, int64_t now_ms);
+/* A Ui, Effect or Sting cue by index; a Music cue or a bad index does nothing. */
+void rrsfx_director_cue(rrsfx_director* d, int32_t cue, int64_t now_ms);
+void rrsfx_director_tick(rrsfx_director* d, int64_t now_ms);
+/* The player lost every voice (engine restarted): start the current track again, fading in. */
+void rrsfx_director_resume(rrsfx_director* d, int64_t now_ms);
+bool rrsfx_director_busy(const rrsfx_director* d); /* a fade or duck runs: keep ticking */
+/* Copies up to cap pending commands into out, removes what it copied and returns how many; the rest waits. */
+int32_t rrsfx_director_drain(rrsfx_director* d, rrsfx_command* out, int32_t cap);
+
 #ifdef __cplusplus
 }
 #endif
