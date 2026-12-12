@@ -14,8 +14,7 @@
 #include <vector>
 
 namespace {
-using I = int64_t;
-using Words = std::vector<I>;
+using Words = std::vector<int64_t>;
 using Json = nlohmann::json;
 using std::string;
 using std::vector;
@@ -31,7 +30,7 @@ struct Random {
         v = (v ^ (v >> 27)) * UINT64_C(0x94D049BB133111EB);
         return v ^ (v >> 31);
     }
-    I below(uint64_t n) {
+    int64_t below(uint64_t n) {
         if (!n)
             throw std::invalid_argument("Raid bot random bound");
         uint64_t limit = UINT64_MAX - UINT64_MAX % n;
@@ -39,16 +38,16 @@ struct Random {
         do {
             v = next();
         } while (v >= limit);
-        return static_cast<I>(v % n);
+        return static_cast<int64_t>(v % n);
     }
-    I range(I a, I b) {
+    int64_t range(int64_t a, int64_t b) {
         return a + below(b - a + 1);
     }
     double unit() {
         return (next() >> 11) * (1.0 / 9007199254740992.0);
     }
 };
-I bits(float f) {
+int64_t bits(float f) {
     uint32_t v;
     std::memcpy(&v, &f, sizeof(v));
     return v;
@@ -58,7 +57,7 @@ struct Card {
     bool attack, ally, self, all, block, dodge, guard, taunt, freeze, heal, revive, party, weak;
 };
 struct Skill {
-    I reaction_min, reaction_max, read_min, read_max;
+    int64_t reaction_min, reaction_max, read_min, read_max;
     int mistake, reserve, success;
     bool combos, saves, grabs;
     double accuracy_min, accuracy_max;
@@ -86,7 +85,7 @@ struct Balance {
     std::set<int> recovery;
     std::array<Skill, 4> skills{};
     int max_power, refill, belt, interrupt, guard_pct, heal_below, low;
-    I drag_min, drag_max, aim_every, timeout;
+    int64_t drag_min, drag_max, aim_every, timeout;
     explicit Balance(const Json &j) {
         const auto &bots = j.at("bots"), &raid = j.at("raid"), &power = j.at("power");
         max_power = power.at("max");
@@ -196,14 +195,14 @@ struct Monster {
     int pct, glow;
     bool frozen, poison, marked;
     int ability;
-    I left;
+    int64_t left;
     int target;
     bool boss;
     int damage, id;
 };
 struct View {
     int slot = -1, power = 0, catch_id = -1;
-    I deadline = 0;
+    int64_t deadline = 0;
     bool interrupt = false, lethal = false;
     vector<Monster> monsters;
     vector<Hero> heroes;
@@ -217,7 +216,7 @@ struct View {
     bool winding() const {
         return first(monsters, [](auto &m) { return m.ability != 0; });
     }
-    bool load(const I *f, int n) {
+    bool load(const int64_t *f, int n) {
         if (n < 11 || !f)
             return false;
         slot = int(f[0]);
@@ -259,23 +258,23 @@ Move attack(const Card &c, int enemy = -1, int ally = -1) {
     return {CardMove, c.id, enemy, ally};
 }
 struct Brain {
-    std::shared_ptr<const Balance> numbers;
-    const Balance &b;
+    std::shared_ptr<const Balance> owned_balance;
+    const Balance &balance;
     int level;
-    const Skill &s;
+    const Skill &skill;
     bool has_saves, perfect, ignore = false, last_counter = false, after_hit = false, slam_seen = false;
     Random rng;
     std::map<int, std::pair<int, bool>> telegraphs;
-    std::map<int, I> guarded;
+    std::map<int, int64_t> guarded;
     std::set<int> recoveries;
-    Brain(std::shared_ptr<const Balance> n, int level, const string &cls, I seed, bool perfect)
-        : numbers(std::move(n)), b(*numbers), level(level), s(b.skills.at(level)), has_saves(b.saves.at(cls)),
-          perfect(perfect), rng{uint64_t(seed)} {}
+    Brain(std::shared_ptr<const Balance> n, int level, const string &cls, int64_t seed, bool perfect)
+        : owned_balance(std::move(n)), balance(*owned_balance), level(level), skill(balance.skills.at(level)),
+          has_saves(balance.saves.at(cls)), perfect(perfect), rng{uint64_t(seed)} {}
     bool mistake() {
-        return !perfect && rng.below(100) < s.mistake;
+        return !perfect && rng.below(100) < skill.mistake;
     }
     bool wants(const View &v) const {
-        return s.grabs && !v.loot.empty() && int(v.belt.size()) < b.belt && v.me() && v.me()->life == 1;
+        return skill.grabs && !v.loot.empty() && int(v.belt.size()) < balance.belt && v.me() && v.me()->life == 1;
     }
     int potion(const View &v, const vector<int> &kind) const {
         const auto *p =
@@ -284,8 +283,8 @@ struct Brain {
     }
     template <class Pred> const Card *find(const View &v, Pred pred, bool affordable = true) const {
         for (int id : v.hand) {
-            auto i = b.cards.find(id);
-            if (i == b.cards.end())
+            auto i = balance.cards.find(id);
+            if (i == balance.cards.end())
                 continue;
             const auto &c = i->second;
             if ((!affordable || c.cost * 1000 <= v.power) && pred(c))
@@ -297,15 +296,16 @@ struct Brain {
         last_counter = true;
         return m;
     }
-    Move counter(const View &v, I now);
-    Move decide(const View &v, I now);
+    Move counter(const View &v, int64_t now);
+    Move decide(const View &v, int64_t now);
 };
 
-Move Brain::counter(const View &v, I /*now*/) {
+Move Brain::counter(const View &v, int64_t /*now*/) {
     last_counter = false;
     auto me = v.me();
     if (level == 0 || !me || me->life != 1)
         return {None};
+    // Roll the skill mistake once per telegraph, even when many state updates carry it.
     for (auto i = telegraphs.begin(); i != telegraphs.end();) {
         auto m =
             first(v.monsters, [&](auto &m) { return m.index == i->first && m.alive && m.ability == i->second.first; });
@@ -315,9 +315,9 @@ Move Brain::counter(const View &v, I /*now*/) {
             ++i;
     }
     const auto *m = first(v.monsters, [](auto &m) { return m.alive && m.ability && !m.frozen; });
-    const auto ab = m ? b.abilities.find(m->ability) : b.abilities.end();
-    int health = potion(v, b.potions);
-    if (ab == b.abilities.end()) {
+    const auto ab = m ? balance.abilities.find(m->ability) : balance.abilities.end();
+    int health = potion(v, balance.potions);
+    if (ab == balance.abilities.end()) {
         if (after_hit && !v.winding()) {
             after_hit = false;
             if (health >= 0 && me->hp < me->max)
@@ -333,11 +333,11 @@ Move Brain::counter(const View &v, I /*now*/) {
         seen = telegraphs.emplace(m->index, std::make_pair(m->ability, mistake())).first;
     if (seen->second.second || (level == 1 && m->left < 1000))
         return {None};
-    I drag = s.reaction_max + 90 + b.drag_max + 200;
-    bool can_drag = m->left >= drag, can_tap = m->left >= s.reaction_max + 90 + 200;
+    int64_t drag = skill.reaction_max + 90 + balance.drag_max + 200;
+    bool can_drag = m->left >= drag, can_tap = m->left >= skill.reaction_max + 90 + 200;
     auto later = [&](const Card &c) {
-        I missing = c.cost * 1000LL - v.power;
-        return missing > 0 && b.refill > 0 && level != 1 && m->left - missing / b.refill >= drag;
+        int64_t missing = c.cost * 1000LL - v.power;
+        return missing > 0 && balance.refill > 0 && level != 1 && m->left - missing / balance.refill >= drag;
     };
     const Card *freeze = can_drag ? find(v, [](auto &c) { return c.attack && c.freeze; }) : nullptr;
     const bool interrupt = v.interrupt && can_tap;
@@ -355,7 +355,7 @@ Move Brain::counter(const View &v, I /*now*/) {
     auto lethal = [&](const Hero &h) {
         return (ability.signature && v.lethal) || (m->damage > 0 && m->damage >= h.hp);
     };
-    bool keep = b.recovery.count(m->id) && !recoveries.count(m->id);
+    bool keep = balance.recovery.count(m->id) && !recoveries.count(m->id);
     if (slam || m->target == v.slot || (me->taunt && ability.kind == "charge")) {
         if (me->shield || (!slam && me->guard))
             return {None};
@@ -376,7 +376,7 @@ Move Brain::counter(const View &v, I /*now*/) {
     auto mate = first(v.heroes, [&](auto &h) { return h.slot == m->target && h.life == 1 && !h.away; });
     if (!mate || mate->covered() || first(v.heroes, [](auto &h) { return h.life == 1 && h.taunt; }))
         return {None};
-    bool guard_ok = m->damage <= 0 || int64_t(m->damage) * b.guard_pct / 100 < me->hp;
+    bool guard_ok = m->damage <= 0 || int64_t(m->damage) * balance.guard_pct / 100 < me->hp;
     int taunt_hit = ability.signature && v.lethal ? std::max(m->damage, me->max) : m->damage;
     bool taunt_ok = taunt_hit <= 0 || taunt_hit < me->hp;
     if (can_drag) {
@@ -401,7 +401,7 @@ Move Brain::counter(const View &v, I /*now*/) {
     return {None};
 }
 
-Move Brain::decide(const View &v, I now) {
+Move Brain::decide(const View &v, int64_t now) {
     last_counter = false;
     auto me = v.me();
     if (!me || me->life != 1)
@@ -412,8 +412,8 @@ Move Brain::decide(const View &v, I now) {
         return foe && c ? attack(*c, c->all ? -1 : foe->index) : Move{};
     }
     if (v.catch_id >= 0 && now < v.deadline) {
-        bool hit = rng.below(100) < s.success;
-        double acc = s.accuracy_min + rng.unit() * (s.accuracy_max - s.accuracy_min);
+        bool hit = rng.below(100) < skill.success;
+        double acc = skill.accuracy_min + rng.unit() * (skill.accuracy_max - skill.accuracy_min);
         return {Catch, 0, -1, -1, hit, hit ? float(acc) : 0.f};
     }
     auto reply = counter(v, now);
@@ -426,11 +426,11 @@ Move Brain::decide(const View &v, I now) {
             has_mate = true;
             if (h.life == 2 && (!down || h.slot < down->slot))
                 down = &h;
-            if (h.life == 1 && h.pct() < b.heal_below && (!low || h.pct() < low->pct()))
+            if (h.life == 1 && h.pct() < balance.heal_below && (!low || h.pct() < low->pct()))
                 low = &h;
         }
-    int health = potion(v, b.potions);
-    if (s.saves && down && !mistake()) {
+    int health = potion(v, balance.potions);
+    if (skill.saves && down && !mistake()) {
         if (auto c = find(v, [](auto &c) { return c.revive; }))
             return attack(*c, -1, down->slot);
         if (auto c = find(v, [](auto &c) { return c.heal; }))
@@ -438,7 +438,7 @@ Move Brain::decide(const View &v, I now) {
         if (health >= 0)
             return {Potion, health, -1, down->slot};
     }
-    if (me->pct() < b.heal_below && (!low || me->pct() <= low->pct()))
+    if (me->pct() < balance.heal_below && (!low || me->pct() <= low->pct()))
         if (auto c = find(v, [](auto &c) { return c.heal && c.self; }))
             if (!mistake())
                 return attack(*c);
@@ -456,7 +456,8 @@ Move Brain::decide(const View &v, I now) {
             }
         }
     }
-    int reserve = has_saves && has_mate ? s.reserve * 1000 : 0;
+    // A healer reserves enough power for a save while another hero is in the room.
+    int reserve = has_saves && has_mate ? skill.reserve * 1000 : 0;
     auto attackable = [&](const Card &c) { return c.attack && c.damage > 0 && v.power - c.cost * 1000 >= reserve; };
     if (slam_seen && !v.winding()) {
         slam_seen = false;
@@ -475,8 +476,8 @@ Move Brain::decide(const View &v, I now) {
             weakest = &m;
         const Card *combo = nullptr;
         for (int id : v.hand) {
-            auto i = b.cards.find(id);
-            if (i == b.cards.end())
+            auto i = balance.cards.find(id);
+            if (i == balance.cards.end())
                 continue;
             auto &c = i->second;
             if (!attackable(c))
@@ -485,7 +486,7 @@ Move Brain::decide(const View &v, I now) {
                 best_weak = &c;
                 weak_target = m.index;
             }
-            if (best_combo || !s.combos)
+            if (best_combo || !skill.combos)
                 continue;
             if (m.frozen) {
                 if (c.element == 1 && (!combo || combo->element != 1))
@@ -507,7 +508,7 @@ Move Brain::decide(const View &v, I now) {
         return attack(*best_weak, weak_target);
     if (best_combo && !mistake())
         return attack(*best_combo, best_combo->all ? -1 : combo_target);
-    if (me->pct() < b.low && !me->covered()) {
+    if (me->pct() < balance.low && !me->covered()) {
         if (auto c = find(v, [](auto &c) { return (c.block || c.dodge) && c.self; }))
             return attack(*c);
         if (health >= 0)
@@ -516,8 +517,8 @@ Move Brain::decide(const View &v, I now) {
     if (live) {
         auto value = [&](const Card &c) { return std::make_pair(c.damage * (c.all ? live : 1), -c.cost); };
         for (int id : v.hand) {
-            auto i = b.cards.find(id);
-            if (i == b.cards.end())
+            auto i = balance.cards.find(id);
+            if (i == balance.cards.end())
                 continue;
             auto &c = i->second;
             if (attackable(c) && (!best || value(c) > value(*best)))
@@ -525,7 +526,7 @@ Move Brain::decide(const View &v, I now) {
         }
         if (best)
             return attack(*best, best->all ? -1 : weakest->index);
-        int surge = potion(v, b.surges);
+        int surge = potion(v, balance.surges);
         if (surge >= 0 && v.power < 2000)
             return {Potion, surge};
     }
@@ -535,7 +536,7 @@ Move Brain::decide(const View &v, I now) {
 // A delivered state is a snapshot; power and telegraph timers advance on the player's own clock.
 struct Gesture {
     int id, kind, wire, monster, hero;
-    I start, press, release, wobble;
+    int64_t start, press, release, wobble;
     bool hit;
 };
 struct Planned {
@@ -548,7 +549,7 @@ struct Player {
     Brain &brain;
     int slot = -1, phase = 0, difficulty = 0, catch_id = -1, last_tick = 0, room_index = 0;
     bool refused = false, fresh = false, has_state = false, enraged = false;
-    I fresh_tick = 0, state_at = 0, catch_deadline = 0, last_aim = -1000000, in_flight_at = 0;
+    int64_t fresh_tick = 0, state_at = 0, catch_deadline = 0, last_aim = -1000000, in_flight_at = 0;
     int stops = 0, continue_room = -1, continued = -1, results = -1;
     uint32_t next_cast, in_flight = 0, seq = 0;
     int next_gesture = 1;
@@ -559,7 +560,7 @@ struct Player {
     Words output;
 
     explicit Player(Brain &b) : brain(b), next_cast(uint32_t(1 + b.rng.below(0x3fff0000))) {}
-    void emit(OutputKind kind, I id = 0, I first = 0, I second = 0, I third = 0) {
+    void emit(OutputKind kind, int64_t id = 0, int64_t first = 0, int64_t second = 0, int64_t third = 0) {
         output.insert(output.end(), {kind, ++seq, slot < 0 ? 0 : slot, id, first, second, third});
     }
     void new_raid() {
@@ -582,7 +583,9 @@ struct Player {
     }
     void need_state() {
         fresh = true;
-        fresh_tick = I(last_tick) + 2;
+        // The cast result and state travel on independent streams. Wait for a state
+        // two ticks newer before spending the same power or picking the same loot again.
+        fresh_tick = int64_t(last_tick) + 2;
     }
     bool playing() const {
         return slot >= 0 && !refused && phase != 1 && phase != 5 && has_state;
@@ -592,7 +595,7 @@ struct Player {
         if (recent.size() > 8)
             recent.pop_front();
     }
-    void on_results(int room, bool last, bool counted, I now) {
+    void on_results(int room, bool last, bool counted, int64_t now) {
         if (slot < 0 || room < room_index)
             return;
         if (last) {
@@ -608,42 +611,42 @@ struct Player {
         }
         if (room <= continued || (continuation && continue_room == room))
             return;
-        I at = now + brain.rng.range(brain.s.read_min, brain.s.read_max);
+        int64_t at = now + brain.rng.range(brain.skill.read_min, brain.skill.read_max);
         Gesture g{next_gesture++, 5, room, -1, -1, at, at, at + 90, brain.rng.below(1 << 20), true};
         continuation = g;
         continue_room = room;
         remember(g);
     }
-    bool gave_up(I now) const {
+    bool gave_up(int64_t now) const {
         return results >= 0 && (continued >= results ||
                                 (continuation && continue_room == results && now >= continuation->release + 8000));
     }
-    View view(I now) const {
+    View view(int64_t now) const {
         auto v = state;
-        I elapsed = std::max<I>(0, now - state_at);
+        int64_t elapsed = std::max<int64_t>(0, now - state_at);
         v.slot = slot;
         v.catch_id = now < catch_deadline ? catch_id : -1;
         v.deadline = catch_deadline;
-        v.power = int(std::min<I>(brain.b.max_power * 1000LL, v.power + elapsed * brain.b.refill));
+        v.power = int(std::min<int64_t>(brain.balance.max_power * 1000LL, v.power + elapsed * brain.balance.refill));
         const Profile *profile = nullptr;
         for (const auto &m : v.monsters) {
-            auto p = brain.b.special.find(m.id);
-            if (p != brain.b.special.end()) {
+            auto p = brain.balance.special.find(m.id);
+            if (p != brain.balance.special.end()) {
                 profile = &p->second;
                 break;
             }
         }
-        auto d = brain.b.levels.find(difficulty);
-        if (!profile && d != brain.b.levels.end())
+        auto d = brain.balance.levels.find(difficulty);
+        if (!profile && d != brain.balance.levels.end())
             profile = &d->second;
         v.lethal = profile && profile->lethal;
         for (auto &m : v.monsters) {
             if (!m.frozen)
-                m.left = std::max<I>(0, m.left - elapsed);
-            auto a = brain.b.abilities.find(m.ability);
-            if (!profile || a == brain.b.abilities.end() || a->second.kind == "heal")
+                m.left = std::max<int64_t>(0, m.left - elapsed);
+            auto a = brain.balance.abilities.find(m.ability);
+            if (!profile || a == brain.balance.abilities.end() || a->second.kind == "heal")
                 continue;
-            m.damage = int(I(a->second.damage) * profile->damage * (enraged ? profile->enrage : 100) / 10000);
+            m.damage = int(int64_t(a->second.damage) * profile->damage * (enraged ? profile->enrage : 100) / 10000);
             if (a->second.signature && profile->lethal) {
                 auto target = first(v.heroes, [&](auto &h) { return h.slot == (m.target < 0 ? slot : m.target); });
                 if (target)
@@ -660,13 +663,13 @@ struct Player {
                      recent.end());
         plan.reset();
     }
-    void schedule(Move m, const View &v, I now, bool counter = false) {
-        I start = now + brain.rng.range(brain.s.reaction_min, brain.s.reaction_max);
-        I wob = brain.rng.below(1 << 20);
+    void schedule(Move m, const View &v, int64_t now, bool counter = false) {
+        int64_t start = now + brain.rng.range(brain.skill.reaction_min, brain.skill.reaction_max);
+        int64_t wob = brain.rng.below(1 << 20);
         Gesture g{next_gesture++, 0, m.id, m.monster, m.hero, start, start, start + 90, wob, true};
         switch (m.kind) {
         case CardMove: {
-            auto &card = brain.b.cards.at(m.id);
+            auto &card = brain.balance.cards.at(m.id);
             if (g.monster < 0 && card.attack && v.living())
                 g.monster = v.living()->index;
             if (g.hero < 0 && !card.attack)
@@ -691,24 +694,24 @@ struct Player {
             break;
         case Interrupt:
             g.kind = 4;
-            g.wire = brain.b.interrupt;
+            g.wire = brain.balance.interrupt;
             break;
         default:
             return;
         }
         if (g.kind < 2) {
             g.press = start + 90;
-            g.release = g.press + brain.rng.range(brain.b.drag_min, brain.b.drag_max);
+            g.release = g.press + brain.rng.range(brain.balance.drag_min, brain.balance.drag_max);
         }
         remember(g);
         plan = Planned{m, g, counter};
     }
-    void act(I now) {
+    void act(int64_t now) {
         auto p = *plan;
         const auto &g = p.gesture;
         const auto &m = p.move;
         if (now < g.release) {
-            if (g.kind >= 2 || now < g.press || now - last_aim < brain.b.aim_every)
+            if (g.kind >= 2 || now < g.press || now - last_aim < brain.balance.aim_every)
                 return;
             last_aim = now;
             auto it = std::find(state.hand.begin(), state.hand.end(), g.wire);
@@ -721,7 +724,7 @@ struct Player {
                 x1 = (g.hero + .5f) / std::max<size_t>(1, state.heroes.size());
                 y1 = .55f;
             }
-            float t = std::clamp(float(now - g.press) / std::max<I>(1, g.release - g.press), 0.f, 1.f);
+            float t = std::clamp(float(now - g.press) / std::max<int64_t>(1, g.release - g.press), 0.f, 1.f);
             // Aim is sent as protobuf floats. Round each product separately so a fused
             // multiply-add on ARM cannot change a replay's coordinates by one ULP.
             auto product = [](float a, float b) {
@@ -753,10 +756,10 @@ struct Player {
         }
         in_flight = next_cast++;
         in_flight_at = now;
-        emit(Cast, in_flight, m.kind == Interrupt ? brain.b.interrupt : m.id, m.monster,
+        emit(Cast, in_flight, m.kind == Interrupt ? brain.balance.interrupt : m.id, m.monster,
              m.kind == Potion && m.hero == slot ? -1 : m.hero);
     }
-    void tick(I now) {
+    void tick(int64_t now) {
         recent.erase(std::remove_if(recent.begin(), recent.end(), [now](auto &g) { return g.release < now - 4000; }),
                      recent.end());
         if (stops > 0) {
@@ -792,6 +795,7 @@ struct Player {
                 emit(Aim);
             cancel();
         }
+        // Only treasure and outstanding heal catches can be played between rooms.
         if (results >= 0 && !catching) {
             if (plan) {
                 if (plan->move.kind == Grab && !gave_up(now)) {
@@ -820,7 +824,7 @@ struct Player {
             act(now);
             return;
         }
-        if (in_flight && now - in_flight_at >= brain.b.timeout) {
+        if (in_flight && now - in_flight_at >= brain.balance.timeout) {
             in_flight = 0;
             need_state();
         }
@@ -836,7 +840,7 @@ struct rr_raid_bot {
     Brain brain;
     std::unique_ptr<Player> player;
     Words result;
-    rr_raid_bot(std::shared_ptr<const Balance> balance, int level, const string &hero, I seed, bool perfect,
+    rr_raid_bot(std::shared_ptr<const Balance> balance, int level, const string &hero, int64_t seed, bool perfect,
                 bool client)
         : brain(std::move(balance), level, hero, seed, perfect), player(client ? new Player(brain) : nullptr) {}
 };
@@ -853,8 +857,8 @@ rr_raid_bot *rr_raid_bot_create(const char *balance, int32_t size, int32_t skill
 void rr_raid_bot_destroy(rr_raid_bot *b) {
     delete b;
 }
-const int64_t *rr_raid_bot_step(rr_raid_bot *bot, int32_t op, I now, I a, I b, I c, const I *fields, int32_t length,
-                                int32_t *count) {
+const int64_t *rr_raid_bot_step(rr_raid_bot *bot, int32_t op, int64_t now, int64_t a, int64_t b, int64_t c,
+                                const int64_t *fields, int32_t length, int32_t *count) {
     if (!count)
         return nullptr;
     *count = -1;
@@ -886,13 +890,13 @@ const int64_t *rr_raid_bot_step(rr_raid_bot *bot, int32_t op, I now, I a, I b, I
                 brain.ignore = a;
                 break;
             case RRB_REACTION:
-                out = {brain.rng.range(brain.s.reaction_min, brain.s.reaction_max)};
+                out = {brain.rng.range(brain.skill.reaction_min, brain.skill.reaction_max)};
                 break;
             case RRB_READ:
-                out = {brain.rng.range(brain.s.read_min, brain.s.read_max)};
+                out = {brain.rng.range(brain.skill.read_min, brain.skill.read_max)};
                 break;
             case RRB_DRAG:
-                out = {brain.rng.range(brain.b.drag_min, brain.b.drag_max)};
+                out = {brain.rng.range(brain.balance.drag_min, brain.balance.drag_max)};
                 break;
             case RRB_RANDOM:
                 if (a <= 0)

@@ -65,7 +65,13 @@ kotlin {
             includeDirs(nativeSources.resolve("include"), rootProject.file("cpp/claims/include"))
             extraOpts("-libraryPath", rulesDir.absolutePath)
         }
-        tasks.named(interop.interopProcessingTaskName).configure { dependsOn(buildRules) }
+        tasks.named(interop.interopProcessingTaskName).configure {
+            dependsOn(buildRules)
+            // cinterop copies this archive into the KLIB consumed by the Apple apps.
+            inputs.file(rulesDir.resolve("librrrules.a"))
+                .withPropertyName("embeddedRulesArchive")
+                .withPathSensitivity(PathSensitivity.NONE)
+        }
         target.binaries.framework {
             baseName = "RRShared"
             isStatic = true

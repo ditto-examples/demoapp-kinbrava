@@ -72,7 +72,10 @@ internal static class BoothCheck
                         if (count == 4 && i == 0 && (bool?)mine?["canCreateTeam"] == true)
                         { phone.Queue("create"); register[i] = true; }
                         else if (count == 4 && i == 1 && (bool?)mine?["canPickTeam"] == true &&
-                                 (string?)phones[0].View?["mine"]?["teamCode"] is { Length: > 0 } code)
+                                 (string?)phones[0].View?["mine"]?["teamCode"] is { Length: > 0 } code &&
+                                 // JOIN is evaluated against this fighter's replica of the captain's entry.
+                                 phone.View?["board"]?["rows"]?.AsArray().Any(row =>
+                                     (string?)row?["playerId"] == EventSession.PlayerId(profiles[0])) == true)
                         { phone.Queue("join", new() { ["team"] = code }); register[i] = true; }
                         else if ((count == 2 || i >= 2) && (bool?)mine?[count == 2 ? "canRegister" : "canPlaySolo"] == true)
                         { phone.Queue(count == 2 ? "register" : "solo"); register[i] = true; }
@@ -128,8 +131,16 @@ internal static class BoothCheck
                     foreach (var key in new[] { "_id", "registeredAt", "teamCode", "teamCreator", "teamAt", "withdrawn" })
                         if (!JsonNode.DeepEquals(original[key], updated[key]))
                             throw new InvalidDataException($"Changing hero modified {key}");
-                    if (count == 4 && string.IsNullOrEmpty((string?)updated["teamCode"]))
-                        throw new InvalidDataException("The 2v2 check needs a paired team");
+                    if (count == 4)
+                    {
+                        string? teamCode = (string?)updated["teamCode"];
+                        if (string.IsNullOrEmpty(teamCode))
+                            throw new InvalidDataException("The 2v2 captain needs a team code");
+                        stage.Next("both partners seeing their team");
+                        await stage.Until(() => phones.Take(2).All(phone =>
+                            (string?)phone.View?["mine"]?["teamState"] == "TEAM" &&
+                            (string?)phone.View?["mine"]?["teamCode"] == teamCode));
+                    }
                     stage.Next("frozen bracket reaching its fighter");
                     booth.Action("start"); started = true;
                 }
