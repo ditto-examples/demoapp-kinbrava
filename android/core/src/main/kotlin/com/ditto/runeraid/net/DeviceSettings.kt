@@ -70,7 +70,11 @@ enum class EffectsChoice(val hint: String) {
 }
 
 /** A phone's saved System Configuration (bot mode is saved on its own: [BotModeStore]). */
-data class PhoneSettings(val event: EventSettings = EventSettings(), val effects: EffectsChoice = EffectsChoice.AUTO)
+data class PhoneSettings(
+    val event: EventSettings = EventSettings(),
+    val effects: EffectsChoice = EffectsChoice.AUTO,
+    val sound: SoundSettings = SoundSettings(),
+)
 
 /**
  * Saved settings plus this launch's switches (`--es event Name`, `--es effects reduced`). [effective] is what the app
@@ -95,6 +99,15 @@ class PhoneSettingsStore(private val store: KeyValueStore, launchEvent: String? 
         store.putString(EVENT_ENABLED, if (saved.event.enabled) "1" else "0")
         store.putString(EVENT_NAME, saved.event.name)
         store.putString(EFFECTS, saved.effects.name)
+        store.putString(SOUND_ON, if (saved.sound.on) "1" else "0")
+        store.putString(SOUND_MASTER, saved.sound.master.toString())
+        store.putString(SOUND_MUSIC, saved.sound.music.toString())
+        store.putString(SOUND_EFFECTS, saved.sound.effects.toString())
+    }
+
+    /** SOUND from the screen: saved and applied at once, by [setEffects]' rule (compared with saved and in effect). */
+    fun setSound(sound: SoundSettings) {
+        if (sound != saved.sound || sound != _effective.value.sound) update { it.copy(sound = sound) }
     }
 
     /**
@@ -110,13 +123,31 @@ class PhoneSettingsStore(private val store: KeyValueStore, launchEvent: String? 
         PhoneSettings(
             EventSettings(enabled = store.getString(EVENT_ENABLED) == "1", name = store.getString(EVENT_NAME) ?: ""),
             effects = EffectsChoice.entries.firstOrNull { it.name == store.getString(EFFECTS) } ?: EffectsChoice.AUTO,
+            sound = loadSound(),
         )
+
+    /** Each SOUND key on its own: missing or unparsable (or out of 0..100) = its default. */
+    private fun loadSound(): SoundSettings {
+        val d = SoundSettings()
+        fun pct(key: String, fallback: Int) = store.getString(key)?.trim()?.toIntOrNull()?.takeIf { it in 0..100 } ?: fallback
+        return SoundSettings(
+            on = when (store.getString(SOUND_ON)) { "1" -> true; "0" -> false; else -> d.on },
+            master = pct(SOUND_MASTER, d.master),
+            music = pct(SOUND_MUSIC, d.music),
+            effects = pct(SOUND_EFFECTS, d.effects),
+        )
+    }
 
     companion object {
         const val EVENT_ENABLED = "eventEnabled"
         const val EVENT_NAME = "eventName"
         /** [EffectsChoice] by name; missing = AUTO. */
         const val EFFECTS = "effects"
+        /** SOUND: "1" / "0", and the three sliders as 0..100; missing or bad = the [SoundSettings] default. */
+        const val SOUND_ON = "soundOn"
+        const val SOUND_MASTER = "soundMaster"
+        const val SOUND_MUSIC = "soundMusic"
+        const val SOUND_EFFECTS = "soundEffects"
     }
 }
 

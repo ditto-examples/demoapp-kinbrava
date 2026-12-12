@@ -157,4 +157,81 @@ struct DeviceSettingsTests {
         #expect(store.effective.difficulty == .vote)
         #expect(DifficultyChoice.vote.title == "PLAYERS VOTE")
     }
+
+    // ── SOUND (game sound plan 3, Task 3). Kotlin twin: the same vectors in DeviceSettingsTest. ──
+
+    @Test func soundDefaultsAreOn80_60_80() {
+        let s = SoundSettings()
+        #expect(s.on && s.master == 80 && s.music == 60 && s.effects == 80)
+        #expect(HostSettings().sound == s && PhoneSettings().sound == s)
+    }
+
+    @Test func stepsAreTensClamped() {
+        var s = SoundSettings()
+        s = s.stepped(.master, by: 10)
+        #expect(s.master == 90)
+        s = s.stepped(.master, by: 10)
+        #expect(s.master == 100)
+        s = s.stepped(.master, by: 10)
+        #expect(s.master == 100)
+        let quiet = SoundSettings(music: 0).stepped(.music, by: -10)
+        #expect(quiet.music == 0)
+        #expect(SoundSettings().stepped(.effects, by: -10).effects == 70)
+    }
+
+    @Test func switchesWinWithoutBeingSaved() {
+        let d = freshDefaults()
+        var lines: [String] = []
+        let switched = SoundSettings().withSwitches(sound: "OFF", music: "0", sfx: "30") { lines.append($0) }
+        #expect(!switched.on && switched.music == 0 && switched.effects == 30 && switched.master == 80)
+        #expect(lines.isEmpty)
+        let store = SettingsStore(defaults: d, key: PhoneSettings.key, fallback: PhoneSettings()) {
+            PhoneSettings.applyLaunchSwitches(&$0, environment: ["RR_SOUND": "OFF", "RR_MUSIC": "0", "RR_SFX": "30"])
+        }
+        #expect(store.effective.sound == switched)
+        #expect(store.saved.sound == SoundSettings(), "and isn't saved")
+        let host = SettingsStore(defaults: d, key: HostSettings.key, fallback: HostSettings()) {
+            HostSettings.applyLaunchSwitches(&$0, environment: ["RR_SOUND": "off"])
+        }
+        #expect(!host.effective.sound.on && host.saved.sound.on)
+    }
+
+    @Test func badSwitchesAreLoggedAndIgnored() {
+        var lines: [String] = []
+        let s = SoundSettings().withSwitches(sound: "loud", music: "150", sfx: "abc") { lines.append($0) }
+        #expect(s == SoundSettings())
+        #expect(lines.count == 3)
+        #expect(lines.contains("sound switch ignored: RR_MUSIC=150"))
+        #expect(lines.contains("sound switch ignored: RR_SFX=abc"))
+        #expect(lines.contains("sound switch ignored: RR_SOUND=loud"))
+    }
+
+    @Test func oldSettingsLoadSoundDefaults() throws {
+        let old = try JSONDecoder().decode(PhoneSettings.self, from: Data(#"{"effects":"full"}"#.utf8))
+        #expect(old.effects == .full && old.sound == SoundSettings())
+        let host = try JSONDecoder().decode(HostSettings.self, from: Data(#"{"effects":"full"}"#.utf8))
+        #expect(host.sound == SoundSettings())
+        let corrupt = try JSONDecoder().decode(PhoneSettings.self,
+                                               from: Data(#"{"sound":{"on":"yes","master":"abc","music":40,"effects":900}}"#.utf8))
+        #expect(corrupt.sound == SoundSettings(music: 40), "each bad field reads as its default")
+    }
+
+    @Test func soundTextWords() {
+        #expect(SoundText.section == "SOUND")
+        #expect(SoundText.on == "ON")
+        #expect(SoundText.off == "OFF")
+        #expect(SoundText.master == "MASTER")
+        #expect(SoundText.music == "MUSIC")
+        #expect(SoundText.effects == "EFFECTS")
+        #expect(SoundText.footer == "Plays along with your own music and follows the device volume.")
+        #expect(SoundText.row("MUSIC", 60) == "MUSIC · 60%")
+    }
+
+    @Test func soundIsSavedAndSurvivesRelaunch() {
+        let d = freshDefaults()
+        var store = SettingsStore(defaults: d, key: HostSettings.key, fallback: HostSettings())
+        store.update { $0.sound = $0.sound.stepped(.music, by: -10) }
+        let relaunched = SettingsStore(defaults: d, key: HostSettings.key, fallback: HostSettings())
+        #expect(relaunched.effective.sound.music == 50)
+    }
 }

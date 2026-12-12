@@ -164,4 +164,93 @@ class DeviceSettingsTest {
         assertEquals("Reduced effects keep every number and warning visible.", EffectsChoice.FOOTER)
         assertEquals(listOf("AUTO", "FULL", "REDUCED"), EffectsChoice.entries.map { it.name })
     }
+
+    // ── SOUND (game sound plan 3, Task 3). Swift twin: the same vectors in DeviceSettingsTests. ──
+
+    @Test
+    fun soundDefaultsAreOn80_60_80() {
+        val s = SoundSettings()
+        assertTrue(s.on)
+        assertEquals(listOf(80, 60, 80), listOf(s.master, s.music, s.effects))
+        assertEquals(s, PhoneSettings().sound)
+        assertEquals(s, PhoneSettingsStore(MemoryStore()).effective.value.sound)
+    }
+
+    @Test
+    fun stepsAreTensClamped() {
+        var s = SoundSettings()
+        s = s.stepped(SoundSlider.MASTER, 10)
+        assertEquals(90, s.master)
+        s = s.stepped(SoundSlider.MASTER, 10)
+        assertEquals(100, s.master)
+        s = s.stepped(SoundSlider.MASTER, 10)
+        assertEquals(100, s.master)
+        assertEquals(0, SoundSettings(music = 0).stepped(SoundSlider.MUSIC, -10).music)
+        assertEquals(70, SoundSettings().stepped(SoundSlider.EFFECTS, -10).effects)
+    }
+
+    @Test
+    fun switchesWinWithoutBeingSaved() {
+        val lines = mutableListOf<String>()
+        val switched = SoundSettings().withSwitches(sound = "OFF", music = 0, sfx = 30) { lines += it }
+        assertFalse(switched.on)
+        assertEquals(listOf(80, 0, 30), listOf(switched.master, switched.music, switched.effects))
+        assertTrue(lines.isEmpty())
+        val disk = MemoryStore()
+        val store = PhoneSettingsStore(disk)
+        store.launchOverride { it.copy(sound = it.sound.withSwitches("OFF", 0, 30) {}) }
+        assertEquals(switched, store.effective.value.sound)
+        assertEquals(SoundSettings(), store.saved.sound, "and isn't saved")
+        assertEquals(SoundSettings(), PhoneSettingsStore(disk).effective.value.sound)
+    }
+
+    @Test
+    fun badSwitchesAreLoggedAndIgnored() {
+        val lines = mutableListOf<String>()
+        val s = SoundSettings().withSwitches(sound = "loud", music = 150, sfx = -5) { lines += it }
+        assertEquals(SoundSettings(), s)
+        assertEquals(3, lines.size)
+        assertTrue("sound switch ignored: --ei music 150" in lines)
+        assertTrue("sound switch ignored: --ei sfx -5" in lines)
+        assertTrue("sound switch ignored: --es sound loud" in lines)
+    }
+
+    @Test
+    fun oldSettingsLoadSoundDefaults() {
+        val old = MemoryStore()
+        old.putString(PhoneSettingsStore.EFFECTS, "FULL")
+        assertEquals(SoundSettings(), PhoneSettingsStore(old).effective.value.sound)
+        assertEquals(EffectsChoice.FULL, PhoneSettingsStore(old).effective.value.effects)
+        val corrupt = MemoryStore()
+        corrupt.putString(PhoneSettingsStore.SOUND_MASTER, "abc")
+        corrupt.putString(PhoneSettingsStore.SOUND_MUSIC, "40")
+        corrupt.putString(PhoneSettingsStore.SOUND_EFFECTS, "900")
+        corrupt.putString(PhoneSettingsStore.SOUND_ON, "maybe")
+        assertEquals(SoundSettings(music = 40), PhoneSettingsStore(corrupt).effective.value.sound)
+    }
+
+    @Test
+    fun soundTextWords() {
+        assertEquals("SOUND", SoundText.SECTION)
+        assertEquals("ON", SoundText.ON)
+        assertEquals("OFF", SoundText.OFF)
+        assertEquals("MASTER", SoundText.MASTER)
+        assertEquals("MUSIC", SoundText.MUSIC)
+        assertEquals("EFFECTS", SoundText.EFFECTS)
+        assertEquals("Plays along with your own music and follows the device volume.", SoundText.FOOTER)
+        assertEquals("MUSIC · 60%", SoundText.row("MUSIC", 60))
+    }
+
+    @Test
+    fun setSoundIsSavedLikeSetEffects() {
+        val disk = MemoryStore()
+        val store = PhoneSettingsStore(disk)
+        store.setSound(SoundSettings(music = 50))
+        assertEquals(50, PhoneSettingsStore(disk).effective.value.sound.music)
+        val switched = PhoneSettingsStore(disk)
+        switched.launchOverride { it.copy(sound = it.sound.copy(on = false)) }
+        switched.setSound(SoundSettings(music = 50))
+        assertTrue(switched.effective.value.sound.on, "a tap equal to the saved value still applies over a launch switch")
+        assertEquals("1", disk.getString(PhoneSettingsStore.SOUND_ON))
+    }
 }
