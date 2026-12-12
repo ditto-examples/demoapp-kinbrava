@@ -63,8 +63,8 @@ false), so the player's own music keeps playing; "other audio" is `AudioManager.
 
 | Device | Showing | Music |
 | --- | --- | --- |
-| Phone | main menu, hero book, codes, leaderboards, Raid join panel, Raid lobby, Raid results | `music.menu` |
-| Phone | a Raid room being fought | `music.wing.<wing id>` (the room's wing; an unknown wing plays `music.menu`) |
+| Phone | main menu, hero book, codes, leaderboards, Raid join panel, Raid lobby, the run's results | `music.menu` |
+| Phone | a Raid room being fought, and its room results | `music.wing.<wing id>` (the room's wing; an unknown wing plays `music.menu`) |
 | Phone | Arena (lobby, waiting, countdown, duel, result) | `music.arena` |
 | Phone | Tournament page (lobby, ladder, result card) | `music.tourney.lobby` |
 | Phone | my tournament match counting down or live, or one I watch | `music.tourney.match` |
@@ -84,15 +84,15 @@ live duel, no JSON parse per frame; id `tournament` = a tournament match).
 
 | Cue | When | Apple | Cocos |
 | --- | --- | --- | --- |
-| `ui.tap` | any button press | `tapSound` on the button styles' pressed edge (`PixelButton`'s `PressedScale`, `MenuPress`, `TourneyPress`), `ConfigPick` | `player::kit::pick` (every player-page action), the mesh page, the settings sheet's dismiss |
+| `ui.tap` | any button press | `tapSound` on the button styles' pressed edge (`PixelButton`'s `PressedScale`, `MenuPress`, `TourneyPress`), `ConfigPick` | `player::kit::pick` (every player-page action), `RaidPage::send` (every Raid button; not cards, targets or gestures), the mesh page, the settings sheet's dismiss |
 | `ui.back` | back | the header chevron | the action `back`; the system back when the app handled it |
 | `ui.join` | this phone takes a Raid seat (the Welcome edge) | `TableClient` | `PlayerNavigation` (the table state's seat edge) |
 | `ui.ready` | a duel's countdown starts (not when watching) | `ArenaClient`, `TourneyMatchClient` | `ArenaShellScene` (any COUNTDOWN edge, not `spectating`) |
-| `ui.card.pickup` / `drag` / `cast` / `return` | touch-down on a card / the drag passes 8 pt (8 dp) / a card is cast (drop or tap) / a dragged card springs back uncast | `DuelScene+Input`, `PlayerView` (Raid) | `ArenaShellScene`, `RaidPage` (cast for cards, not potions) |
+| `ui.card.pickup` / `drag` / `cast` / `return` | touch-down on a card / the drag passes 8 pt (8 dp) / a card is cast (drop or tap) / a dragged card springs back uncast | `DuelScene+Input`, `PlayerView` (Raid) | `ArenaShellScene`, `RaidPage` (a drop; cast for cards, not potions), `CocosRaidActions` (a tap-cast, `CocosRaidSound`) |
 | `ui.card.draw` | each card new to a hand already showing (not a whole new hand after a reset, a new match or a new room) | `DuelScene`, `PlayerView` | `ArenaShellScene`, `RaidPage` |
 | `sfx.*` | each effect event of an admitted duel input: `rrsfx::mapFx` (fire/ice/holy/poison/physical/weakness hits, block, shield, heal, knock-out, no power, power gift; a Cast plays `ui.card.cast`) | `FxEngine.soundSink`, set in `FxHost` (the Arena/tournament duel and the booth's match) | beside `fx_.push` / `fx_.pushEvents` in `ArenaShellScene` |
-| `sting.victory` / `sting.defeat` | the Arena's first result (DRAW: none); a tournament phone's match, once per match id (`TourneyResultSting`; a booth correction plays nothing; nothing while watching) | `ArenaClient.finish`, `TourneyMatchClient` | `ArenaShellScene` (Arena only), `PocNetworkingLauncher` (tournament) |
-| `sting.youre_up` | YOU'RE UP, while SOUND is on (off: the system notification sound, as before) | `CallAlert.play()` | `CocosHaptics.callAlert` → `callAlertSound` |
+| `sting.victory` / `sting.defeat` | the Arena's first result (DRAW: none); a tournament phone's match, once per match of a tournament (`TourneyResultSting`, keyed by tournament and match id, since every bracket reuses `r1m0`…; a booth correction plays nothing; nothing while watching) | `ArenaClient.finish`, `TourneyMatchClient` | `ArenaShellScene` (Arena only), `PocNetworkingLauncher` (tournament) |
+| `sting.youre_up` | YOU'RE UP, when the sting will be heard (`SoundSettings.stingAudible`: SOUND on, Master and Music above 0; Android also needs the media volume above 0); otherwise the system notification sound, as before: a call must be heard at a booth | `CallAlert.play()` | `CocosHaptics.callAlert` → `callAlertSound` |
 
 The priming list after a duel reset plays no effect sounds (the module's `InputGate` / `FxEngine`: only admitted inputs
 reach the sink).
