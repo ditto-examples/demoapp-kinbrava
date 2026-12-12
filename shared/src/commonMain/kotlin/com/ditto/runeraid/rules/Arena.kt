@@ -12,258 +12,60 @@ package com.ditto.runeraid.rules
  * effects (`healBy`, `shieldBy`, `giftPower`, `revive`, `receiveGuardedHit`) are only ever called by that room, never by
  * the phones' 1v1 Arena, so [ArenaWitness]'s replay log needs no entry for them.
  */
-class ArenaHero(private val balance: Balance, val classId: String, startMs: Long, private val deck: List<String>) {
-    /** The 1v1 hero: the class's `arenaDeck` (the phones' Arena, 1v1 tournament matches). */
+class ArenaHero(private val balance: Balance, val classId: String, startMs: Long, deck: List<String>) {
     constructor(balance: Balance, classId: String, startMs: Long) : this(balance, classId, startMs, deck(balance, classId))
 
     private val cls = balance.heroClass(classId)
-    private val weaknessTiming = WeaknessBalance(balance.arena.glowMs, balance.arena.darkMs, balance.weakness.multiplier, balance.weakness.resistPct)
-    private val cycleStartMs = startMs
+    val maxHp: Int get() = cls.arenaHp
+    internal val native = NativeArenaHero(
+        longArrayOf(cls.arenaHp.toLong(), balance.raid.handSize.toLong(), balance.power.max.toLong(),
+            balance.power.start.toLong(), balance.power.refillPerSecond.toLong(), balance.weakness.multiplier.toLong(),
+            balance.effects.reflectPct.toLong(), balance.arena.glowMs, balance.arena.darkMs, balance.effects.poisonTickMs),
+        balance.cards.flatMap { c -> listOf(
+            c.wireId.toLong(), c.cost.toLong(), c.damage.toLong(), (c.element?.ordinal ?: -1).toLong(),
+            c.isAttack.bit().toLong(), c.alwaysWeakness.bit().toLong(), c.markPct.toLong(), c.poisonPerTick.toLong(),
+            c.selfHealPct.toLong(), c.soloHealPct.toLong(), c.partyHealPct.toLong(), c.siphon.bit().toLong(),
+            c.blockMs, c.dodgeMs, c.tauntMs, c.poisonMs
+        ) }.toLongArray(),
+        deck.map { balance.card(it).wireId }.toIntArray(), cls.arenaWeaknesses.map { it.ordinal }.toIntArray(), startMs)
 
-    val maxHp: Int = cls.arenaHp
-    var hp: Int = maxHp
-        private set
-    private var power = PowerBar.start(startMs, balance.power)
-    private var hand = Hand.deal(deck, balance.raid.handSize)
-
-    private var blockUntilMs = 0L
-    private var dodgeUntilMs = 0L
-    private var reflectUntilMs = 0L
-    private var markPct = 0
-    private var poison: Poison? = null
-    /** My HP just before the damage that knocked me out ([voidKnockout]). */
-    private var hpBeforeKo = 0
-    /** Siphon healing that arrived while I was knocked out: mine again if the knockout is voided. */
-    private var healWhileDown = 0
-
-    // Running totals for the results map.
-    var damageDealt: Int = 0
-        private set
-    var weaknessHits: Int = 0
-        private set
-
+    val hp: Int get() = native.hp()
+    val damageDealt: Int get() = native.damage()
+    val weaknessHits: Int get() = native.weaknessHits()
     val knockedOut: Boolean get() = hp <= 0
-
-    /** True if [cardWireId] is sent to the opponent (an attack); false if it lands on me. */
-    fun sendsToOpponent(cardWireId: Int): Boolean = balance.cardByWireId(cardWireId)?.isAttack == true
-
-    /**
-     * Pay and cycle the hand. For an attack, OK means "send ArenaCast with multiplier 1.0".
-     * Self cards (shields, dodges, taunt, heals) take effect here.
-     */
-    fun prepareCast(cardWireId: Int, nowMs: Long): CastStatus {
-        val status = pay(cardWireId, nowMs)
-        if (status != CastStatus.OK) return status
-        val card = balance.cardByWireId(cardWireId)!!
-        if (!card.isAttack) {
-            if (card.blockMs > 0) blockUntilMs = nowMs + card.blockMs
-            if (card.dodgeMs > 0) dodgeUntilMs = nowMs + card.dodgeMs
-            if (card.tauntMs > 0) reflectUntilMs = nowMs + card.tauntMs
-            heal(card.selfHealPct + card.soloHealPct)
-        }
-        heal(card.partyHealPct) // Holy Nova heals its caster's side
-        return CastStatus.OK
+    fun sendsToOpponent(cardWireId: Int) = native.attack(cardWireId) != 0
+    fun prepareCast(cardWireId: Int, nowMs: Long) = CastStatus.entries[native.cast(cardWireId, nowMs, 0)]
+    internal fun pay(cardWireId: Int, nowMs: Long) = CastStatus.entries[native.cast(cardWireId, nowMs, 1)]
+    fun receiveHit(cardWireId: Int, multiplier: Float, nowMs: Long) = land(cardWireId, multiplier, nowMs, -1)
+    internal fun receiveGuardedHit(cardWireId: Int, weak: Boolean, multiplier: Float, nowMs: Long) =
+        land(cardWireId, multiplier, nowMs, weak.bit())
+    private fun land(id: Int, multiplier: Float, now: Long, weak: Int): ArenaHitOutcome {
+        val h = native.land(id, multiplier, now, weak)
+        return ArenaHitOutcome(h[0], h[1] != 0, h[2] != 0, h[3] != 0, h[4])
     }
-
-    /**
-     * Pay for a card and cycle the hand, with no effect yet: [prepareCast]'s first step, and a 2v2 partner card's
-     * (whose effect lands on the partner, [ArenaRoom]).
-     */
-    internal fun pay(cardWireId: Int, nowMs: Long): CastStatus {
-        tick(nowMs)
-        if (knockedOut) return CastStatus.INVALID
-        val card = balance.cardByWireId(cardWireId) ?: return CastStatus.INVALID
-        if (!hand.holds(card.id)) return CastStatus.INVALID
-        power = power.spend(card.cost, nowMs) ?: return CastStatus.NO_POWER
-        hand = hand.play(card.id)
-        return CastStatus.OK
-    }
-
-    /** Target side: apply an incoming card. Returns what to send back in ArenaHit. */
-    fun receiveHit(cardWireId: Int, multiplier: Float, nowMs: Long): ArenaHitOutcome = land(cardWireId, multiplier, nowMs, weakOverride = null)
-
-    /** True if my own block or dodge would stop a hit now (it is still up). */
-    internal fun defended(nowMs: Long): Boolean { tick(nowMs); return !knockedOut && (dodgeUntilMs > nowMs || blockUntilMs > nowMs) }
-
-    /** True if [cardWireId] would be a weakness hit on me now (my glow, or an always-weak card). */
-    internal fun weakTo(cardWireId: Int, nowMs: Long): Boolean {
-        val card = balance.cardByWireId(cardWireId) ?: return false
-        val w = Weakness.at(nowMs, cycleStartMs, cls.arenaWeaknesses, weaknessTiming)
-        return card.alwaysWeakness || (w.glowing && w.element == card.element)
-    }
-
-    /**
-     * 2v2 Guard Ally: I take a hit aimed at my partner, at [multiplier] (`guardDamagePct`), with the weakness the
-     * partner would have taken it with ([weak]); my own block, dodge and mark still count.
-     */
-    internal fun receiveGuardedHit(cardWireId: Int, weak: Boolean, multiplier: Float, nowMs: Long): ArenaHitOutcome =
-        land(cardWireId, multiplier, nowMs, weakOverride = weak)
-
-    private fun land(cardWireId: Int, multiplier: Float, nowMs: Long, weakOverride: Boolean?): ArenaHitOutcome {
-        tick(nowMs)
-        val card = balance.cardByWireId(cardWireId)
-        if (card == null || knockedOut || !card.isAttack) return ArenaHitOutcome(0, weakness = false, knockedOut = knockedOut)
-        if (dodgeUntilMs > nowMs || blockUntilMs > nowMs) {
-            if (dodgeUntilMs > nowMs) dodgeUntilMs = 0 else blockUntilMs = 0
-            return ArenaHitOutcome(0, weakness = false, knockedOut = false, blocked = true)
-        }
-        val weak = weakOverride ?: weakTo(cardWireId, nowMs)
-        var damage = card.damage * (if (weak) balance.weakness.multiplier else 1)
-        if (markPct > 0 && card.damage > 0) { damage = damage * (100 + markPct) / 100; markPct = 0 }
-        damage = (damage * multiplier.coerceIn(0f, 3f)).toInt()
-        var reflected = 0
-        if (reflectUntilMs > nowMs) {
-            reflected = damage * balance.effects.reflectPct / 100
-            damage -= reflected
-            reflectUntilMs = 0
-        }
-        lose(damage)
-        if (!knockedOut) {
-            if (card.markPct > 0) markPct = card.markPct
-            if (card.poisonPerTick > 0) {
-                val tick = balance.effects.poisonTickMs
-                poison = Poison(card.poisonPerTick, nowMs + tick, nowMs + card.poisonMs, "opponent", nowMs)
-            }
-        }
-        return ArenaHitOutcome(damage, weak, knockedOut, blocked = false, reflected = reflected)
-    }
-
-    /**
-     * Attacker side: record the target's ArenaHit. Siphon heals by the damage dealt; a Taunt's
-     * reflected share hurts me.
-     */
-    fun recordHit(cardWireId: Int, damage: Int, weakness: Boolean, reflected: Int, nowMs: Long) {
-        tick(nowMs)
-        damageDealt += damage
-        if (weakness) weaknessHits++
-        val siphon = balance.cardByWireId(cardWireId)?.siphon == true
-        if (knockedOut) {
-            // My blow landed while I was down: if my knockout is voided ([voidKnockout]) its Siphon heal still counts.
-            if (siphon) healWhileDown += damage
-            return
-        }
-        if (siphon) hp = minOf(maxHp, hp + damage)
-        if (reflected > 0) lose(reflected)
-    }
-
-    /**
-     * My knockout never happened: the opponent was knocked out first ([ArenaEndRules]). Back to the HP from before
-     * it, plus the Siphon healing of my blows that landed meanwhile.
-     */
-    fun voidKnockout() {
-        if (knockedOut && hpBeforeKo > 0) hp = minOf(maxHp, hpBeforeKo + healWhileDown)
-        healWhileDown = 0
-    }
-
-    /**
-     * My blow that knocked the opponent out never happened: I was knocked out first, so their knockout is voided
-     * on their phone. Take it out of my totals ([damageDealt], [weaknessHits]), so both records tell the same match.
-     */
-    fun voidBlow(damage: Int, weakness: Boolean) {
-        damageDealt = (damageDealt - damage).coerceAtLeast(0)
-        if (weakness && weaknessHits > 0) weaknessHits--
-    }
-
-    /**
-     * Test runs only (`RR_ARENA_SUDDEN` / `--es arenaSudden`): knocked out now, as a last poison tick would do it,
-     * so two phones can be made to go down within one link delay of each other. Never called in play.
-     */
-    fun testKnockOut(nowMs: Long) {
-        tick(nowMs)
-        lose(hp)
-    }
-
-    // ---- 2v2 partner effects, applied by another hero's card ([ArenaRoom] only) ----
-
-    /** Heal me [pct] % of my max HP (at least 1); returns the HP gained (0 while knocked out). */
-    internal fun healBy(pct: Int, nowMs: Long): Int {
-        tick(nowMs)
-        val before = hp
-        heal(pct)
-        return hp - before
-    }
-
-    /** Block my next hit within [blockMs] (Divine Shield on me from my partner). */
-    internal fun shieldBy(blockMs: Long, nowMs: Long) {
-        tick(nowMs)
-        if (!knockedOut && blockMs > 0) blockUntilMs = nowMs + blockMs
-    }
-
-    /** Mana Gift: [points] more power, capped at the bar's max. Returns the whole points gained (nearest, after the cap). */
-    internal fun giftPower(points: Int, nowMs: Long): Int {
-        tick(nowMs)
-        if (knockedOut) return 0
-        val before = power.milliAt(nowMs)
-        power = power.gain(points, nowMs)
-        return (power.milliAt(nowMs) - before + 500) / 1000
-    }
-
-    /**
-     * Revive: back up at [pct] % of max HP (at least 1), with an empty power bar refilling from now, a fresh hand (the
-     * deck dealt again), and no poison, mark or defence left over. Returns the HP gained (0 if I wasn't knocked out).
-     */
-    internal fun revive(pct: Int, nowMs: Long): Int {
-        if (!knockedOut) return 0
-        hp = maxOf(1, maxHp * pct / 100).coerceAtMost(maxHp)
-        power = PowerBar(0, nowMs, balance.power)
-        hand = Hand.deal(deck, balance.raid.handSize)
-        poison = null; markPct = 0
-        blockUntilMs = 0; dodgeUntilMs = 0; reflectUntilMs = 0
-        hpBeforeKo = 0; healWhileDown = 0
-        return hp
-    }
-
-    private fun lose(damage: Int) {
-        if (damage <= 0 || hp <= 0) return
-        if (damage >= hp) hpBeforeKo = hp
-        hp = (hp - damage).coerceAtLeast(0)
-    }
-
-    /** Lands poison ticks that are due. [view] calls it too; returns the damage taken. */
-    fun tick(nowMs: Long): Int {
-        val p = poison ?: return 0
-        if (knockedOut) { poison = null; return 0 }
-        var at = p.nextTickMs
-        var dealt = 0
-        while (at <= nowMs && at <= p.untilMs && hp > 0) {
-            val d = minOf(hp, p.perTick)
-            lose(d); dealt += d
-            at += balance.effects.poisonTickMs
-        }
-        poison = if (at > p.untilMs || hp == 0) null else p.copy(nextTickMs = at)
-        return dealt
-    }
-
+    internal fun defended(nowMs: Long) = native.snapshot(nowMs)[5] != 0
+    internal fun weakTo(cardWireId: Int, nowMs: Long) = native.weakTo(cardWireId, nowMs) != 0
+    fun recordHit(cardWireId: Int, damage: Int, weakness: Boolean, reflected: Int, nowMs: Long) =
+        native.record(cardWireId, damage, weakness.bit(), reflected, nowMs)
+    fun voidKnockout() = native.voidKnockout()
+    fun voidBlow(damage: Int, weakness: Boolean) = native.voidBlow(damage, weakness.bit())
+    fun testKnockOut(nowMs: Long) = native.knockout(nowMs)
+    internal fun healBy(pct: Int, nowMs: Long) = native.heal(pct, nowMs)
+    internal fun shieldBy(blockMs: Long, nowMs: Long) = native.shield(blockMs, nowMs)
+    internal fun giftPower(points: Int, nowMs: Long) = native.gift(points, nowMs)
+    internal fun revive(pct: Int, nowMs: Long) = native.revive(pct, nowMs)
+    fun tick(nowMs: Long) = native.tick(nowMs)
     fun view(nowMs: Long): ArenaHeroView {
-        tick(nowMs)
-        val w = Weakness.at(nowMs, cycleStartMs, cls.arenaWeaknesses, weaknessTiming)
-        return ArenaHeroView(
-            hp = hp,
-            maxHp = maxHp,
-            powerMilli = power.milliAt(nowMs),
-            hand = hand.held.map { balance.card(it).wireId },
-            weakness = w.element,
-            glowing = w.glowing && !knockedOut,
-            knockedOut = knockedOut,
-            shielded = !knockedOut && (blockUntilMs > nowMs || dodgeUntilMs > nowMs),
-            reflecting = !knockedOut && reflectUntilMs > nowMs,
-            poisoned = poison != null,
-            marked = markPct > 0,
-        )
+        val v = native.snapshot(nowMs)
+        return ArenaHeroView(v[0], v[1], v[2], native.hand().asList(), Element.entries[v[3]],
+            v[4] != 0, v[0] == 0, v[5] != 0, v[6] != 0, v[7] != 0, v[8] != 0)
     }
-
-    private fun heal(pct: Int) {
-        if (pct <= 0 || knockedOut) return
-        hp = minOf(maxHp, hp + maxOf(1, maxHp * pct / 100))
-    }
-
     companion object {
-        /** The 1v1 Arena deck for [classId]. */
-        fun deck(balance: Balance, classId: String): List<String> {
-            return balance.heroClass(classId).arenaDeck
-        }
+        fun deck(balance: Balance, classId: String): List<String> = balance.heroClass(classId).arenaDeck
     }
 }
+
+private fun Boolean.bit() = if (this) 1 else 0
 
 data class ArenaHitOutcome(
     val damage: Int,

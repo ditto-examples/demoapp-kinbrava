@@ -25,3 +25,29 @@ plugins {
     alias(libs.plugins.wire) apply false
     alias(libs.plugins.kotlin.serialization) apply false
 }
+
+// The host JVM tests and simulators exercise the same native combat rules as the shipped apps.
+val rulesHostDir = layout.buildDirectory.dir("rules-jni")
+val configureHostRules by tasks.registering(Exec::class) {
+    inputs.file("cpp/rules/CMakeLists.txt")
+    outputs.file(rulesHostDir.map { it.file("CMakeCache.txt") })
+    environment("JAVA_HOME", System.getProperty("java.home"))
+    commandLine("cmake", "-S", file("cpp/rules"), "-B", rulesHostDir.get().asFile,
+        "-DBUILD_SHARED_LIBS=ON", "-DRR_RULES_JNI=ON", "-DBUILD_TESTING=OFF", "-DCMAKE_BUILD_TYPE=Release")
+}
+val buildHostRules by tasks.registering(Exec::class) {
+    dependsOn(configureHostRules)
+    inputs.dir("cpp/rules")
+    outputs.file(rulesHostDir.map { it.file(System.mapLibraryName("rrrules")) })
+    commandLine("cmake", "--build", rulesHostDir.get().asFile, "--config", "Release")
+}
+subprojects {
+    tasks.withType<Test>().configureEach {
+        dependsOn(buildHostRules)
+        systemProperty("java.library.path", rulesHostDir.get().asFile.absolutePath)
+    }
+    tasks.withType<JavaExec>().matching { it.name in setOf("simulate", "simulateArena") }.configureEach {
+        dependsOn(buildHostRules)
+        systemProperty("java.library.path", rulesHostDir.get().asFile.absolutePath)
+    }
+}

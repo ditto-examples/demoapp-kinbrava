@@ -61,271 +61,68 @@ data class ArenaRoomView(val heroes: List<ArenaHeroView>, val remainingMs: Long,
  *
  * Time never goes back: every call's nowMs below the largest seen (at least startMs) counts as that largest.
  */
-class ArenaRoom @Throws(IllegalArgumentException::class) constructor(fileBalance: Balance, classIds: List<String>, private val startMs: Long) {
+class ArenaRoom internal constructor(fileBalance: Balance, classIds: List<String>, private val startMs: Long, botSlots: Set<Int>) {
+    @Throws(IllegalArgumentException::class)
+    constructor(fileBalance: Balance, classIds: List<String>, startMs: Long) : this(fileBalance, classIds, startMs, emptySet())
+
+    val slots = classIds.size
+    init { require(slots == 2 || slots == 4) { "A match has 2 or 4 heroes, not $slots" } }
+    val numbers = if (slots == 4) fileBalance.forTwoVTwo() else fileBalance.forTournament()
+    private val native: NativeArenaRoom
     init {
-        require(classIds.size == 2 || classIds.size == 4) { "A match has 2 or 4 heroes, not ${classIds.size}" }
+        val heroes = classIds.map { id ->
+            val cls = numbers.heroClass(id)
+            val deck = if (slots == 4) cls.arena2v2Deck.ifEmpty { cls.arenaDeck } else cls.arenaDeck
+            ArenaHero(numbers, id, startMs, deck).native
+        }.toTypedArray()
+        fun Boolean.bit() = if (this) 1L else 0L
+        val cards = numbers.cards.flatMap { c -> listOf(c.wireId.toLong(), (c.target == CardTarget.ALLY).bit(),
+            (c.target == CardTarget.ALLY_OR_SELF).bit(), (c.target == CardTarget.CASTER).bit(), c.revive.bit(),
+            c.healCatch.bit(), c.powerGift.toLong(), c.targetsAll.bit(), c.guardMs) }.toLongArray()
+        val mask = botSlots.filter { it in 0 until slots }.fold(0) { acc, s -> acc or (1 shl s) }
+        native = NativeArenaRoom(heroes, longArrayOf(numbers.power.max.toLong(), numbers.effects.guardDamagePct.toLong(),
+            numbers.twoVTwo.arenaReviveHpPct.toLong(), numbers.arena.matchMs), cards, mask, startMs)
     }
-
-    /**
-     * The tournament's numbers: balance.json `tournament` applied here, so no caller can forget it ([Balance.forTournament]),
-     * and with four heroes `twoVTwo` on top ([Balance.forTwoVTwo]). Public as [numbers], so the host's bots (`MatchRun`) read the
-     * card costs this room charges.
-     */
-    private val balance: Balance = if (classIds.size == 4) fileBalance.forTwoVTwo() else fileBalance.forTournament()
-
-    /** The numbers this room plays: the file's with `tournament` (and, with four heroes, `twoVTwo`) applied. */
-    val numbers: Balance get() = balance
-
-    private val heroes: List<ArenaHero> = classIds.map {
-        if (classIds.size == 4) ArenaHero(balance, it, startMs, balance.heroClass(it).let { c -> c.arena2v2Deck.ifEmpty { c.arenaDeck } })
-        else ArenaHero(balance, it, startMs)
-    }
-    /** Per slot: the partner guarding it (-1 none) and until when ([ArenaRoomEvent.Assist] guarded). */
-    private val guardBy = IntArray(classIds.size) { -1 }
-    private val guardUntilMs = LongArray(classIds.size)
-    private val koReported = BooleanArray(classIds.size)
-    /** Per poisoned slot: who applied its current poison (-1 none). Poison is damage dealt (user decision 2026-11-26). */
-    private val poisonedBy = IntArray(classIds.size) { -1 }
-    /** Per slot: poison damage its poisons dealt, on top of [ArenaHero.damageDealt]. */
-    private val poisonDealt = IntArray(classIds.size)
-    private val events = mutableListOf<ArenaRoomEvent>()
-    private val endMs = startMs + balance.arena.matchMs
-    private var lastNowMs = startMs
-
-    val slots: Int = heroes.size
-
-    /** slot < slots / 2 -> team 0, else team 1. */
     fun teamOf(slot: Int): Int = if (slot < slots / 2) 0 else 1
-
-    /** 2v2: the other slot of my team (0 <-> 1, 2 <-> 3); null in 1v1 or for a slot not in the match. */
     fun partnerOf(slot: Int): Int? = if (slots == 4 && slot in 0 until slots) slot xor 1 else null
-
-    var result: ArenaRoomResult? = null
-        private set
-
-    /**
-     * A refused cast (INVALID, NO_TARGET, NO_POWER) changes nothing and emits no event: the target is checked
-     * before [ArenaHero.prepareCast], which is the only step that spends power.
-     */
-    fun cast(slot: Int, cardWireId: Int, targetSlot: Int, nowMs: Long): CastStatus {
-        tick(nowMs)
-        if (result != null) return CastStatus.INVALID
-        val now = lastNowMs
-        if (slot !in 0 until slots) return CastStatus.INVALID
-        val caster = heroes[slot]
-        if (caster.sendsToOpponent(cardWireId)) {
-            if (!standingOpponent(slot, targetSlot)) return CastStatus.NO_TARGET
-            val status = caster.prepareCast(cardWireId, now)
-            if (status != CastStatus.OK) return status
-            val card = balance.cardByWireId(cardWireId)!!
-            // Holy Nova: prepareCast healed me; my partner too.
-            partnerOf(slot)?.let { p ->
-                if (card.partyHealPct > 0) {
-                    val healed = heroes[p].healBy(card.partyHealPct, now)
-                    if (healed > 0) events += ArenaRoomEvent.Assist(slot, p, cardWireId, healed, 0, revived = false, shielded = false, guarded = false)
-                }
-            }
-            val targets = if (card.targetsAll) listOf(targetSlot) + (0 until slots).filter { it != targetSlot && standingOpponent(slot, it) } else listOf(targetSlot)
-            // Each target still standing when its strike comes: a guard knocked out by an earlier strike of this cast gets no second one.
-            // The loop goes on even if a reflected share knocked the caster out mid-cast (intended: the end check below decides).
-            for (t in targets) if (!heroes[t].knockedOut) strike(slot, t, cardWireId, now)
-            // The target's team down wins it for the caster's, even if the reflected share downed the caster too:
-            // the target went down first. Only the caster's team down (reflected share): the target's team wins.
-            val targetTeam = teamOf(targetSlot)
-            when {
-                teamDown(targetTeam) -> finish(teamOf(slot), ArenaRoomEnd.KNOCKOUT, now)
-                teamDown(teamOf(slot)) -> finish(targetTeam, ArenaRoomEnd.KNOCKOUT, now)
-            }
-            return status
-        }
-        val card = balance.cardByWireId(cardWireId) ?: return CastStatus.INVALID
-        // 2v2: no non-attack lands on (or is cast at) an opponent. 1v1 keeps its self form whatever the target.
-        if (slots == 4 && targetSlot in 0 until slots && teamOf(targetSlot) != teamOf(slot)) return CastStatus.NO_TARGET
-        val partner = partnerOf(slot)
-        val onPartner = when (card.target) {
-            CardTarget.ALLY -> if (partner == null || targetSlot != partner) return CastStatus.NO_TARGET else true
-            CardTarget.ALLY_OR_SELF -> partner != null && targetSlot == partner
-            else -> false
-        }
-        if (onPartner) return castOnPartner(slot, partner!!, card, now)
-        val status = caster.prepareCast(cardWireId, now)
-        if (status != CastStatus.OK) return status
-        events += ArenaRoomEvent.SelfCast(slot, cardWireId)
-        return status
+    fun cast(slot: Int, cardWireId: Int, targetSlot: Int, nowMs: Long) =
+        CastStatus.entries[native.cast(slot, cardWireId, targetSlot, nowMs)]
+    fun tick(nowMs: Long) = native.tick(nowMs)
+    fun forfeit(team: Int, nowMs: Long) = native.forfeit(team, nowMs)
+    fun teamShare(team: Int): Int = native.teamShare(team)
+    private var finalResult: ArenaRoomResult? = null
+    val result: ArenaRoomResult? get() {
+        finalResult?.let { return it }
+        val r = native.result()
+        if (r[0] == 0L) return null
+        val hp = (0 until slots).map { slot -> native.view(slot, r[3]).let { it[0] * 1000 / it[1] } }
+        return ArenaRoomResult(r[1].toInt().takeIf { it >= 0 }, ArenaRoomEnd.entries[r[2].toInt() - 1], hp,
+            (0 until slots).map(native::damage), r[3]).also { finalResult = it }
     }
-
-    /** A standing hero of the other team. */
-    private fun standingOpponent(slot: Int, target: Int): Boolean =
-        target in 0 until slots && teamOf(target) != teamOf(slot) && !heroes[target].knockedOut
-
-    /**
-     * One attack of [slot]'s landing on [target]: on the target, or, when a standing partner guards it and its own block
-     * or dodge is down, on the guard at `guardDamagePct` with the target's weakness (the guard is used up).
-     */
-    private fun strike(slot: Int, target: Int, cardWireId: Int, now: Long) {
-        val guard = guardBy[target].takeIf { it >= 0 && guardUntilMs[target] > now && !heroes[it].knockedOut }
-        val hurt: Int
-        val out: ArenaHitOutcome
-        if (guard != null && !heroes[target].defended(now)) {
-            val weak = heroes[target].weakTo(cardWireId, now)
-            guardBy[target] = -1; guardUntilMs[target] = 0
-            out = heroes[guard].receiveGuardedHit(cardWireId, weak, balance.effects.guardDamagePct / 100f, now)
-            hurt = guard
-        } else {
-            out = heroes[target].receiveHit(cardWireId, 1f, now)
-            hurt = target
-        }
-        // receiveHit poisons a target the hit didn't knock out (blocked hits don't poison): the new poison is mine.
-        if (!out.blocked && !out.knockedOut && (balance.cardByWireId(cardWireId)?.poisonPerTick ?: 0) > 0) poisonedBy[hurt] = slot
-        heroes[slot].recordHit(cardWireId, out.damage, out.weakness, out.reflected, now)
-        events += ArenaRoomEvent.Hit(slot, hurt, target, cardWireId, out.damage, out.weakness, out.blocked, out.reflected, out.knockedOut)
-        reportKnockout(hurt, now)
-        reportKnockout(slot, now)
-    }
-
-    /** 2v2: [card] lands on [partner] (checked before anything is paid; see the class comment). */
-    private fun castOnPartner(slot: Int, partner: Int, card: CardDef, now: Long): CastStatus {
-        val mate = heroes[partner]
-        mate.tick(now)
-        if (card.revive != mate.knockedOut) return CastStatus.NO_TARGET
-        val status = heroes[slot].pay(card.wireId, now)
-        if (status != CastStatus.OK) return status
-        var healed = 0
-        var gained = 0
-        if (card.revive) {
-            healed = mate.revive(balance.twoVTwo.arenaReviveHpPct, now)
-            koReported[partner] = false; poisonedBy[partner] = -1
-            guardBy[partner] = -1; guardUntilMs[partner] = 0
-            // Nor does a guard it placed before going down come back with it.
-            for (i in 0 until slots) if (guardBy[i] == partner) { guardBy[i] = -1; guardUntilMs[i] = 0 }
-        } else {
-            if (card.soloHealPct > 0) healed = mate.healBy(card.soloHealPct, now)
-            if (card.blockMs > 0) mate.shieldBy(card.blockMs, now)
-            if (card.powerGift > 0) gained = mate.giftPower(card.powerGift, now)
-            if (card.guardMs > 0) { guardBy[partner] = slot; guardUntilMs[partner] = now + card.guardMs }
-        }
-        events += ArenaRoomEvent.Assist(slot, partner, card.wireId, healed, gained, revived = card.revive,
-            shielded = card.blockMs > 0, guarded = card.guardMs > 0)
-        return status
-    }
-
-    /** A partner's guard is up for [slot] (both standing, within its guardMs). */
-    private fun guarded(slot: Int, at: Long): Boolean {
-        val g = guardBy[slot]
-        return g >= 0 && guardUntilMs[slot] > at && !heroes[g].knockedOut && !heroes[slot].knockedOut
-    }
-
-    /**
-     * Lands due poison ticks on every hero, in slot order (no later than the time limit), then checks the end.
-     * Two teams down in one tick: the events don't tell which went first, so the damage comparison decides.
-     */
-    fun tick(nowMs: Long) {
-        val now = clamp(nowMs)
-        if (result != null) return
-        val at = minOf(now, endMs)
-        for (slot in 0 until slots) {
-            val dealt = heroes[slot].tick(at)
-            if (dealt > 0) {
-                events += ArenaRoomEvent.Poison(slot, dealt)
-                poisonedBy[slot].takeIf { it >= 0 }?.let { poisonDealt[it] += dealt }
-            }
-            reportKnockout(slot, at)
-        }
-        val down = (0..1).filter { teamDown(it) }
-        when {
-            down.size == 2 -> finishOnDamage(at)
-            down.size == 1 -> finish(1 - down[0], ArenaRoomEnd.KNOCKOUT, at)
-            now >= endMs -> {
-                val share0 = teamShare(0); val share1 = teamShare(1)
-                if (share0 != share1) finish(if (share0 > share1) 0 else 1, ArenaRoomEnd.TIME_HP, endMs) else finishOnDamage(endMs)
-            }
-        }
-    }
-
-    /** After the end: the heroes as they were at [ArenaRoomResult.endedAtMs], with that time's remainingMs. */
     fun view(slot: Int, nowMs: Long): ArenaRoomView {
-        tick(nowMs)
-        val at = result?.endedAtMs ?: lastNowMs
-        return ArenaRoomView(
-            heroes = heroes.mapIndexed { i, h ->
-                h.view(at).let { v ->
-                    when (i) {
-                        slot -> v
-                        partnerOf(slot) -> v.copy(hand = emptyList())
-                        else -> v.copy(hand = emptyList(), powerMilli = 0)
-                    }.let { if (guarded(i, at)) it.copy(guarded = true) else it }
-                }
-            },
-            remainingMs = remainingMs(at),
-            result = result,
-        )
+        val heroes = (0 until slots).map { i ->
+            val v = native.view(i, nowMs)
+            ArenaHeroView(v[0], v[1], if (i == slot || i == partnerOf(slot)) v[2] else 0,
+                if (i == slot) native.hand(i).asList() else emptyList(), Element.entries[v[3]],
+                v[4] != 0, v[0] == 0, v[5] != 0, v[6] != 0, v[7] != 0, v[8] != 0, v[9] != 0)
+        }
+        return ArenaRoomView(heroes, native.remaining(), result)
     }
-
-    /** No hands, no power. */
-    fun spectatorView(nowMs: Long): ArenaRoomView = view(-1, nowMs)
-
-    /** In order; empties the list. */
-    fun drainEvents(): List<ArenaRoomEvent> {
-        val out = events.toList()
-        events.clear()
-        return out
-    }
-
-    /** Host FORFEIT: the other team wins, how = FORFEIT. */
-    fun forfeit(team: Int, nowMs: Long) {
-        tick(nowMs)                       // due poison or the time limit may end the match first
-        if (result != null || team !in 0..1) return
-        finish(1 - team, ArenaRoomEnd.FORFEIT, lastNowMs)
-    }
-
-    private fun remainingMs(nowMs: Long): Long = (startMs + balance.arena.matchMs - nowMs).coerceAtLeast(0L)
-
-    private fun clamp(nowMs: Long): Long {
-        if (nowMs > lastNowMs) lastNowMs = nowMs
-        return lastNowMs
-    }
-
-    private fun teamSlots(team: Int): List<Int> = (0 until slots).filter { teamOf(it) == team }
-
-    private fun teamDown(team: Int): Boolean = teamSlots(team).all { heroes[it].knockedOut }
-
-    /**
-     * [team]'s HP share in per-mille: sum(hp) * 1000 / sum(maxHp), what TIME_HP compares. Phase 7 Task 4: public, so the
-     * host's live line shows this same share (not the mean of the heroes' shares); 0 for a team not in the match.
-     */
-    fun teamShare(team: Int): Int {
-        val s = teamSlots(team)
-        val max = s.sumOf { heroes[it].maxHp }
-        return if (max <= 0) 0 else s.sumOf { heroes[it].hp } * 1000 / max
-    }
-
-    /** Hits plus the poison this slot applied ([ArenaRoomResult.damageDealt]). */
-    private fun dealtBy(slot: Int): Int = heroes[slot].damageDealt + poisonDealt[slot]
-
-    private fun teamDamage(team: Int): Int = teamSlots(team).sumOf { dealtBy(it) }
-
-    /** More damage dealt wins (TIME_DAMAGE); still equal: REPLAY. */
-    private fun finishOnDamage(atMs: Long) {
-        val d0 = teamDamage(0); val d1 = teamDamage(1)
-        if (d0 != d1) finish(if (d0 > d1) 0 else 1, ArenaRoomEnd.TIME_DAMAGE, atMs) else finish(null, ArenaRoomEnd.REPLAY, atMs)
-    }
-
-    private fun finish(winnerTeam: Int?, how: ArenaRoomEnd, atMs: Long) {
-        if (result != null) return
-        val r = ArenaRoomResult(
-            winnerTeam, how,
-            hpPerMille = heroes.map { it.hp * 1000 / it.maxHp },
-            damageDealt = heroes.indices.map { dealtBy(it) },
-            endedAtMs = atMs,
-        )
-        result = r
-        events += ArenaRoomEvent.Finished(r)
-    }
-
-    private fun reportKnockout(slot: Int, nowMs: Long) {
-        if (heroes[slot].knockedOut && !koReported[slot]) {
-            koReported[slot] = true
-            events += ArenaRoomEvent.KnockedOut(slot, nowMs)
+    fun spectatorView(nowMs: Long) = view(-1, nowMs)
+    fun drainEvents(): List<ArenaRoomEvent> = buildList {
+        while (true) {
+            val e = native.nextEvent() ?: break
+            val caster = e[1].toInt(); val target = e[2].toInt(); val card = e[4].toInt()
+            add(when (e[0].toInt()) {
+                1 -> ArenaRoomEvent.Hit(caster, target, e[3].toInt(), card, e[5].toInt(), e[6] != 0L,
+                    e[7] != 0L, e[8].toInt(), e[9] != 0L)
+                2 -> ArenaRoomEvent.Assist(caster, target, card, e[10].toInt(), e[11].toInt(), e[12] != 0L, e[13] != 0L, e[14] != 0L)
+                3 -> ArenaRoomEvent.Poison(target, e[5].toInt())
+                4 -> ArenaRoomEvent.SelfCast(caster, card)
+                5 -> ArenaRoomEvent.KnockedOut(target, e[15])
+                6 -> ArenaRoomEvent.Finished(requireNotNull(result))
+                else -> error("Unknown Arena room event")
+            })
         }
     }
 }

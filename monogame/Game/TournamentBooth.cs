@@ -344,7 +344,7 @@ internal sealed class TournamentBooth : Session
         }
         if (countdown > 0 && now >= countdown && !finishing)
         {
-            countdown = 0; match = new("booth", seats.Select(s => s.HeroClass).ToArray(), matchId: current,
+            countdown = 0; match = RulesSession.Create("booth", seats.Select(s => s.HeroClass).ToArray(), matchId: current,
                 botSeats: string.Join(",", seats.Where(s => s.Bot).Select(s => s.Slot))); Broadcast(MatchMessage());
         }
         Envelope? newestPublicState = null;

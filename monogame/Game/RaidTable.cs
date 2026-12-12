@@ -332,7 +332,7 @@ internal sealed class RaidTable : Session
                 codeHash = s.RunHash
             })
         });
-        game = new("table", seats.Select(s => s.Hero.HeroClass.ToString().ToLowerInvariant()).ToArray(), config);
+        game = RulesSession.Create("table", seats.Select(s => s.Hero.HeroClass.ToString().ToLowerInvariant()).ToArray(), config);
     }
     public override void Send(Envelope message) { }
     public override void Dispose()

@@ -3,9 +3,9 @@
 Where the Rune Raid prototype stands, for the next agent session (Claude Code on the Mac).
 Read `AGENTS.md` first, then this file, then `docs/07-prototype-plan.md` (Phase 0 checklist).
 
-## MonoGame desktop worktree (2026-12-09)
+## MonoGame desktop worktree (2026-12-12)
 
-The Windows and Linux port, build commands, interoperability results and outstanding parity checks are in the [desktop guide](../monogame/README.md).
+The draft port now shares Arena hero combat and 1v1/2v2 tournament fights through C++ across all three platforms. Raid, event rules and player autoplay still use Kotlin on desktop. The desktop release requires C++ and C# throughout. The Windows and Linux port, build commands, interoperability results and outstanding parity checks are in the [desktop guide](../monogame/README.md).
 
 ## SpriteKit duel and PvP hit effects (built 2026-12-04 to 12-05; branch `pvp-tournament-rules`, uncommitted; `docs/superpowers/plans/2026-12-04-spritekit-duel-and-hit-effects.md`, reports `.superpowers/sdd/2026-12-04-spritekit-duel-and-hit-effects/`)
 

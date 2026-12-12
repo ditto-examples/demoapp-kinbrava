@@ -145,7 +145,7 @@ internal sealed class ArenaSession : Session
                 Format = (ArenaFormat)1
             }
         };
-        using var rules = new RulesSession("arena", [MatchId, profile.ClassId, Opponent.Class, owner.ToString().ToLowerInvariant()]);
+        using var rules = new PeerArenaRules(MatchId, profile.ClassId, Opponent.Class, owner);
         Session link = owner ? new MeshSession(ditto, peer, hello, false) : new ArenaAcceptor(ditto, peer, hello);
         try
         {
@@ -222,6 +222,7 @@ internal sealed class ArenaSession : Session
                     }
                     catch (DittoSDK.Exceptions.DittoException error) { status = error.Message; }
                 }
+                rules.Poll(Environment.TickCount64);
                 while (rules.Messages.TryDequeue(out var e))
                 {
                     if (e.TourneyState is { Heroes.Count: > 0 } state) hp = state.Heroes[0].Hp;

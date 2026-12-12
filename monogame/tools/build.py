@@ -52,6 +52,12 @@ def native_libraries(source, rid):
     run("cmake", "--build", fx, "--config", "Release", "--parallel")
     run("ctest", "--test-dir", fx, "-C", "Release", "--output-on-failure")
     shutil.copy2(next(fx.rglob(f"{prefix}rrfx{suffix}")), stage)
+    rules = BUILD / "desktop-rules-native" / rid
+    run("cmake", "-S", ROOT / "cpp/rules", "-B", rules, "-DBUILD_SHARED_LIBS=ON",
+        "-DRR_RULES_JNI=ON", "-DCMAKE_BUILD_TYPE=Release")
+    run("cmake", "--build", rules, "--config", "Release", "--parallel")
+    run("ctest", "--test-dir", rules, "-C", "Release", "--output-on-failure")
+    shutil.copy2(next(rules.rglob(f"{prefix}rrrules{suffix}")), stage)
     if system == "osx":
         run("make", "-C", "crates/dittoffi", "build-dotnet-mac-aarch64", cwd=source)
         ffi = source / "sdks/dotnet/Ditto/libs/darwin-aarch64/libdittoffi.dylib"
@@ -106,7 +112,7 @@ def vm_native(source, rid, stage, access):
     cache.mkdir(parents=True, exist_ok=True)
     script = ROOT / "monogame/tools/vm-native.sh"
     run("docker", "run", "--rm", "--platform", "linux/arm64",
-        "-v", f"{source}:/code:ro", "-v", f"{ROOT / 'cpp/fx'}:/fx:ro",
+        "-v", f"{source}:/code:ro", "-v", f"{ROOT / 'cpp/fx'}:/fx:ro", "-v", f"{ROOT / 'cpp/rules'}:/rules:ro",
         "-v", f"{access}:/access:ro", "-v", f"{script}:/compile.sh:ro",
         "-v", f"{stage}:/output", "-v", f"{cache}:/tool",
         "ubuntu:24.04", "bash", "/compile.sh", rid)
@@ -183,7 +189,7 @@ def main():
     elif not args.staged_native:
         native_libraries(source, args.rid)
     suffix = {"win": ".dll", "linux": ".so", "osx": ".dylib"}[args.rid.split("-")[0]]
-    for name in ["rrfx", "dittoffi"]:
+    for name in ["rrfx", "rrrules", "dittoffi"]:
         file = native / (("" if args.rid.startswith("win") else "lib") + name + suffix)
         if not file.is_file():
             raise SystemExit(f"Missing target library {file}")

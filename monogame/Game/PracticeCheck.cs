@@ -11,8 +11,8 @@ internal static class PracticeCheck
             ("duel", new[] { "mage", "warrior" }),
             ("duel", new[] { "mage", "cleric", "warrior", "rogue" }) })
         {
-            using var engine = new RulesSession(mode, classes);
-            using var bot = new RulesSession("player-bot", [classes[0]]);
+            using var engine = RulesSession.Create(mode, classes);
+            using var bot = RulesSession.Create("player-bot", [classes[0]]);
             using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(22));
             bool accepted = false;
             while (!accepted && !deadline.IsCancellationRequested)

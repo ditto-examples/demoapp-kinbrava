@@ -177,7 +177,7 @@ internal sealed partial class DesktopGame : Game
     {
         classes = new[] { profile.ClassId }.Concat(new[] { "warrior", "mage", "cleric", "rogue" }
             .Where(c => c != profile.ClassId)).Take(count).ToArray();
-        Start(isRaid ? Page.Raid : Page.Duel, () => new RulesSession(isRaid ? "raid" : "duel", classes));
+        Start(isRaid ? Page.Raid : Page.Duel, () => RulesSession.Create(isRaid ? "raid" : "duel", classes));
     }
 
     void Join()
@@ -333,7 +333,7 @@ internal sealed partial class DesktopGame : Game
         }
         if (profile.AutoPlay && (session is MeshSession or ArenaSession || (events != null && !spectating && currentMatch.Length > 0)))
         {
-            playerBot ??= new RulesSession("player-bot", [profile.ClassId]);
+            playerBot ??= RulesSession.Create("player-bot", [profile.ClassId]);
             var observed = e.Clone();
             observed.Slot = slot;
             playerBot.Send(observed);

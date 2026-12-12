@@ -46,6 +46,24 @@ kotlin {
     }
 
     listOf(iosArm64(), iosSimulatorArm64(), macosArm64()).forEach { target ->
+        val sdk = when (target.name) {
+            "iosArm64" -> "iphoneos"
+            "iosSimulatorArm64" -> "iphonesimulator"
+            else -> "macosx"
+        }
+        val rulesDir = layout.buildDirectory.dir("cpp-rules/${target.name}").get().asFile
+        val nativeSources = rootProject.file("cpp/rules")
+        val buildRules = tasks.register<Exec>("buildRules${target.name.replaceFirstChar { it.uppercase() }}") {
+            inputs.dir(nativeSources)
+            outputs.file(rulesDir.resolve("librrrules.a"))
+            commandLine("bash", rootProject.file("tools/build-apple-rules.sh"), sdk, nativeSources, rulesDir)
+        }
+        val interop = target.compilations.getByName("main").cinterops.create("arena") {
+            definitionFile.set(project.file("src/nativeInterop/cinterop/arena.def"))
+            includeDirs(nativeSources.resolve("include"))
+            extraOpts("-libraryPath", rulesDir.absolutePath)
+        }
+        tasks.named(interop.interopProcessingTaskName).configure { dependsOn(buildRules) }
         target.binaries.framework {
             baseName = "RRShared"
             isStatic = true
@@ -53,6 +71,8 @@ kotlin {
     }
 
     sourceSets {
+        jvmMain { kotlin.srcDir("src/jvmAndAndroidMain/kotlin") }
+        androidMain { kotlin.srcDir("src/jvmAndAndroidMain/kotlin") }
         commonMain {
             kotlin.srcDir(generateBalance)
             dependencies {

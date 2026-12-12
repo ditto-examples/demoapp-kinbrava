@@ -23,10 +23,7 @@ import com.ditto.runeraid.rules.CastStatus
 class MatchRun @Throws(IllegalArgumentException::class) constructor(
     balance: Balance, classIds: List<String>, private val botSlots: Set<Int>, private val startMs: Long,
 ) {
-    private val room = ArenaRoom(balance, classIds, startMs)
-    private val bots: Map<Int, ArenaBot> = botSlots.filter { it in 0 until room.slots }.associateWith { ArenaBot(room.numbers) }
-    /** Per bot slot: when it last picked a card (null: not yet, so it may cast at once). */
-    private val lastBotCastMs = mutableMapOf<Int, Long>()
+    private val room = ArenaRoom(balance, classIds, startMs, botSlots)
 
     val result: ArenaRoomResult? get() = room.result
 
@@ -40,22 +37,7 @@ class MatchRun @Throws(IllegalArgumentException::class) constructor(
     }
 
     /** Drives the bots (each at most every [BOT_CAST_MS], none before [startMs]), then [ArenaRoom.tick]. */
-    fun tick(nowMs: Long) {
-        if (room.result == null && nowMs >= startMs) {
-            for ((slot, bot) in bots) {
-                if (room.result != null) break
-                val last = lastBotCastMs[slot]
-                if (last != null && nowMs - last < BOT_CAST_MS) continue
-                val v = room.view(slot, nowMs)
-                if (v.heroes[slot].knockedOut) continue
-                val card = bot.pick(v, slot) ?: continue
-                val target = bot.target(v, slot, card) ?: continue
-                lastBotCastMs[slot] = nowMs
-                room.cast(slot, card, target, nowMs)
-            }
-        }
-        room.tick(nowMs)
-    }
+    fun tick(nowMs: Long) = room.tick(nowMs)
 
     /**
      * Host FORFEIT of a live match (phase 6 Task 2): seat [slot] forfeits, the other side wins with FORFEIT and play stops

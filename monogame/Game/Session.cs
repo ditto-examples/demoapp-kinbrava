@@ -30,16 +30,69 @@ internal sealed class RecentCastIds
     public void Clear() => ids.Clear();
 }
 
-internal sealed class RulesSession : Session
+internal abstract class RulesSession : Session
+{
+    internal static RulesSession Create(string mode, string[] classes, string? tableConfig = null, string? matchId = null, string? botSeats = null)
+    {
+        if (mode is "duel" or "booth")
+        {
+            uint bots = 0;
+            IEnumerable<int> seats = mode == "duel" ? Enumerable.Range(1, classes.Length - 1) :
+                (botSeats ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries).Select(int.Parse);
+            foreach (int seat in seats)
+                if ((uint)seat < classes.Length) bots |= 1u << seat;
+            return new DuelSession(classes, bots, matchId ?? "local");
+        }
+        return new KotlinRulesSession(mode, classes, tableConfig);
+    }
+}
+
+internal sealed class DuelSession : RulesSession
+{
+    readonly NativeArenaRoom room;
+    readonly ConcurrentQueue<Envelope> input = new();
+    readonly CancellationTokenSource stop = new();
+    readonly Task worker;
+
+    internal DuelSession(string[] classes, uint botMask, string match)
+    {
+        room = new(classes, botMask, match);
+        worker = Task.Run(async () =>
+        {
+            var clock = Stopwatch.StartNew();
+            var batch = new List<Envelope>();
+            try
+            {
+                while (!stop.IsCancellationRequested)
+                {
+                    while (input.TryDequeue(out var packet)) batch.Add(packet);
+                    room.Update(clock.ElapsedMilliseconds, batch, Messages.Enqueue);
+                    batch.Clear();
+                    await Task.Delay(50, stop.Token);
+                }
+            }
+            catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
+            catch (Exception e) { status = e.Message; }
+        });
+    }
+    public override void Send(Envelope message) => input.Enqueue(message);
+    public override void Dispose()
+    {
+        stop.Cancel();
+        worker.GetAwaiter().GetResult();
+        room.Dispose();
+        stop.Dispose();
+    }
+}
+
+internal sealed class KotlinRulesSession : RulesSession
 {
     readonly Process process;
     bool disposed;
 
-    public RulesSession(string mode, string[] classes, string? tableConfig = null, string? matchId = null, string? botSeats = null)
+    internal KotlinRulesSession(string mode, string[] classes, string? tableConfig)
     {
         var info = RulesCommand.Create(new[] { mode }.Concat(classes));
-        if (matchId != null) info.Environment["RR_MATCH_ID"] = matchId;
-        if (botSeats != null) info.Environment["RR_BOT_SEATS"] = botSeats;
         if (tableConfig != null) info.Environment["RR_DESKTOP_TABLE"] = tableConfig;
         process = new Process { StartInfo = info, EnableRaisingEvents = true };
         process.OutputDataReceived += (_, e) =>
@@ -85,7 +138,7 @@ internal static class RulesCommand
             RedirectStandardError = true,
             CreateNoWindow = true
         };
-        foreach (var arg in new[] { "-cp", Path.Combine(home, "Rules", "*"), "com.ditto.runeraid.desktop.DesktopRulesKt" }.Concat(arguments))
+        foreach (var arg in new[] { "-Djava.library.path=" + home, "-cp", Path.Combine(home, "Rules", "*"), "com.ditto.runeraid.desktop.DesktopRulesKt" }.Concat(arguments))
             info.ArgumentList.Add(arg);
         return info;
     }
