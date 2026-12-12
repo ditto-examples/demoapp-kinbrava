@@ -107,6 +107,10 @@ object PocNetworkingLauncher {
             appScope.launch(Dispatchers.Main.immediate) {
                 roster.state.map { it.selected }.distinctUntilChanged().collect { tournamentClient.heroChanged(it) }
             }
+            // Game sound: the SOUND settings in effect (saved, or this launch's switches) go to the native player.
+            appScope.launch(Dispatchers.Main.immediate) {
+                tableClient.settings.effective.map { it.sound }.distinctUntilChanged().collect { CocosSound.settings(it) }
+            }
             appScope.launch {
                 dittoService.status.first { it.started }
                 dittoService.ditto?.let {
@@ -188,6 +192,14 @@ object PocNetworkingLauncher {
         }
         intent.getStringExtra("event")?.let { rt.tableClient.launchEvent(it) }
         EffectsChoice.fromArg(intent.getStringExtra("effects"))?.let { rt.tableClient.launchEffects(it) }
+        // Game sound switches (`--es sound off|on`, `--ei music 0-100`, `--ei sfx 0-100`, `--ez soundLog true`): this launch only.
+        val launchExtras = LaunchExtras.fromIntent(intent)
+        if (launchExtras.soundLog) CocosSound.log(true)
+        if (launchExtras.sound != null || launchExtras.music != null || launchExtras.sfx != null) {
+            rt.tableClient.settings.launchOverride { s ->
+                s.copy(sound = s.sound.withSwitches(launchExtras.sound, launchExtras.music, launchExtras.sfx) { Log.i("RRSound", it) })
+            }
+        }
         if (intent.getBooleanExtra("autoPlay", false)) rt.arenaClient.autoPlay = true
         intent.getStringExtra("arenaStage")?.let { rt.arenaClient.stageOverride = it }
         intent.getStringExtra("arenaSudden")?.toIntOrNull()?.let { rt.arenaClient.testSuddenS = it }

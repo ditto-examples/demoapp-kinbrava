@@ -1,0 +1,69 @@
+package com.ditto.runeraid.cocos
+
+import com.ditto.runeraid.net.*
+import com.ditto.runeraid.net.MonsterView
+import com.ditto.runeraid.rules.Balance
+import org.json.JSONObject
+import kotlin.test.*
+
+/** Game sound on the Cocos player (plan 3, Task 7): which music each page plays, and what reaches the native player. */
+class CocosSoundTest {
+    private class FakeSink : SoundSink {
+        val calls = mutableListOf<String>()
+        override fun settings(master: Int, music: Int, effects: Int, on: Boolean) { calls += "settings $master $music $effects $on" }
+        override fun music(context: Int, wing: String?) { calls += "music $context ${wing.orEmpty()}" }
+        override fun cue(id: String) { calls += "cue $id" }
+        override fun otherAudio(playing: Boolean) { calls += "other $playing" }
+        override fun log(on: Boolean) { calls += "log $on" }
+    }
+
+    private fun page(name: String) = JSONObject().put("page", name)
+
+    @AfterTest fun reset() { CocosSound.resetForTest() }
+
+    @Test fun musicChoiceFollowsThePage() {
+        assertEquals(MusicChoice.MENU_TRACK, CocosMusic.choice(page("MENU"), null))
+        assertEquals(MusicChoice(MusicChoice.RAID_WING, "crypt"),
+            CocosMusic.choice(page("RAID_TABLE").put("phase", "fight").put("wing", "crypt"), null))
+        assertEquals(MusicChoice.MENU_TRACK, CocosMusic.choice(page("RAID_TABLE").put("phase", "results").put("wing", "crypt"), null))
+        assertEquals(MusicChoice.MENU_TRACK, CocosMusic.choice(page("RAID_TABLE").put("phase", "lobby"), null))
+        assertEquals(MusicChoice.MENU_TRACK, CocosMusic.choice(page("RAID"), null))
+        assertEquals(MusicChoice(MusicChoice.ARENA, null), CocosMusic.choice(page("ARENA"), null))
+        assertEquals(MusicChoice(MusicChoice.ARENA, null), CocosMusic.choice(JSONObject().put("id", "arena-x").put("phase", "LIVE"), null))
+        assertEquals(MusicChoice(MusicChoice.TOURNEY_MATCH, null), CocosMusic.choice(JSONObject().put("tournament", true), null))
+        assertEquals(MusicChoice(MusicChoice.TOURNEY_MATCH, null), CocosMusic.choice(JSONObject().put("id", "tournament"), null))
+        assertEquals(MusicChoice(MusicChoice.TOURNEY_LOBBY, null), CocosMusic.choice(page("TOURNAMENT"), null))
+        assertEquals(MusicChoice(MusicChoice.ARENA, null), CocosMusic.choice(page("SETTINGS"), page("ARENA")))
+        assertEquals(MusicChoice.MENU_TRACK, CocosMusic.choice(page("SETTINGS"), null))
+    }
+
+    @Test fun contextNumbersMatchTheCHeader() {
+        assertEquals(listOf(0, 1, 2, 3, 4, 5), listOf(MusicChoice.MENU, MusicChoice.RAID_WING, MusicChoice.ARENA,
+            MusicChoice.TOURNEY_LOBBY, MusicChoice.TOURNEY_MATCH, MusicChoice.CHAMPION))
+    }
+
+    @Test fun repeatsAreNotSent() {
+        val sink = FakeSink()
+        CocosSound.sink = sink
+        CocosSound.settings(SoundSettings())
+        CocosSound.settings(SoundSettings())
+        CocosSound.music(MusicChoice(MusicChoice.ARENA, null))
+        CocosSound.music(MusicChoice(MusicChoice.ARENA, null))
+        CocosSound.music(MusicChoice(MusicChoice.RAID_WING, "crypt"))
+        assertEquals(listOf("settings 80 60 80 true", "music 2 ", "music 1 crypt"), sink.calls)
+        assertTrue(CocosSound.soundOn)
+        CocosSound.settings(SoundSettings(on = false))
+        assertFalse(CocosSound.soundOn)
+    }
+
+    @Test fun raidSnapshotCarriesTheWing() {
+        val hero = HeroView(0, "cleric", 1, 100, 100, 0, false, false, false)
+        val slime = MonsterView(2, 301, 100, null, false, false, false)
+        val s = TableUiState(phase = TablePhase.Connected(0), roomIndex = 0, roomWing = "crypt",
+            raid = RaidView(listOf(slime), listOf(hero), emptyList(), 0, 100, emptyList(), 0, mySlot = 0))
+        val json = JSONObject(CocosRaidScreen.build(s, null, Balance.default, null, 0L, reduced = false))
+        assertEquals("fight", json.getString("phase"))
+        assertEquals("crypt", json.getString("wing"))
+        assertEquals(MusicChoice(MusicChoice.RAID_WING, "crypt"), CocosMusic.choice(json, null))
+    }
+}

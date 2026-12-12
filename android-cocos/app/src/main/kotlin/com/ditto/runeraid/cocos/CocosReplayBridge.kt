@@ -381,6 +381,8 @@ object CocosReplayBridge {
             loggedPhase = snapshot.phase
         }
         attached?.nativeRenderReplay(matchJson, matchOverlayJson != null)
+        // Game sound: a live duel's music, from the snapshot (no JSON parse per frame; repeats are dropped).
+        CocosSound.music(CocosMusic.duel(tournament = snapshot.id == CocosMusic.TOURNAMENT_ID))
     }
 
     /** The live match's snapshot of [state]: the live driver's numbers (a 2v2 match's costs and HP), else the Arena's. */
@@ -596,5 +598,8 @@ object CocosReplayBridge {
         val activity = attached ?: return
         val text = matchOverlayJson ?: latestJson ?: return
         activity.nativeRenderReplay(text, false)
+        // Game sound: the page's music (SETTINGS keeps what plays behind it).
+        val behind = if (matchOverlayJson != null) latestJson else navigation?.settingsBackdrop
+        CocosSound.music(CocosMusic.choice(text, behind))
     }
 }

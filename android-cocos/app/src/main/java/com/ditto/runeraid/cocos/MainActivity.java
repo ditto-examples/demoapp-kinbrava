@@ -5,6 +5,7 @@ import android.content.Intent;
 import android.content.pm.ActivityInfo;
 import android.graphics.Color;
 import android.graphics.drawable.ColorDrawable;
+import android.media.AudioManager;
 import android.os.Build;
 import android.os.Bundle;
 import android.text.Editable;
@@ -49,6 +50,13 @@ public final class MainActivity extends Cocos2dxActivity {
 
     /** Clears only renderer state after an explicit leave. */
     public native void nativeClearReplay();
+
+    // Game sound (SoundPlayer.cpp): what happened, queued for the Cocos thread's player. Fed by CocosSound.
+    public static native void nativeSoundSettings(int master, int music, int effects, boolean on);
+    public static native void nativeSoundMusic(int context, String wing);
+    public static native void nativeSoundCue(String id);
+    public static native void nativeSoundOtherAudio(boolean playing);
+    public static native void nativeSoundLog(boolean on);
 
     /** Let Android's Activity handle KEYCODE_BACK so back-unwind works across all screens and overlays. */
     @Override
@@ -158,6 +166,17 @@ public final class MainActivity extends Cocos2dxActivity {
         refreshGameMode();
         CocosReplayBridge.attach(this);
         updateReplayViewport();
+        reportOtherAudio();
+    }
+
+    /**
+     * Game sound: is another app's music playing? Then the game's music stays silent (its effects still play). Asked at
+     * launch and on every resume; Cocos pauses this app's own audio in the background, so it isn't counted. Never takes
+     * audio focus (Cocos2dxActivity's gainAudioFocus stays false).
+     */
+    private void reportOtherAudio() {
+        AudioManager audio = (AudioManager) getSystemService(AUDIO_SERVICE);
+        CocosSound.INSTANCE.otherAudio(audio != null && audio.isMusicActive());
     }
 
     @Override
@@ -192,6 +211,7 @@ public final class MainActivity extends Cocos2dxActivity {
     @SuppressWarnings("deprecation")
     public void onBackPressed() {
         if (CocosReplayBridge.handleBackPressed()) {
+            CocosSound.INSTANCE.cue("ui.back");
             return;
         }
         super.onBackPressed();

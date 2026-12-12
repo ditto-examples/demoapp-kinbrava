@@ -278,7 +278,7 @@ internal object CocosRaidScreen {
         val pending = s.pendingCatch
         if (pending != null && stage != "fight" && s.results == null) row("catch", "button", "HEAL FROM ${name(seat(pending.fromSlot)).uppercase()}", 1,
             listOf(cell("TAP OR SWIPE UP", action = "catch/${pending.catchId}")))
-        return JSONObject().put("page", "RAID_TABLE").put("phase", stage).put("context", context(s))
+        return JSONObject().put("page", "RAID_TABLE").put("phase", stage).put("wing", s.roomWing).put("context", context(s))
             .put("title", title).put("subtitle", subtitle).put("hud", hud).put("reduced", reduced)
             .put("stillMonsterArt", stillMonsterArt).put("scoreboard", showBoard).put("finalBoard", board?.lastRoom == true)
             .put("observed", raid?.receivedAtMs ?: 0)

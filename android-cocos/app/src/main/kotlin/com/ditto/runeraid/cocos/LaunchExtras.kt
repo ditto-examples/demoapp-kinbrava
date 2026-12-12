@@ -21,6 +21,12 @@ data class LaunchExtras(
     val event: String? = null,
     val hasEvent: Boolean = false,
     val effects: String? = null,
+    /** Game sound for this launch: `--es sound off|on`, `--ei music 0-100`, `--ei sfx 0-100` (bad values logged, ignored). */
+    val sound: String? = null,
+    val music: Int? = null,
+    val sfx: Int? = null,
+    /** `--ez soundLog true`: log every sound command under the logcat tag RRSound. */
+    val soundLog: Boolean = false,
     val arena: String? = null,
     val arenaStage: String? = null,
     val arenaSuddenS: Int = 0,
@@ -76,6 +82,10 @@ data class LaunchExtras(
                 event = intent.getStringExtra("event"),
                 hasEvent = intent.hasExtra("event"),
                 effects = intent.getStringExtra("effects"),
+                sound = intent.getStringExtra("sound"),
+                music = intExtra(intent, "music"),
+                sfx = intExtra(intent, "sfx"),
+                soundLog = boolExtra(intent, "soundLog", false),
                 arena = intent.getStringExtra("arena"),
                 arenaStage = intent.getStringExtra("arenaStage"),
                 arenaSuddenS = suddenArg,

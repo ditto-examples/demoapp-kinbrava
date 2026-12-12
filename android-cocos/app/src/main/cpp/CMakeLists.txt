@@ -21,6 +21,7 @@ endif()
 option(ENABLE_DITTO_CPP "Build and link the C++ Ditto SDK bridge" ON)
 set(RUNERAID_COCOS_SOURCES
     SceneAccessibility.cpp
+    SoundPlayer.cpp
     MeshPage.cpp
     PlayerPage.cpp
     TournamentPage.cpp

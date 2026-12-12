@@ -163,4 +163,6 @@ dependencies {
     implementation("androidx.core:core:1.9.0")
     androidTestImplementation("androidx.test:runner:1.7.0")
     testImplementation("org.jetbrains.kotlin:kotlin-test-junit:${libs.versions.kotlin.get()}")
+    // The real org.json for JVM tests (Android's is a stub there): page snapshots and the sound tests read them.
+    testImplementation("org.json:json:20240303")
 }
