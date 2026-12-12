@@ -77,7 +77,7 @@ struct ConfigPick: View {
     let action: () -> Void
 
     var body: some View {
-        Button(action: action) {
+        Button(action: { SoundPlayer.shared.cue("ui.tap"); action() }) {
             VStack(spacing: 2) {
                 Text(title).font(.px(size: 13, .heavy)).lineLimit(1).minimumScaleFactor(0.6)
                 if !hint.isEmpty { Text(hint).font(.px(size: 9)).lineLimit(1).minimumScaleFactor(0.6) }
@@ -198,6 +198,52 @@ struct GraphicsSection: View {
     }
 }
 
+/// SOUND: ON/OFF and the Master, Music and Effects sliders as `− MUSIC · 60% +` lines (steps of 10), applied and saved
+/// at once (`setSound`). Words: `SoundText` (Kotlin twin, same words). Android's twin is the SETTINGS page's SOUND section
+/// (`PlayerNavigation.kt`).
+struct SoundSection: View {
+    let settings: SoundSettings
+    let change: (SoundSettings) -> Void
+
+    var body: some View {
+        ConfigSection(title: SoundText.section) {
+            HStack(spacing: 8) {
+                ConfigPick(selected: settings.on, title: SoundText.on) { var s = settings; s.on = true; change(s) }
+                ConfigPick(selected: !settings.on, title: SoundText.off) { var s = settings; s.on = false; change(s) }
+            }
+            ForEach(SoundSlider.allCases, id: \.self) { slider in
+                let name = SoundText.name(slider)
+                let value = settings.value(slider)
+                HStack(spacing: 8) {
+                    step("−", name: name, enabled: value > 0) { change(settings.stepped(slider, by: -10)) }
+                    Text(SoundText.row(name, value)).font(.px(size: 15, .bold)).foregroundStyle(Palette.text)
+                        .frame(maxWidth: .infinity)
+                        .accessibilityHidden(true)
+                    step("+", name: name, enabled: value < 100) { change(settings.stepped(slider, by: 10)) }
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel(name)
+                .accessibilityValue("\(value)%")
+                .accessibilityAdjustableAction { dir in
+                    switch dir {
+                    case .increment: change(settings.stepped(slider, by: 10))
+                    case .decrement: change(settings.stepped(slider, by: -10))
+                    @unknown default: break
+                    }
+                }
+            }
+            Text(SoundText.footer).font(.px(.caption2)).foregroundStyle(Palette.muted)
+        }
+    }
+
+    private func step(_ title: String, name: String, enabled: Bool, action: @escaping () -> Void) -> some View {
+        ConfigPick(selected: false, title: title, action: action)
+            .frame(width: 64)
+            .disabled(!enabled)
+            .opacity(enabled ? 1 : 0.4)
+    }
+}
+
 // MARK: Phones
 
 /// The phone's System Configuration: Network, Player (human or bot), Event, CLEAR PLAYERS FROM DEVICE,
@@ -260,6 +306,7 @@ struct PlayerConfigSheet: View {
             }
             GraphicsSection(note: "How many effects the duel shows. Auto uses every effect unless Low Power Mode or a hot device call for fewer. Reduce Motion always means fewer.",
                             current: effects) { c in effects = c; client.setEffects(c) }
+            SoundSection(settings: client.settings.effective.sound) { client.setSound($0) }
             ConfigSection(title: "PLAYER") { player }
             ConfigSection(title: "EVENT") {
                 Text("Optional. The event name goes on your Arena matches. At a table, the host's event is used.")
@@ -414,6 +461,7 @@ struct HostConfigSheet: View {
             }
             GraphicsSection(note: "How many effects the booth's live match shows. Auto uses every effect unless Low Power Mode or a hot device call for fewer. Reduce Motion always means fewer.",
                             current: table.settings.effective.effects) { table.setEffects($0) }
+            SoundSection(settings: table.settings.effective.sound) { table.setSound($0) }
             ConfigSection(title: "GAME") {
                 ConfigLabel("DIFFICULTY")
                 HStack(spacing: 8) {

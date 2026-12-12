@@ -330,6 +330,12 @@ public final class TableClient {
         if choice != settings.saved.effects || choice != settings.effective.effects { settings.update { $0.effects = choice } }
         GraphicsSetting.choice = choice
     }
+
+    /// SOUND from the System Configuration screen: saved and applied at once (the same rule as `setEffects`).
+    public func setSound(_ sound: SoundSettings) {
+        if sound != settings.saved.sound || sound != settings.effective.sound { settings.update { $0.sound = sound } }
+        SoundPlayer.shared.apply(settings.effective.sound)
+    }
     /// Set when the raid is over (lost, or ended by the host) until the host goes back to the lobby.
     public private(set) var results: RaidResults?
     /// This phone's prize code for the run that just ended (its row kept on this phone), until the lobby; nil for a
@@ -438,6 +444,7 @@ public final class TableClient {
     public func attach(bootstrap: DittoBootstrap, catalog: RaidCatalog) {
         // The app's GRAPHICS choice for the duel (here, not in init, so a client built by a test leaves the global alone).
         GraphicsSetting.choice = settings.effective.effects
+        SoundPlayer.shared.apply(settings.effective.sound)
         guard let ditto = bootstrap.ditto, self.ditto == nil else { return }
         self.ditto = ditto
         self.bootstrap = bootstrap
@@ -970,6 +977,7 @@ public final class TableClient {
         }
         switch message.envelope.body {
         case .welcome(let welcome):
+            if case .connected = phase {} else { SoundPlayer.shared.cue("ui.join") } // the edge into a seat
             phase = .connected(slot: Int(welcome.slot))
             continueGate.onWelcome() // a new session: the host's replayed results say whether it has our CONTINUE
         case .roomResults(let r):

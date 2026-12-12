@@ -22,6 +22,8 @@ class FxHost {
     init(layer: SKNode) {
         pool = FxNodePool(layer: layer)
         engine.level = motion.reduced ? .reduced : .full
+        // Game sound: each admitted input's effect events (never the priming list) play their cues.
+        engine.soundSink = { e in MainActor.assumeIsolated { SoundPlayer.shared.fx(e) } }
         motion.onChange = { [weak self] reduced in
             guard let self else { return }
             engine.level = reduced ? .reduced : .full

@@ -280,6 +280,12 @@ public final class TableHost {
         AppLog.log("graphics: \(choice.title)")
     }
 
+    /// SOUND from the System Configuration screen: saved and applied at once (the same rule as `setEffects`).
+    public func setSound(_ sound: SoundSettings) {
+        if sound != settings.saved.sound || sound != settings.effective.sound { settings.update { $0.sound = sound } }
+        SoundPlayer.shared.apply(settings.effective.sound)
+    }
+
     /// The host's difficulty (System Configuration): PLAYERS VOTE, or a fixed pick that overrides the votes.
     /// It never changes a run in progress: the rules hold it until the table is back in the lobby.
     public func setDifficultyChoice(_ choice: DifficultyChoice) {
@@ -329,6 +335,7 @@ public final class TableHost {
     public func start(ditto: Ditto?) async {
         // The app's GRAPHICS choice for the booth (here, not in init, so a host built by a test leaves the global alone).
         GraphicsSetting.choice = settings.effective.effects
+        SoundPlayer.shared.apply(settings.effective.sound)
         guard let ditto, hub == nil else { return }
         self.ditto = ditto
         let hub = StreamHub(ditto: ditto, role: .host)

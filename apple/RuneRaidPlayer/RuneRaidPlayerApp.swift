@@ -36,6 +36,11 @@ struct RuneRaidPlayerApp: App {
             .task {
                 // Once per process, however many windows appear (LaunchOnce).
                 guard launch.claim() else { return }
+                // Game sound: the saved SOUND settings (and RR_SOUND / RR_MUSIC / RR_SFX) first, then the player.
+                // RR_SOUND_LOG=1 logs every command (os_log category "sound").
+                SoundPlayer.shared.log = ProcessInfo.processInfo.environment["RR_SOUND_LOG"] == "1"
+                SoundPlayer.shared.apply(client.settings.effective.sound)
+                SoundPlayer.shared.start()
                 // Name rules from the shared Kotlin rules (PlayerNames).
                 roster.cleanName = { PlayerNames.shared.clean(raw: $0) }
                 roster.nameProblem = { PlayerNames.shared.problem(name: $0) }

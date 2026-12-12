@@ -42,6 +42,14 @@ public struct PixelButton: View {
 private struct PressedScale: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.scaleEffect(configuration.isPressed ? 0.96 : 1).animation(.easeOut(duration: 0.08), value: configuration.isPressed)
+            .tapSound(configuration.isPressed)
+    }
+}
+
+extension View {
+    /// Game sound: `ui.tap` when a button goes down (a button style's `isPressed`).
+    func tapSound(_ pressed: Bool) -> some View {
+        onChange(of: pressed) { _, down in if down { SoundPlayer.shared.cue("ui.tap") } }
     }
 }
 

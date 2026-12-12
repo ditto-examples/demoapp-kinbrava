@@ -92,6 +92,21 @@ public struct HostLobbyView: View {
             LeaderboardView(status: bootstrap.status, event: TableEvent(table.settings.effective.event).eventName, host: true) { showBoard = false }
         }
         .statsCover(isPresented: $showClaim) { ClaimView(status: bootstrap.status, ditto: { [bootstrap] in bootstrap.ditto }) { showClaim = false } }
+        // Game sound: the music for what the booth shows (`MusicRule.host`).
+        .onChange(of: music, initial: true) { _, m in SoundPlayer.shared.music(m) }
+    }
+
+    /// The host's music: in PVP TOURNAMENT mode the booth's screen (the champion's done view, a match, or registration and
+    /// the bracket); otherwise a running Raid room's wing, or the menu track (lobby, results).
+    private var music: MusicChoice {
+        let tourney = tournament?.mode == .tournament
+        var booth = BoothMusic.lobby
+        if let t = tournament {
+            if t.tournamentID != nil, t.stage == .done, t.ladder?.championName != nil { booth = .champion }
+            else if t.booth != nil { booth = .match }
+        }
+        return MusicRule.host(tournamentMode: tourney, booth: booth, raidRunning: table.rules.started && table.results == nil,
+                              wing: table.snapshot?.wing)
     }
 }
 

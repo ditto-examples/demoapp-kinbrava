@@ -34,6 +34,9 @@ public final class SoundPlayer {
     private let engine = AVAudioEngine()
     private let logger = Logger(subsystem: "com.ditto.runeraid", category: "sound")
     private var started = false
+    /// The music a screen asked for before `start()` (the views appear before the launch task runs); played by `start()`,
+    /// after the settings, so a launch with SOUND OFF starts nothing.
+    private var pendingMusic: MusicChoice?
 
     private struct Shot {
         let node = AVAudioPlayerNode()
@@ -110,6 +113,11 @@ public final class SoundPlayer {
         }
         startEngine()
         if !offline { observe() }
+        if let m = pendingMusic {
+            pendingMusic = nil
+            director.music(m, now: nowMs())
+        }
+        pump()
     }
 
     private func fileURL(_ id: String) -> URL? { urlOverride.map { $0(id) } ?? Self.url(forCue: id) }
@@ -144,24 +152,32 @@ public final class SoundPlayer {
 
     // MARK: What happened
 
+    /// SOUND is ON and the player started: the call alert plays its sting instead of the system sound.
+    public var soundOn: Bool { started && settings.on }
+    private var settings = SoundSettings()
+
     public func apply(_ s: SoundSettings) {
+        settings = s
         director.settings(s, now: nowMs())
         pump()
     }
 
     public func music(_ c: MusicChoice) {
+        guard started else { pendingMusic = c; return }
         director.music(c, now: nowMs())
         pump()
     }
 
     /// One effect event from the duel's `FxEngine.soundSink`.
     public func fx(_ e: rrfx_event) {
+        guard started else { return }
         director.fx(kind: e.kind, element: e.element, weakness: e.weakness, popOnly: e.pop_only, now: nowMs())
         pump()
     }
 
     /// A UI, card or sting cue by id ("ui.tap"); an unknown id does nothing.
     public func cue(_ id: String) {
+        guard started else { return }
         director.cue(id, now: nowMs())
         pump()
     }
@@ -173,6 +189,7 @@ public final class SoundPlayer {
     }
 
     private func pump() {
+        guard started else { return } // before start(): the settings wait in the Director
         for c in director.drain() { run(c) }
         if director.busy {
             if timer == nil, !offline {

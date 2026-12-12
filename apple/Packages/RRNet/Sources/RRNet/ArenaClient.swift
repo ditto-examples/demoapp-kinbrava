@@ -643,6 +643,7 @@ public final class ArenaClient {
             AppLog.log("arena \(matchID ?? ""): sent ArenaStart, agreed \(agreed)")
         }
         startFlow = flow
+        if case .countdown = phase {} else { SoundPlayer.shared.cue("ui.ready") }
         phase = .countdown(until: date(uptimeMs: flow.targetLocalMs ?? StreamHub.nowMs() &+ provider.countdownMs))
         loop = Task { [weak self] in
             var heroStart: Int64?
@@ -873,6 +874,7 @@ public final class ArenaClient {
         let mine = hero.snapshot(nowMs: nowMs)
         me = mine
         phase = .finished(outcome)
+        if first, let sting = ArenaSting.cue(outcome) { SoundPlayer.shared.cue(sting) } // the first result only
         if first {
             // The streams stop shortly after the result, not at "Back to the lobby" (finishLingerMs says why the pause).
             lingerTask?.cancel()
