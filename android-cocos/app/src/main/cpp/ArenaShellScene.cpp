@@ -6,6 +6,7 @@
 #include "MeshPage.h"
 #include "TournamentPage.h"
 #include "AppDelegate.h"
+#include "SoundPlayer.h"
 
 #include <algorithm>
 #include <cctype>
@@ -1227,6 +1228,17 @@ void ArenaShellScene::renderBase(const rapidjson::Document& document, bool& reco
         resetFxState();
     }
     if (!matchId.empty()) activeMatchId = matchId;
+    // Game sound: the countdown starts (my match, not one I watch; a tournament duel's first snapshot is its countdown);
+    // the Arena's result sting (a tournament phone's comes from Kotlin's TourneyResultSting, once per match id), not on the
+    // first snapshot after a reattach.
+    if (currentPhase != phase) {
+        const bool watching = boolean(document, "spectating", false);
+        if (phase == "COUNTDOWN" && !watching) SoundPlayer::shared().cue("ui.ready");
+        if (phase == "FINISHED" && !currentPhase.empty() && matchId != "tournament") {
+            if (resultStr == "WIN") SoundPlayer::shared().cue("sting.victory");
+            else if (resultStr == "LOSE") SoundPlayer::shared().cue("sting.defeat");
+        }
+    }
     if (currentPhase != "FINISHED" && phase == "FINISHED") {
         // The result shimmer (full level only; the engine checks).
         const auto mrForResult = context.rect(messageRect);
@@ -1547,6 +1559,8 @@ void ArenaShellScene::renderBase(const rapidjson::Document& document, bool& reco
             root->setPosition(home);
             const auto id = text(value, "id");
             auto face = previousFaces.at(id);
+            // Game sound: a card new to a hand that was showing (not a whole new hand after a reset or a new match).
+            if (!face && !previousFaces.empty()) SoundPlayer::shared().cue("ui.card.draw");
             if (!face) face = PlayingCard::create();
             handFaces.insert(id, face);
             root->addChild(face);
@@ -1894,6 +1908,7 @@ bool ArenaShellScene::onTouchBegan(Touch* touch, Event*) {
             dragVelocityY = 0.0f;
             dragMoved = false;
             aimActive = false;
+            SoundPlayer::shared().cue("ui.card.pickup");
             if (!reducedEffects) updateDragVisual();
             return true;
         }
@@ -1971,6 +1986,7 @@ void ArenaShellScene::onTouchMoved(Touch* touch, Event*) {
     if (!dragMoved && (point - dragOrigin).length() > density * 8) {
         // Compose starts its flick velocity when drag slop is crossed, not at the initial touch-down.
         dragMoved = true;
+        SoundPlayer::shared().cue("ui.card.drag");
         dragVelocityY = 0.0f;
         dragLastTime = now;
         aimActive = true;
@@ -2070,9 +2086,11 @@ void ArenaShellScene::onTouchEnded(Touch* touch, Event*) {
             lastCastOrigin = draggedPos;
             lastCastOriginAt = std::chrono::steady_clock::now();
             // An independent drag does not disarm the card selected by a tap.
+            SoundPlayer::shared().cue("ui.card.cast");
             castReplay(id, dropSlot);
-        } else if (!reducedEffects) {
-            returnDraggedCard(id);
+        } else {
+            SoundPlayer::shared().cue("ui.card.return");
+            if (!reducedEffects) returnDraggedCard(id);
         }
         refreshSelection();
     }
@@ -2086,8 +2104,10 @@ void ArenaShellScene::returnDraggedCard(const std::string& id) {
 }
 
 void ArenaShellScene::onTouchCancelled(Touch*, Event*) {
-    if (interactive && dragMoved && !draggingCard.empty() && !reducedEffects)
-        returnDraggedCard(draggingCard);
+    if (interactive && dragMoved && !draggingCard.empty()) {
+        SoundPlayer::shared().cue("ui.card.return");
+        if (!reducedEffects) returnDraggedCard(draggingCard);
+    }
     backPressed = false;
     opponentPressed = false;
     if (aimActive) {
@@ -2270,7 +2290,10 @@ void ArenaShellScene::processPresentationEvents(const rapidjson::Document& docum
             mapped.push_back(std::move(e));
         }
         lastEventSeq = newest;
-        if (!mapped.empty()) fx_.pushEvents(mapped);
+        if (!mapped.empty()) {
+            fx_.pushEvents(mapped);
+            for (const auto& e : mapped) SoundPlayer::shared().fx(e); // game sound: each new effect event
+        }
     }
 
     // Task 7: the raw inputs by slot (the Arena client's, or the tournament match's hits and partner cards); the module maps
@@ -2320,6 +2343,7 @@ void ArenaShellScene::processPresentationEvents(const rapidjson::Document& docum
             fx_.setCastOrigin(in.caster, origin.x, origin.y, in.seq);
         }
         fx_.push(in);
+        for (const auto& e : rrfx::map(in)) SoundPlayer::shared().fx(e); // game sound: the input's effect events
     }
 }
 
@@ -2588,6 +2612,7 @@ void ArenaShellScene::castTappedCard(const std::string& id, Vec2 origin, int slo
     lastCastOriginAt = std::chrono::steady_clock::now();
     selectedCard.clear();
     selectReplay(false);
+    SoundPlayer::shared().cue("ui.card.cast");
     castReplay(id, slot);
     refreshSelection();
 }

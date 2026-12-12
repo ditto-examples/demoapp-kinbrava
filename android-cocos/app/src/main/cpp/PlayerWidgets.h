@@ -22,6 +22,8 @@ cocos2d::Label* leftText(cocos2d::Node* parent, const std::string& value, float 
                          float x, float top, float width, bool bold);
 /** Scales [text] down to [width] when it is wider. */
 void fit(cocos2d::Label* text, float width);
+// One tap on a player page: the tap (or back) cue, then the bridge.
+void pick(const std::string& action);
 sceneaccess::Action playerAction(const std::string& id);
 /** An invisible tap target that picks [action] (and its accessibility control). */
 cocos2d::ui::Button* textHit(cocos2d::Node* parent, const std::string& action, float x, float y, float width,

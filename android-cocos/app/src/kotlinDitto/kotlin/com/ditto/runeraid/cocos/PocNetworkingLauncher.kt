@@ -20,6 +20,8 @@ import com.ditto.runeraid.net.StreamHub
 import com.ditto.runeraid.net.TableClient
 import com.ditto.runeraid.net.TournamentClient
 import com.ditto.runeraid.net.TourneyMatchClient
+import com.ditto.runeraid.net.TourneyMatchStep
+import com.ditto.runeraid.net.TourneyResultSting
 import com.ditto.runeraid.net.TransportMode
 import com.ditto.runeraid.net.TransportSet
 import com.ditto.runeraid.rules.ArenaHeroView
@@ -106,6 +108,17 @@ object PocNetworkingLauncher {
             // PLAYERS): the selection itself, not onSelect, which never reports "none".
             appScope.launch(Dispatchers.Main.immediate) {
                 roster.state.map { it.selected }.distinctUntilChanged().collect { tournamentClient.heroChanged(it) }
+            }
+            // Game sound: my tournament match's result sting, once per match id (a booth correction plays nothing). The
+            // Arena's comes from the duel scene; a watched match plays none.
+            appScope.launch(Dispatchers.Main.immediate) {
+                val sting = TourneyResultSting()
+                tournamentClient.matchClient.view.collect { v ->
+                    val step = v.step
+                    val id = tournamentClient.matchClient.matchId
+                    if (step is TourneyMatchStep.Finished && !v.watching && id != null)
+                        sting.next(id, step.won)?.let { CocosSound.cue(it) }
+                }
             }
             // Game sound: the SOUND settings in effect (saved, or this launch's switches) go to the native player.
             appScope.launch(Dispatchers.Main.immediate) {
@@ -195,11 +208,7 @@ object PocNetworkingLauncher {
         // Game sound switches (`--es sound off|on`, `--ei music 0-100`, `--ei sfx 0-100`, `--ez soundLog true`): this launch only.
         val launchExtras = LaunchExtras.fromIntent(intent)
         if (launchExtras.soundLog) CocosSound.log(true)
-        if (launchExtras.sound != null || launchExtras.music != null || launchExtras.sfx != null) {
-            rt.tableClient.settings.launchOverride { s ->
-                s.copy(sound = s.sound.withSwitches(launchExtras.sound, launchExtras.music, launchExtras.sfx) { Log.i("RRSound", it) })
-            }
-        }
+        rt.tableClient.launchSound(launchExtras.sound, launchExtras.music, launchExtras.sfx) { Log.i("RRSound", it) }
         if (intent.getBooleanExtra("autoPlay", false)) rt.arenaClient.autoPlay = true
         intent.getStringExtra("arenaStage")?.let { rt.arenaClient.stageOverride = it }
         intent.getStringExtra("arenaSudden")?.toIntOrNull()?.let { rt.arenaClient.testSuddenS = it }

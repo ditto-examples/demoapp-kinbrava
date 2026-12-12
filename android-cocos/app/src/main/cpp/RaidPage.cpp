@@ -1,5 +1,6 @@
 #include "SceneAccessibility.h"
 #include "RaidPage.h"
+#include "SoundPlayer.h"
 #include "PlayerPage.h"
 #include "PlayingCard.h"
 #include "RaidFightHeader.h"
@@ -309,11 +310,13 @@ void RaidPage::touch(const std::string& key, ui::Widget::TouchEventType event) {
         pressed = key;
         heldAction = tile.action;
         start = tile.hit->getTouchBeganPosition();
+        if (starts(heldAction, "card/") || starts(heldAction, "potion/")) SoundPlayer::shared().cue("ui.card.pickup");
         return;
     }
     if (pressed != key)
         return;
     if (event == E::CANCELED || heldAction != tile.action || !tile.enabled) {
+        if (dragging) SoundPlayer::shared().cue("ui.card.return");
         cancelGesture();
         return;
     }
@@ -323,6 +326,7 @@ void RaidPage::touch(const std::string& key, ui::Widget::TouchEventType event) {
     const float distance = point.distance(start) / density;
     if (source && distance > 8 && !dragging) {
         dragging = true;
+        SoundPlayer::shared().cue("ui.card.drag");
         tile.returnAge = rrfx::returnSettled;
         tile.lift.target(tile.card ? 1 : 0, reduced ? 0 : rrfx::liftSeconds);
         lastAim = -1;
@@ -381,8 +385,12 @@ void RaidPage::touch(const std::string& key, ui::Widget::TouchEventType event) {
                 }
             }
         }
-        if (!target.empty())
+        if (!target.empty()) {
+            if (starts(heldAction, "card/")) SoundPlayer::shared().cue("ui.card.cast");
             send("drop/" + heldAction + "/" + target);
+        } else {
+            SoundPlayer::shared().cue("ui.card.return");
+        }
     } else if (distance < 10 || (starts(heldAction, "catch/") && point.y > start.y + 16 * density)) {
         send(heldAction);
     }
@@ -804,6 +812,8 @@ void RaidPage::apply(const rapidjson::Document& data) {
                                                 : sceneaccess::Action([this, action] { send(action); }),
                                  action.empty() || t.enabled, picked);
             t.hit->setContentSize(Size(width, row.height));
+            // Game sound: a card dealt into the hand on screen (not a whole new room's hand).
+            if (added && card && !changed && !resized) SoundPlayer::shared().cue("ui.card.draw");
             if (added && card && !changed && !resized && !reduced) {
                 t.hit->setCascadeOpacityEnabled(true);
                 t.hit->setOpacity(0);

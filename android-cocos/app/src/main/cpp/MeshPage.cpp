@@ -2,6 +2,7 @@
 #include "SceneAccessibility.h"
 #include "MeshPage.h"
 #include "AppDelegate.h"
+#include "SoundPlayer.h"
 #include "RoundedPanel.h"
 #include "platform/android/jni/JniHelper.h"
 #include "json/writer.h"
@@ -17,6 +18,7 @@ const Color4B gold(255, 214, 94, 255), paper(242, 235, 217, 255), muted(186, 173
     dark(20, 15, 28, 255);
 const Color4F panel(.13f, .10f, .18f, .97f), border(.65f, .52f, .24f, 1);
 void send(const std::string& action) {
+    SoundPlayer::shared().cue("ui.tap");
     JniHelper::callStaticVoidMethod(bridge, "pick", "mesh/" + action);
 }
 std::string serialized(const rapidjson::Value& item) {

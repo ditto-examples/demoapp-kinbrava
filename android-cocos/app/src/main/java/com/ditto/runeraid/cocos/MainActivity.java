@@ -115,6 +115,7 @@ public final class MainActivity extends Cocos2dxActivity {
         installWindowBack();
         installSafeAreaListener();
 
+        CocosSound.INSTANCE.nativeReady(); // the native library is loaded now (super.onCreate)
         CocosReplayBridge.attach(this);
         boolean ordinaryPlayer = !networkMode || PocNetworkingLauncher.isLiveArenaMode(getIntent());
         if (savedInstanceState == null || (ordinaryPlayer && !CocosReplayBridge.hasPlayerNavigation())) {

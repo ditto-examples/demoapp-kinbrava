@@ -8,10 +8,16 @@ import kotlin.test.*
 
 /** Game sound on the Cocos player (plan 3, Task 7): which music each page plays, and what reaches the native player. */
 class CocosSoundTest {
-    private class FakeSink : SoundSink {
+    private class FakeSink(var ready: Boolean = true) : SoundSink {
         val calls = mutableListOf<String>()
-        override fun settings(master: Int, music: Int, effects: Int, on: Boolean) { calls += "settings $master $music $effects $on" }
-        override fun music(context: Int, wing: String?) { calls += "music $context ${wing.orEmpty()}" }
+        override fun settings(master: Int, music: Int, effects: Int, on: Boolean): Boolean {
+            if (ready) calls += "settings $master $music $effects $on"
+            return ready
+        }
+        override fun music(context: Int, wing: String?): Boolean {
+            if (ready) calls += "music $context ${wing.orEmpty()}"
+            return ready
+        }
         override fun cue(id: String) { calls += "cue $id" }
         override fun otherAudio(playing: Boolean) { calls += "other $playing" }
         override fun log(on: Boolean) { calls += "log $on" }
@@ -56,6 +62,18 @@ class CocosSoundTest {
         assertFalse(CocosSound.soundOn)
     }
 
+    /** The app's runtime starts before the native library loads: what couldn't be delivered is sent again. */
+    @Test fun undeliveredSettingsAndMusicAreSentAgain() {
+        val sink = FakeSink(ready = false)
+        CocosSound.sink = sink
+        CocosSound.settings(SoundSettings(on = false))
+        CocosSound.music(MusicChoice.MENU_TRACK)
+        sink.ready = true
+        CocosSound.settings(SoundSettings(on = false))
+        CocosSound.music(MusicChoice.MENU_TRACK)
+        assertEquals(listOf("settings 80 60 80 false", "music 0 "), sink.calls)
+    }
+
     @Test fun raidSnapshotCarriesTheWing() {
         val hero = HeroView(0, "cleric", 1, 100, 100, 0, false, false, false)
         val slime = MonsterView(2, 301, 100, null, false, false, false)
@@ -65,5 +83,20 @@ class CocosSoundTest {
         assertEquals("fight", json.getString("phase"))
         assertEquals("crypt", json.getString("wing"))
         assertEquals(MusicChoice(MusicChoice.RAID_WING, "crypt"), CocosMusic.choice(json, null))
+    }
+
+    @Test fun soundSectionActions() {
+        val rows = CocosSoundSection.rows(SoundSettings())
+        val actions = rows.flatMap { r -> r.cells.map { it.action } }.filter { it.isNotEmpty() }
+        assertEquals(listOf("sound/on", "sound/off", "sound/master/down", "sound/master/up", "sound/music/down",
+            "sound/music/up", "sound/effects/down", "sound/effects/up"), actions)
+        assertEquals(listOf("MASTER · 80%", "MUSIC · 60%", "EFFECTS · 80%"),
+            rows.filter { it.style == "label" }.map { it.cells.single().text })
+        assertEquals(SoundText.FOOTER, rows.last().cells.single().text)
+        assertTrue(rows.first().cells.first().selected, "ON is picked")
+        assertEquals(50, CocosSoundSection.apply("sound/music/down", SoundSettings())?.music)
+        assertEquals(false, CocosSoundSection.apply("sound/off", SoundSettings())?.on)
+        assertEquals(100, CocosSoundSection.apply("sound/master/up", SoundSettings(master = 100))?.master)
+        assertNull(CocosSoundSection.apply("effects/FULL", SoundSettings()))
     }
 }

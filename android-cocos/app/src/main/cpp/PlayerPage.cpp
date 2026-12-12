@@ -8,6 +8,7 @@
 #include "RttGraph.h"
 #include <chrono>
 #include "AppDelegate.h"
+#include "SoundPlayer.h"
 #include "platform/android/jni/JniHelper.h"
 #include "ui/CocosGUI.h"
 #include <algorithm>
@@ -62,8 +63,14 @@ void sparkle(DrawNode* draw, float x, float y, float radius) {
 }
 } // namespace
 
+void pick(const std::string& action) {
+    // Game sound: every player-page tap clicks; "back" plays the back cue.
+    SoundPlayer::shared().cue(action == "back" ? "ui.back" : "ui.tap");
+    JniHelper::callStaticVoidMethod(bridge, "pick", action);
+}
+
 sceneaccess::Action playerAction(const std::string& id) {
-    return [id] { JniHelper::callStaticVoidMethod(bridge, "pick", id); };
+    return [id] { pick(id); };
 }
 
 void button(Node* parent, const std::string& text, const std::string& action, const std::string& icon,
@@ -129,7 +136,7 @@ void button(Node* parent, const std::string& text, const std::string& action, co
             node->runAction(EaseSineOut::create(ScaleTo::create(.1f, scale)));
         }
     });
-    hit->addClickEventListener([action](Ref*) { JniHelper::callStaticVoidMethod(bridge, "pick", action); });
+    hit->addClickEventListener([action](Ref*) { pick(action); });
 }
 
 namespace {
@@ -194,7 +201,7 @@ Button* textHit(Node* parent, const std::string& action, float x, float y, float
     hit->setTouchEnabled(enabled);
     sceneaccess::control(hit, action, title, playerAction(action), enabled, selected, std::move(hold));
     parent->addChild(hit);
-    hit->addClickEventListener([action](Ref*) { JniHelper::callStaticVoidMethod(bridge, "pick", action); });
+    hit->addClickEventListener([action](Ref*) { pick(action); });
     return hit;
 }
 
@@ -375,7 +382,7 @@ Node* heroShelf(const rapidjson::Value& heroes, float w, float font, ScrollView*
             auto node = static_cast<Button*>(ref);
             if (type == ui::Widget::TouchEventType::BEGAN) {
                 node->scheduleOnce([id](float) {
-                    JniHelper::callStaticVoidMethod(bridge, "pick", "edit/" + id);
+                    pick("edit/" + id);
                 }, .5f, "edit-hero");
             } else if (type != ui::Widget::TouchEventType::MOVED ||
                        node->getTouchMovePosition().distance(node->getTouchBeganPosition()) > 10) {
@@ -590,7 +597,7 @@ void spellbook(Node* page, const rapidjson::Document& data, float x, float y, fl
     auto pick = [](Button* hit, const std::string& id, const std::string& title, bool selected = false) {
         sceneaccess::control(hit, id, title, playerAction(id), true, selected);
         hit->setPropagateTouchEvents(true);
-        hit->addClickEventListener([id](Ref*) { JniHelper::callStaticVoidMethod(bridge, "pick", id); });
+        hit->addClickEventListener([id](Ref*) { player::kit::pick(id); });
     };
     line(data["title"].GetString(), 24, ink, heading);
     line("Write your name, choose your calling, and show your face.", 13, faded, 36 * font);
@@ -762,7 +769,7 @@ void prizeHistory(Node* page, const rapidjson::Document& data, float x, float y,
                 if (type == ui::Widget::TouchEventType::BEGAN) start = steady_clock::now();
                 if (type == ui::Widget::TouchEventType::ENDED && steady_clock::now() - start >= milliseconds(500)
                     && widget->getTouchEndPosition().distance(widget->getTouchBeganPosition()) < 10 * density)
-                    JniHelper::callStaticVoidMethod(bridge, "pick", "copy/" + action);
+                    pick("copy/" + action);
             });
             if (claimed > 0)
                 text(c["claimed"].GetString(), pad + codeWidth, top - codeRow, claimed, codeRow,

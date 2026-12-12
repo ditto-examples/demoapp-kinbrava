@@ -104,6 +104,15 @@ class TableClient(
     /** The effects choice from the System Configuration screen (saved, applied at once). */
     fun setEffects(choice: EffectsChoice) = settings.setEffects(choice)
 
+    /** SOUND from the System Configuration screen (saved, applied at once). */
+    fun setSound(sound: SoundSettings) = settings.setSound(sound)
+
+    /** The launch extras `--es sound`, `--ei music`, `--ei sfx`: SOUND for this launch only (not saved; bad values logged). */
+    fun launchSound(sound: String?, music: Int?, sfx: Int?, log: (String) -> Unit) {
+        if (sound == null && music == null && sfx == null) return
+        settings.launchOverride { it.copy(sound = it.sound.withSwitches(sound, music, sfx, log)) }
+    }
+
     /** The event this phone is playing in: the host's at a table that has one, else this phone's own. */
     val eventName: String?
         get() = _state.value.let { s -> s.hostEvent.eventName?.takeIf { s.hostPeerKey != null } } ?: settings.effective.value.event.eventName

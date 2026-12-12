@@ -88,6 +88,9 @@ class TourneyMatchClient(
 
     private val _view = MutableStateFlow(View())
     val view: StateFlow<View> = _view.asStateFlow()
+
+    /** The match this phone is in (called, live or finished), or null. */
+    val matchId: String? get() = core.matchId
     private val _duel = MutableStateFlow(DuelUi())
     override val duel: StateFlow<DuelUi> = _duel.asStateFlow()
     private val _name = MutableStateFlow<String?>(null)

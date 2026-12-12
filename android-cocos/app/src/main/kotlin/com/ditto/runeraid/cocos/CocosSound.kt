@@ -2,6 +2,8 @@ package com.ditto.runeraid.cocos
 
 import android.util.Log
 import com.ditto.runeraid.net.SoundSettings
+import com.ditto.runeraid.net.SoundSlider
+import com.ditto.runeraid.net.SoundText
 import org.json.JSONObject
 
 /**
@@ -22,25 +24,32 @@ data class MusicChoice(val context: Int, val wing: String?) {
     }
 }
 
-/** Where the commands go: the native player (default) or a test's fake. */
+/** Where the commands go: the native player (default) or a test's fake. settings / music: false when not delivered. */
 interface SoundSink {
-    fun settings(master: Int, music: Int, effects: Int, on: Boolean)
-    fun music(context: Int, wing: String?)
+    fun settings(master: Int, music: Int, effects: Int, on: Boolean): Boolean
+    fun music(context: Int, wing: String?): Boolean
     fun cue(id: String)
     fun otherAudio(playing: Boolean)
     fun log(on: Boolean)
 }
 
-/** The natives on [MainActivity]; a call before the native library is loaded is dropped with a log line. */
+/**
+ * The natives on [MainActivity]. The app's runtime can start before the activity loads the native library: such a call
+ * is dropped and reported undelivered, so [CocosSound] sends it again next time.
+ */
 private object NativeSoundSink : SoundSink {
-    private inline fun safe(block: () -> Unit) {
-        try { block() } catch (e: UnsatisfiedLinkError) { Log.w("RRSound", "native sound not ready: ${e.message}") }
+    private inline fun safe(block: () -> Unit): Boolean = try {
+        block()
+        true
+    } catch (e: UnsatisfiedLinkError) {
+        Log.i("RRSound", "native sound not ready yet")
+        false
     }
     override fun settings(master: Int, music: Int, effects: Int, on: Boolean) = safe { MainActivity.nativeSoundSettings(master, music, effects, on) }
     override fun music(context: Int, wing: String?) = safe { MainActivity.nativeSoundMusic(context, wing.orEmpty()) }
-    override fun cue(id: String) = safe { MainActivity.nativeSoundCue(id) }
-    override fun otherAudio(playing: Boolean) = safe { MainActivity.nativeSoundOtherAudio(playing) }
-    override fun log(on: Boolean) = safe { MainActivity.nativeSoundLog(on) }
+    override fun cue(id: String) { safe { MainActivity.nativeSoundCue(id) } }
+    override fun otherAudio(playing: Boolean) { safe { MainActivity.nativeSoundOtherAudio(playing) } }
+    override fun log(on: Boolean) { safe { MainActivity.nativeSoundLog(on) } }
 }
 
 object CocosSound {
@@ -51,16 +60,23 @@ object CocosSound {
     /** SOUND is ON (the call alert then plays its sting instead of the ringtone). */
     val soundOn: Boolean @Synchronized get() = lastSettings?.on ?: true
 
+    // Kept (for soundOn) even when undelivered; sent again until delivered.
+    private var settingsDelivered = false
+
     @Synchronized fun settings(s: SoundSettings) {
-        if (s == lastSettings) return
+        if (s == lastSettings && settingsDelivered) return
         lastSettings = s
-        sink.settings(s.master, s.music, s.effects, s.on)
+        settingsDelivered = sink.settings(s.master, s.music, s.effects, s.on)
     }
 
     @Synchronized fun music(c: MusicChoice) {
         if (c == lastMusic) return
-        lastMusic = c
-        sink.music(c.context, c.wing)
+        lastMusic = if (sink.music(c.context, c.wing)) c else null
+    }
+
+    /** MainActivity, once the native library is loaded: deliver the settings a too-early call couldn't. */
+    @Synchronized fun nativeReady() {
+        lastSettings?.takeIf { !settingsDelivered }?.let { settings(it) }
     }
 
     fun cue(id: String) = sink.cue(id)
@@ -70,6 +86,7 @@ object CocosSound {
     @Synchronized internal fun resetForTest() {
         sink = NativeSoundSink
         lastSettings = null
+        settingsDelivered = false
         lastMusic = null
     }
 }
@@ -102,5 +119,45 @@ object CocosMusic {
         choice(JSONObject(json), behindSettings?.takeIf { it.isNotEmpty() }?.let { JSONObject(it) })
     } catch (e: org.json.JSONException) {
         MusicChoice.MENU_TRACK
+    }
+}
+
+/**
+ * The SOUND section of the Cocos SETTINGS sheet (after GRAPHICS): ON / OFF picks, per slider a `label` row
+ * ("MUSIC · 60%") and − / + picks, then the footer note. Actions `sound/on|off`, `sound/<slider>/down|up`; PlayerNavigation
+ * renders the rows and saves what [apply] returns. Swift twin: RRNet `SoundSection`.
+ */
+object CocosSoundSection {
+    data class Cell(val text: String, val action: String = "", val selected: Boolean = false, val enabled: Boolean = true)
+    data class Row(val style: String, val cells: List<Cell>)
+
+    fun rows(s: SoundSettings): List<Row> = buildList {
+        add(Row("picks", listOf(Cell(SoundText.ON, "sound/on", s.on), Cell(SoundText.OFF, "sound/off", !s.on))))
+        for (slider in SoundSlider.entries) {
+            val v = s.value(slider)
+            val key = slider.name.lowercase()
+            add(Row("label", listOf(Cell(SoundText.row(SoundText.name(slider), v)))))
+            add(Row("picks", listOf(Cell("−", "sound/$key/down", enabled = v > 0), Cell("+", "sound/$key/up", enabled = v < 100))))
+        }
+        add(Row("note", listOf(Cell(SoundText.FOOTER))))
+    }
+
+    /** The settings after a SOUND tap, or null when [action] isn't one. */
+    fun apply(action: String, s: SoundSettings): SoundSettings? {
+        val parts = action.split('/')
+        if (parts.firstOrNull() != "sound") return null
+        return when {
+            parts.size == 2 && parts[1] == "on" -> s.copy(on = true)
+            parts.size == 2 && parts[1] == "off" -> s.copy(on = false)
+            parts.size == 3 -> {
+                val slider = SoundSlider.entries.firstOrNull { it.name.equals(parts[1], ignoreCase = true) } ?: return null
+                when (parts[2]) {
+                    "down" -> s.stepped(slider, -10)
+                    "up" -> s.stepped(slider, 10)
+                    else -> null
+                }
+            }
+            else -> null
+        }
     }
 }

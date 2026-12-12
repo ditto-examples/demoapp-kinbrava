@@ -1,5 +1,6 @@
 #include "SettingsSheet.h"
 #include "PlayerPage.h"
+#include "PlayerWidgets.h"
 #include "RoundedPanel.h"
 #include "SceneAccessibility.h"
 #include "platform/android/jni/JniHelper.h"
@@ -238,7 +239,7 @@ void SettingsSheet::dismiss() {
 void SettingsSheet::requestDismiss() {
     if (waiting || closing) return;
     waiting = true;
-    JniHelper::callStaticVoidMethod(bridge, "pick", std::string("dismissSettings"));
+    player::kit::pick("dismissSettings");
 }
 
 void SettingsSheet::begin(Touch* t, bool canPull) {

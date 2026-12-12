@@ -15,6 +15,7 @@ import com.ditto.runeraid.net.StatsModels
 import com.ditto.runeraid.net.CharacterRoster
 import com.ditto.runeraid.net.DittoService
 import com.ditto.runeraid.net.EffectsChoice
+import com.ditto.runeraid.net.SoundText
 import com.ditto.runeraid.net.HeroCharacter
 import com.ditto.runeraid.net.PlayerMetadata
 import com.ditto.runeraid.net.MainMenu
@@ -179,7 +180,12 @@ internal class PlayerNavigation(
                 }
             }
             launch {
+                var seated = table.state.value.phase is TablePhase.Connected
                 table.state.collect {
+                    // Game sound: this phone just got its seat at a table (Welcome).
+                    val nowSeated = it.phase is TablePhase.Connected
+                    if (nowSeated && !seated) CocosSound.cue("ui.join")
+                    seated = nowSeated
                     raidActions.sync(it)
                     if (page == "MENU" && it.phase != TablePhase.Idle) {
                         page = "RAID"
@@ -493,6 +499,7 @@ internal class PlayerNavigation(
             page == "SETTINGS" && id == "eventOff" -> eventDraft = eventDraft.copy(enabled = false)
             page == "SETTINGS" && id == "eventName" -> CocosReplayBridge.showTextInput("eventName", "Event name",
                 eventDraft.name, "Event name", EventSettings.MAX_LENGTH, false)
+            id.startsWith("sound/") -> CocosSoundSection.apply(id, table.settings.effective.value.sound)?.let { table.setSound(it) }
             id.startsWith("effects/") -> EffectsChoice.fromArg(id.substringAfter('/'))?.let {
                 table.setEffects(it)
                 CocosReplayBridge.setEffectsChoice(it.name)
@@ -712,6 +719,9 @@ internal class PlayerNavigation(
         note("GAME MODE · ${CocosReplayBridge.gameModeName()} · ${if (CocosReplayBridge.isReducedEffects()) "Reduced" else "Full"} effects${if (CocosReplayBridge.animationsOff()) " (Remove animations is on)" else ""}")
         controls("picks", *EffectsChoice.entries.map { cell(it.name, "effects/${it.name}", it.hint, selected = it == effect) }.toTypedArray())
         note("Auto follows Game Mode. Remove animations always means fewer. ${EffectsChoice.FOOTER}")
+        section(SoundText.SECTION)
+        for (row in CocosSoundSection.rows(table.settings.effective.value.sound))
+            controls(row.style, *row.cells.map { cell(it.text, it.action, selected = it.selected, enabled = it.enabled) }.toTypedArray())
         section("PLAYER")
         controls("picks", cell("HUMAN", "human", "a person plays", !botPanel), cell("BOT", "bot", "plays by itself", botPanel))
         state.bot?.let { note("BOT ON · ${it.skill.name} ${table.balance.heroClass(it.classId).name.uppercase()}") }

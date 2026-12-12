@@ -38,10 +38,17 @@ object CocosHaptics {
             }
             vibrator?.vibrate(VibrationEffect.createOneShot(300, VibrationEffect.DEFAULT_AMPLITUDE))
         }.onFailure { Log.w("RuneRaid", "call alert: no vibration (${it.message})") }
-        runCatching {
-            val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
-            RingtoneManager.getRingtone(context, uri)?.play()
-        }.onFailure { Log.w("RuneRaid", "call alert: no sound (${it.message})") }
+        callAlertSound {
+            runCatching {
+                val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+                RingtoneManager.getRingtone(context, uri)?.play()
+            }.onFailure { Log.w("RuneRaid", "call alert: no sound (${it.message})") }
+        }
+    }
+
+    /** The call alert's sound: the game's YOU'RE UP sting while SOUND is on, else [ringtone] (the system's, as before). */
+    fun callAlertSound(ringtone: () -> Unit) {
+        if (CocosSound.soundOn) CocosSound.cue("sting.youre_up") else ringtone()
     }
 
     /** Telegraph warning on the local player: two short pulses (`[0, 70, 60, 70]`). */
