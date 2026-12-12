@@ -41,7 +41,7 @@ let package = Package(
         .target(name: "RRSfx", exclude: ["tests", "CMakeLists.txt"], cxxSettings: [.headerSearchPath(".")]),
         .target(name: "RRFormat", dependencies: ["RRFx", "RRSfx", .product(name: "RRProto", package: "RRProto")]),
         // `swift test --package-path apple/Packages/RRNet --filter RRFormatTests`
-        .testTarget(name: "RRFormatTests", dependencies: ["RRFormat", "RRSfx", .product(name: "RRProto", package: "RRProto")]),
+        .testTarget(name: "RRFormatTests", dependencies: ["RRFormat", "RRFx", "RRSfx", .product(name: "RRProto", package: "RRProto")]),
     ],
     swiftLanguageModes: [.v5],
     cxxLanguageStandard: .cxx17

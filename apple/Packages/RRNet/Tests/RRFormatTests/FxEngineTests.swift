@@ -1,5 +1,6 @@
 import CoreGraphics
 import RRFormat
+import RRFx
 import Testing
 
 // Task 8: the Swift wrapper over the shared effects module (cpp/fx through the C header rrfx.h, the RRFx target). Every rule
@@ -94,5 +95,33 @@ import Testing
         #expect(ring.visible)
         #expect(FxEngine.palette(.gold) != 0)
         #expect(FxEngine.elementColor("fire") != FxEngine.elementColor(""))
+    }
+
+    // ── Sound (game sound plan 3, Task 4): each admitted input's events go to `soundSink`. ──
+
+    @Test func primedListPlaysNoSound() {
+        let fx = engine()
+        var heard = 0
+        fx.soundSink = { _ in heard += 1 }
+        fx.push([hit(1), hit(2), hit(3)])
+        #expect(heard == 0)
+    }
+
+    @Test func newInputPlaysItsEvents() {
+        let fx = engine()
+        var heard: [(Int32, Int32)] = []
+        fx.soundSink = { e in heard.append((e.kind, e.element)) }
+        let primed = [hit(1), hit(2), hit(3)]
+        fx.push(primed)
+        let next = primed + [hit(4)]
+        fx.push(next)
+        // A tournament hit is two events (the cast's bolt, then the hit): exactly one fire hit among them.
+        let hits = heard.filter { $0.0 == RRFX_KIND_HIT }
+        #expect(hits.count == 1)
+        #expect(hits.first?.1 == RRFX_ELEMENT_FIRE)
+        let once = heard.count
+        #expect(once >= 1)
+        fx.push(next)
+        #expect(heard.count == once)
     }
 }

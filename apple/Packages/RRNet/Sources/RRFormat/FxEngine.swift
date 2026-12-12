@@ -77,6 +77,12 @@ public struct FxRing: Sendable, Equatable {
 public final class FxEngine {
     private let engine: OpaquePointer
 
+    /// Game sound: called once per effect event of each input the list push admits (`rrfx_map` on that input); never for
+    /// the priming list or a seq already pushed. The player turns each event into its cue (`SoundPlayer.fx`).
+    public var soundSink: ((rrfx_event) -> Void)?
+    /// rrfx_map's out buffer, held by the engine: no allocation per hit.
+    private var soundEvents = [rrfx_event](repeating: rrfx_event(), count: 4)
+
     public init() {
         guard let e = rrfx_engine_new() else { fatalError("rrfx_engine_new: out of memory") }
         engine = e
@@ -119,7 +125,9 @@ public final class FxEngine {
     // MARK: Feeding
 
     /// One input, straight to the module (it drops a seq it has already seen). Bypasses the input gate.
-    public func push(_ input: DuelFxInput) {
+    public func push(_ input: DuelFxInput) { push(input, sound: false) }
+
+    private func push(_ input: DuelFxInput, sound: Bool) {
         input.label.withCString { label in
             var c = rrfx_input_defaults()
             c.seq = input.seq
@@ -143,6 +151,10 @@ public final class FxEngine {
             c.shielded = input.shielded
             c.guarded = input.guarded
             rrfx_push(engine, &c)
+            if sound, let sink = soundSink {
+                let n = soundEvents.withUnsafeMutableBufferPointer { rrfx_map(&c, $0.baseAddress, Int32($0.count)) }
+                for i in 0..<min(Int(n), soundEvents.count) { sink(soundEvents[i]) }
+            }
         }
     }
 
@@ -156,7 +168,7 @@ public final class FxEngine {
             if input.source == .arenaCast, input.caster != input.target, level == .full, let point = origin(input) {
                 castOrigin(slot: input.caster, point: point, seq: input.seq)
             }
-            push(input)
+            push(input, sound: true)
         }
     }
 
