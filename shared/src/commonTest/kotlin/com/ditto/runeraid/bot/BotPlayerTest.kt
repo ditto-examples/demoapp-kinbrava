@@ -93,6 +93,27 @@ class BotPlayerTest {
         assertTrue(out.any { it.atMs >= cast.atMs && it.envelope.aim?.card_id == 0 })
     }
 
+    @Test fun aimCoordinatesRetainTheWirePrecisionOfThePhoneDrag() {
+        // A fused multiply-add changes some coordinates by one ULP on ARM. A replay
+        // must encode the same protobuf floats regardless of the bot's CPU.
+        repeat(12) { seed ->
+            val bot = bot(seed = seed.toLong())
+            seated(bot)
+            val out = run(bot, 0, 2200)
+            val drag = bot.gestures.first { it.kind == BotGesture.Kind.CARD }
+            val startX = (hand.indexOf(drag.wireId) + 0.5f) / hand.size
+            for (packet in out) {
+                val aim = packet.envelope.aim ?: continue
+                if (aim.card_id == 0 || packet.atMs !in drag.pressMs until drag.releaseMs) continue
+                val t = (packet.atMs - drag.pressMs).toFloat() / (drag.releaseMs - drag.pressMs)
+                val expectedX = (startX + (0.5f - startX) * t + BotPlayer.wobble(drag.wobbleSeed, t)).coerceIn(0f, 1f)
+                val expectedY = 0.9f + (0.25f - 0.9f) * t
+                assertEquals(expectedX.toBits(), aim.x.toBits())
+                assertEquals(expectedY.toBits(), aim.y.toBits())
+            }
+        }
+    }
+
     @Test fun waitsForCastResultBeforeTheNextMove() {
         val bot = bot()
         seated(bot)

@@ -17,6 +17,7 @@ void rr_witness_record(rr_arena_witness *w, uint32_t seq, int64_t at, uint32_t i
 rr_arena_end rr_witness_end(rr_arena_witness *w, uint32_t seq, int64_t at, rr_arena_end claim, int64_t now,
                              int64_t match_minus_local, int32_t clock_known);
 const char *rr_witness_dispute(const rr_arena_witness *w);
+int64_t rr_witness_replay_at(const rr_arena_witness *w, int64_t at);
 int32_t rr_witness_verified(const rr_arena_witness *w);
 #ifdef __cplusplus
 }

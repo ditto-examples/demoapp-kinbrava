@@ -1,14 +1,10 @@
 package com.ditto.runeraid.tournament
 
+import kotlinx.serialization.Serializable
 import com.ditto.runeraid.docs.DocJson
-import com.ditto.runeraid.docs.DocJson.bool
-import com.ditto.runeraid.docs.DocJson.int
-import com.ditto.runeraid.docs.DocJson.long
-import com.ditto.runeraid.docs.DocJson.str
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
 
 /** A tournament's `status` on the wire. Phase 2 writes only [REGISTRATION] and [CANCELLED]. */
+@Serializable
 enum class TourneyStatus(val wire: String) {
     REGISTRATION("registration"), RUNNING("running"), DONE("done"), CANCELLED("cancelled");
 
@@ -18,12 +14,14 @@ enum class TourneyStatus(val wire: String) {
 }
 
 /** One frozen entrant of a running tournament (`entrants[playerId]`). `name` is frozen already resolved (never blank). */
+@Serializable
 data class FrozenEntrant(
     val playerId: String, val heroId: String, val name: String, val heroClass: String,
     val portraitId: Int, val deviceCode: String, val bot: Boolean,
 )
 
 /** One frozen team (`teams[id]`). In 1v1 it is derived by the reader: id = playerId, one member, the entrant's name. */
+@Serializable
 data class FrozenTeam(val id: String, val members: List<String>, val name: String)
 
 /**
@@ -74,6 +72,7 @@ data class FrozenTeam(val id: String, val members: List<String>, val name: Strin
  *   without `round` / `index` or with an unknown `status`, and a map of the wrong JSON type are dropped. Whether the
  *   rest is a usable bracket is `Ladder.bracketOf`'s call.
  */
+@Serializable
 data class TourneyDoc(
     val tournamentId: String, val hostPeerKey: String, val hostName: String,
     val format: TourneyFormat, val status: TourneyStatus,
@@ -111,6 +110,7 @@ data class TourneyDoc(
  * - `registeredAt` / `teamAt` are the phone's clock, never below the tournament's `createdAt` and never below what the
  *   phone already sees ([Registration.nextEntry]), so every device that holds the tournament also subscribes to the entry.
  */
+@Serializable
 data class TourneyEntryDoc(
     val tournamentId: String, val playerId: String,
     val heroId: String, val name: String, val heroClass: String, val portraitId: Int,
@@ -146,14 +146,16 @@ object TourneyDocs {
     fun formatOf(wire: String?): TourneyFormat? = TourneyFormat.entries.firstOrNull { formatWire(it) == wire }
 
     /** Null: not JSON, no `_id.tournamentId`, an unknown format or status, or a missing host / seed / creation time. */
-    fun tournamentFromJson(json: String): TourneyDoc? = DocJson.parse(json)?.let(::tournament)
+    fun tournamentFromJson(json: String): TourneyDoc? =
+        DocJson.parse(json)?.let { tournamentRule("tournamentDoc", "raw" to it) }
 
     /**
      * Null: not JSON, no `_id.tournamentId` / `_id.playerId`, or a missing field every entry has had since `v` 1 and
      * that the rules need (hero id, name, class, portrait, registeredAt). `peerKey` and `deviceCode` default to "";
      * later fields default too (see [TourneyEntryDoc]).
      */
-    fun entryFromJson(json: String): TourneyEntryDoc? = DocJson.parse(json)?.let(::entry)
+    fun entryFromJson(json: String): TourneyEntryDoc? =
+        DocJson.parse(json)?.let { tournamentRule("entryDoc", "raw" to it) }
 
     /** A skipped document's `_id` as compact JSON for a log line: "(no _id)" without one, "(not JSON)" for broken text. */
     fun idForLog(json: String): String {
@@ -185,90 +187,4 @@ object TourneyDocs {
         "teamCreator" to e.teamCreator,
     )
 
-    private fun tournament(o: JsonObject): TourneyDoc? {
-        val id = o["_id"] as? JsonObject ?: return null
-        val createdAt = o.long("createdAt") ?: return null
-        val format = formatOf(o.str("format")) ?: return null
-        val entrants = entrants(o["entrants"])
-        return TourneyDoc(
-            tournamentId = id.str("tournamentId") ?: return null,
-            hostPeerKey = o.str("hostPeerKey") ?: return null,
-            hostName = o.str("hostName") ?: return null,
-            format = format,
-            status = TourneyStatus.fromWire(o.str("status")) ?: return null,
-            rules = o.int("rules"),
-            protocol = o.int("protocol"),
-            eventName = o.str("eventName") ?: "",
-            tableLabel = o.str("tableLabel") ?: "",
-            seed = o.long("seed") ?: return null,
-            // Missing (the full registration document never writes it): no removals. A key whose value isn't a whole
-            // number (a broken or future writer) is dropped, not the whole document.
-            removed = (o["removed"] as? JsonObject).orEmpty()
-                .mapNotNull { (k, v) -> (v as? JsonPrimitive)?.let(DocJson::longOf)?.let { k to it } }.toMap(),
-            createdAtMs = createdAt,
-            updatedAtMs = o.long("updatedAt") ?: createdAt,
-            entrants = entrants,
-            teams = if (format == TourneyFormat.ONE_V_ONE) entrants.mapValues { (k, e) -> FrozenTeam(k, listOf(k), e.name) }
-            else teams(o["teams"], entrants),
-            matches = matches(o["matches"]),
-            champion = o.str("champion"),
-            startedAtMs = o.long("startedAt"),
-        )
-    }
-
-    private fun entrants(e: kotlinx.serialization.json.JsonElement?): Map<String, FrozenEntrant> =
-        (e as? JsonObject).orEmpty().mapNotNull { (playerId, v) ->
-            val x = v as? JsonObject ?: return@mapNotNull null
-            playerId to FrozenEntrant(
-                playerId = playerId, heroId = x.str("heroId") ?: "",
-                name = x.str("name") ?: return@mapNotNull null,
-                heroClass = x.str("heroClass") ?: return@mapNotNull null,
-                portraitId = x.int("portraitId") ?: return@mapNotNull null,
-                deviceCode = x.str("deviceCode") ?: "", bot = x.bool("bot") ?: false,
-            )
-        }.toMap()
-
-    private fun teams(e: kotlinx.serialization.json.JsonElement?, entrants: Map<String, FrozenEntrant>): Map<String, FrozenTeam> =
-        (e as? JsonObject).orEmpty().mapNotNull { (id, v) ->
-            val x = v as? JsonObject ?: return@mapNotNull null
-            val members = (x["members"] as? kotlinx.serialization.json.JsonArray)?.map {
-                (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content ?: return@mapNotNull null
-            } ?: return@mapNotNull null
-            if (members.isEmpty() || members.any { it !in entrants }) return@mapNotNull null
-            id to FrozenTeam(id, members, x.str("name") ?: TeamName.of(members.map { entrants.getValue(it).name }))
-        }.toMap()
-
-    private fun matches(e: kotlinx.serialization.json.JsonElement?): List<BracketMatch> =
-        (e as? JsonObject).orEmpty().mapNotNull { (id, v) ->
-            val x = v as? JsonObject ?: return@mapNotNull null
-            BracketMatch(
-                id = id, round = x.int("round") ?: return@mapNotNull null, index = x.int("index") ?: return@mapNotNull null,
-                teamA = x.str("teamA"), teamB = x.str("teamB"),
-                status = MatchStatus.fromWire(x.str("status")) ?: return@mapNotNull null,
-                winner = x.str("winner"), how = MatchEnd.fromWire(x.str("how")), feedsMatch = x.str("feedsMatch"),
-            )
-        }.sortedWith(compareBy({ it.round }, { it.index }))
-
-    private fun entry(o: JsonObject): TourneyEntryDoc? {
-        val id = o["_id"] as? JsonObject ?: return null
-        val registeredAt = o.long("registeredAt") ?: return null
-        return TourneyEntryDoc(
-            tournamentId = id.str("tournamentId") ?: return null,
-            playerId = id.str("playerId") ?: return null,
-            heroId = o.str("heroId") ?: return null,
-            name = o.str("name") ?: return null,
-            heroClass = o.str("heroClass") ?: return null,
-            portraitId = o.int("portraitId") ?: return null,
-            peerKey = o.str("peerKey") ?: "",
-            deviceCode = o.str("deviceCode") ?: "",
-            registeredAtMs = registeredAt,
-            withdrawn = o.bool("withdrawn") ?: false,
-            rules = o.int("rules"),
-            protocol = o.int("protocol"),
-            teamCode = o.str("teamCode") ?: "",
-            teamAtMs = o.long("teamAt") ?: registeredAt,
-            bot = o.bool("bot") ?: false,
-            teamCreator = o.bool("teamCreator") ?: false,
-        )
-    }
 }

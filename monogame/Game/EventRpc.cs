@@ -1,117 +1,79 @@
-using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 
 namespace RuneRaid;
 
-// Event calculations are independent requests. Match engines use a separate RulesSession per game.
-internal sealed class EventRpc(Func<ProcessStartInfo> command) : IDisposable
+// Each query computes a result from one snapshot of the synced documents.
+// Store reads and writes remain the responsibility of the C# session which requested it.
+internal sealed partial class EventRpc : IDisposable
 {
-    internal static EventRpc Shared { get; } = new(() => RulesCommand.Create(["events"]));
-
+    internal static EventRpc Shared { get; } = new();
     readonly NativeRecords records = new();
-    readonly SemaphoreSlim exchange = new(1, 1);
-    readonly object lifecycle = new();
-    Process? worker;
-    bool disposed;
+    readonly SemaphoreSlim exchange = new(1);
+    volatile bool disposed;
 
-    Process GetWorker()
-    {
-        lock (lifecycle)
-        {
-            ObjectDisposedException.ThrowIf(disposed, this);
-            if (worker is { HasExited: false }) return worker;
-            worker?.Dispose();
-            worker = null;
-            var child = new Process { StartInfo = command() };
-            try
-            {
-                child.Start();
-                child.ErrorDataReceived += (_, e) => { if (e.Data != null) Console.Error.WriteLine(e.Data); };
-                child.BeginErrorReadLine();
-                worker = child;
-                return child;
-            }
-            catch
-            {
-                Terminate(child);
-                throw;
-            }
-        }
-    }
+    [LibraryImport("rrrules")] private static unsafe partial nint rr_tournament_query(byte* request, int size);
+    [LibraryImport("rrrules")] private static partial void rr_tournament_free(nint reply);
 
     public async Task<JsonNode> Call(JsonObject request, CancellationToken token)
     {
         await exchange.WaitAsync(token).ConfigureAwait(false);
         try
         {
+            ObjectDisposedException.ThrowIf(disposed, this);
+            var result = await Task.Run(() => (string?)request["action"] is "code" or "rank" or "lookup" or "claim"
+                ? records.Call(request) : Tournament(request), token).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
-            if (ReferenceEquals(this, Shared) && (string?)request["action"] is "code" or "rank" or "lookup" or "claim")
-            {
-                ObjectDisposedException.ThrowIf(disposed, this);
-                return await Task.Run(() => records.Call(request), token).ConfigureAwait(false);
-            }
-            string payload = request.ToJsonString();
-            var child = GetWorker();
-            string? refusal;
-            try
-            {
-                // Killing an interrupted exchange also unblocks platforms whose pipe reads cannot be cancelled.
-                using var interrupt = token.Register(() => Retire(child));
-                await child.StandardInput.WriteLineAsync(payload.AsMemory(), token).ConfigureAwait(false);
-                await child.StandardInput.FlushAsync(token).ConfigureAwait(false);
-                var line = await child.StandardOutput.ReadLineAsync(token).ConfigureAwait(false)
-                    ?? throw new EndOfStreamException("Event rules stopped");
-                if (JsonNode.Parse(line) is not JsonObject { Count: 1 } reply)
-                    throw new InvalidDataException("Invalid event rules reply");
-                if (reply["value"] is { } value) return value;
-                if (reply["error"] is not JsonValue error || !error.TryGetValue<string>(out refusal))
-                    throw new InvalidDataException("Expected a value or an error string from event rules");
-            }
-            catch
-            {
-                Retire(child);
-                token.ThrowIfCancellationRequested();
-                throw;
-            }
-            // A rejected action is a complete reply. Other clients can keep using this process.
-            throw new InvalidOperationException(refusal);
+            return result;
         }
         finally { exchange.Release(); }
     }
 
-    void Retire(Process child)
+    // Registration needs class labels, the rules version and the length of a match.
+    static readonly Lazy<JsonObject> tournamentBalance = new(() =>
     {
-        lock (lifecycle)
+        var balance = GameBalance.Data;
+        var arena = balance["arena"]!;
+        var classes = new JsonArray();
+        foreach (var hero in balance["classes"]!.AsArray())
+            classes.Add(new JsonObject { ["id"] = (string?)hero!["id"], ["name"] = (string?)hero["name"] });
+        return new JsonObject
         {
-            if (worker != child) return;
-            worker = null;
-        }
-        Terminate(child);
-    }
-
-    static void Terminate(Process child)
-    {
-        try
-        {
-            if (!child.HasExited)
+            ["version"] = balance["version"]!.DeepClone(),
+            ["classes"] = classes,
+            ["arena"] = new JsonObject
             {
-                child.Kill(entireProcessTree: true);
-                child.WaitForExit(1000);
+                ["countdownMs"] = arena["countdownMs"]!.DeepClone(),
+                ["matchMs"] = arena["matchMs"]!.DeepClone()
             }
-        }
-        catch (InvalidOperationException) { } // Failed start or exit between the check and the kill.
-        finally { child.Dispose(); }
-    }
+        };
+    });
 
-    public void Dispose()
+    static unsafe JsonNode Tournament(JsonObject original)
     {
-        Process? child;
-        lock (lifecycle)
+        var request = original.DeepClone().AsObject();
+        request["now"] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        request["balance"] = tournamentBalance.Value.DeepClone();
+        request["protocol"] = 13;
+        if ((string?)request["action"] == "booth/open")
         {
-            disposed = true;
-            child = worker;
-            worker = null;
+            request["newId"] = Guid.NewGuid().ToString();
+            request["newSeed"] = RandomNumberGenerator.GetInt32(1, int.MaxValue);
         }
-        if (child != null) Terminate(child);
+        byte[] data = JsonSerializer.SerializeToUtf8Bytes(request);
+        fixed (byte* p = data)
+        {
+            var reply = rr_tournament_query(p, data.Length);
+            if (reply == 0) throw new OutOfMemoryException();
+            try
+            {
+                var result = JsonNode.Parse(Marshal.PtrToStringUTF8(reply)!)!.AsObject();
+                return result["value"] ?? throw new InvalidOperationException((string?)result["error"]);
+            }
+            finally { rr_tournament_free(reply); }
+        }
     }
+    public void Dispose() => disposed = true;
 }

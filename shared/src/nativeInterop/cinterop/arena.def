@@ -1,5 +1,5 @@
 package = runeraid.native
-headers = rrarena_arrays.h rrarena_clock.h rrarena_room.h rrarena_bot.h rrclaims.h rrrecords.h
+headers = rrarena_arrays.h rrarena_clock.h rrarena_witness.h rrarena_room.h rrarena_bot.h rrclaims.h rrrecords.h rrtournament.h rrraid.h rrraid_bot.h
 staticLibraries = librrrules.a
 linkerOpts = -lc++
 nonStrictEnums = rr_hero_cast_status

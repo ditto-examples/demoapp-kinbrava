@@ -26,13 +26,6 @@ sealed class ArenaStartDecision {
 /** The furthest ahead of now a start may be to be believed (a countdown is a few seconds). Swift twin: `arenaStartMaxLeadMs`. */
 const val ARENA_START_MAX_LEAD_MS = 10_000L
 
-/** `a - b` that stops at the Long limits instead of wrapping (the Swift twin saturates the same way). */
-private fun saturatingSub(a: Long, b: Long): Long = when {
-    b > 0 && a < Long.MIN_VALUE + b -> Long.MIN_VALUE
-    b < 0 && a > Long.MAX_VALUE + b -> Long.MAX_VALUE
-    else -> a - b
-}
-
 /**
  * Turns the agreed start (`ArenaStart.start_match_ms`, a moment on the match clock) into this phone's own start.
  *
@@ -59,14 +52,13 @@ fun arenaStartDecision(
     isClockOwner: Boolean,
     waitedMs: Long,
 ): ArenaStartDecision {
-    val local = when {
-        isClockOwner -> startMatchMs
-        offsetMs == null -> {
-            return if (waitedMs >= ARENA_START_OFFSET_WAIT_MS) ArenaStartDecision.Now("no offset") else ArenaStartDecision.WaitForOffset
-        }
-        else -> saturatingSub(startMatchMs, offsetMs)
+    val local = LongArray(1)
+    return when (NativePeerClock.decide(startMatchMs, offsetMs ?: 0L, if (offsetMs == null) 0 else 1,
+        localNowMs, if (isClockOwner) 1 else 0, waitedMs, local)) {
+        0 -> ArenaStartDecision.WaitForOffset
+        1 -> ArenaStartDecision.At(local[0])
+        2 -> ArenaStartDecision.Now("late")
+        3 -> ArenaStartDecision.Now("no offset")
+        else -> ArenaStartDecision.Now("implausible")
     }
-    if (local < localNowMs) return ArenaStartDecision.Now("late")
-    if (saturatingSub(local, localNowMs) > ARENA_START_MAX_LEAD_MS) return ArenaStartDecision.Now("implausible")
-    return ArenaStartDecision.At(local)
 }

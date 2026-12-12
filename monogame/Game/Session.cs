@@ -1,6 +1,5 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
-using Google.Protobuf;
 using Runeraid.V1;
 
 namespace RuneRaid;
@@ -43,7 +42,12 @@ internal abstract class RulesSession : Session
                 if ((uint)seat < classes.Length) bots |= 1u << seat;
             return new DuelSession(classes, bots, matchId ?? "local");
         }
-        return new KotlinRulesSession(mode, classes, tableConfig);
+        return mode switch
+        {
+            "raid" or "table" => new RaidSession(classes, tableConfig),
+            "raid-bot" => new RaidPlayerBot(classes.Single()),
+            _ => throw new ArgumentException("Unknown rules session " + mode, nameof(mode))
+        };
     }
 }
 
@@ -82,64 +86,5 @@ internal sealed class DuelSession : RulesSession
         worker.GetAwaiter().GetResult();
         room.Dispose();
         stop.Dispose();
-    }
-}
-
-internal sealed class KotlinRulesSession : RulesSession
-{
-    readonly Process process;
-    bool disposed;
-
-    internal KotlinRulesSession(string mode, string[] classes, string? tableConfig)
-    {
-        var info = RulesCommand.Create(new[] { mode }.Concat(classes));
-        if (tableConfig != null) info.Environment["RR_DESKTOP_TABLE"] = tableConfig;
-        process = new Process { StartInfo = info, EnableRaisingEvents = true };
-        process.OutputDataReceived += (_, e) =>
-        {
-            if (e.Data is null) return;
-            try { Messages.Enqueue(Envelope.Parser.ParseFrom(Convert.FromBase64String(e.Data))); }
-            catch (Exception error) { status = error.Message; }
-        };
-        process.ErrorDataReceived += (_, e) => { if (e.Data != null) Console.Error.WriteLine(e.Data); };
-        process.Exited += (_, _) => status = "Rules engine stopped";
-        process.Start();
-        process.StandardInput.AutoFlush = true;
-        process.BeginOutputReadLine();
-        process.BeginErrorReadLine();
-    }
-
-    public override void Send(Envelope message)
-    {
-        if (!disposed && !process.HasExited)
-            process.StandardInput.WriteLine(Convert.ToBase64String(message.ToByteArray()));
-    }
-
-    public override void Dispose()
-    {
-        disposed = true;
-        process.StandardInput.Close();
-        if (!process.WaitForExit(1500)) process.Kill(entireProcessTree: true);
-        process.Dispose();
-    }
-}
-
-internal static class RulesCommand
-{
-    internal static ProcessStartInfo Create(IEnumerable<string> arguments)
-    {
-        var home = AppContext.BaseDirectory;
-        var bundled = Path.Combine(home, "runtime", "bin", OperatingSystem.IsWindows() ? "java.exe" : "java");
-        var info = new ProcessStartInfo(File.Exists(bundled) ? bundled : "java")
-        {
-            UseShellExecute = false,
-            RedirectStandardInput = true,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            CreateNoWindow = true
-        };
-        foreach (var arg in new[] { "-Djava.library.path=" + home, "-cp", Path.Combine(home, "Rules", "*"), "com.ditto.runeraid.desktop.DesktopRulesKt" }.Concat(arguments))
-            info.ArgumentList.Add(arg);
-        return info;
     }
 }

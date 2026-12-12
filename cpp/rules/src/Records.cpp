@@ -1,4 +1,5 @@
 #include "rrrecords.h"
+#include "Text.hpp"
 #include "../third_party/nlohmann/json.hpp"
 #include <algorithm>
 #include <cmath>
@@ -39,29 +40,6 @@ int number(const Json &j, const char *key) {
 string lower(string text) {
     for (auto &c : text) if (c >= 'A' && c <= 'Z') c += 'a' - 'A';
     return text;
-}
-// The mobile event filter ignores Unicode whitespace at both ends of the label.
-string trim_event(const string &s) {
-    static constexpr std::string_view spaces[] = {
-        " ", "\t", "\r", "\n", "\f", "\v", u8"\u001c", u8"\u001d", u8"\u001e", u8"\u001f",
-        u8"\u00a0", u8"\u1680", u8"\u2000", u8"\u2001", u8"\u2002", u8"\u2003", u8"\u2004", u8"\u2005",
-        u8"\u2006", u8"\u2007", u8"\u2008", u8"\u2009", u8"\u200a", u8"\u2028", u8"\u2029",
-        u8"\u202f", u8"\u205f", u8"\u3000"
-    };
-    std::string_view v(s);
-    for (;;) {
-        auto it = std::find_if(std::begin(spaces), std::end(spaces), [&](auto w){ return v.substr(0,w.size()) == w; });
-        if (it == std::end(spaces)) break;
-        v.remove_prefix(it->size());
-    }
-    for (;;) {
-        auto it = std::find_if(std::begin(spaces), std::end(spaces), [&](auto w){
-            return v.size() >= w.size() && v.substr(v.size()-w.size()) == w;
-        });
-        if (it == std::end(spaces)) break;
-        v.remove_suffix(it->size());
-    }
-    return string(v);
 }
 struct Side {
     string id, device, name, cls;
@@ -165,8 +143,8 @@ class Records {
     }
     bool matches(const Json &event) const {
         auto filter = request.value("event",string{});
-        const auto normalized = trim_event(fold(filter));
-        return normalized.empty() || (event.is_string() && trim_event(fold(event.get<string>())) == normalized);
+        const auto normalized = rr_text::trim(fold(filter));
+        return normalized.empty() || (event.is_string() && rr_text::trim(fold(event.get<string>())) == normalized);
     }
 
 public:

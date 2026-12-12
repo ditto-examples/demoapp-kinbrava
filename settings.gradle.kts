@@ -32,5 +32,3 @@ if (cocosBootstrapped || cocosRequested) {
     include(":android-cocos:libcocos2dx")
     include(":android-cocos:app")
 }
-
-include(":monogame:rules")

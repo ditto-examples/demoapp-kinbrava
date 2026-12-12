@@ -1,3 +1,5 @@
+import RRClock
+
 /// How long a phone with no clock offset yet waits, after receiving `ArenaStart`, before it starts at once
 /// (`.now("no offset")`). Kotlin twin: `ARENA_START_OFFSET_WAIT_MS`.
 public let arenaStartOffsetWaitMs: Int64 = 2_500
@@ -15,12 +17,6 @@ public enum ArenaStartDecision: Sendable, Equatable {
 
 /// The furthest ahead of now a start may be to be believed (a countdown is a few seconds). Kotlin twin: `ARENA_START_MAX_LEAD_MS`.
 public let arenaStartMaxLeadMs: Int64 = 10_000
-
-/// `a - b` that stops at the Int64 limits instead of trapping (the Kotlin twin saturates the same way).
-private func saturatingSub(_ a: Int64, _ b: Int64) -> Int64 {
-    let (r, overflow) = a.subtractingReportingOverflow(b)
-    return overflow ? (b > 0 ? Int64.min : Int64.max) : r
-}
 
 /// Turns the agreed start (`ArenaStart.start_match_ms`, a moment on the match clock) into this phone's own start.
 ///
@@ -42,15 +38,12 @@ private func saturatingSub(_ a: Int64, _ b: Int64) -> Int64 {
 /// 4. Otherwise `.at(local)`.
 /// Kotlin twin: `arenaStartDecision`, same vectors.
 public func arenaStartDecision(startMatchMs: Int64, offsetMs: Int64?, localNowMs: Int64, isClockOwner: Bool, waitedMs: Int64) -> ArenaStartDecision {
-    let local: Int64
-    if isClockOwner {
-        local = startMatchMs
-    } else if let offsetMs {
-        local = saturatingSub(startMatchMs, offsetMs)
-    } else {
-        return waitedMs >= arenaStartOffsetWaitMs ? .now("no offset") : .waitForOffset
+    var local: Int64 = 0
+    switch rr_start_decide(startMatchMs, offsetMs ?? 0, offsetMs == nil ? 0 : 1, localNowMs, isClockOwner ? 1 : 0, waitedMs, &local) {
+    case 0: return .waitForOffset
+    case 1: return .at(local)
+    case 2: return .now("late")
+    case 3: return .now("no offset")
+    default: return .now("implausible")
     }
-    if local < localNowMs { return .now("late") }
-    if saturatingSub(local, localNowMs) > arenaStartMaxLeadMs { return .now("implausible") }
-    return .at(local)
 }

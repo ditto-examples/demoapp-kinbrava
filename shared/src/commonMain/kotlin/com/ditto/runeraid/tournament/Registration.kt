@@ -1,9 +1,10 @@
 package com.ditto.runeraid.tournament
 
+import kotlinx.serialization.Serializable
 import com.ditto.runeraid.rules.Balance
-import com.ditto.runeraid.rules.SeededRng
 
 /** The registration as the host counts it. accepted: live entries in order of (registeredAtMs, playerId), at most 32. */
+@Serializable
 data class RegistrationView(
     val tournament: TourneyDoc,
     val accepted: List<TourneyEntryDoc>,
@@ -20,6 +21,7 @@ data class RegistrationView(
  * plays in (its id, and "Aldo & Bree"), so the booth draws one tile per team; "" with no counted team (a solo, a code
  * still waiting for its partner, the waiting list) and in 1v1.
  */
+@Serializable
 data class HostRow(
     val playerId: String, val name: String, val classId: String, val portraitId: Int, val bot: Boolean,
     val teamLine: String, val overLimit: Boolean, val className: String,
@@ -27,6 +29,7 @@ data class HostRow(
 )
 
 /** Everything the host's registration screen and booth display show. countLine carries the fill ([Registration.fillLine]). */
+@Serializable
 data class HostBoard(
     val title: String, val countLine: String, val teamsLine: String?, val solosLine: String?,
     val steps: List<String>, val rows: List<HostRow>,
@@ -37,6 +40,7 @@ data class HostBoard(
 )
 
 /** One card in a phone's tournament lobby. line: the fill line, or "Needs update" when not joinable. */
+@Serializable
 data class LobbyItem(
     val tournamentId: String, val format: TourneyFormat, val title: String, val place: String,
     val line: String, val joinable: Boolean, val mine: Boolean, val createdAtMs: Long,
@@ -44,11 +48,13 @@ data class LobbyItem(
     val stage: TourneyStatus = TourneyStatus.REGISTRATION,
 )
 
+@Serializable
 enum class EntryState { NOT_REGISTERED, REGISTERED, FULL, REMOVED, NEEDS_UPDATE, CLOSED }
 /**
  * PARTNER_ON_WAITING_LIST: this entry is counted and carries a code whose only other taker is over the limit of 32; the
  * code is not joinable (a third phone is told the team is full), and the two become a team as soon as a place opens.
  */
+@Serializable
 enum class TeamState { NONE, TEAM, WAITING_FOR_PARTNER, SOLO, DEMOTED, PARTNER_ON_WAITING_LIST }
 
 /**
@@ -57,21 +63,25 @@ enum class TeamState { NONE, TEAM, WAITING_FOR_PARTNER, SOLO, DEMOTED, PARTNER_O
  * rewrites the code; never in a TEAM); canCreateTeam — CREATE A TEAM, the same but not while WAITING_FOR_PARTNER (a new
  * code would replace the one already given out); canPlaySolo — PLAY SOLO, the same as canPickTeam but not while SOLO.
  */
+@Serializable
 data class PhoneStatus(
     val state: EntryState, val teamState: TeamState, val line: String, val teamLine: String?,
     val teamCode: String, val canRegister: Boolean, val canWithdraw: Boolean, val canLeaveTeam: Boolean,
     val canPickTeam: Boolean = false, val canPlaySolo: Boolean = false, val canCreateTeam: Boolean = false,
 )
 
+@Serializable
 enum class JoinCheck { OK, BAD_CODE, NO_SUCH_TEAM, TEAM_FULL, OWN_TEAM }
 
 /**
  * Where the host's saved registration stands at launch (RRNet `TournamentHost.LaunchState`, one case each): READY when
  * nothing is saved or it was resolved; otherwise the host shows [Registration.hostLaunchLine].
  */
+@Serializable
 enum class HostLaunchState { READY, WAITING_FOR_DOCUMENTS, CANCELLING_SAVED, HELD_RAID_TABLE_IN_USE, HELD_CANCEL_FAILED, HELD_NO_SYNC }
 
 /** The fixed words of the host's tournament screens (staff-facing; buttons, dialogs, the booth display before OPEN). */
+@Serializable
 data class HostText(
     val modeRaid: String, val modeTournament: String,
     val format: String, val oneVOne: String, val twoVTwo: String,
@@ -141,6 +151,7 @@ data class HostText(
 )
 
 /** The fixed words of a phone's tournament lobby (player-facing; RRNet `TourneyPhoneText`, android/app twin in Task 8). */
+@Serializable
 data class PhoneText(
     // registerTitle / withdrawTitle: "register" alone is renamed in the Objective-C header Swift reads.
     val heading: String, val empty: String, val registerTitle: String, val withdrawTitle: String,
@@ -172,6 +183,7 @@ data class PhoneText(
 )
 
 /** What a phone writes about its hero. */
+@Serializable
 data class EntryHero(
     val heroId: String, val name: String, val heroClass: String, val portraitId: Int,
     val peerKey: String, val deviceCode: String,
@@ -210,90 +222,18 @@ object Registration {
     /** Shown under a waiting team's code. */
     const val GIVE_CODE = "Give this code to your partner"
 
-    fun view(t: TourneyDoc, entries: List<TourneyEntryDoc>): RegistrationView {
-        val live = live(t, entries).sortedWith(compareBy({ it.registeredAtMs }, { it.playerId }))
-        val accepted = live.take(Bracket.MAX_PLAYERS)
-        val overLimit = live.drop(Bracket.MAX_PLAYERS)
-        if (t.format != TourneyFormat.TWO_V_TWO) {
-            return RegistrationView(t, accepted, overLimit, emptyList(), emptyList(), emptyList())
-        }
-        // A code's team is decided among every live taker, the waiting list too, by the creator and then the place in line
-        // (fix6): the 32 cut only says whether the team is counted yet. The place in line is the counting order, so a
-        // counted taker is always ahead of one on the waiting list, a team never changes when a place opens, and a phone
-        // that misses a few entries (so the cut falls elsewhere) still picks the same team as the host.
-        val split = splitTeams(live)
-        val acceptedIds = accepted.map { it.playerId }.toSet()
-        val teams = split.filter { team -> team.members.all { it in acceptedIds } }
-        val inSplit = split.flatMap { it.members }.toSet()
-        val inTeams = teams.flatMap { it.members }.toSet()
-        val toPair = accepted.filter { it.playerId !in inTeams }.sortedBy { it.playerId }
-        val byId = live.associateBy { it.playerId }
-        val splitCodes = split.mapNotNull { team -> byId[team.members.first()]?.let { Teams.normalizeCode(it.teamCode) } }.toSet()
-        // Counted and waiting-list entries alike (fix6): a third taker on the waiting list is told and clears its code, so
-        // it never silently becomes a partner when a member leaves.
-        val demoted = live.filter { it.playerId !in inSplit && Teams.normalizeCode(it.teamCode).let { c -> c.isNotEmpty() && c in splitCodes } }
-            .map { it.playerId }.sorted()
-        return RegistrationView(t, accepted, overLimit, teams, toPair, demoted)
-    }
+    fun view(t: TourneyDoc, entries: List<TourneyEntryDoc>): RegistrationView =
+        tournamentRule("view", "t" field t, "entries" field entries)
 
     /**
      * The count and how far it is from a full bracket, worded for the organiser (owner decision 2026-11-27). In players;
      * 2v2 brackets are named in teams. A negative count reads as 0, a count past 32 as 32 (the host counts 32 at most).
      */
-    fun fillLine(registered: Int, format: TourneyFormat): String {
-        val n = registered.coerceIn(0, Bracket.MAX_PLAYERS)
-        if (n == 0) return "No one registered yet"
-        val f = Bracket.fill(n, format)
-        val head = "$n registered"
-        if (f.full) {
-            val ready = "$head · bracket of ${bracketName(f.nextSize, format)} ready"
-            return if (f.atCapacity) "$ready · tournament full" else ready
-        }
-        val more = when (format) {
-            TourneyFormat.ONE_V_ONE -> "${f.missing} more"
-            TourneyFormat.TWO_V_TWO -> "${f.missing} more ${plural(f.missing, "player", "players")}"
-        }
-        return "$head · $more ${if (f.missing == 1) "fills" else "fill"} a bracket of ${bracketName(f.nextSize, format)}"
-    }
+    fun fillLine(registered: Int, format: TourneyFormat): String =
+        tournamentRule("fillLine", "count" field registered, "format" field format)
 
-    fun board(v: RegistrationView, balance: Balance): HostBoard {
-        val t = v.tournament
-        val two = t.format == TourneyFormat.TWO_V_TWO
-        val teamsLine = if (!two || v.accepted.isEmpty()) null else listOfNotNull(
-            v.teams.size.takeIf { it > 0 }?.let { "$it ${plural(it, "team", "teams")} ready" },
-            v.toPair.size.takeIf { it > 0 }?.let { "$it solo ${plural(it, "player", "players")} (paired at the start)" },
-        ).joinToString(" · ")
-        val rows = v.accepted.map { en ->
-            val team = if (two) teamOf(v, en.playerId) else null
-            HostRow(en.playerId, heroName(en, balance), en.heroClass, en.portraitId, en.bot,
-                if (two) hostTeamLine(v, en, balance) else "", overLimit = false, className = className(en.heroClass, balance),
-                teamId = team?.id ?: "", teamName = team?.let { teamName(v, it, balance) } ?: "")
-        } + v.overLimit.map { en ->
-            HostRow(en.playerId, heroName(en, balance), en.heroClass, en.portraitId, en.bot,
-                if (two) hostOverLimitLine(v, en, balance) else OVER_LIMIT, overLimit = true, className = className(en.heroClass, balance))
-        }
-        val fill = Bracket.fill(v.accepted.size, t.format)
-        val trim = if (!fill.full && fill.smallerSize != null)
-            ", or remove ${fill.over} to play a bracket of ${bracketName(fill.smallerSize, t.format)}" else ""
-        val canStart = Ladder.canStart(v)
-        return HostBoard(
-            title = "${title(t.format)} · ${statusWord(t.status)}",
-            countLine = fillLine(v.accepted.size, t.format) + trim,
-            canStart = canStart,
-            // Only a registration shows START or its locked line (a started host shows the ladder; Task 3 carry-over).
-            startLine = if (v.accepted.isEmpty() || t.status != TourneyStatus.REGISTRATION) null
-            else if (canStart) Ladder.estimate(v.accepted.size, t.format, balance) ?: hostText.startLocked
-            else hostText.startLocked,
-            teamsLine = teamsLine,
-            solosLine = if (two) solosLine(v.toPair, balance) else null,
-            steps = listOf(
-                "Open Rune Raid on your phone",
-                "Press TOURNAMENT",
-                if (two) "Pick a hero, then CREATE A TEAM, JOIN A TEAM or PLAY SOLO" else "Pick a hero and press REGISTER",
-            ),
-            rows = rows,
-        )
-    }
+    fun board(v: RegistrationView, balance: Balance): HostBoard =
+        tournamentRule("board", "view" field v, "balance" to tournamentBalance(balance))
 
     /**
      * Tournaments a phone may see, all created within [MAX_AGE_MS], newest first: REGISTRATION with the host in presence
@@ -306,44 +246,8 @@ object Registration {
     fun lobby(
         tournaments: List<TourneyDoc>, entries: List<TourneyEntryDoc>, myPlayerId: String,
         myRules: Int, myProtocol: Int, inPresence: Set<String>, nowMs: Long,
-    ): List<LobbyItem> = tournaments
-        .filter { it.createdAtMs >= nowMs - MAX_AGE_MS }
-        .let { fresh ->
-            // A host runs one tournament at a time: its REGISTRATION documents are kept only if they are its newest document of any status (cancelled, running, done count) (createdAt,
-            // ties by the larger id), unless this phone is an entrant of an older one. A phone can still hold an earlier
-            // tournament in its pre-cancel version. RUNNING / DONE documents are never dropped (they are my ladder).
-            val newest = fresh.groupBy { it.hostPeerKey }
-                .mapValues { (_, l) -> l.maxWith(compareBy<TourneyDoc> { it.createdAtMs }.thenBy { it.tournamentId }).tournamentId }
-            val myOpen = entries.filter { it.playerId == myPlayerId && !it.withdrawn }.map { it.tournamentId }.toSet()
-            fresh.filter { it.status != TourneyStatus.REGISTRATION || newest[it.hostPeerKey] == it.tournamentId || it.tournamentId in myOpen }
-        }
-        .mapNotNull { t ->
-            when (t.status) {
-                TourneyStatus.REGISTRATION -> {
-                    val v = view(t, entries)
-                    val mine = (v.accepted + v.overLimit).any { it.playerId == myPlayerId }
-                    if (t.hostPeerKey !in inPresence && !mine) return@mapNotNull null
-                    val joinable = joinable(t, myRules, myProtocol)
-                    LobbyItem(
-                        tournamentId = t.tournamentId, format = t.format, title = title(t.format), place = place(t),
-                        line = if (joinable) fillLine(v.accepted.size, t.format) else "Needs update",
-                        joinable = joinable, mine = mine, createdAtMs = t.createdAtMs,
-                    )
-                }
-                TourneyStatus.RUNNING, TourneyStatus.DONE -> {
-                    val mine = myPlayerId in t.entrants
-                    if (t.status == TourneyStatus.DONE && !mine) return@mapNotNull null
-                    if (t.status == TourneyStatus.RUNNING && t.hostPeerKey !in inPresence && !mine) return@mapNotNull null
-                    LobbyItem(
-                        tournamentId = t.tournamentId, format = t.format, title = title(t.format), place = place(t),
-                        line = Ladder.lobbyLine(t) ?: "Started", joinable = false, mine = mine,
-                        createdAtMs = t.createdAtMs, stage = t.status,
-                    )
-                }
-                TourneyStatus.CANCELLED -> null
-            }
-        }
-        .sortedWith(compareByDescending<LobbyItem> { it.createdAtMs }.thenBy { it.tournamentId })
+    ): List<LobbyItem> =
+        tournamentRule("lobby", "tournaments" field tournaments, "entries" field entries, "player" field myPlayerId, "rules" field myRules, "protocol" field myProtocol, "peers" field inPresence, "now" field nowMs)
 
     /**
      * This phone's own entry. The line carries no count: the lobby card's `line` shows the fill above it.
@@ -360,56 +264,8 @@ object Registration {
      * Once 32 are counted, only a registered player can still take a code (a phone with no entry reads "This tournament
      * is full."), so a waiting code's line says so ([FULL_WAITING]).
      */
-    fun status(v: RegistrationView, entries: List<TourneyEntryDoc>, myPlayerId: String, myRules: Int, myProtocol: Int): PhoneStatus {
-        val t = v.tournament
-        when (t.status) {
-            TourneyStatus.CANCELLED -> return closed(EntryState.CLOSED, "This tournament was cancelled.")
-            TourneyStatus.RUNNING -> return closed(EntryState.CLOSED, "This tournament has started.")
-            TourneyStatus.DONE -> return closed(EntryState.CLOSED, "This tournament is over.")
-            TourneyStatus.REGISTRATION -> Unit
-        }
-        if (!joinable(t, myRules, myProtocol)) {
-            // An entry written before this phone was updated is still counted by the host (it matches the tournament's
-            // versions): it can be withdrawn, so its place is never stuck (fix5 N1). The withdrawal carries this
-            // phone's versions, so it stops being live either way.
-            val counted = (v.accepted + v.overLimit).any { it.playerId == myPlayerId }
-            if (counted) return closed(EntryState.NEEDS_UPDATE, NEEDS_UPDATE_ENTERED).copy(canWithdraw = true)
-            return closed(EntryState.NEEDS_UPDATE, "Update Rune Raid on this phone and the host to enter this tournament.")
-        }
-        if (myPlayerId in t.removed) return closed(EntryState.REMOVED, "The organiser removed your entry. Ask at the booth.")
-        val two = t.format == TourneyFormat.TWO_V_TWO
-        val me = v.accepted.firstOrNull { it.playerId == myPlayerId }
-        if (me == null) {
-            val place = v.overLimit.indexOfFirst { it.playerId == myPlayerId }
-            if (place >= 0) {
-                val inLine = if (v.overLimit.size == 1) "You're next in line if a place opens."
-                else "You're number ${place + 1} in line if places open."
-                val waiting = v.overLimit[place]
-                val (teamState, teamLine) = if (two) teamStatus(v, waiting, counted = false) else TeamState.NONE to null
-                val holdsCode = teamState == TeamState.TEAM || teamState == TeamState.WAITING_FOR_PARTNER
-                return PhoneStatus(EntryState.FULL, teamState, "$FULL $inLine", teamLine,
-                    if (holdsCode) Teams.normalizeCode(waiting.teamCode) else "",
-                    canRegister = false, canWithdraw = true, canLeaveTeam = holdsCode)
-            }
-            if (v.accepted.size >= Bracket.MAX_PLAYERS) return closed(EntryState.FULL, FULL)
-            val how = if (two) "Pick a hero, then make a team, join one or play solo." else "Pick a hero and press REGISTER."
-            return PhoneStatus(EntryState.NOT_REGISTERED, TeamState.NONE, how, null, "",
-                canRegister = true, canWithdraw = false, canLeaveTeam = false, canPickTeam = two, canPlaySolo = two, canCreateTeam = two)
-        }
-        val line = "You're in."
-        if (!two) return PhoneStatus(EntryState.REGISTERED, TeamState.NONE, line, null, "",
-            canRegister = false, canWithdraw = true, canLeaveTeam = false)
-        val code = Teams.normalizeCode(me.teamCode)
-        val (teamState, teamLine) = teamStatus(v, me, counted = true)
-        val inTeam = teamState == TeamState.TEAM || teamState == TeamState.WAITING_FOR_PARTNER ||
-            teamState == TeamState.PARTNER_ON_WAITING_LIST
-        val waiting = teamState == TeamState.WAITING_FOR_PARTNER || teamState == TeamState.PARTNER_ON_WAITING_LIST
-        val mayPick = teamState != TeamState.TEAM
-        return PhoneStatus(EntryState.REGISTERED, teamState, line, teamLine, if (inTeam) code else "",
-            canRegister = false, canWithdraw = true, canLeaveTeam = inTeam,
-            canPickTeam = mayPick, canPlaySolo = mayPick && teamState != TeamState.SOLO,
-            canCreateTeam = mayPick && !waiting)
-    }
+    fun status(v: RegistrationView, entries: List<TourneyEntryDoc>, myPlayerId: String, myRules: Int, myProtocol: Int): PhoneStatus =
+        tournamentRule("status", "view" field v, "player" field myPlayerId, "rules" field myRules, "protocol" field myProtocol, "balance" to tournamentBalance(Balance.default))
 
     /**
      * Before a phone writes a code it was given: BAD_CODE (not 4 letters A to Z), NO_SUCH_TEAM (4 letters, but one is
@@ -420,49 +276,25 @@ object Registration {
      * code is offered to nobody else. A race the phone couldn't see ends DEMOTED, with the spec's line; the phone then
      * clears its code (the clients' `leaveFullTeams`), so retyping it reads TEAM_FULL like any other full team.
      */
-    fun joinCheck(v: RegistrationView, typed: String, myPlayerId: String): JoinCheck {
-        val code = Teams.normalizeCode(typed)
-        if (code.isEmpty()) {
-            val letters = typed.trim().uppercase()
-            return if (letters.length == Teams.CODE_LENGTH && letters.all { it in 'A'..'Z' }) JoinCheck.NO_SUCH_TEAM else JoinCheck.BAD_CODE
-        }
-        val carrying = (v.accepted + v.overLimit).filter { Teams.normalizeCode(it.teamCode) == code }
-        if (carrying.any { it.playerId == myPlayerId }) return JoinCheck.OWN_TEAM
-        val others = carrying.count { it.playerId != myPlayerId }
-        return when {
-            others == 0 -> JoinCheck.NO_SUCH_TEAM
-            others >= 2 -> JoinCheck.TEAM_FULL
-            else -> JoinCheck.OK
-        }
-    }
+    fun joinCheck(v: RegistrationView, typed: String, myPlayerId: String): JoinCheck =
+        tournamentRule("joinCheck", "view" field v, "code" field typed, "player" field myPlayerId)
 
-    fun joinLine(c: JoinCheck): String? = when (c) {
-        JoinCheck.BAD_CODE -> "A team code is 4 letters."
-        JoinCheck.NO_SUCH_TEAM -> "No team with that code."
-        JoinCheck.TEAM_FULL -> "That team is already full."
-        JoinCheck.OK, JoinCheck.OWN_TEAM -> null
-    }
+    fun joinLine(c: JoinCheck): String? =
+        tournamentRule("joinLine", "check" field c)
 
     /**
      * A code no entry of this tournament carries now (any state). A withdrawal or LEAVE TEAM clears the entry's code, so
      * a code nobody carries any more can be issued again (18⁴ codes; one tournament has a few dozen entries at most).
      */
     fun newTeamCode(v: RegistrationView, entries: List<TourneyEntryDoc>, seed: Long): String =
-        Teams.makeCode(SeededRng(seed), takenCodes(v, entries))
+        newTeamCodes(v, entries, 1, seed).single()
 
     /**
      * [count] codes for one batch (the host's test bots' prebuilt teams): each is a code no entry of this tournament
      * carries now, and they all differ. The first is [newTeamCode]'s for the same seed. [count] ≤ 0 gives none.
      */
-    fun newTeamCodes(v: RegistrationView, entries: List<TourneyEntryDoc>, count: Int, seed: Long): List<String> {
-        val taken = takenCodes(v, entries).toMutableSet()
-        val rng = SeededRng(seed)
-        return List(count.coerceAtLeast(0)) { Teams.makeCode(rng, taken).also { taken += it } }
-    }
-
-    private fun takenCodes(v: RegistrationView, entries: List<TourneyEntryDoc>): Set<String> =
-        entries.filter { it.tournamentId == v.tournament.tournamentId }
-            .map { Teams.normalizeCode(it.teamCode) }.filter { it.isNotEmpty() }.toSet()
+    fun newTeamCodes(v: RegistrationView, entries: List<TourneyEntryDoc>, count: Int, seed: Long): List<String> =
+        tournamentRule("newCodes", "t" field v.tournament, "entries" field entries, "count" field count, "seed" field seed)
 
     /**
      * The full entry a phone writes (one per device: REGISTER, a hero or team change, WITHDRAW all rewrite the same
@@ -484,57 +316,12 @@ object Registration {
         previous: TourneyEntryDoc?, tournamentId: String, playerId: String, hero: EntryHero, teamCode: String?,
         withdrawn: Boolean, rules: Int, protocol: Int, nowMs: Long,
         view: RegistrationView? = null, createsTeam: Boolean = false,
-    ): TourneyEntryDoc {
-        val prev = previous?.takeIf { it.tournamentId == tournamentId && it.playerId == playerId && !it.withdrawn }
-        val code = if (withdrawn) "" else Teams.normalizeCode(teamCode ?: prev?.teamCode ?: "")
-        val sameCode = prev != null && Teams.normalizeCode(prev.teamCode) == code
-        val t = view?.tournament?.takeIf { it.tournamentId == tournamentId }
-        val floor = t?.createdAtMs ?: Long.MIN_VALUE
-        val others = if (t == null) emptyList() else (view.accepted + view.overLimit).filter { it.playerId != playerId }
-        val registeredAt = prev?.registeredAtMs?.coerceAtLeast(floor)
-            ?: maxOf(nowMs, floor, (others.maxOfOrNull { it.registeredAtMs } ?: Long.MIN_VALUE) + 1)
-        val teamAt = if (sameCode) prev!!.teamAtMs.coerceAtLeast(floor) else maxOf(nowMs, floor,
-            (others.filter { code.isNotEmpty() && Teams.normalizeCode(it.teamCode) == code }.maxOfOrNull { it.teamAtMs }
-                ?: Long.MIN_VALUE) + 1)
-        return TourneyEntryDoc(
-            tournamentId = tournamentId, playerId = playerId,
-            heroId = hero.heroId, name = hero.name, heroClass = hero.heroClass, portraitId = hero.portraitId,
-            peerKey = hero.peerKey, deviceCode = hero.deviceCode,
-            registeredAtMs = registeredAt,
-            withdrawn = withdrawn, rules = rules, protocol = protocol,
-            teamCode = code,
-            teamAtMs = teamAt,
-            bot = false,
-            teamCreator = code.isNotEmpty() && (createsTeam || (sameCode && prev!!.teamCreator)),
-        )
-    }
+    ): TourneyEntryDoc =
+        tournamentRule("nextEntry", "previous" field previous, "tournamentId" field tournamentId, "playerId" field playerId, "hero" field hero, "teamCode" field teamCode, "withdrawn" field withdrawn, "rules" field rules, "protocol" field protocol, "nowMs" field nowMs, "view" field view, "createsTeam" field createsTeam)
 
     // ---- the phone's screen (player-facing) ----
 
-    val phoneText = PhoneText(
-        heading = "TOURNAMENTS",
-        empty = "No tournament open right now. Ask at the booth.",
-        registerTitle = "REGISTER", withdrawTitle = "WITHDRAW",
-        noHero = NO_HERO_LINE,
-        writeFailed = "Could not save your entry. Try again.",
-        createTeamTitle = "CREATE A TEAM", joinTeamTitle = "JOIN A TEAM", playSoloTitle = "PLAY SOLO", leaveTeamTitle = "LEAVE TEAM",
-        codeLabel = "TEAM CODE", codeAccessibility = "Team code", giveCode = GIVE_CODE,
-        ladder = "LADDER", yourPath = "YOUR PATH", allMatches = "ALL MATCHES", upNext = "Up next", against = "against", won = "won",
-        youreUp = "YOU'RE UP",
-        upCalled = "Your match against {name} is next. Stay close to the booth.",
-        upLive = "Your match against {name} is on.",
-        connecting = "Connecting to the host…", readyWait = "Ready. The host starts the match.",
-        startingIn = "Starting in {n}", youWon = "You won!", youLost = "You lost.",
-        replayed = "A tie. The match will be replayed.", nowPlaying = "Now playing: {a} against {b}",
-        watch = "WATCH", stopWatching = "STOP WATCHING", watchFull = "Watching is full. We'll keep trying.",
-        watchWaiting = "No match is on. The next one starts soon.", watchingRow = "Watching: {a} against {b}",
-        watchWins = "{name} wins!", aCard = "a card", stopWatchingLabel = "Stop watching",
-        youWonForfeit = "You win: {name} forfeited.", youLostForfeit = "This match went to {name} by forfeit.",
-        beatByForfeit = "{a} beat {b} by forfeit",
-        resultChanged = "The booth changed your last result: {a} beat {b}.",
-        resultReplay = "The booth will replay your last match.",
-        teamWins = "{team} win",
-    )
+    val phoneText: PhoneText = tournamentRule("words", "host" field false)
 
     /**
      * The team code field as the player types: upper-cased, letters A to Z only, at most [Teams.CODE_LENGTH] (as the
@@ -553,69 +340,7 @@ object Registration {
 
     // ---- the host's screen (staff-facing) ----
 
-    val hostText = HostText(
-        modeRaid = "RAID", modeTournament = "PVP TOURNAMENT",
-        format = "FORMAT", oneVOne = "1V1", twoVTwo = "2V2",
-        open = "OPEN REGISTRATION", opening = "Opening the registration…", entrants = "ENTRANTS", bot = "BOT",
-        // The removal is keyed by player id (fix5 N5): CLEAR PLAYERS FROM DEVICE gives the phone a new id, so the words
-        // promise only that this entry is out.
-        remove = "REMOVE", removeMessage = "This entry can't come back into this tournament. This can't be undone.",
-        removeConfirm = "Remove", removeKeep = "Keep",
-        cancel = "CANCEL TOURNAMENT", cancelTitle = "Cancel this tournament?",
-        cancelMessage = "Every phone sees it was cancelled. Entries are kept for 24 hours, then removed.",
-        cancelConfirm = "Cancel tournament", cancelKeep = "Keep it open",
-        cancelling = "Cancelling the tournament…",
-        cancelFailed = "Could not cancel the tournament. Press CANCEL TOURNAMENT again.",
-        idleTitle = "PVP TOURNAMENT", idleLine = "Pick 1V1 or 2V2, then OPEN REGISTRATION",
-        raidPaused = "Raid is paused during the tournament",
-        openFailed = "Could not open the registration. Press OPEN REGISTRATION again.",
-        openNoSync = "Waiting for sync to start. Relaunch the host if this stays.",
-        raidStarting = "Raid opens once the last registration is closed",
-        start = "START TOURNAMENT", startTitle = "Start the tournament?",
-        startMessage = "Registration closes and the bracket is drawn. Nobody can join, leave or change hero after this.",
-        startConfirm = "Start", startKeep = "Not yet", starting = "Starting the tournament…",
-        startFailed = "Could not start the tournament. Press START TOURNAMENT again.",
-        startLocked = "Fill the bracket to start", notFullAnyMore = "The bracket is no longer full.",
-        ladder = "LADDER", champion = "CHAMPION", championTbd = "To be decided",
-        cancelRunningMessage = "Every phone sees it was cancelled. The bracket is kept for 24 hours, then removed.",
-        newTournament = "NEW TOURNAMENT",
-        now = "NOW: {a} against {b}",
-        seatReady = "{name} · ready", seatWaiting = "{name} · not here yet", seatBot = "{name} · bot",
-        nextMatch = "NEXT MATCH", startMatch = "START MATCH", startingIn = "Starting in {n}",
-        liveLine = "{a} {pa}% · {b} {pb}% · {m}:{ss} left",
-        wins = "{name} wins", replayLine = "A tie. The match will be replayed.",
-        boothWins = "{name} wins!",
-        seatNoShow = "{name}: not here yet · {m}:{ss}", seatWaited = "{name}: not here yet · {m}:{ss} waited",
-        seatLost = "{name}: connection lost",
-        forfeitButton = "FORFEIT {name}", forfeitTitle = "{name} forfeits?",
-        forfeitMessage = "{other} goes through to the next round.", forfeitFinalMessage = "{other} wins the tournament.",
-        forfeitConfirm = "FORFEIT", forfeitKeep = "KEEP WAITING",
-        restart = "RESTART MATCH", restartTitle = "Restart this match?",
-        restartMessage = "Both heroes start again at full health.",
-        restartConfirm = "RESTART", restartKeep = "KEEP PLAYING",
-        restartedLine = "This match starts again from the beginning.",
-        saving = "Saving the result…", stillSaving = "Still saving. Keep the iPad on; the result is kept.",
-        winsByForfeit = "{name} wins by forfeit",
-        changeResult = "CHANGE RESULT", changeTitle = "Change {a} against {b}",
-        changeWins = "{name} WINS", changeAgain = "PLAY AGAIN",
-        changeConfirmTitle = "Change the result?",
-        changeConfirmWins = "{name} goes through instead.", changeConfirmAgain = "The match is played again.",
-        changeConfirm = "CHANGE", changeKeep = "KEEP RESULT",
-        changeConfirmFinalWins = "{name} wins the tournament instead.",
-        resumeTitle = "A TOURNAMENT IS RUNNING", resumeLine = "{format} · {n} players · round {r} of {rounds}",
-        resumeNext = "Next: {a} against {b}", resumeInterrupted = "{a} against {b} was playing and will start again.",
-        resume = "RESUME", resuming = "Resuming…",
-        forfeitTeamButton = "FORFEIT {team}", forfeitTeamTitle = "{team} forfeit?",
-        forfeitTeamMessage = "{other} go through to the next round.", forfeitTeamFinalMessage = "{other} win the tournament.",
-        teamWins = "{team} win", teamWinsByForfeit = "{team} win by forfeit",
-        changeTeamWins = "{team} WIN", changeConfirmTeamWins = "{team} go through instead.",
-        changeConfirmTeamFinalWins = "{team} win the tournament instead.",
-        pingNotLinked = "not linked", pingBluetooth = "Bluetooth only: no ping", pingBusy = "no ping (busy)", pingBot = "BOT",
-        pingLegend = "Ping, round trip to this iPad, last 60 s",
-        watchingStrip = "WATCHING ({n} of {cap})", waitingForPartner = "WAITING FOR A PARTNER",
-        championsTitle = "CHAMPIONS", championsLine = "{team} beat {other} in the final",
-        matchTitle = "MATCH {n}", bracketWin = "WIN", championTitle = "CHAMPION",
-    )
+    val hostText: HostText = tournamentRule("words", "host" field true)
 
     /** The booth strip's "WATCHING (2 of 4)": phones watching now and the watch cap. */
     fun watchingStripLine(n: Int, cap: Int): String =
@@ -663,143 +388,13 @@ object Registration {
 
     // ---- helpers ----
 
-    private const val OVER_LIMIT = "Over the limit of 32"
     private const val RAID_IN_USE = "Finish or leave the raid first"
     /** A DEMOTED entry's team line; the phone keeps it as its notice once it has cleared the code. */
     const val DEMOTED_LINE = "That team is already full. You're registered solo."
-    private const val FULL = "This tournament is full."
     /**
      * After a waiting code once 32 are counted (fix6 Q2): a phone with no entry can't take it any more, and one on the
      * waiting list has no JOIN A TEAM (fix6b), so only a counted entry can.
      */
     const val FULL_WAITING = "The tournament is full: only a player already in the 32 can join you"
-    private const val NEEDS_UPDATE_ENTERED =
-        "This phone and the host run different versions of Rune Raid. Update both to play, or WITHDRAW to free your place."
-    private const val NO_NAME = "Hero"
     private const val NO_HERO_LINE = "Pick or make a hero first."
-
-    /**
-     * Live entries of [t], one per player. A repeated document for one player (an observer passing a duplicate) picks
-     * the same winner on every device, whatever the order: a live one over one that isn't, then the later
-     * registeredAt, then the later teamAt, then the field values themselves.
-     */
-    private fun live(t: TourneyDoc, entries: List<TourneyEntryDoc>): List<TourneyEntryDoc> {
-        if (t.rules == null || t.protocol == null) return emptyList()
-        fun isLive(e: TourneyEntryDoc) = !e.withdrawn && e.playerId !in t.removed && e.rules == t.rules && e.protocol == t.protocol
-        val winner = compareBy<TourneyEntryDoc>({ isLive(it) }, { it.registeredAtMs }, { it.teamAtMs },
-            { it.heroId }, { it.name }, { it.heroClass }, { it.portraitId }, { it.teamCode }, { it.peerKey }, { it.deviceCode }, { it.bot },
-            { it.teamCreator })
-        return entries.filter { it.tournamentId == t.tournamentId }
-            .groupBy { it.playerId }.values
-            .mapNotNull { it.maxWithOrNull(winner) }
-            .filter(::isLive)
-    }
-
-    /** The hero's name; a blank name falls back to the class's name, an empty or unknown class to "Hero". */
-    internal fun heroName(e: TourneyEntryDoc, balance: Balance): String =
-        e.name.takeIf { it.isNotBlank() } ?: className(e.heroClass, balance)
-
-    internal fun className(id: String, balance: Balance): String =
-        balance.classes.firstOrNull { it.id == id && id.isNotEmpty() }?.name?.takeIf { it.isNotBlank() } ?: NO_NAME
-
-    private fun joinable(t: TourneyDoc, myRules: Int, myProtocol: Int) = t.rules == myRules && t.protocol == myProtocol
-
-    private fun closed(state: EntryState, line: String) =
-        PhoneStatus(state, TeamState.NONE, line, null, "", canRegister = false, canWithdraw = false, canLeaveTeam = false)
-
-    private fun title(f: TourneyFormat) = "PVP TOURNAMENT · ${TourneyDocs.formatWire(f).uppercase()}"
-
-    private fun statusWord(s: TourneyStatus) = when (s) {
-        TourneyStatus.REGISTRATION -> "REGISTRATION OPEN"
-        TourneyStatus.RUNNING -> "STARTED"
-        TourneyStatus.DONE -> "OVER"
-        TourneyStatus.CANCELLED -> "CANCELLED"
-    }
-
-    /** "Table 4 · DevCon", either part may be empty; the host's name when both are. */
-    private fun place(t: TourneyDoc): String =
-        listOf(t.tableLabel, t.eventName).filter { it.isNotBlank() }.joinToString(" · ").ifEmpty { t.hostName }
-
-    /** A bracket size in players, named in players (1v1) or teams (2v2). */
-    private fun bracketName(players: Int, f: TourneyFormat) = when (f) {
-        TourneyFormat.ONE_V_ONE -> "$players"
-        TourneyFormat.TWO_V_TWO -> "${players / 2} teams"
-    }
-
-    private fun plural(n: Int, one: String, many: String) = if (n == 1) one else many
-
-    private fun teamOf(v: RegistrationView, playerId: String): TourneyTeam? = v.teams.firstOrNull { playerId in it.members }
-
-    /** The codes' teams among every live entry ([view]'s rule): creator first, then the place in line. */
-    private fun splitTeams(live: List<TourneyEntryDoc>): List<TourneyTeam> = Teams.prebuilt(live.map(::takerOf)).first
-
-    /** The team [playerId] holds among every live entry (counted or not), or null. */
-    private fun splitTeamOf(v: RegistrationView, playerId: String): TourneyTeam? =
-        splitTeams(v.accepted + v.overLimit).firstOrNull { playerId in it.members }
-
-    /** The two hero names in the order they hold the code (the creator, then the place in line). */
-    private fun teamName(v: RegistrationView, team: TourneyTeam, balance: Balance): String =
-        (v.accepted + v.overLimit).filter { it.playerId in team.members }
-            .sortedWith(compareBy(Teams.takeOrder, ::takerOf))
-            .let { ordered -> TeamName.of(ordered.map { heroName(it, balance) }) }
-
-    /** A taker's place for a code: the creator flag, then the place in line ((registeredAtMs, playerId), as counted). */
-    private fun takerOf(e: TourneyEntryDoc) = TourneyEntry(e.playerId, e.heroClass, e.teamCode, e.registeredAtMs, e.teamCreator)
-
-    /**
-     * The team line of [me], a live 2v2 entry ([counted]: among the 32, else on the waiting list). A code two others
-     * hold: DEMOTED. A counted team: TEAM. A team with one member on the waiting list: the counted one reads
-     * PARTNER_ON_WAITING_LIST (the code is offered to nobody else), the one on the waiting list reads its TEAM (its FULL
-     * line says it waits). A code alone: WAITING_FOR_PARTNER, said with [FULL_WAITING] once 32 are counted. No code:
-     * SOLO when counted, no team line on the waiting list.
-     */
-    private fun teamStatus(v: RegistrationView, me: TourneyEntryDoc, counted: Boolean): Pair<TeamState, String?> {
-        val code = Teams.normalizeCode(me.teamCode)
-        val team = splitTeamOf(v, me.playerId)
-        return when {
-            me.playerId in v.demoted -> TeamState.DEMOTED to DEMOTED_LINE
-            team != null && (team in v.teams || !counted) -> TeamState.TEAM to "Team: ${teamName(v, team, Balance.default)}"
-            team != null -> TeamState.PARTNER_ON_WAITING_LIST to "Your partner is on the waiting list · code $code"
-            code.isNotEmpty() -> TeamState.WAITING_FOR_PARTNER to
-                if (v.accepted.size >= Bracket.MAX_PLAYERS) "Waiting for your partner · code $code · $FULL_WAITING"
-                else "Waiting for your partner · code $code"
-            counted -> TeamState.SOLO to "Solo: we'll pair you with another class if we can."
-            else -> TeamState.NONE to null
-        }
-    }
-
-    private fun hostTeamLine(v: RegistrationView, en: TourneyEntryDoc, balance: Balance): String {
-        val team = teamOf(v, en.playerId)
-        val code = Teams.normalizeCode(en.teamCode)
-        return when {
-            en.playerId in v.demoted -> "Solo (team was full)"
-            team != null -> "Team: ${teamName(v, team, balance)}"
-            splitTeamOf(v, en.playerId) != null -> "Partner on the waiting list · $code"
-            code.isNotEmpty() -> "Waiting for a partner · $code"
-            else -> "Solo"
-        }
-    }
-
-    /** A waiting-list 2v2 row: the limit, then what its phone shows about its team (fix6b), so the host can answer. */
-    private fun hostOverLimitLine(v: RegistrationView, en: TourneyEntryDoc, balance: Balance): String {
-        val code = Teams.normalizeCode(en.teamCode)
-        val team = splitTeamOf(v, en.playerId)
-        val part = when {
-            en.playerId in v.demoted -> "Solo (team was full)"
-            team != null -> "Team: ${teamName(v, team, balance)}"
-            code.isNotEmpty() -> "Waiting for a partner · $code"
-            else -> null
-        }
-        return if (part == null) OVER_LIMIT else "$OVER_LIMIT · $part"
-    }
-
-    /** "Solos: 3 Warrior · 1 Mage · 2 Cleric" in balance order (an empty or unknown class counts as "Hero", last); null with none. */
-    private fun solosLine(toPair: List<TourneyEntryDoc>, balance: Balance): String? {
-        if (toPair.isEmpty()) return null
-        val counts = toPair.groupingBy { it.heroClass }.eachCount()
-        val known = balance.classes.filter { (counts[it.id] ?: 0) > 0 }.map { "${counts[it.id]} ${it.name}" }
-        val knownIds = balance.classes.map { it.id }.toSet()
-        val unknown = counts.filterKeys { it.isEmpty() || it !in knownIds }.values.sum()
-        return "Solos: " + (known + listOfNotNull(unknown.takeIf { it > 0 }?.let { "$it $NO_NAME" })).joinToString(" · ")
-    }
 }

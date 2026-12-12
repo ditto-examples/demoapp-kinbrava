@@ -1,5 +1,6 @@
 package com.ditto.runeraid.tournament
 
+import kotlinx.serialization.Serializable
 import com.ditto.runeraid.rules.SeededRng
 
 /**
@@ -7,12 +8,14 @@ import com.ditto.runeraid.rules.SeededRng
  * `registeredAt`, the order the host counts in, fix6, so a counted taker is always ahead of one on the waiting list).
  * teamCode "" = solo. creator: this entry made the code (CREATE A TEAM): it always keeps its team.
  */
+@Serializable
 data class TourneyEntry(
     val playerId: String, val classId: String, val teamCode: String = "", val registeredAtMs: Long = 0,
     val creator: Boolean = false,
 )
 
 /** id: the member playerIds sorted and joined with "+" (1v1: the playerId). */
+@Serializable
 data class TourneyTeam(val id: String, val members: List<String>, val prebuilt: Boolean)
 
 /** A team's name on every screen: its members' hero names in member order, "Vex & Mara" (1v1: the hero name). */
@@ -20,6 +23,7 @@ object TeamName {
     fun of(names: List<String>): String = names.joinToString(" & ")
 }
 
+@Serializable
 data class TeamDraw(
     val teams: List<TourneyTeam>,
     val demoted: List<String>,   // playerIds that typed a code already taken by two earlier entries: paired as solos
@@ -30,10 +34,8 @@ object Teams {
     const val CODE_LENGTH = 4
 
     /** Trim and upper-case; "" unless the result is exactly 4 letters of [CODE_ALPHABET]. */
-    fun normalizeCode(typed: String): String {
-        val code = typed.trim().uppercase()
-        return if (code.length == CODE_LENGTH && code.all { it in CODE_ALPHABET }) code else ""
-    }
+    fun normalizeCode(typed: String): String =
+        tournamentRule("normalizeCode", "code" field typed)
 
     /**
      * A random free code. Callers pass the codes of one tournament's entries (a few dozen at most), so a free
@@ -54,27 +56,8 @@ object Teams {
 
     /** Requires an even count. Mixes classes: fewest same-class teams possible. Input order doesn't matter. */
     @Throws(IllegalArgumentException::class)
-    fun pairSolos(solos: List<TourneyEntry>, seed: Long): List<TourneyTeam> {
-        require(solos.size % 2 == 0) { "Pairing needs an even number of players, not ${solos.size}" }
-        val order = solos.sortedBy { it.playerId }.toMutableList()
-        val rng = SeededRng(seed)
-        for (i in order.size - 1 downTo 1) {
-            val j = rng.nextInt(i + 1)
-            val t = order[i]; order[i] = order[j]; order[j] = t
-        }
-        val groups = LinkedHashMap<String, MutableList<TourneyEntry>>()
-        for (s in order) groups.getOrPut(s.classId) { ArrayList() } += s
-        val teams = ArrayList<TourneyTeam>()
-        while (true) {
-            val live = groups.entries.filter { it.value.isNotEmpty() }
-                .sortedWith(compareBy({ -it.value.size }, { it.key }))
-            if (live.isEmpty()) break
-            val a = live[0].value.removeAt(0)
-            val b = (if (live.size > 1) live[1].value else live[0].value).removeAt(0)
-            teams += team(listOf(a.playerId, b.playerId), prebuilt = false)
-        }
-        return teams
-    }
+    fun pairSolos(solos: List<TourneyEntry>, seed: Long): List<TourneyTeam> =
+        tournamentRule("pairSolos", "entries" field solos, "seed" field seed)
 
     @Throws(IllegalArgumentException::class)
     fun draw(entries: List<TourneyEntry>, format: TourneyFormat, seed: Long): TeamDraw {
@@ -106,20 +89,9 @@ object Teams {
      * then by playerId, so a joiner whose clock runs behind can never push the creator out of the code it gave out.
      * Entries without the flag (older builds) keep the order by time.
      */
-    private fun split(entries: List<TourneyEntry>): Triple<List<TourneyTeam>, List<TourneyEntry>, List<String>> {
-        val byCode = entries.filter { normalizeCode(it.teamCode).isNotEmpty() }
-            .groupBy { normalizeCode(it.teamCode) }
-        val teams = ArrayList<TourneyTeam>()
-        val used = HashSet<String>()
-        val demoted = ArrayList<String>()
-        for ((_, group) in byCode) {
-            val ordered = group.sortedWith(takeOrder)
-            if (ordered.size < 2) continue
-            teams += team(listOf(ordered[0].playerId, ordered[1].playerId), prebuilt = true)
-            used += ordered[0].playerId; used += ordered[1].playerId
-            ordered.drop(2).forEach { demoted += it.playerId }
-        }
-        val rest = entries.filter { it.playerId !in used }.sortedBy { it.playerId }
-        return Triple(teams.sortedBy { it.id }, rest, demoted.sorted())
-    }
+    private fun split(entries: List<TourneyEntry>): Triple<List<TourneyTeam>, List<TourneyEntry>, List<String>> =
+        tournamentRule<TeamSplit>("split", "entries" field entries).let { Triple(it.teams, it.rest, it.demoted) }
 }
+
+@Serializable
+private data class TeamSplit(val teams: List<TourneyTeam>, val rest: List<TourneyEntry>, val demoted: List<String>)

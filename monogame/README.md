@@ -1,10 +1,10 @@
 # Kinbrava Mesh for MonoGame
 
-This desktop worktree contains a playable Raid host and player, peer Arena, and tournament booth and fighter. The UI, input, Ditto integration and renderer run in C# 15 with the .NET 11.0.101 SDK and MonoGame DesktopGL 3.8.6.1. The packages ship the .NET 10.0.16 LTS runtime. Repeated 2v2 tests exposed an intermittent runtime-async crash under Linux x64 emulation on .NET 11.0.0 and 11.0.1. The LTS runtime passed five consecutive four-fighter tournaments and a complete Arena match. Peer Arena combat and the host-run 1v1 and 2v2 tournament fights use the shared C++ library in `cpp/rules`. The C# client calls it directly, and the Apple and Android apps reach the same combat implementation through their existing rules API. Raid, Raid player autoplay and tournament administration still depend on Kotlin and the bundled Java 17 runtime. Prize codes, claim lookup and leaderboards run in process through C# and shared C++. Removing the remaining JVM dependency is a merge requirement. The project generates C# messages from the mobile protobuf schema, calls the shared C++ effects engine through its C ABI, and packages the original artwork and fonts.
+This desktop worktree contains a playable Raid host and player, peer Arena, and tournament booth and fighter. The UI, input, Ditto integration and renderer run in C# 15 with the .NET 11.0.101 SDK and MonoGame DesktopGL 3.8.6.1. The packages ship the .NET 10.0.16 LTS runtime. Repeated 2v2 tests exposed an intermittent runtime-async crash under Linux x64 emulation on .NET 11.0.0 and 11.0.1. The LTS runtime passed five consecutive four-fighter tournaments and a complete Arena match. C# calls the C ABI in `cpp/rules` for Raid combat, player bots, Arena and tournament matches, registration, brackets, claim lookup and leaderboards. The mobile apps call shared C++ through their native bindings. The project generates C# messages from the mobile protobuf schema, calls the shared C++ effects engine through its C ABI, and packages the original artwork and fonts.
 
 ## Play a build
 
-Extract the whole archive. On Windows run `win-x64/RuneRaid.exe`. On Linux run `./linux-x64/RuneRaid` or `./linux-arm64/RuneRaid` from a graphical session with OpenGL. Both runtimes and the native game libraries travel with the executable.
+Extract the whole archive. On Windows run `win-x64/RuneRaid.exe`. On Linux run `./linux-x64/RuneRaid` or `./linux-arm64/RuneRaid` from a graphical session with OpenGL. The .NET runtime and the native game libraries travel with the executable.
 
 Choose **Hero** to pick a name, portrait and class. **Raid with bots**, **1v1 duel** and **2v2 duel** work offline. The Player setting switches between human input and the shared bot policy for network games. For one launch use `RR_AUTOPLAY=1`. Drag a card onto a target, or select the card and then the target. Number keys select cards. Tab or the controller D-pad moves between controls, Enter or A activates one, Escape or B goes back, and F11 toggles fullscreen.
 
@@ -14,7 +14,7 @@ Hero profiles, prize codes and the Ditto store live under the user's local appli
 
 ## Build from source
 
-Install the .NET 11.0.101 SDK or a later stable .NET 11 feature band, JDK 17 with jlink, Python 3, Git, CMake and a C++ compiler. The private Ditto checkout also needs its pinned Rust toolchain, native build prerequisites and access to its Cargo dependencies. The wrapper uses the repository's Gradle wrapper and downloads NuGet packages and the pinned AccessKit C release. Run from the root on the target OS and architecture.
+Install the .NET 11.0.101 SDK or a later stable .NET 11 feature band, Python 3, Git, CMake and a C++ compiler. The private Ditto checkout also needs its pinned Rust toolchain, native build prerequisites and access to its Cargo dependencies. The wrapper restores NuGet packages and downloads the pinned AccessKit C release. The Windows package includes the app-local Microsoft C runtime required by AccessKit. Run from the root on the target OS and architecture.
 
 ```sh
 python3 monogame/tools/build.py --ditto-repo ~/Developer/ditto
@@ -22,13 +22,13 @@ python3 monogame/tools/build.py --ditto-repo ~/Developer/ditto
 
 The wrapper creates a detached Ditto worktree at revision `0012ab6e9d8950a356a3b05a9c0bffc7310c1b02` from the 5.4.0 development line. It compiles the managed SDK from that tree and builds its native FFI and the game's C++ library. On a native build it also runs C++ and protobuf fixture checks. Output is the complete directory under `build/desktop/<rid>/`. Add `--archive` to create a ZIP for Windows or a tar.gz for Linux under `build/desktop-downloads/`.
 
-On an Apple Silicon Mac, start an ARM64 Linux Docker VM. The development machine uses Colima's `vz` backend. Use `--vm-native` to build Ditto and rrfx from source in disposable Ubuntu 24.04 containers. Windows uses MinGW-w64, Linux x64 uses the GNU cross-compiler, and Linux ARM64 builds natively. The Windows and Linux x64 packages use the pinned AccessKit release. Linux ARM64 also builds AccessKit from source.
+On an Apple Silicon Mac, start an ARM64 Linux Docker VM. The development machine uses Colima's `vz` backend. Use `--vm-native` to build Ditto, rrfx and rrrules from source in disposable Ubuntu 24.04 containers. Windows uses MinGW-w64, Linux x64 uses the GNU cross-compiler, and Linux ARM64 builds natively. The Windows and Linux x64 packages use the pinned AccessKit release. Linux ARM64 also builds AccessKit from source.
 
-Supply a Java 17 runtime for the target. The x64 builds here use Eclipse Temurin JRE 17.0.21+2. A trimmed runtime requires both `java.base` and `jdk.unsupported`. From the game worktree:
+Build both x64 packages from the game worktree.
 
 ```sh
-python3 monogame/tools/build.py --rid win-x64 --vm-native --archive --runtime /path/to/windows-x64-jre
-python3 monogame/tools/build.py --rid linux-x64 --vm-native --archive --runtime /path/to/linux-x64-jre
+python3 monogame/tools/build.py --rid win-x64 --vm-native --archive
+python3 monogame/tools/build.py --rid linux-x64 --vm-native --archive
 ```
 
 For subsequent managed-only changes, `--staged-native` reuses the libraries in `build/desktop-native/<rid>/`.
@@ -52,7 +52,7 @@ Run the following from a published Linux directory. Use `RuneRaid.exe` on Window
 ./RuneRaid --check-tournament-ui  # requires a graphical session
 ```
 
-The event-rules check exercises worker cancellation and restart, then looks up prize codes with the shared C++ rules. Tournament and Arena checks print the phase they are waiting for, including host recovery and offline claim lookup.
+The event-rules check exercises concurrent requests, cancellation, rankings and prize lookups through the C++ library. Tournament and Arena checks print the phase they are waiting for, including host recovery and offline claim lookup.
 
 | Area | Evidence and remaining checks |
 | --- | --- |

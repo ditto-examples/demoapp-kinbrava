@@ -50,20 +50,15 @@ class HlcClock {
 
     /** A local event or a send at match time [nowMs]: a stamp later than every stamp made or heard so far. */
     fun tick(nowMs: Long): Hlc {
-        last = if (nowMs > last.ms) Hlc(nowMs, 0) else Hlc(last.ms, last.counter + 1)
+        val stamp = NativePeerClock.clock(0,last.ms,last.counter,0,0,nowMs)
+        last = Hlc(stamp[0],stamp[1].toInt())
         return last
     }
 
     /** A message stamped [remote] arrived at match time [nowMs]: a stamp later than it and than all of mine. */
     fun merge(remote: Hlc, nowMs: Long): Hlc {
-        val ms = maxOf(nowMs, last.ms, remote.ms)
-        val counter = when {
-            ms == last.ms && ms == remote.ms -> maxOf(last.counter, remote.counter) + 1
-            ms == last.ms -> last.counter + 1
-            ms == remote.ms -> remote.counter + 1
-            else -> 0
-        }
-        last = Hlc(ms, counter)
+        val stamp = NativePeerClock.clock(1,last.ms,last.counter,remote.ms,remote.counter,nowMs)
+        last = Hlc(stamp[0],stamp[1].toInt())
         return last
     }
 }
@@ -137,18 +132,12 @@ object ArenaEndRules {
      * same share is a draw.
      */
     fun result(mine: ArenaEnd, theirs: ArenaEnd, mySmallerKey: Boolean): ArenaResult {
-        val myDeath = mine.death
-        val theirDeath = theirs.death
-        return when {
-            myDeath != null && theirDeath != null -> when {
-                myDeath < theirDeath -> ArenaResult.LOSE
-                myDeath > theirDeath -> ArenaResult.WIN
-                else -> if (mySmallerKey) ArenaResult.WIN else ArenaResult.LOSE
-            }
-            myDeath != null -> ArenaResult.LOSE
-            theirDeath != null -> ArenaResult.WIN
-            mine.hpPerMille > theirs.hpPerMille -> ArenaResult.WIN
-            mine.hpPerMille < theirs.hpPerMille -> ArenaResult.LOSE
+        val m = mine.death
+        val r = theirs.death
+        return when (NativePeerClock.result(m?.ms ?: 0, m?.counter ?: 0, if (m == null) 0 else 1, mine.hpPerMille,
+            r?.ms ?: 0, r?.counter ?: 0, if (r == null) 0 else 1, theirs.hpPerMille, if (mySmallerKey) 1 else 0)) {
+            1 -> ArenaResult.WIN
+            -1 -> ArenaResult.LOSE
             else -> ArenaResult.DRAW
         }
     }

@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <new>
 #include <optional>
+#include <string>
 #include <unordered_map>
 
 struct rr_arena_witness {
@@ -13,15 +14,15 @@ struct rr_arena_witness {
     std::unordered_map<uint32_t, int32_t> theirs;
     std::unordered_map<uint32_t, Answer> answers;
     bool verified = true;
-    const char *dispute = nullptr;
+    std::string dispute;
     uint32_t seq = 0;
     int64_t last_at = 0;
     std::optional<int64_t> low, high, down;
-    void problem(const char *detail) { if (!dispute) dispute = detail; }
+    void problem(const std::string &detail) { if (dispute.empty()) dispute = detail; }
     void bound(int64_t at, int64_t now, std::optional<int64_t> sent) {
         high = std::min(high.value_or(INT64_MAX), now - at);
         if (sent) low = std::max(low.value_or(INT64_MIN), *sent - at);
-        if (low && *low > *high + 25) problem("log times do not fit one clock");
+        if (low && *low > *high + 25) problem("log times don't fit one clock");
     }
     bool step(uint32_t next, int64_t at, int64_t now, std::optional<int64_t> sent) {
         if (!verified || next != seq + 1) { verified = false; return false; }
@@ -39,7 +40,7 @@ rr_arena_witness *rr_witness_create(rr_arena_hero *shadow) {
     return shadow ? new (std::nothrow) rr_arena_witness(shadow) : nullptr;
 }
 void rr_witness_destroy(rr_arena_witness *w) { delete w; }
-const char *rr_witness_dispute(const rr_arena_witness *w) { return w->dispute; }
+const char *rr_witness_dispute(const rr_arena_witness *w) { return w->dispute.empty() ? nullptr : w->dispute.c_str(); }
 int32_t rr_witness_verified(const rr_arena_witness *w) { return w->verified; }
 void rr_witness_sent(rr_arena_witness *w, uint32_t id, int32_t card, float multiplier, int64_t now) {
     w->mine[id] = {card, multiplier, now, false};
@@ -64,7 +65,7 @@ rr_arena_hit rr_witness_took(rr_arena_witness *w, uint32_t seq, int64_t at, uint
     cast.answered = true;
     auto real = rr_arena_land(w->shadow, cast.card, cast.multiplier, at, -1);
     if (real.damage != claimed.damage || real.weak != claimed.weak || real.reflected != claimed.reflected ||
-        real.blocked != claimed.blocked || real.knocked_out != claimed.knocked_out) w->problem("claimed hit differs from replay");
+        real.blocked != claimed.blocked || real.knocked_out != claimed.knocked_out) w->problem("hit " + std::to_string(id) + " differs from replay");
     w->note_down(at);
     return real;
 }
@@ -98,6 +99,8 @@ rr_arena_end rr_witness_end(rr_arena_witness *w, uint32_t seq, int64_t at, rr_ar
         const auto local = claim.stamp.ms - match_minus_local;
         if (!clock_known || (local >= earliest - 500 && local <= latest + 500)) return claim;
         w->problem("knockout stamp outside replay window");
-    } else w->problem("reported standing after replayed knockout");
+    } else w->problem("claims to stand after a replayed knockout");
     return {{earliest + (latest - earliest) / 2 + match_minus_local, 0}, 1, 0};
 }
+
+int64_t rr_witness_replay_at(const rr_arena_witness *w, int64_t at) { return std::max(at,w->last_at); }

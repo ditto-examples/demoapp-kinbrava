@@ -47,6 +47,7 @@ data class MonsterState(
     }
 }
 
+@kotlinx.serialization.Serializable
 enum class Combo { SHATTER, STEAM_BURST, TOXIC_FLARE, JUDGMENT }
 
 /** One cast landing on a monster, in host arrival order. */

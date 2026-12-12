@@ -1,6 +1,8 @@
 package com.ditto.runeraid.stats
 
 import com.ditto.runeraid.rules.RaidRoom
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.*
 
 /**
  * One seat as the host knows it when a run ends: the rules' player id (the [RaidRoom] key) plus what the phone sent
@@ -8,6 +10,7 @@ import com.ditto.runeraid.rules.RaidRoom
  * a host bot's is its own stable id. [isBot]: a host bot, or a phone in bot mode. [codeHash]: the phone's claim-code
  * hash for the run (null or empty = none; always dropped for a bot).
  */
+@Serializable
 data class RunSeat(
     val playerId: String,
     val heroId: String,
@@ -37,38 +40,9 @@ object RunRecords {
         eventName: String?,
         seats: List<RunSeat>,
     ): RunRecord? {
-        if (!room.started) return null
-        val view = room.view(nowMs)
-        val classes = view.players.associate { it.id to it.classId }
-        val totals = room.runStats()
-        val used = mutableSetOf<String>()
-        val rows = seats.mapNotNull { s ->
-            val classId = classes[s.playerId] ?: return@mapNotNull null
-            val stats = totals[s.playerId]
-            val heroId = s.heroId.takeIf { it.isNotBlank() && it !in used } ?: s.playerId
-            used += heroId
-            RunPlayerRow(
-                heroId = heroId,
-                deviceCode = s.deviceCode,
-                characterName = s.characterName,
-                classId = classId,
-                portraitId = s.portraitId,
-                isBot = s.isBot,
-                damage = stats?.damage ?: 0,
-                healing = stats?.healing ?: 0,
-                saves = stats?.saves ?: 0,
-                codeHash = if (s.isBot) null else s.codeHash?.takeIf { it.isNotBlank() },
-            )
-        }
-        val outcome = when {
-            room.won -> RunOutcome.WON
-            room.lost -> RunOutcome.LOST
-            else -> RunOutcome.ENDED
-        }
-        return RunRecord.create(
-            runId = runId, startedAtMs = startedAtMs, endedAtMs = endedAtMs, hostCode = hostCode, tableLabel = tableLabel,
-            eventName = eventName?.takeIf { it.isNotBlank() }, difficulty = room.runLabel, outcome = outcome,
-            score = room.score, roomsCleared = room.roomsCleared, players = rows,
-        )
+        val value = room.record("runId" to runId, "hostCode" to hostCode, "tableLabel" to tableLabel,
+            "startedAtMs" to startedAtMs, "endedAtMs" to endedAtMs, "eventName" to eventName,
+            "nowMs" to nowMs, "seats" to Json.encodeToJsonElement(seats))
+        return Json.decodeFromJsonElement(value)
     }
 }

@@ -5,6 +5,7 @@ package com.ditto.runeraid.rules
  * "Abilities"). [targetId] is the hero a charge is aimed at (null = everyone: a slam). [landsAtMs]
  * moves later while the monster is frozen (the wind-up doesn't run).
  */
+@kotlinx.serialization.Serializable
 data class Telegraph(
     val monsterIndex: Int,
     val abilityWireId: Int,

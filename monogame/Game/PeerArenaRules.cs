@@ -17,13 +17,13 @@ internal sealed partial class PeerArenaRules : IDisposable
     internal struct End { internal Stamp Stamp; internal int Dead, Hp; }
 
     [StructLayout(LayoutKind.Sequential)]
-    struct StartFlow { internal long Target, Agreed, OwnTarget, Received, Countdown; internal int Owner, Counting, HasAgreed, Waiting, Started; }
+    struct StartFlow { internal long Target, Agreed, OwnTarget, Received, Countdown; internal int Owner, Counting, HasAgreed, Waiting, Started, Via; }
 
     [LibraryImport("rrrules")] private static partial int rr_arena_result(End mine, End theirs, int smallerKey);
     [LibraryImport("rrrules")] private static partial Stamp rr_clock_tick(Stamp previous, long now);
     [LibraryImport("rrrules")] private static partial Stamp rr_clock_merge(Stamp previous, Stamp remote, long now);
     [LibraryImport("rrrules")] private static partial int rr_start_countdown(ref StartFlow flow, long now);
-    [LibraryImport("rrrules")] private static partial void rr_start_receive(ref StartFlow flow, long agreed, long now, long offset, int hasOffset);
+    [LibraryImport("rrrules")] private static partial int rr_start_receive(ref StartFlow flow, long agreed, long now, long offset, int hasOffset);
     [LibraryImport("rrrules")] private static partial int rr_start_tick(ref StartFlow flow, long now, long offset, int hasOffset);
 
     readonly string match, classId;

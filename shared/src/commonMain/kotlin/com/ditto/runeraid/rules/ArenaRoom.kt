@@ -20,9 +20,11 @@ sealed class ArenaRoomEvent {
     data class Finished(val result: ArenaRoomResult) : ArenaRoomEvent()
 }
 
+@kotlinx.serialization.Serializable
 enum class ArenaRoomEnd { KNOCKOUT, TIME_HP, TIME_DAMAGE, REPLAY, FORFEIT }
 
 /** winnerTeam null = no winner (REPLAY). Lists are per slot; damageDealt counts hits and the poison that slot applied. */
+@kotlinx.serialization.Serializable
 data class ArenaRoomResult(val winnerTeam: Int?, val how: ArenaRoomEnd, val hpPerMille: List<Int>, val damageDealt: List<Int>, val endedAtMs: Long)
 
 /**

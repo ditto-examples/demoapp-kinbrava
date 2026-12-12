@@ -29,3 +29,21 @@ endif()
 if(WIN32)
     set_target_properties(rrrules PROPERTIES PREFIX "")
 endif()
+
+target_sources(rrrules PRIVATE src/bot/RaidBot.cpp)
+if(ANDROID OR RR_RULES_JNI)
+    target_sources(rrrules PRIVATE jni/RaidBotJni.cpp)
+endif()
+
+target_sources(rrrules PRIVATE src/raid/RaidRoom.cpp src/raid/RaidCombat.cpp src/raid/RaidAbilities.cpp src/raid/RaidViews.cpp)
+if(ANDROID OR RR_RULES_JNI)
+    target_sources(rrrules PRIVATE jni/RaidJni.cpp)
+endif()
+
+target_sources(rrrules PRIVATE
+    src/tournament/Bracket.cpp src/tournament/Documents.cpp src/tournament/Ladder.cpp
+    src/tournament/Match.cpp src/tournament/Registration.cpp src/tournament/Desktop.cpp
+    src/tournament/Query.cpp src/tournament/Words.cpp src/tournament/Staff.cpp)
+if(ANDROID OR RR_RULES_JNI)
+    target_sources(rrrules PRIVATE jni/TournamentJni.cpp)
+endif()

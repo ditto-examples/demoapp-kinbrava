@@ -1,118 +1,21 @@
-using System.Diagnostics;
 using System.Text.Json.Nodes;
 
 namespace RuneRaid;
 
 internal static class EventRpcCheck
 {
-    // Re-execute the published app as a line-oriented child so cancellation can be tested
-    // after a request has reached stdin and before the child writes its reply, on either OS.
-    internal static void Child(string directory)
-    {
-        while (Console.ReadLine() is { } line)
-        {
-            var request = JsonNode.Parse(line)!;
-            string key = (string)request["key"]!;
-            switch ((string?)request["action"])
-            {
-                case "exit": return;
-                case "fail":
-                    Console.WriteLine("""{"error":"expected refusal"}""");
-                    continue;
-                case "malformed":
-                    Console.WriteLine("[]");
-                    continue;
-                case "hold":
-                    if (key is not ("owner" or "abandoned")) throw new InvalidDataException("Unknown test barrier");
-                    File.WriteAllText(Path.Combine(directory, key + ".ready"), "");
-                    var limit = Environment.TickCount64 + 120_000;
-                    while (!File.Exists(Path.Combine(directory, key + ".release")))
-                    {
-                        if (Environment.TickCount64 >= limit) return;
-                        Thread.Sleep(10);
-                    }
-                    break;
-            }
-            Console.WriteLine(new JsonObject { ["value"] = key }.ToJsonString());
-        }
-    }
-
     internal static async Task Run()
     {
-        using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(2));
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(45));
         var token = deadline.Token;
-        var directory = Directory.CreateTempSubdirectory("kinbrava-event-rpc-");
-        int starts = 0;
-        ProcessStartInfo Command()
-        {
-            Interlocked.Increment(ref starts);
-            var info = new ProcessStartInfo(Environment.ProcessPath!)
-            {
-                UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true,
-                RedirectStandardOutput = true, RedirectStandardError = true
-            };
-            if (Path.GetFileNameWithoutExtension(info.FileName).Equals("dotnet", StringComparison.OrdinalIgnoreCase))
-                info.ArgumentList.Add(typeof(EventRpcCheck).Assembly.Location);
-            info.ArgumentList.Add("--check-event-rpc-child");
-            info.ArgumentList.Add(directory.FullName);
-            return info;
-        }
-        try
-        {
-            using var rpc = new EventRpc(Command);
-            Task<JsonNode> Send(string action, string key, CancellationToken cancellation) =>
-                rpc.Call(new() { ["action"] = action, ["key"] = key }, cancellation);
-            async Task Ready(string key)
-            {
-                while (!File.Exists(Path.Combine(directory.FullName, key + ".ready")))
-                    await Task.Delay(10, token);
-            }
-            async Task Echo(string key)
-            {
-                if ((string?)await Send("echo", key, token) != key)
-                    throw new InvalidDataException("Event worker replies crossed between callers");
-            }
-            if (starts != 0) throw new InvalidDataException("Event worker started before its first request");
-            await Task.WhenAll(Enumerable.Range(0, 12).Select(i => Echo("request-" + i)));
-            await Expect<InvalidOperationException>(Send("fail", "invalid", token));
-            await Echo("after-validation-error");
-            if (starts != 1) throw new InvalidDataException("A valid worker was replaced after an action error");
-
-            var owner = Send("hold", "owner", token);
-            await Ready("owner");
-            using var waiting = CancellationTokenSource.CreateLinkedTokenSource(token);
-            var queued = Send("echo", "waiting", waiting.Token);
-            waiting.Cancel();
-            await Expect<OperationCanceledException>(queued.WaitAsync(token));
-            File.WriteAllText(Path.Combine(directory.FullName, "owner.release"), "");
-            if ((string?)await owner != "owner" || starts != 1)
-                throw new InvalidDataException("Canceling a waiter interrupted the owner");
-
-            using var active = CancellationTokenSource.CreateLinkedTokenSource(token);
-            var abandoned = Send("hold", "abandoned", active.Token);
-            await Ready("abandoned");
-            var successor = Echo("successor");
-            active.Cancel();
-            await Expect<OperationCanceledException>(abandoned.WaitAsync(token));
-            await successor.WaitAsync(token);
-            if (starts != 2) throw new InvalidDataException("Canceled exchange kept its blocked child");
-
-            await Expect<IOException>(Send("exit", "eof", token));
-            await Echo("after-eof");
-            if (starts != 3) throw new InvalidDataException("Next request did not recover from EOF");
-            await Expect<InvalidDataException>(Send("malformed", "wrong-shape", token));
-            await Echo("after-malformed");
-            if (starts != 4) throw new InvalidDataException("Next request did not recover from a malformed reply");
-            rpc.Dispose();
-            await Expect<ObjectDisposedException>(Echo("after-disposal"));
-            if (starts != 4) throw new InvalidDataException("Disposed worker restarted");
-
-            var actual = await EventRpc.Shared.Call(new() { ["action"] = "rank" }, token);
-            if (actual["arena"] is not JsonArray { Count: 0 }) throw new InvalidDataException("Bundled rules returned no Arena board");
-            await CheckClaimQueries(token);
-            Console.WriteLine("Event worker serialized concurrent callers, isolated cancellation, recovered from broken replies and checked prize lookups");
-        }
-        finally { directory.Delete(true); }
+        var queries = Enumerable.Range(0, 12).Select(_ => EventRpc.Shared.Call(new() { ["action"] = "rank" }, token));
+        foreach (var actual in await Task.WhenAll(queries))
+            if (actual["arena"] is not JsonArray { Count: 0 }) throw new InvalidDataException("Empty Arena board expected");
+        using var cancelled = new CancellationTokenSource();
+        cancelled.Cancel();
+        await Expect<OperationCanceledException>(EventRpc.Shared.Call(new() { ["action"] = "rank" }, cancelled.Token));
+        await CheckClaimQueries(token);
+        Console.WriteLine("Native event rankings, cancellation and prize lookups passed");
     }
 
     static async Task CheckClaimQueries(CancellationToken token)

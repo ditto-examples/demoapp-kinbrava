@@ -1,3 +1,4 @@
+#include <algorithm>
 #include "rrarena_arrays.h"
 #include <jni.h>
 #include <cstdint>
@@ -261,4 +262,85 @@ extern "C" JNIEXPORT jbyteArray JNICALL Java_com_ditto_runeraid_stats_NativeReco
     if (result) env->SetByteArrayRegion(result,0,static_cast<jsize>(length),reinterpret_cast<const jbyte*>(reply));
     rr_records_free(reply);
     return result;
+}
+
+#include "rrarena_clock.h"
+extern "C" {
+#define CLOCK(name) Java_com_ditto_runeraid_rules_NativePeerClock_##name
+JNIEXPORT jlongArray JNICALL CLOCK(clock)(JNIEnv *env,jobject,jint merge,jlong prev,jint count,jlong remote,jint rc,jlong now) {
+    int64_t fields[2];
+    rr_clock_fields(merge,prev,count,remote,rc,now,fields);
+    jlong result[]{fields[0],fields[1]};
+    auto out = env->NewLongArray(2);
+    if (out) env->SetLongArrayRegion(out,0,2,result);
+    return out;
+}
+JNIEXPORT jint JNICALL CLOCK(result)(JNIEnv*,jobject,jlong ms,jint counter,jint dead,jint hp,jlong remote,jint rc,jint rd,jint rh,jint small) {
+    return rr_result_fields(ms,counter,dead,hp,remote,rc,rd,rh,small);
+}
+JNIEXPORT jint JNICALL CLOCK(decide)(JNIEnv *env,jobject,jlong agreed,jlong offset,jint known,jlong now,jint owner,jlong waited,jlongArray out) {
+    int64_t local = 0;
+    auto result = rr_start_decide(agreed,offset,known,now,owner,waited,&local);
+    jlong target = local;
+    env->SetLongArrayRegion(out,0,1,&target);
+    return result;
+}
+JNIEXPORT jint JNICALL CLOCK(start)(JNIEnv *env,jobject,jlongArray state,jint op,jlong now,jlong agreed,jlong offset,jint known) {
+    int64_t fields[11];
+    jlong input[11];
+    env->GetLongArrayRegion(state,0,11,input);
+    if (env->ExceptionCheck()) return 0;
+    std::copy_n(input,11,fields);
+    auto result = rr_start_fields(fields,op,now,agreed,offset,known);
+    std::copy_n(fields,11,input);
+    env->SetLongArrayRegion(state,0,11,input);
+    return result;
+}
+}
+
+#include "rrarena_witness.h"
+namespace {
+rr_arena_witness *witness(JNIEnv *env, jobject owner) {
+    static const jfieldID field = env->GetFieldID(env->GetObjectClass(owner), "handle", "J");
+    return reinterpret_cast<rr_arena_witness *>(env->GetLongField(owner, field));
+}
+}
+extern "C" {
+JNIEXPORT jlong JNICALL Java_com_ditto_runeraid_rules_WitnessHandles_create(JNIEnv *env,jobject,jobject hero) {
+    return reinterpret_cast<jlong>(rr_witness_create(peer(env,hero)));
+}
+JNIEXPORT void JNICALL Java_com_ditto_runeraid_rules_WitnessHandles_release(JNIEnv*,jobject,jlong handle) {
+    rr_witness_destroy(reinterpret_cast<rr_arena_witness*>(handle));
+}
+#define WITNESS(name) Java_com_ditto_runeraid_rules_NativeWitness_##name
+JNIEXPORT jboolean JNICALL WITNESS(verified)(JNIEnv *env,jobject obj) { return rr_witness_verified(witness(env,obj)); }
+JNIEXPORT jstring JNICALL WITNESS(dispute)(JNIEnv *env,jobject obj) {
+    const char *msg = rr_witness_dispute(witness(env,obj));
+    return msg ? env->NewStringUTF(msg) : nullptr;
+}
+JNIEXPORT void JNICALL WITNESS(sent)(JNIEnv *env,jobject obj,jint id,jint card,jfloat mult,jlong now) {
+    rr_witness_sent(witness(env,obj),id,card,mult,now);
+}
+JNIEXPORT void JNICALL WITNESS(answered)(JNIEnv *env,jobject obj,jint id,jint damage,jboolean weak,jint reflected,jlong now) {
+    rr_witness_answered(witness(env,obj),id,{damage,weak,0,0,reflected},now);
+}
+JNIEXPORT void JNICALL WITNESS(cast)(JNIEnv *env,jobject obj,jint seq,jlong at,jint id,jint card,jlong now) {
+    rr_witness_cast(witness(env,obj),seq,at,id,card,now);
+}
+JNIEXPORT jintArray JNICALL WITNESS(took)(JNIEnv *env,jobject obj,jint seq,jlong at,jint id,jint damage,jboolean weak,jboolean ko,jboolean blocked,jint reflected,jlong now) {
+    const auto r = rr_witness_took(witness(env,obj),seq,at,id,{damage,weak,ko,blocked,reflected},now);
+    const int32_t fields[]{r.damage,r.weak,r.knocked_out,r.blocked,r.reflected};
+    return copy(env,fields,5);
+}
+JNIEXPORT void JNICALL WITNESS(record)(JNIEnv *env,jobject obj,jint seq,jlong at,jint id,jlong now) {
+    rr_witness_record(witness(env,obj),seq,at,id,now);
+}
+JNIEXPORT jlongArray JNICALL WITNESS(end)(JNIEnv *env,jobject obj,jint seq,jlong at,jboolean dead,jlong ms,jint count,jint hp,jlong now,jlong offset,jboolean known) {
+    const auto r = rr_witness_end(witness(env,obj),seq,at,{{ms,count},dead,hp},now,offset,known);
+    const jlong fields[]{r.stamp.ms,r.stamp.counter,r.dead,r.hp_per_mille};
+    auto out = env->NewLongArray(4);
+    if (out) env->SetLongArrayRegion(out,0,4,fields);
+    return out;
+}
+JNIEXPORT jlong JNICALL WITNESS(replayAt)(JNIEnv *env,jobject obj,jlong at) { return rr_witness_replay_at(witness(env,obj),at); }
 }

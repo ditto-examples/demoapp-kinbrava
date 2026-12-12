@@ -1,3 +1,4 @@
+import RRClock
 import Foundation
 
 /// A hybrid logical clock stamp: `ms` follows the match clock, `counter` orders events inside one millisecond and
@@ -49,19 +50,16 @@ public struct HlcClock: Sendable {
 
     /// A local event or a send at match time `nowMs`: a stamp later than every stamp made or heard so far.
     public mutating func tick(nowMs: Int64) -> Hlc {
-        last = nowMs > last.ms ? Hlc(ms: nowMs, counter: 0) : Hlc(ms: last.ms, counter: last.counter &+ 1)
+        let native = rr_clock_tick(rr_stamp(ms: last.ms, counter: Int32(clamping: last.counter)), nowMs)
+        last = Hlc(ms: native.ms, counter: Int(native.counter))
         return last
     }
 
     /// A message stamped `remote` arrived at match time `nowMs`: a stamp later than it and than all of mine.
     public mutating func merge(_ remote: Hlc, nowMs: Int64) -> Hlc {
-        let ms = max(nowMs, last.ms, remote.ms)
-        let counter: Int
-        if ms == last.ms && ms == remote.ms { counter = max(last.counter, remote.counter) &+ 1 }
-        else if ms == last.ms { counter = last.counter &+ 1 }
-        else if ms == remote.ms { counter = remote.counter &+ 1 }
-        else { counter = 0 }
-        last = Hlc(ms: ms, counter: counter)
+        let native = rr_clock_merge(rr_stamp(ms: last.ms, counter: Int32(clamping: last.counter)),
+                                    rr_stamp(ms: remote.ms, counter: Int32(clamping: remote.counter)), nowMs)
+        last = Hlc(ms: native.ms, counter: Int(native.counter))
         return last
     }
 }
@@ -119,17 +117,14 @@ public enum ArenaEndRules {
     /// smaller peer key; one knocked out → it loses; both standing (time-out) → the higher HP share wins, the same
     /// share is a draw.
     public static func result(mine: ArenaEnd, theirs: ArenaEnd, mySmallerKey: Bool) -> ArenaOutcome {
-        switch (mine.death, theirs.death) {
-        case let (m?, t?):
-            if m < t { return .lose }
-            if m > t { return .win }
-            return mySmallerKey ? .win : .lose
-        case (_?, nil): return .lose
-        case (nil, _?): return .win
-        case (nil, nil):
-            if mine.hpPerMille > theirs.hpPerMille { return .win }
-            if mine.hpPerMille < theirs.hpPerMille { return .lose }
-            return .draw
+        func end(_ e: ArenaEnd) -> rr_arena_end {
+            rr_arena_end(stamp: rr_stamp(ms: e.death?.ms ?? 0, counter: Int32(clamping: e.death?.counter ?? 0)),
+                         dead: e.death == nil ? 0 : 1, hp_per_mille: Int32(clamping: e.hpPerMille))
+        }
+        switch rr_arena_result(end(mine), end(theirs), mySmallerKey ? 1 : 0) {
+        case 1: return .win
+        case -1: return .lose
+        default: return .draw
         }
     }
 }

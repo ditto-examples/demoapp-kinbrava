@@ -9,6 +9,7 @@ Rune Raid is a pixel-art co-op card battler that exists to show off **Ditto Data
 | **RuneRaidHost** | iPad, Mac | Shows the join code, runs the Raid rules (`RaidRoom`) for its table, draws the dungeon (SpriteKit), switches transports for the whole table | `apple/RuneRaidHost/RuneRaidHostApp.swift` → `HostLobbyView` |
 | **RuneRaidPlayer** | iPhone, Mac | A player: make heroes, join a Raid table by code, cast cards; or play Arena 1v1 with no host | `apple/RuneRaidPlayer/RuneRaidPlayerApp.swift` → `PlayerView` |
 | **Android player** | Android phones | Same player features as RuneRaidPlayer (no Android host) | `android-cocos/app` (Cocos2d-x scenes and Kotlin bridge) |
+| **MonoGame desktop** | Windows and Linux | Raid host and player, peer Arena, tournament booth and fighter | `monogame/Game/Program.cs` → `DesktopGame` |
 
 ## Layers
 
@@ -21,13 +22,13 @@ Rune Raid is a pixel-art co-op card battler that exists to show off **Ditto Data
 │ TableHost, TableClient, ArenaClient          │   TableClient, ArenaClient, MeshPresence
 ├──────────── Messages (generated) ───────────┤
 │ RRProto (swift-protobuf)  ← proto/runeraid/v1/messages.proto →  shared/proto (Wire, KMP)
-├──────────── Rules (shared Kotlin) ──────────┤
-│ shared/ (KMP): RaidRoom, ArenaHero, Balance (from balance/balance.json), PlayerNames
-│   → RRShared.framework for Apple apps, plain Kotlin dependency for Android
+├──────────── Rules (shared C++)    ──────────┤
+│ cpp/rules: Raid, Arena, bots, registration, brackets and event records
+│   → KMP mobile bindings (Apple / Android) and in-process .NET interop (MonoGame)
 └──────────────────────────────────────────────┘
 ```
 
-- **One source of truth each:** stream messages only in `messages.proto`; game numbers only in `balance/balance.json`; game rules only in `shared/`; Ditto calls and UI only in native code. See [AGENTS.md](../../AGENTS.md) "Where things live".
+- **One source of truth each:** stream messages only in `messages.proto`; game numbers only in `balance/balance.json`; gameplay rules in `cpp/rules` with mobile adapters in `shared/`; Ditto calls and UI only in native code. See [AGENTS.md](../../AGENTS.md) "Where things live".
 - **RRNet can't link RRShared** (SwiftPM package vs the KMP framework), so RRNet defines protocols (`RaidRules`, `ArenaRulesProvider`) and plain snapshots; the apps adapt the Kotlin types (`SharedRaidRules`, `SharedArenaRules`, `RaidCatalog.shared`). Details: [05-game-rules.md](05-game-rules.md).
 
 ## How data moves

@@ -21,83 +21,32 @@ package com.ditto.runeraid.rules
  * Swift twin: `ArenaStartFlow` (RRFormat), same vectors in the tests.
  */
 class ArenaStartFlow(val isClockOwner: Boolean, private val countdownMs: Long) {
-    /** When the hero starts, on this phone's clock; null before the countdown. The countdown on screen ends here. */
-    var targetLocalMs: Long? = null
-        private set
+    private val flow = LongArray(11).also { it[4] = countdownMs; it[5] = if (isClockOwner) 1 else 0 }
+    val targetLocalMs: Long? get() = flow[0].takeIf { flow[6] != 0L }
+    val agreedMatchMs: Long? get() = flow[1].takeIf { flow[7] != 0L }
+    val started: Boolean get() = flow[9] != 0L
+    val waitingForOffset: Boolean get() = flow[8] != 0L
+    val via: String get() = when (flow[10]) {
+        1L -> "at"
+        2L -> "now:late"
+        3L -> "now:no offset"
+        4L -> "now:implausible"
+        else -> "now:no start message"
+    }
 
-    /** The agreed start on the match clock (sent by the owner, received by the other phone); null without one. */
-    var agreedMatchMs: Long? = null
-        private set
+    fun beginCountdown(localNowMs: Long): Long? =
+        if (NativePeerClock.start(flow,0,localNowMs,0,0,0) != 0) agreedMatchMs else null
 
-    /** How the start was decided, for the log: "at", or "now:<reason>". */
-    var via: String = "now:no start message"
-        private set
-
-    /** The hero has started ([tick] returned its start). */
-    var started = false
-        private set
-
-    /** `ArenaStart` came, but there is no clock offset yet: the start waits for one (or for the give-up). */
-    var waitingForOffset = false
-        private set
-
-    private var receivedAtLocalMs = 0L
-
-    /** The end of this phone's own countdown ([beginCountdown]): the "no offset" and "implausible" fallbacks never start before it. */
-    private var ownTargetLocalMs: Long? = null
-
-    /**
-     * The Hello exchange: start the countdown, once. Returns the `start_match_ms` to send when this phone is the clock
-     * owner (the first call only); null otherwise. A repeated Hello (a reconnect) changes nothing.
-     */
-    fun beginCountdown(localNowMs: Long): Long? {
-        if (targetLocalMs != null || started) return null
-        targetLocalMs = localNowMs + countdownMs
-        ownTargetLocalMs = targetLocalMs
-        if (isClockOwner) {
-            val agreed = localNowMs + countdownMs // the owner's clock is the match clock
-            agreedMatchMs = agreed
-            apply(arenaStartDecision(agreed, null, localNowMs, true, 0), localNowMs)
-            return agreed
+    fun onStart(startMatchMs: Long, offsetMs: Long?, localNowMs: Long): String? =
+        when (NativePeerClock.start(flow,1,localNowMs,startMatchMs,offsetMs ?: 0,if (offsetMs == null) 0 else 1)) {
+            1 -> "this phone is the clock owner"
+            2 -> "the hero has started"
+            3 -> "a repeat"
+            else -> null
         }
-        if (agreedMatchMs != null) evaluate(null, localNowMs) // it came before the countdown
-        return null
-    }
 
-    /**
-     * `ArenaStart` arrived. Returns null when it was taken, else why it was ignored (for the log): "this phone is the
-     * clock owner", "the hero has started", "a repeat". [startMatchMs] comes from [fromWire].
-     */
-    fun onStart(startMatchMs: Long, offsetMs: Long?, localNowMs: Long): String? {
-        if (isClockOwner) return "this phone is the clock owner"
-        if (started) return "the hero has started"
-        if (agreedMatchMs != null) return "a repeat"
-        agreedMatchMs = startMatchMs
-        receivedAtLocalMs = localNowMs
-        if (targetLocalMs != null) evaluate(offsetMs, localNowMs)
-        return null
-    }
-
-    /**
-     * Called often (every ~50 ms) with the hub's latest offset. Returns the hero's start, on this phone's clock, once:
-     * when the target has come and nothing is still waiting for an offset. The hero counts from the target, not from
-     * when this call happened to run. Before the target, an offset re-decides the start (a better sample retargets);
-     * a null offset after one never puts it back to waiting.
-     */
-    fun tick(localNowMs: Long, offsetMs: Long?): Long? {
-        val target = targetLocalMs ?: return null
-        if (started) return null
-        if (waitingForOffset) {
-            evaluate(offsetMs, localNowMs)
-            if (waitingForOffset) return null
-        } else if (!isClockOwner && offsetMs != null && localNowMs < target) {
-            evaluate(offsetMs, localNowMs)
-        }
-        val start = targetLocalMs ?: target
-        if (localNowMs < start) return null
-        started = true
-        return start
-    }
+    fun tick(localNowMs: Long, offsetMs: Long?): Long? =
+        if (NativePeerClock.start(flow,2,localNowMs,0,offsetMs ?: 0,if (offsetMs == null) 0 else 1) != 0) targetLocalMs else null
 
     /**
      * The developer log line, the same on both platforms: `arena start: agreed <startMatchMs>, mine <my start in match
@@ -108,23 +57,6 @@ class ArenaStartFlow(val isClockOwner: Boolean, private val countdownMs: Long) {
         val agreed = agreedMatchMs
         val gap = if (mine != null && agreed != null) mine - agreed else null
         return "arena start: agreed ${agreed ?: "none"}, mine ${mine ?: "n/a"}, gap ${gap ?: "n/a"}, via $via"
-    }
-
-    private fun evaluate(offsetMs: Long?, localNowMs: Long) {
-        val agreed = agreedMatchMs ?: return
-        apply(arenaStartDecision(agreed, offsetMs, localNowMs, isClockOwner, localNowMs - receivedAtLocalMs), localNowMs)
-    }
-
-    private fun apply(decision: ArenaStartDecision, localNowMs: Long) {
-        when (decision) {
-            is ArenaStartDecision.At -> { targetLocalMs = decision.localMs; via = "at"; waitingForOffset = false }
-            ArenaStartDecision.WaitForOffset -> waitingForOffset = true
-            is ArenaStartDecision.Now -> {
-                // "late": the agreed moment has passed, so now. "no offset" / "implausible": its own countdown, never earlier.
-                targetLocalMs = if (decision.reason == "late") localNowMs else maxOf(ownTargetLocalMs ?: localNowMs, localNowMs)
-                via = "now:${decision.reason}"; waitingForOffset = false
-            }
-        }
     }
 
     companion object {

@@ -5,7 +5,7 @@ set -euo pipefail
 rid=$1
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
-apt-get install -y -qq default-jdk-headless curl ca-certificates build-essential cmake git libclang-dev clang pkg-config libssl-dev libdbus-1-dev libudev-dev protobuf-compiler libbluetooth-dev python3 perl libsqlite3-dev
+apt-get install -y -qq curl ca-certificates build-essential cmake git libclang-dev clang pkg-config libssl-dev libdbus-1-dev libudev-dev protobuf-compiler libbluetooth-dev python3 perl libsqlite3-dev
 export RUSTUP_HOME=/tool/rustup CARGO_HOME=/tool/cargo PATH=/tool/cargo/bin:$PATH CARGO_TARGET_DIR=/tool/target
 toolchain=$(cat /code/rust-toolchain)
 if ! command -v rustup >/dev/null; then
@@ -56,8 +56,7 @@ cp "/tool/target/$output/$ffi" "/output/$ffi"
 cmake -S /cpp/fx -B /tmp/rrfx -DRRFX_SHARED=ON -DCMAKE_BUILD_TYPE=Release "${cmake_args[@]}"
 cmake --build /tmp/rrfx --parallel 4
 cp /tmp/rrfx/*"$fx" "/output/$fx"
-jdk=$(dirname "$(dirname "$(readlink -f "$(command -v javac)")")")
-cmake -S /cpp/rules -B /tmp/rrrules -DBUILD_SHARED_LIBS=ON -DRR_RULES_JNI=ON "-DRR_JNI_HEADERS=$jdk/include" -DCMAKE_BUILD_TYPE=Release "${cmake_args[@]}"
+cmake -S /cpp/rules -B /tmp/rrrules -DBUILD_SHARED_LIBS=ON -DRR_RULES_JNI=OFF -DCMAKE_BUILD_TYPE=Release "${cmake_args[@]}"
 cmake --build /tmp/rrrules --parallel 4
 rules=${fx/rrfx/rrrules}
 cp "/tmp/rrrules/$rules" "/output/$rules"

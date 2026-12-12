@@ -9,6 +9,10 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <RepoRoot>$(MSBuildThisFileDirectory)../../</RepoRoot>
+    <DesktopLibraryPrefix Condition="$(RuntimeIdentifier.StartsWith('win-')) != 'true'">lib</DesktopLibraryPrefix>
+    <DesktopLibraryExtension Condition="$(RuntimeIdentifier.StartsWith('win-'))">.dll</DesktopLibraryExtension>
+    <DesktopLibraryExtension Condition="$(RuntimeIdentifier.StartsWith('linux-'))">.so</DesktopLibraryExtension>
+    <DesktopLibraryExtension Condition="$(RuntimeIdentifier.StartsWith('osx-'))">.dylib</DesktopLibraryExtension>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Sdk/Ditto.Desktop.csproj" />
@@ -21,7 +25,8 @@
     <Protobuf Include="$(RepoRoot)proto/runeraid/v1/messages.proto" ProtoRoot="$(RepoRoot)proto" GrpcServices="None" />
     <Content Include="$(RepoRoot)apple/Packages/RRNet/Sources/RRNet/Resources/**/*.png;$(RepoRoot)apple/Packages/RRNet/Sources/RRNet/Resources/Animations/*.json;$(RepoRoot)apple/Packages/RRNet/Sources/RRNet/Resources/Fonts/*.*;$(RepoRoot)art/branding/kinbrava/wordmark.png;$(RepoRoot)art/arenas/arenas.json" Link="Assets/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="$(RepoRoot)balance/balance.json" Link="Assets/balance.json" CopyToOutputDirectory="PreserveNewest" />
-    <Content Include="$(RepoRoot)build/desktop-native/$(RuntimeIdentifier)/*" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
-    <Content Include="$(RepoRoot)build/desktop-rules/*.jar" Link="Rules/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <DesktopNativeLibrary Include="rrrules;rrfx;dittoffi" />
+    <DesktopNativeLibrary Include="accesskit" Condition="$(RuntimeIdentifier.StartsWith('osx-')) != 'true'" />
+    <Content Include="@(DesktopNativeLibrary->'$(RepoRoot)build/desktop-native/$(RuntimeIdentifier)/$(DesktopLibraryPrefix)%(Identity)$(DesktopLibraryExtension)')" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Produce a desktop game with target-native Ditto, rrfx, .NET and a private rules runtime."""
+"""Produce a desktop game with target-native Ditto, shared C++ rules and effects, and .NET."""
 import argparse
 import hashlib
 import json
@@ -54,7 +54,7 @@ def native_libraries(source, rid):
     shutil.copy2(next(fx.rglob(f"{prefix}rrfx{suffix}")), stage)
     rules = BUILD / "desktop-rules-native" / rid
     run("cmake", "-S", ROOT / "cpp/rules", "-B", rules, "-DBUILD_SHARED_LIBS=ON",
-        "-DRR_RULES_JNI=ON", "-DCMAKE_BUILD_TYPE=Release")
+        "-DRR_RULES_JNI=OFF", "-DCMAKE_BUILD_TYPE=Release")
     run("cmake", "--build", rules, "--config", "Release", "--parallel")
     run("ctest", "--test-dir", rules, "-C", "Release", "--output-on-failure")
     shutil.copy2(next(rules.rglob(f"{prefix}rrrules{suffix}")), stage)
@@ -118,6 +118,22 @@ def vm_native(source, rid, stage, access):
         "ubuntu:24.04", "bash", "/compile.sh", rid)
 
 
+def windows_runtime(stage):
+    # AccessKit links the Microsoft C runtime. Keep the app-local DLL alongside the game.
+    url = ("https://download.microsoft.com/download/4/7/c/47c6134b-d61f-4024-83bd-b9c9ea951c25/"
+           "Microsoft.VCLibs.x64.14.00.Desktop.appx")
+    digest = "b56a9101f706f9d95f815f5b7fa6efbac972e86573d378b96a07cff5540c5961"
+    package = BUILD / "vclibs-x64.appx"
+    if not package.exists() or hashlib.sha256(package.read_bytes()).hexdigest() != digest:
+        with urllib.request.urlopen(url) as response:
+            data = response.read()
+        if hashlib.sha256(data).hexdigest() != digest:
+            raise ValueError("Microsoft VC runtime package failed checksum verification")
+        package.write_bytes(data)
+    with zipfile.ZipFile(package) as bundle:
+        (stage / "vcruntime140.dll").write_bytes(bundle.read("vcruntime140.dll"))
+
+
 def notices(dest, ditto, access):
     out = dest / "Notices"
     out.mkdir(exist_ok=True)
@@ -174,12 +190,11 @@ def main():
     native_mode.add_argument("--staged-native", action="store_true",
                         help="Use target libraries already built in build/desktop-native/<rid>.")
     parser.add_argument("--archive", action="store_true", help="Also create a complete portable archive.")
-    parser.add_argument("--runtime", type=Path, help="A Java 17 runtime image or JRE for the requested target")
     args = parser.parse_args()
     if args.vm_native and args.rid.startswith("osx"):
         parser.error("The Linux guest builds Linux and Windows targets.")
-    if args.rid != host_rid() and not ((args.staged_native or args.vm_native) and args.runtime):
-        parser.error("Cross-publishing needs --vm-native or --staged-native, and a --runtime built for the target.")
+    if args.rid != host_rid() and not (args.staged_native or args.vm_native):
+        parser.error("Cross-publishing requires --vm-native or --staged-native.")
     BUILD.mkdir(exist_ok=True)
     source = sdk_checkout(args.ditto_repo.resolve())
     native = BUILD / "desktop-native" / args.rid
@@ -194,8 +209,6 @@ def main():
         file = native / (("" if args.rid.startswith("win") else "lib") + name + suffix)
         if not file.is_file():
             raise SystemExit(f"Missing target library {file}")
-    gradle = ROOT / ("gradlew.bat" if os.name == "nt" else "gradlew")
-    run(gradle, ":monogame:rules:stage")
     dest = BUILD / "desktop" / args.rid
     dest.parent.mkdir(parents=True, exist_ok=True)
     # Stage an entire depot so a failed publish preserves the last working build.
@@ -203,22 +216,8 @@ def main():
         stage = Path(temp) / "game"
         run("dotnet", "publish", "Game/RuneRaid.csproj", "-c", "Release", "-r", args.rid,
             "--self-contained", "-o", stage, cwd=ROOT / "monogame")
-        executable = "java.exe" if args.rid.startswith("win-") else "java"
-        if args.runtime:
-            if not (args.runtime / "bin" / executable).is_file():
-                raise SystemExit(f"Missing {executable} in {args.runtime}/bin")
-            shutil.copytree(args.runtime, stage / "runtime", symlinks=True)
-        else:
-            run("jlink", "--add-modules", "java.base,jdk.unsupported", "--strip-debug",
-                "--no-header-files", "--no-man-pages", "--output", stage / "runtime")
         if args.rid == "win-x64":
-            # AccessKit imports this DLL in the game process, outside the bundled JVM.
-            vc_runtime = stage / "runtime/bin/vcruntime140.dll"
-            if not (stage / "vcruntime140.dll").is_file():
-                if not vc_runtime.is_file():
-                    raise SystemExit("The Windows depot requires an x64 vcruntime140.dll. "
-                                     "Use a target JRE that includes it or stage its redistributable in desktop-native/win-x64.")
-                shutil.copy2(vc_runtime, stage)
+            windows_runtime(stage)
         notices(stage, source, access)
         if args.rid == host_rid():
             binary = stage / ("RuneRaid.exe" if os.name == "nt" else "RuneRaid")
