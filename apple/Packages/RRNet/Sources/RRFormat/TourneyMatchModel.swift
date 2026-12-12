@@ -35,10 +35,16 @@ public enum TourneyMatchRole: Equatable, Sendable {
 }
 
 /// How a host-run match ended (Kotlin `ArenaRoomEnd`).
-public enum TourneyMatchEnd: Sendable { case knockout, timeHp, timeDamage, replay, forfeit }
+public enum TourneyMatchEnd: String, Sendable, Codable {
+    case knockout = "KNOCKOUT"
+    case timeHp = "TIME_HP"
+    case timeDamage = "TIME_DAMAGE"
+    case replay = "REPLAY"
+    case forfeit = "FORFEIT"
+}
 
 /// A host-run match's result (Kotlin `ArenaRoomResult`). `winnerTeam` nil = no winner (a REPLAY); lists are per slot.
-public struct TourneyMatchOutcome: Equatable, Sendable {
+public struct TourneyMatchOutcome: Equatable, Sendable, Codable {
     public var winnerTeam: Int?
     public var how: TourneyMatchEnd
     public var hpPerMille: [Int]
@@ -55,7 +61,7 @@ public struct TourneyMatchOutcome: Equatable, Sendable {
 /// countdown left while `countdown`, else the match time left; `hpPerMille` per slot; `outcome` once the match has ended.
 /// `teamPerMille` (phase 7 Task 4): each team's HP share as the room computes it (sum of HP over sum of max HP, what
 /// TIME_HP compares; side A first), which the live line shows; [] = not known (the shared rule falls back per slot).
-public struct TourneyMatchLive: Equatable, Sendable {
+public struct TourneyMatchLive: Equatable, Sendable, Codable {
     public var msLeft: Int64
     public var hpPerMille: [Int]
     public var countdown: Bool
@@ -69,12 +75,16 @@ public struct TourneyMatchLive: Equatable, Sendable {
 }
 
 /// The host panel's button (Kotlin `HostMatchButton`); `startMatchWaiting` is START MATCH shown greyed.
-public enum TourneyHostMatchButton: Sendable { case nextMatch, startMatch, startMatchWaiting }
+public enum TourneyHostMatchButton: String, Sendable, Codable {
+    case nextMatch = "NEXT_MATCH"
+    case startMatch = "START_MATCH"
+    case startMatchWaiting = "START_MATCH_WAITING"
+}
 
 /// One seat (one person; four in 2v2) of the called or live match as the host engine sees it (Kotlin `SeatState`, phase 6 Decision 1): `ready` its
 /// phone said Ready (bots always are), `connected` false once its phone was seen in this match and its `rr_ctrl` closed,
 /// `noShowMsLeft` the no-show clock left (0 once run out; nil: no clock), `waitedMs` how long it has been waited for.
-public struct TourneySeatState: Equatable, Sendable {
+public struct TourneySeatState: Equatable, Sendable, Codable {
     public var playerId: String
     public var ready: Bool
     public var connected: Bool
@@ -88,12 +98,15 @@ public struct TourneySeatState: Equatable, Sendable {
 }
 
 /// A staff write the engine is still landing (Kotlin `SavingState`, Decision 3): `stillSaving` after 15 s.
-public enum TourneySavingState: Sendable, Equatable { case saving, stillSaving }
+public enum TourneySavingState: String, Sendable, Codable {
+    case saving = "SAVING"
+    case stillSaving = "STILL_SAVING"
+}
 
 /// A FORFEIT button of the panel (Kotlin `ForfeitOffer`) for `team` (0 = side A, 1 = side B; in 2v2 the whole team):
 /// "FORFEIT Mara" / "FORFEIT Vex & Mara", its confirmation's title and message; `highlighted` once a member's no-show
 /// clock has run out.
-public struct TourneyForfeitOffer: Equatable, Sendable {
+public struct TourneyForfeitOffer: Equatable, Sendable, Codable {
     public var team: Int
     public var label: String
     public var title: String
@@ -107,7 +120,7 @@ public struct TourneyForfeitOffer: Equatable, Sendable {
 
 /// One choice of the CHANGE RESULT sheet (Kotlin `CorrectionOption`): `team` the winning side 0 / 1 (a team in both
 /// formats), nil = PLAY AGAIN; `current` is the winner now (greyed out).
-public struct TourneyCorrectionOption: Equatable, Sendable {
+public struct TourneyCorrectionOption: Equatable, Sendable, Codable {
     public var team: Int?
     public var label: String
     public var confirmTitle: String
@@ -121,7 +134,7 @@ public struct TourneyCorrectionOption: Equatable, Sendable {
 }
 
 /// The CHANGE RESULT sheet (Kotlin `CorrectionSheet`): "Change Vex against Mara" and its options.
-public struct TourneyCorrectionSheet: Equatable, Sendable {
+public struct TourneyCorrectionSheet: Equatable, Sendable, Codable {
     public var title: String
     public var options: [TourneyCorrectionOption]
 
@@ -132,7 +145,7 @@ public struct TourneyCorrectionSheet: Equatable, Sendable {
 /// was written by the shared rule. Phase 6: `forfeit` a FORFEIT per seat while a match is called or live; `restart`
 /// RESTART MATCH while it is live (the countdown too); `changeResult` the match id CHANGE RESULT is offered for;
 /// `locked` while a staff write is saving (every match button greyed, CANCEL stays).
-public struct TourneyHostMatchPanel: Equatable, Sendable {
+public struct TourneyHostMatchPanel: Equatable, Sendable, Codable {
     public var title: String?
     public var seatLines: [String]
     public var button: TourneyHostMatchButton?

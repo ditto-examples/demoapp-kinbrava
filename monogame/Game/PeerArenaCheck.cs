@@ -11,8 +11,8 @@ internal static class PeerArenaCheck
         var award = ClaimCodes.Generate();
         if (ClaimCodes.Hash((string)award["code"]!) != (string)award["hash"]!)
             throw new InvalidDataException("Generated prize cannot be redeemed");
-        long start = ArenaNumbers.Current.CountdownMs;
-        long end = start + ArenaNumbers.Current.MatchMs;
+        long start = ArenaNumbers.CountdownMs;
+        long end = start + ArenaNumbers.MatchMs;
         using (var rules = Begin(start))
         {
             Step(rules, end);
@@ -60,10 +60,25 @@ internal static class PeerArenaCheck
     {
         uint bots = (1u << classes.Length) - 1;
         using var room = new NativeArenaRoom(classes, bots, "CHECK");
-        using var player = new NativeArenaBot(ArenaNumbers.Current);
+        using var player = new NativeArenaBot(classes.Length, tournament: true);
+        if (classes.Length == 4)
+        {
+            // Divine Shield costs three points in peer Arena and four in the tournament team deck.
+            var state = new TourneyState { PowerMilli = 3000 };
+            state.Hand.Add(405);
+            for (uint seat = 0; seat < 4; ++seat)
+                state.Heroes.Add(new TourneyHeroState { Slot = seat, Hp = seat == 0 ? 25u : 100u, MaxHp = 100 });
+            using var peer = new NativeArenaBot(2, tournament: false);
+            if (peer.Choose(state, 0)?.Card != 405 || player.Choose(state, 0) != null)
+                throw new InvalidDataException("Tournament autoplay ignored the team's Divine Shield cost");
+            state.PowerMilli = 4000;
+            if (player.Choose(state, 0)?.Card != 405)
+                throw new InvalidDataException("Tournament autoplay rejected an affordable Divine Shield");
+        }
         bool choseCard = false;
         var packets = new List<Envelope>();
-        for (long now = 0; now <= ArenaNumbers.ForRoom(classes.Length).RoomConfig.Duration + 250; now += 250)
+        long timeout = room.TimeRemaining + 250;
+        for (long now = 0; now <= timeout; now += 250)
         {
             packets.Clear();
             room.Update(now, [], packets.Add);

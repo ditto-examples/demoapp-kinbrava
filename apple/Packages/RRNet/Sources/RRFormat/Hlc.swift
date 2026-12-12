@@ -1,4 +1,4 @@
-import RRClock
+import RRRules
 import Foundation
 
 /// A hybrid logical clock stamp: `ms` follows the match clock, `counter` orders events inside one millisecond and
@@ -13,7 +13,9 @@ public struct Hlc: Sendable, Equatable, Comparable {
 
     public static let zero = Hlc(ms: 0, counter: 0)
 
-    public static func < (a: Hlc, b: Hlc) -> Bool { a.ms != b.ms ? a.ms < b.ms : a.counter < b.counter }
+    private var native: rr_stamp { rr_stamp(ms: ms, counter: Int32(clamping: counter)) }
+    private init(_ value: rr_stamp) { self.init(ms: value.ms, counter: Int(value.counter)) }
+    public static func < (a: Hlc, b: Hlc) -> Bool { rr_stamp_compare(a.native, b.native) < 0 }
 
     public static let maxCounter = 1_000_000
 
@@ -21,21 +23,19 @@ public struct Hlc: Sendable, Equatable, Comparable {
     /// that is far off (or a phone that lies about when it cast) would otherwise win every tie, or drag both clocks
     /// into the future.
     public func within(nowMs: Int64, windowMs: Int64) -> Hlc {
-        if ms < nowMs - windowMs { return Hlc(ms: nowMs - windowMs, counter: 0) }
-        if ms > nowMs + windowMs { return Hlc(ms: nowMs + windowMs, counter: 0) }
-        return self
+        Hlc(rr_stamp_limit(native, nowMs, windowMs, 0))
     }
 
     /// A reported knockout as the other phone takes it: a hero can't have been knocked out later than now on the
     /// receiver's match clock (plus `windowMs` for clock error).
     public func noLaterThan(nowMs: Int64, windowMs: Int64) -> Hlc {
-        ms > nowMs + windowMs ? Hlc(ms: nowMs + windowMs, counter: 0) : self
+        Hlc(rr_stamp_limit(native, nowMs, windowMs, 1))
     }
 
     /// A stamp off the wire (uint64 ms, uint32 counter): clamped, so nothing a peer sends can trap or overflow.
     /// Same values as Kotlin's `Hlc.fromWire`.
     public static func fromWire(ms: UInt64, counter: UInt32) -> Hlc {
-        Hlc(ms: Int64(clamping: ms), counter: counter > UInt32(maxCounter) ? maxCounter : Int(counter))
+        Hlc(rr_stamp_wire(Int64(bitPattern: ms), Int32(bitPattern: counter)))
     }
 
     /// The stamp's wire values (a stamp is never negative; clamped all the same).
@@ -70,20 +70,20 @@ public struct ClockOffset: Sendable {
     public static let keep = 16
     /// 100 years in ms.
     public static let maxClockMs: Int64 = 3_155_760_000_000
-    private var samples: [(rtt: Int, offset: Int64)] = []
+    private var samples = [Int64](repeating: 0, count: Int(RR_OFFSET_FIELDS))
 
     public init() {}
 
     /// A Pong arrived at `nowMs` (my clock), `rttMs` after its Ping left, saying the responder's clock read `responderMs`.
     public mutating func add(nowMs: Int64, rttMs: Int, responderMs: Int64) {
-        // A clock outside 0…maxClockMs is not a monotonic clock in ms: ignore it (and the sums can't overflow).
-        guard rttMs >= 0, (0...Self.maxClockMs).contains(nowMs), (0...Self.maxClockMs).contains(responderMs) else { return }
-        samples.append((rttMs, responderMs - (nowMs - Int64(rttMs / 2))))
-        if samples.count > Self.keep { samples.removeFirst() }
+        rr_offset_add(&samples, nowMs, Int32(clamping: rttMs), responderMs)
     }
 
     /// Their clock − mine in ms; nil before the first Pong.
-    public var offsetMs: Int64? { samples.min { $0.rtt < $1.rtt }?.offset }
+    public var offsetMs: Int64? {
+        var value: Int64 = 0
+        return rr_offset_best(samples, &value) == 0 ? nil : value
+    }
 }
 
 /// How the match ended for one hero, fixed once by that hero's own phone and sent to the other (ArenaKo on the stream,
@@ -154,9 +154,11 @@ public struct EndTracker: Sendable {
     }
 
     public func verdict(nowMs: Int64) -> EndVerdict {
-        guard let mine else { return .waiting }
-        guard let theirs else { return nowMs - sinceMs >= ArenaEndRules.giveUpMs ? .noAnswer : .waiting }
-        return .decided(ArenaEndRules.result(mine: mine, theirs: theirs, mySmallerKey: mySmallerKey))
+        switch rr_end_status(mine == nil ? 0 : 1, theirs == nil ? 0 : 1, sinceMs, nowMs) {
+        case 1: return .decided(ArenaEndRules.result(mine: mine!, theirs: theirs!, mySmallerKey: mySmallerKey))
+        case 2: return .noAnswer
+        default: return .waiting
+        }
     }
 
     /// Both heroes were knocked out; `verdict` says whose knockout stands.

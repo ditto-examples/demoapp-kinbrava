@@ -175,7 +175,7 @@ internal sealed partial class DesktopGame
     void DrawPrizes()
     {
         Header("My prize codes");
-        var codes = profile.Prizes.Where(c => c.HeroId == profile.HeroId).Reverse().ToList();
+        var codes = profile.PrizesForHero();
         PageList(codes.Count, 7);
         if (codes.Count == 0) Label("Play a Raid at a table to earn a prize code.", 32, 120);
         int y = 105;

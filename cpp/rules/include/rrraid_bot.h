@@ -33,6 +33,7 @@ enum rr_raid_bot_op {
  * are local snapshots, never bytes sent on the network. */
 rr_raid_bot *rr_raid_bot_create(const char *balance, int32_t size, int32_t skill, const char *hero, int64_t seed,
                                 int32_t no_mistakes, int32_t player);
+float rr_raid_bot_wobble(int32_t seed, float progress);
 void rr_raid_bot_destroy(rr_raid_bot *bot);
 /* Returns an array owned by this bot until its next call; count=-1 for invalid input.
  * View fields: slot,powerMilli,catchId,catchDeadline,interruptReady,lethalSignatures,

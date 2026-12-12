@@ -1,3 +1,4 @@
+#include "../Text.hpp"
 #include "Tournament.hpp"
 
 namespace rr::tournament {
@@ -156,5 +157,151 @@ const J &words(bool host_text) {
   "championTitle": "CHAMPION"
 })words");
     return host_text ? host : phone;
+}
+} // namespace rr::tournament
+
+namespace rr::tournament {
+namespace {
+const J &watch_words() {
+    static const J text = {
+        {"hit", "{caster} hits {target} with {card}: {n}"}, {"weak", "{line} Weak spot!"},
+        {"blocked", "{target} blocks {caster}'s {card}"}, {"reflected", "{target} reflects {caster}'s {card}"},
+        {"poison", "Poison hurts {target}: {n}"}, {"self", "{caster} casts {card}"},
+        {"knockout", "{target} is knocked out!"}, {"winsByForfeit", words(true).at("winsByForfeit")},
+        {"heals", "{caster} heals {target}"}, {"shields", "{caster} shields {target}"},
+        {"guards", "{caster} guards {target}"}, {"givesPower", "{caster} gives {target} power"},
+        {"revives", "{caster} revives {target}"}, {"teamWins", words(true).at("teamWins")},
+        {"teamWinsByForfeit", words(true).at("teamWinsByForfeit")},
+        {"guardedHit", "{target} takes {caster}'s {card} for {aimed}: {n}"}
+    };
+    return text;
+}
+const J &duel_words() {
+    static const J text = {{"castOn", "Cast {card} on {name}"}, {"guarded", "GUARDED"}, {"knockedOut", "KNOCKED OUT"}};
+    return text;
+}
+J launch_line(const string &state) {
+    if (state == "READY") return nullptr;
+    if (state == "WAITING_FOR_DOCUMENTS" || state == "CANCELLING_SAVED") return "Finishing the last registration…";
+    if (state == "HELD_RAID_TABLE_IN_USE") return "Waiting for the Raid table to empty to resume the open registration.";
+    if (state == "HELD_CANCEL_FAILED" || state == "HELD_NO_SYNC")
+        return "Could not close the last registration yet. Trying again; relaunch the host if this stays.";
+    throw std::invalid_argument("Unknown host launch state");
+}
+string hit_line(const J &q, bool assist) {
+    const auto text = get(q, "text", watch_words());
+    const auto &h = q.at("hit");
+    const char *key = "hit";
+    if (assist) {
+        if (yes(h,"revived")) key = "revives";
+        else if (yes(h,"guarded")) key = "guards";
+        else if (yes(h,"shielded")) key = "shields";
+        else if (num(h,"power") > 0) key = "givesPower";
+        else if (num(h,"healed") > 0) key = "heals";
+        else key = "self";
+    } else if (yes(h,"knockedOut")) key = "knockout";
+    else if (yes(h,"selfCast")) key = "self";
+    else if (yes(h,"poison")) key = "poison";
+    else if (yes(h,"blocked")) key = "blocked";
+    else if (yes(h,"reflected")) key = "reflected";
+    else if (!get(h,"aimed").is_null() && !get(q,"aimedName").is_null()) key = "guardedHit";
+    string line = substitute(str(text,key), "{caster}", str(q,"casterName"));
+    line = substitute(line,"{target}",str(q,"targetName"));
+    line = substitute(line,"{card}",str(q,"cardName"));
+    if (assist) return line;
+    line = substitute(line,"{n}",std::to_string(num(h,"damage")));
+    line = substitute(line,"{aimed}",str(q,"aimedName"));
+    if (yes(h,"weakness") && (string(key) == "hit" || string(key) == "guardedHit"))
+        return substitute(str(text,"weak"),"{line}",line);
+    return line;
+}
+}
+J screen_rule(const J &q) {
+    const string op = str(q,"op");
+    if (op == "watchWords") return watch_words();
+    if (op == "teamDuelWords") return duel_words();
+    if (op == "hitLine" || op == "assistLine") return hit_line(q,op == "assistLine");
+    if (op == "castOn") {
+        auto line = substitute(str(get(q,"text",duel_words()),"castOn"), "{card}", str(q,"cardName"));
+        return substitute(line,"{name}",str(q,"heroName"));
+    }
+    if (op == "resultLine" || op == "teamResultLine") {
+        if (get(q,"name").is_null() || str(q,"how") == "REPLAY") return nullptr;
+        const bool team = op == "teamResultLine", forfeited = str(q,"how") == "FORFEIT";
+        auto text = get(q,"text",watch_words());
+        string line = team ? str(text, forfeited ? "teamWinsByForfeit" : "teamWins")
+                           : (forfeited ? str(text,"winsByForfeit") : str(q,"wins"));
+        return substitute(line,team ? "{team}" : "{name}",str(q,"name"));
+    }
+    if (op == "hostLaunchLine") return launch_line(str(q,"launch"));
+    static constexpr auto raid_in_use = "Finish or leave the raid first";
+    if (op == "openLockLine") {
+        if (yes(q,"raidTableInUse")) return raid_in_use;
+        return yes(q,"syncRunning") ? J(nullptr) : words(true).at("openNoSync");
+    }
+    if (op == "modeLockLine") {
+        auto line = launch_line(str(q,"launch"));
+        if (!line.is_null()) return line;
+        if (yes(q,"tournamentRunning")) return "Cancel the tournament first";
+        if (yes(q,"registrationOpen")) return "Cancel the registration first";
+        if (yes(q,"inRaid") && yes(q,"raidTableInUse")) return raid_in_use;
+        return nullptr;
+    }
+    if (op == "removeTitle") {
+        auto name = rr_text::trim(str(q,"name"));
+        return "Remove " + (name.empty() ? "this player" : name) + " from the tournament?";
+    }
+    if (op == "watchingStripLine") {
+        auto line = substitute(str(words(true),"watchingStrip"),"{n}",std::to_string(num(q,"n")));
+        return substitute(line,"{cap}",std::to_string(num(q,"cap")));
+    }
+    if (op == "typedCode") {
+        string code;
+        for (char c : str(q,"code")) {
+            if (c >= 'a' && c <= 'z') c += 'A' - 'a';
+            if (c >= 'A' && c <= 'Z') code += c;
+            if (code.size() == 4) break;
+        }
+        return code;
+    }
+    if (op == "withHero") {
+        auto s = q.at("status");
+        if (!yes(q,"hasHero") && str(s,"state") == "NOT_REGISTERED") {
+            s["line"] = words(false).at("noHero");
+            for (auto flag : {"canRegister","canPickTeam","canPlaySolo","canCreateTeam"}) s[flag] = false;
+        }
+        return s;
+    }
+    if (op == "teamName") return join(q.at("names").get<vector<string>>()," & ");
+    if (op == "role" || op == "canWatch") {
+        const auto &b = q.at("b");
+        auto player = str(q,"player");
+        auto m = current(b.at("matches"));
+        J seat = nullptr;
+        if (!m.is_null()) seat = by(seats(b,str(m,"id")),"playerId",player);
+        if (op == "canWatch") {
+            const auto entrant = get(b.at("entrants"),player);
+            return !entrant.is_null() && !yes(entrant,"bot") && seat.is_null();
+        }
+        if (seat.is_null()) return nullptr;
+        return {{"matchId",str(m,"id")},{"slot",num(seat,"slot")}};
+    }
+    if (op == "canStart") {
+        const auto &v = q.at("view"), &t = v.at("tournament");
+        return is(t,"REGISTRATION") && yes(fill(int(v.at("accepted").size()),two(t)),"full");
+    }
+    if (op == "matchNumber") {
+        const auto id = str(q,"match");
+        const auto middle = id.find('m');
+        if (id.size() < 4 || id[0] != 'r' || id[1] < '1' || id[1] > '9' || middle == string::npos ||
+            middle + 1 == id.size() || id.find_first_not_of("0123456789",1) != middle ||
+            id.find_first_not_of("0123456789",middle+1) != string::npos ||
+            (id[middle+1] == '0' && middle+2 != id.size())) return nullptr;
+        try {
+            int index = std::stoi(id.substr(middle+1));
+            return index == INT32_MAX ? INT32_MIN : index+1;
+        } catch (const std::out_of_range &) { return nullptr; }
+    }
+    throw std::invalid_argument("Unknown tournament operation");
 }
 } // namespace rr::tournament

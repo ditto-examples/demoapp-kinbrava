@@ -1,3 +1,4 @@
+#include "rrscalars.h"
 #include "RaidState.hpp"
 #include <cstring>
 
@@ -45,8 +46,7 @@ Time Room::attackDelay(int count) {
 }
 int Room::power(const Seat& s, Time t) const {
     const auto& p = balance.at("power");
-    return int(
-        min<Time>(num(p, "max") * 1000, s.power + max<Time>(0, t - s.anchor) * num(p, "refillPerSecond")));
+    return rr_power_available(s.power, s.anchor, num(p, "max"), num(p, "refillPerSecond"), t);
 }
 Seat* Room::seat(const string& id) {
     for (auto& s : seats)
@@ -296,8 +296,7 @@ void Room::leaveResults(Time now) {
     auto at = results->opened;
     auto gap = max<Time>(0, now - at);
     for (auto& s : seats) {
-        s.power = min(num(balance.at("power"), "max") * 1000,
-                      power(s, at) + num(raid(), "betweenRoomPower") * 1000);
+        s.power = rr_power_gain(power(s, at), num(balance.at("power"), "max"), num(raid(), "betweenRoomPower"));
         s.anchor = now;
         if (s.unconscious() && !s.away)
             s.unconsciousUntil = now + s.paused;

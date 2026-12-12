@@ -286,9 +286,10 @@ internal sealed class RaidTable : Session
     PhaseChange LobbyPhase()
     {
         if (!Enum.TryParse<Difficulty>(Difficulty, true, out var pick))
-            pick = seats.Where(s => s.Vote.HasValue).GroupBy(s => s.Vote!.Value)
-                .OrderByDescending(group => group.Count()).ThenBy(group => group.Key)
-                .Select(group => group.Key).FirstOrDefault(Runeraid.V1.Difficulty.Normal);
+        {
+            var votes = seats.Where(s => s.Vote.HasValue).Select(s => s.Vote!.Value.ToString().ToLowerInvariant());
+            pick = Enum.Parse<Difficulty>((string)GameRules.Call(new { op = "tally", votes }), true);
+        }
         return new() { Phase = Phase.Lobby, Difficulty = pick, DifficultySetByHost = Difficulty != "vote" };
     }
 

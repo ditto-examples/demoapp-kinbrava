@@ -115,7 +115,7 @@ internal sealed class ArenaSession : Session
                         if (created) await Write(new() { ["status"] = "live" });
                         var peer = (string)other["peerKey"]!;
                         Opponent = new((string)other["name"]!, (string)other["heroClass"]!, (int?)other["portraitId"] ?? 1);
-                        await Fight(ditto, peer, string.CompareOrdinal(key, peer) < 0, Write, player, rival.Key);
+                        await Fight(ditto, peer, (bool)GameRules.Call(new { op = "iConnect", myPeerKey = key, theirPeerKey = peer }), Write, player, rival.Key);
                         return;
                     }
                     status = MatchId == "" ? "Choose an opponent" : $"Waiting for an opponent   ·   {MatchId}";

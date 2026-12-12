@@ -14,6 +14,11 @@
 #include <vector>
 
 namespace {
+float product(float a, float b) {
+    volatile float rounded = a * b;
+    return rounded;
+}
+
 using Words = std::vector<int64_t>;
 using Json = nlohmann::json;
 using std::string;
@@ -727,12 +732,7 @@ struct Player {
             float t = std::clamp(float(now - g.press) / std::max<int64_t>(1, g.release - g.press), 0.f, 1.f);
             // Aim is sent as protobuf floats. Round each product separately so a fused
             // multiply-add on ARM cannot change a replay's coordinates by one ULP.
-            auto product = [](float a, float b) {
-                volatile float rounded = a * b;
-                return rounded;
-            };
-            auto sine = [](float x) { return static_cast<float>(std::sin(static_cast<double>(x))); };
-            float wob = sine(product(t, 9.4f) + float(g.wobble % 628) / 100.f) * .02f * sine(t * 3.14159265f);
+            float wob = rr_raid_bot_wobble(int32_t(g.wobble), t);
             float x = x0 + product(x1 - x0, t) + wob;
             float y = .9f + product(y1 - .9f, t);
             emit(Aim, g.wire, bits(std::clamp(x, 0.f, 1.f)), bits(y));
@@ -836,6 +836,12 @@ struct Player {
     }
 };
 } // namespace
+
+float rr_raid_bot_wobble(int32_t seed, float t) {
+    auto sine = [](float x) { return static_cast<float>(std::sin(static_cast<double>(x))); };
+    return sine(product(t, 9.4f) + float(seed % 628) / 100.f) * .02f * sine(t * 3.14159265f);
+}
+
 struct rr_raid_bot {
     Brain brain;
     std::unique_ptr<Player> player;

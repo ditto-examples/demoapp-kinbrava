@@ -5,7 +5,7 @@ Read `AGENTS.md` first, then this file, then `docs/07-prototype-plan.md` (Phase 
 
 ## MonoGame desktop worktree (2026-12-12)
 
-The MonoGame game code runs in C# and C++. The desktop app calls the native rules library for Raid, bots, peer Arena, tournament administration, match play and records. Mobile code reaches the same libraries through bindings. The Windows and Linux build commands, interoperability results and open release checks are in the [desktop guide](../monogame/README.md).
+The MonoGame game code runs in C# and C++. The desktop app calls the native rules library for Raid, bots, peer Arena, tournament administration, match play and records. SwiftPM builds the C++ sources directly for Apple. Android calls the library through JNI and owns its Kotlin bindings, test harness and Wire-generated protobuf messages. The Windows and Linux build commands, interoperability results and open release checks are in the [desktop guide](../monogame/README.md).
 
 ## SpriteKit duel and PvP hit effects (built 2026-12-04 to 12-05; branch `pvp-tournament-rules`, uncommitted; `docs/superpowers/plans/2026-12-04-spritekit-duel-and-hit-effects.md`, reports `.superpowers/sdd/2026-12-04-spritekit-duel-and-hit-effects/`)
 

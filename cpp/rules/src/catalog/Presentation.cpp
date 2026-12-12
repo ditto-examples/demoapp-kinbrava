@@ -1,0 +1,219 @@
+#include "Catalog.hpp"
+#include <algorithm>
+#include <iomanip>
+#include <limits>
+#include <sstream>
+namespace rrgame {
+namespace {
+string cardSummary(const Json &c, const Json &heal) {
+  vector<string> parts;
+  auto n = [&](const char *key) { return number(c, key); };
+  auto addNumber = [&](const char *key, const string &prefix,
+                       const string &suffix) {
+    if (n(key) > 0)
+      parts.push_back(prefix + std::to_string(n(key)) + suffix);
+  };
+  auto addFlag = [&](const char *key, const string &text) {
+    if (flag(c, key))
+      parts.push_back(text);
+  };
+  addNumber("damage", "", flag(c, "targetsAll") ? " to all" : " dmg");
+  if (auto ms = duration(c, "freezeMs"); ms > 0) {
+    std::ostringstream s;
+    s << std::fixed << std::setprecision(3) << ms / 1000.0;
+    auto seconds = s.str();
+    seconds.erase(seconds.find_last_not_of('0') + 1);
+    if (seconds.back() == '.')
+      seconds.pop_back();
+    parts.push_back("freezes " + seconds + "s");
+  }
+  addFlag("shatters", "shatters");
+  addNumber("poisonPerTick", "+", "/s poison");
+  addNumber("markPct", "next hit +", "%");
+  addFlag("backstab", "×2 from behind");
+  addFlag("alwaysWeakness", "always weak");
+  addNumber("partyHealPct", "heals party ", "%");
+  if (n("blockMs") > 0)
+    parts.push_back(word(c, "target") == "self" ? "block next hit"
+                                                : "shield: blocks next hit");
+  if (n("dodgeMs") > 0)
+    parts.push_back("dodge next hit");
+  if (n("guardMs") > 0)
+    parts.push_back("take their hit at half");
+  if (n("tauntMs") > 0)
+    parts.push_back("draw the next attack");
+  if (flag(c, "healCatch"))
+    parts.push_back("heal " + heal.at("missPct").dump() + "–" +
+                    heal.at("perfectPct").dump() + "%");
+  addNumber("selfHealPct", "heal ", "%");
+  addFlag("siphon", "heal that much");
+  addNumber("powerGift", "+", " power");
+  addFlag("revive", "revive");
+  string result;
+  for (const auto &p : parts) {
+    if (!result.empty())
+      result += " · ";
+    result += p;
+  }
+  return result;
+}
+int64_t elapsed(int64_t a, int64_t b) {
+  if (b > 0 && a < std::numeric_limits<int64_t>::min() + b)
+    return std::numeric_limits<int64_t>::min();
+  if (b < 0 && a > std::numeric_limits<int64_t>::max() + b)
+    return std::numeric_limits<int64_t>::max();
+  return a - b;
+}
+int interval(const Json &q, int64_t age) {
+  const auto role = word(q, "role"), topic = word(q, "topic");
+  return (role == "ARENA" || role == "arena") &&
+                 (topic == "CTRL" || topic == "ctrl") && age < 5000
+             ? 250
+             : 1000;
+}
+} // namespace
+Json names(const string &, const Json &);
+Json diagnostic(const string &, const Json &);
+Json utility(const string &op, const Json &q) {
+  if (op == "cardSummary")
+    return cardSummary(q.at("card"), q.at("heal"));
+  if (op == "targetHint" || op == "cardFacts") {
+    const auto &c = q.at("card");
+    auto t = word(c, "target", "monster");
+    if (op == "cardFacts")
+      return Json{{"isAttack", t == "monster"}};
+    return t == "monster"
+               ? (flag(c, "targetsAll") ? "all monsters" : "a monster")
+           : t == "self" ? "yourself"
+           : t == "ally" ? "a teammate"
+                         : "a teammate or yourself";
+  }
+  if (op == "healCatch") {
+    const auto &h = q.at("heal");
+    return "TAP OR SWIPE UP · MISS " + h.at("missPct").dump() + "% · CATCH " +
+           h.at("catchPct").dump() + "% · PERFECT " +
+           h.at("perfectPct").dump() + "%";
+  }
+  if (op == "abilityCounters") {
+    auto kind = word(q.at("ability"), "kind");
+    return kind == "charge"
+               ? "SHIELD · DODGE · GUARD · TAUNT · FREEZE · INTERRUPT"
+           : kind == "slam" ? "SHIELD · DODGE · FREEZE · INTERRUPT"
+                            : "INTERRUPT · FREEZE";
+  }
+  if (op == "beatAt" || op == "beatStarts") {
+    auto count = number(q.at("ability"), "counts");
+    auto wind = duration(q, "windupMs");
+    vector<int64_t> beats;
+    if (wind > 0)
+      for (int i = 0; i < count; i++)
+        beats.push_back(wind / count * i + (wind % count) * i / count);
+    if (op == "beatStarts")
+      return beats;
+    return std::upper_bound(
+               beats.begin(), beats.end(),
+               std::clamp<int64_t>(elapsed(wind, duration(q, "msLeft")), 0,
+                                   std::max<int64_t>(0, wind))) -
+           beats.begin();
+  }
+  if (op == "pingInterval")
+    return interval(q, duration(q, "streamAgeMs"));
+  if (op == "pingDue") {
+    auto now = duration(q, "nowMs");
+    return elapsed(now, duration(q, "lastPingMs")) >=
+           interval(q, elapsed(now, duration(q, "streamOpenedAtMs"))) - 50;
+  }
+  if (op == "cleanName" || op == "nameProblem")
+    return names(op, q);
+  if (op == "grouped") {
+    const auto &value = q.at("value");
+    require(value.is_number_integer() || value.is_string(), "Expected a decimal integer");
+    auto digits = value.is_string() ? value.get<string>() : value.dump();
+    size_t first = !digits.empty() && digits.front() == '-' ? 1 : 0;
+    require(digits.size() > first && digits.find_first_not_of("0123456789", first) == string::npos,
+            "Expected a decimal integer");
+    string result = digits.substr(0, first);
+    for (size_t i = first; i < digits.size(); ++i) {
+      if (i > first && (digits.size() - i) % 3 == 0) result.push_back(',');
+      result.push_back(digits[i]);
+    }
+    return result;
+  }
+  if (op == "hpPercent") {
+    auto hp = duration(q, "hp"), max = duration(q, "maxHp");
+    return max > 0 ? std::clamp<int64_t>((100 * hp + max - 1) / max, 0, 100)
+                   : 0;
+  }
+  if (op == "arenaOutcome") {
+    bool me = flag(q, "myKo"), them = flag(q, "theirKo");
+    auto a = number(q, "myHpPerMille"), b = number(q, "theirHpPerMille");
+    if (me || them)
+      return me == them ? "draw" : me ? "lose" : "win";
+    return a > b ? "win" : a < b ? "lose" : "draw";
+  }
+  if (op == "iConnect")
+    return word(q, "myPeerKey") < word(q, "theirPeerKey");
+  if (op == "sameVersion")
+    return !q.at("theirs").is_null() && q.at("theirs") == q.at("mine");
+  if (op == "tally") {
+    string result = "normal";
+    int best = 0;
+    for (auto d : {"easy", "normal", "hard"}) {
+      int n = std::count(q.at("votes").begin(), q.at("votes").end(), d);
+      if (n > best) {
+        result = d;
+        best = n;
+      }
+    }
+    return result;
+  }
+  if (op == "bracket") {
+    const auto &bs = q.at("scaling").at("brackets");
+    int count = q.at("players");
+    auto b = bs.at(0);
+    for (auto &row : bs)
+      if (number(row, "players") <= count)
+        b = row;
+    if (q.contains("profile")) {
+      const auto &p = q.at("profile");
+      auto key = std::to_string(count);
+      auto pct = [&](const char *k) {
+        return p.value(k, Json::object()).value(key, 100);
+      };
+      for (auto k : {"attackEveryMinMs", "attackEveryMaxMs"})
+        b[k] = duration(b, k) * pct("partyAttackPct") / 100;
+      b["abilityEveryPct"] =
+          number(b, "abilityEveryPct") * pct("partyAbilityPct") / 100;
+    }
+    return b;
+  }
+  if (op == "validateBalance") {
+    validate(q.at("balance"));
+    return true;
+  }
+  if (op == "tournamentBalance" || op == "twoVTwoBalance")
+    return balanceFor(q.at("balance"), op == "twoVTwoBalance");
+  return diagnostic(op, q);
+}
+} // namespace rrgame
+extern "C" char *rr_game_query(const char *data, int32_t size) {
+  using namespace rrgame;
+  Json reply;
+  try {
+    require(data && size > 0, "Missing game request");
+    auto q = Json::parse(data, data + size);
+    reply["value"] = utility(q.at("op").get<string>(), q);
+  } catch (const std::exception &e) {
+    reply = {{"error", e.what()}};
+  }
+  try {
+    auto s = reply.dump();
+    auto p = new char[s.size() + 1];
+    std::copy(s.begin(), s.end(), p);
+    p[s.size()] = 0;
+    return p;
+  } catch (...) {
+    return nullptr;
+  }
+}
+extern "C" void rr_game_free(char *p) { delete[] p; }

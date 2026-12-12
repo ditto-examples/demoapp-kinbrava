@@ -201,8 +201,12 @@ int32_t rr_room_cast(rr_arena_room *r, int32_t s, int32_t id, int32_t t, int64_t
     return r->cast(s, id, t, now);
 }
 void rr_room_forfeit(rr_arena_room *r, int32_t side, int64_t now) {
+    if (side != 0 && side != 1) return;
     r->tick(now);
-    if (!r->result.ended && (side == 0 || side == 1)) r->finish(1-side, 5, r->now);
+    if (!r->result.ended) r->finish(1-side, 5, r->now);
+}
+void rr_room_forfeit_slot(rr_arena_room *r, int32_t slot, int64_t now) {
+    if (r->valid(slot)) rr_room_forfeit(r, r->team(slot), now);
 }
 rr_room_result rr_room_result_of(const rr_arena_room *r) { return r->result; }
 int32_t rr_room_event_next(rr_arena_room *r, rr_room_event *out) {
@@ -222,6 +226,8 @@ int64_t rr_room_remaining(const rr_arena_room *r) {
     return std::max<int64_t>(0, r->end - (r->result.ended ? r->result.at : r->now));
 }
 int32_t rr_room_direct_cast(rr_arena_room *r, int32_t s, int32_t c, int32_t t, int64_t now) { return r->cast(s, c, t, now); }
+int32_t rr_room_team_of(const rr_arena_room *r, int32_t slot) { return r ? r->team(slot) : -1; }
+int32_t rr_room_partner_of(const rr_arena_room *r, int32_t slot) { return r && r->valid(slot) ? r->partner(slot) : -1; }
 int32_t rr_room_team_share(const rr_arena_room *r, int32_t team) {
     int64_t hp = 0, max = 0;
     for (int s = 0; s < r->size(); ++s) if (r->team(s) == team) {

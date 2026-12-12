@@ -1,4 +1,5 @@
 import Foundation
+import RRRules
 
 // Event stats records (runs, Arena results, claims) as plain data and their Ditto document shapes, namespaced
 // under `Stats` (`Stats.RunRecord`, …) so app files that also import RRShared, whose Kotlin twins have the plain
@@ -86,7 +87,7 @@ extension Stats {
                     players: [RunPlayerRow]) {
             self.init(runId: runId, startedAtMs: startedAtMs, endedAtMs: endedAtMs, hostCode: hostCode, tableLabel: tableLabel,
                       eventName: eventName, difficulty: difficulty, outcome: outcome, score: score, roomsCleared: roomsCleared,
-                      hasBots: players.contains { $0.isBot }, team: Self.teamKey(players.map(\.heroId)), players: players)
+                      hasBots: NativeRecordDocument.rowsHaveBots(players), team: Self.teamKey(players.map(\.heroId)), players: players)
         }
 
         public init(runId: String, startedAtMs: Int64, endedAtMs: Int64, hostCode: String, tableLabel: String,
@@ -98,26 +99,10 @@ extension Stats {
         }
 
         /// A team's identity: its hero ids, sorted, without repeats.
-        public static func teamKey(_ heroIds: [String]) -> [String] { Array(Set(heroIds)).sorted() }
+        public static func teamKey(_ heroIds: [String]) -> [String] { NativeRecordDocument.value(["action": "teamKey", "ids": heroIds]) as! [String] }
 
         public var document: [String: Any] {
-            var players: [String: Any] = [:]
-            for (seat, p) in self.players.enumerated() {
-                var row: [String: Any] = [
-                    "seat": seat, "deviceCode": p.deviceCode, "characterName": p.characterName, "classId": p.classId,
-                    "portraitId": p.portraitId, "isBot": p.isBot, "damage": p.damage, "healing": p.healing, "saves": p.saves,
-                ]
-                row["codeHash"] = p.codeHash
-                players[p.heroId] = row
-            }
-            var doc: [String: Any] = [
-                "_id": ["hostCode": hostCode, "runId": runId], "v": Collections.version,
-                "startedAtMs": startedAtMs, "endedAtMs": endedAtMs, "tableLabel": tableLabel, "difficulty": difficulty,
-                "outcome": outcome.rawValue, "score": score, "roomsCleared": roomsCleared, "hasBots": hasBots,
-                "team": team, "players": players,
-            ]
-            doc["eventName"] = eventName
-            return doc
+            NativeRecordDocument.write(self, kind: "run", merge: false)
         }
 
         /// The document as it is written to Ditto: `document` with every optional field present, as null when it has no
@@ -125,42 +110,13 @@ extension Stats {
         /// keeps keys the new document leaves out (data-modeling skill: "a MAP overwrite keeps omitted keys"), so leaving a
         /// field out could keep an older write's value. Readers treat null as no value.
         public var writeDocument: [String: Any?] {
-            var doc: [String: Any?] = document.mapValues { $0 }
-            doc["eventName"] = .some(eventName)
-            var players: [String: Any?] = [:]
-            for (heroId, row) in (document["players"] as? [String: Any]) ?? [:] {
-                var r: [String: Any?] = ((row as? [String: Any]) ?? [:]).mapValues { $0 }
-                r["codeHash"] = .some(self.players.first { $0.heroId == heroId }?.codeHash)
-                players[heroId] = r
-            }
-            doc["players"] = players
-            return doc
+            NativeRecordDocument.nullable(NativeRecordDocument.write(self, kind: "run", merge: true))
         }
 
         /// Reads a `runs` document (Ditto `item.value`, or parsed `jsonData()`); nil if it isn't a valid record.
         public init?(document d: [String: Any?]) {
-            guard let id = Doc.object(d["_id"]), let runId = Doc.string(id["runId"]), let hostCode = Doc.string(id["hostCode"]),
-                  let startedAtMs = Doc.int64(d["startedAtMs"]), let endedAtMs = Doc.int64(d["endedAtMs"]),
-                  let tableLabel = Doc.string(d["tableLabel"]), let difficulty = Doc.string(d["difficulty"]),
-                  let outcome = Doc.string(d["outcome"]).flatMap(RunOutcome.init(rawValue:)),
-                  let score = Doc.int(d["score"]), let roomsCleared = Doc.int(d["roomsCleared"]),
-                  let playersAny = Doc.object(d["players"]) else { return nil }
-            var rows: [(Int, RunPlayerRow)] = []
-            for (heroId, value) in playersAny {
-                guard let p = Doc.object(value), let seat = Doc.int(p["seat"]), let deviceCode = Doc.string(p["deviceCode"]),
-                      let name = Doc.string(p["characterName"]), let classId = Doc.string(p["classId"]),
-                      let portraitId = Doc.int(p["portraitId"]), let isBot = Doc.bool(p["isBot"]), let damage = Doc.int(p["damage"]),
-                      let healing = Doc.int(p["healing"]), let saves = Doc.int(p["saves"]) else { return nil }
-                rows.append((seat, RunPlayerRow(heroId: heroId, deviceCode: deviceCode, characterName: name, classId: classId,
-                                                portraitId: portraitId, isBot: isBot, damage: damage, healing: healing, saves: saves,
-                                                codeHash: Doc.string(p["codeHash"]))))
-            }
-            // team and hasBots are worked out from the seats, never trusted from the document (a synced document whose
-            // stored team disagrees with its players must not mislabel a board). A stored hasBots = true still counts.
-            self.init(runId: runId, startedAtMs: startedAtMs, endedAtMs: endedAtMs, hostCode: hostCode, tableLabel: tableLabel,
-                      eventName: Doc.string(d["eventName"]), difficulty: difficulty, outcome: outcome, score: score,
-                      roomsCleared: roomsCleared, players: rows.sorted { $0.0 < $1.0 }.map(\.1))
-            if Doc.bool(d["hasBots"]) == true { hasBots = true }
+            guard let record: Self = NativeRecordDocument.read(d, kind: "run") else { return nil }
+            self = record
         }
 
         public init?(json: String) {
@@ -211,41 +167,18 @@ extension Stats {
         }
 
         public var document: [String: Any] {
-            var doc: [String: Any] = [
-                "_id": ["matchId": matchId, "heroId": me.heroId], "v": Collections.version, "playedAtMs": playedAtMs,
-                "deviceCode": me.deviceCode, "characterName": me.characterName, "classId": me.classId, "portraitId": me.portraitId,
-                "opponent": [
-                    "heroId": opponent.heroId, "deviceCode": opponent.deviceCode, "characterName": opponent.characterName,
-                    "classId": opponent.classId, "portraitId": opponent.portraitId,
-                ] as [String: Any],
-                "outcome": outcome.rawValue, "hpLeft": hpLeft, "damageDealt": damageDealt, "hasBots": hasBots,
-            ]
-            doc["eventName"] = eventName
-            doc["codeHash"] = codeHash
-            if let selfBot { doc["selfBot"] = selfBot }
-            return doc
+            NativeRecordDocument.write(self, kind: "arena", merge: false)
         }
 
         /// The document as it is written to Ditto: `document` with `eventName` and `codeHash` always present (null when
         /// none), so a re-sent write never keeps an older value (see `RunRecord.writeDocument`).
         public var writeDocument: [String: Any?] {
-            var doc: [String: Any?] = document.mapValues { $0 }
-            doc["eventName"] = .some(eventName)
-            doc["codeHash"] = .some(codeHash)
-            doc["selfBot"] = .some(selfBot)
-            return doc
+            NativeRecordDocument.nullable(NativeRecordDocument.write(self, kind: "arena", merge: true))
         }
 
         public init?(document d: [String: Any?]) {
-            guard let id = Doc.object(d["_id"]), let matchId = Doc.string(id["matchId"]), let heroId = Doc.string(id["heroId"]),
-                  let playedAtMs = Doc.int64(d["playedAtMs"]), let me = Self.side(d, heroId: heroId),
-                  let opponentDoc = Doc.object(d["opponent"]), let opponent = Self.side(opponentDoc, heroId: nil),
-                  let outcome = Doc.string(d["outcome"]).flatMap(ArenaOutcome.init(rawValue:)),
-                  let hpLeft = Doc.int(d["hpLeft"]), let damageDealt = Doc.int(d["damageDealt"]),
-                  let hasBots = Doc.bool(d["hasBots"]) else { return nil }
-            self.init(matchId: matchId, playedAtMs: playedAtMs, eventName: Doc.string(d["eventName"]), me: me, opponent: opponent,
-                      outcome: outcome, hpLeft: hpLeft, damageDealt: damageDealt, hasBots: hasBots, codeHash: Doc.string(d["codeHash"]),
-                      selfBot: Doc.bool(d["selfBot"]))
+            guard let record: Self = NativeRecordDocument.read(d, kind: "arena") else { return nil }
+            self = record
         }
 
         public init?(json: String) {
@@ -277,15 +210,12 @@ extension Stats {
         }
 
         public var document: [String: Any] {
-            ["_id": ["codeHash": codeHash, "hostCode": hostCode], "v": Collections.version, "kind": kind.rawValue,
-             "recordId": recordId, "claimedAtMs": claimedAtMs]
+            NativeRecordDocument.write(self, kind: "claim", merge: false)
         }
 
         public init?(document d: [String: Any?]) {
-            guard let id = Doc.object(d["_id"]), let codeHash = Doc.string(id["codeHash"]), let hostCode = Doc.string(id["hostCode"]),
-                  let kind = Doc.string(d["kind"]).flatMap(RecordKind.init(rawValue:)), let recordId = Doc.string(d["recordId"]),
-                  let claimedAtMs = Doc.int64(d["claimedAtMs"]) else { return nil }
-            self.init(codeHash: codeHash, kind: kind, recordId: recordId, hostCode: hostCode, claimedAtMs: claimedAtMs)
+            guard let record: Self = NativeRecordDocument.read(d, kind: "claim") else { return nil }
+            self = record
         }
 
         public init?(json: String) {
@@ -348,17 +278,53 @@ extension Stats {
     /// shared/…/stats/Records.kt (same vectors).
     public enum RunLabel {
         public static func title(_ difficulty: String) -> String {
-            difficulty.replacingOccurrences(of: "_", with: " ").uppercased()
+            NativeRecordDocument.label("title", difficulty.uppercased())!
         }
 
         public static func word(_ difficulty: String) -> String {
-            difficulty.split(separator: "_").map { w in w.prefix(1).uppercased() + w.dropFirst().lowercased() }.joined(separator: " ")
+            NativeRecordDocument.label("word", difficulty.lowercased())!
         }
 
         /// The last word of a phone's room header ("BOSS · ROOM 1/1 · DITTO OFFICE"): a hidden run (`specialRun`,
         /// e.g. "ditto_office") has its own numbers, so it names the run in place of the table's difficulty title.
         public static func header(specialRun: String, difficulty: String?) -> String? {
-            specialRun.isEmpty ? difficulty : title(specialRun)
+            NativeRecordDocument.label("header", specialRun.uppercased(), fallback: difficulty)
+        }
+    }
+}
+
+private enum NativeRecordDocument {
+    static func value(_ request: [String: Any]) -> Any? {
+        guard let data = try? JSONSerialization.data(withJSONObject: request) else { return nil }
+        let pointer = data.withUnsafeBytes { rr_records_query($0.bindMemory(to: CChar.self).baseAddress, Int32(clamping: data.count)) }
+        guard let pointer else { return nil }
+        defer { rr_records_free(pointer) }
+        let reply = Data(bytes: pointer, count: strlen(pointer))
+        return (try? JSONSerialization.jsonObject(with: reply) as? [String: Any])?["value"]
+    }
+    private static func encoded<T: Encodable>(_ record: T) -> Any {
+        // All record fields are Codable JSON scalars.
+        try! JSONSerialization.jsonObject(with: JSONEncoder().encode(record))
+    }
+    static func read<T: Decodable>(_ raw: [String: Any?], kind: String) -> T? {
+        guard let typed = value(["action": "readDocument", "kind": kind, "raw": raw, "lowerEnums": true]) as? [String: Any],
+              let data = try? JSONSerialization.data(withJSONObject: typed) else { return nil }
+        return try? JSONDecoder().decode(T.self, from: data)
+    }
+    static func write<T: Encodable>(_ record: T, kind: String, merge: Bool) -> [String: Any] {
+        value(["action": "writeDocument", "kind": kind, "record": encoded(record), "merge": merge]) as! [String: Any]
+    }
+    static func rowsHaveBots(_ players: [Stats.RunPlayerRow]) -> Bool {
+        value(["action": "rowsHaveBots", "players": encoded(players)]) as! Bool
+    }
+    static func label(_ style: String, _ id: String, fallback: String? = nil) -> String? {
+        value(["action": "runLabel", "style": style, "id": id, "fallback": fallback ?? NSNull() as Any]) as? String
+    }
+    static func nullable(_ doc: [String: Any]) -> [String: Any?] {
+        doc.mapValues { item in
+            if item is NSNull { return nil }
+            if let object = item as? [String: Any] { return nullable(object) }
+            return item
         }
     }
 }

@@ -3,6 +3,9 @@
 #include <vector>
 
 #define JNI_BOT(name) Java_com_ditto_runeraid_bot_NativeRaidBots_##name
+extern "C" JNIEXPORT jfloat JNICALL Java_com_ditto_runeraid_bot_NativeRaidBots_wobble(JNIEnv *, jobject, jint seed, jfloat progress) {
+    return rr_raid_bot_wobble(seed, progress);
+}
 extern "C" JNIEXPORT jlong JNICALL JNI_BOT(create)(JNIEnv *env, jobject, jbyteArray balance, jint skill, jstring hero,
                                                    jlong seed, jboolean perfect, jboolean player) {
     const char *id = env->GetStringUTFChars(hero, nullptr);

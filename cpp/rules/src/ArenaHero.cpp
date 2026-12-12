@@ -1,4 +1,5 @@
 #include "rrrules.h"
+#include "rrscalars.h"
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -33,12 +34,7 @@ struct rr_arena_hero {
         return i == cards.end() ? nullptr : &*i;
     }
     int32_t available(int64_t now) const {
-        const int32_t cap = config.max_power * 1000;
-        if (now <= anchor || config.refill_per_second == 0) return power;
-        const uint64_t elapsed = static_cast<uint64_t>(now) - static_cast<uint64_t>(anchor);
-        const int32_t refill = config.refill_per_second;
-        if (elapsed > static_cast<uint64_t>((cap - power) / refill)) return cap;
-        return power + static_cast<int32_t>(elapsed) * refill;
+        return rr_power_available(power, anchor, config.max_power, config.refill_per_second, now);
     }
     std::pair<int32_t, bool> weakness(int64_t now) const {
         const auto slot = config.glow_ms + config.dark_ms;
@@ -115,7 +111,7 @@ rr_hero_cast_status rr_arena_cast(rr_arena_hero *h, int32_t id, int64_t now, int
     auto card = h->find(id);
     auto end = h->order.begin() + rr_arena_hand(h, nullptr, 0);
     if (!h->hp || !card || std::find(h->order.begin(), end, id) == end) return RR_CAST_INVALID;
-    int64_t remaining = h->available(now) - int64_t(card->cost) * 1000;
+    int32_t remaining = rr_power_spend(h->available(now), card->cost);
     if (remaining < 0) return RR_CAST_NO_POWER;
     h->power = static_cast<int32_t>(remaining);
     h->anchor = now;
@@ -204,7 +200,7 @@ int32_t rr_arena_gift(rr_arena_hero *h, int32_t points, int64_t now) {
     rr_arena_tick(h, now);
     if (!h->hp) return 0;
     int before = h->available(now);
-    h->power = std::min(h->config.max_power * 1000, bounded(before + int64_t(points) * 1000));
+    h->power = rr_power_gain(before, h->config.max_power, points);
     h->anchor = now;
     return (h->power - before + 500) / 1000;
 }

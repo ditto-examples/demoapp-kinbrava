@@ -3,10 +3,7 @@ import RRProto
 import SwiftUI
 import ImageIO
 
-// Plain Swift views of the shared Kotlin rules (shared/, RaidRoom + Balance).
-// RRNet is a SwiftPM package and can't link the Gradle-built RRShared framework, so the apps
-// (which do link it) implement `RaidRules` and build a `RaidCatalog` with a thin adapter.
-// The rules themselves stay in Kotlin only.
+// Swift presentation values for the C++ Raid room and balance catalog.
 
 public enum RaidElement: String, Sendable, CaseIterable {
     case physical, fire, ice, holy, poison
@@ -678,7 +675,7 @@ public struct RaidResultsSnapshot: Sendable, Equatable {
     }
 }
 
-/// The host's rules engine: implemented by the host app over the shared Kotlin `RaidRoom`.
+/// The host's rules engine: implemented by `SharedRaidRules` over the C++ Raid room.
 public protocol RaidRules: AnyObject {
     var catalog: RaidCatalog { get }
     var started: Bool { get }

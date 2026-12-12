@@ -94,6 +94,18 @@ J pair_solos(J solos, int64_t seed) {
     }
     return out;
 }
+J draw_teams(const J &entries, bool doubles, int64_t seed) {
+    need(yes(fill(int(entries.size()),doubles),"full"),
+        std::to_string(entries.size()) + " players do not fill a bracket");
+    if (doubles) {
+        auto s = split(entries);
+        return {{"teams",combined(s.at("teams"),pair_solos(s.at("rest"),seed))},{"demoted",s.at("demoted")}};
+    }
+    J teams = items();
+    for (const auto &e : entries) teams.push_back(team({str(e,"playerId")},false));
+    std::sort(teams.begin(),teams.end(),[](const J &a,const J &b){return a.at("id") < b.at("id");});
+    return {{"teams",teams},{"demoted",items()}};
+}
 static string match_id(int r, int i) {
     return "r" + std::to_string(r) + "m" + std::to_string(i);
 }

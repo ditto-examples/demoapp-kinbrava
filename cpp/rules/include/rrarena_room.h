@@ -30,6 +30,7 @@ rr_arena_room *rr_room_create(const rr_room_config *config, rr_arena_hero *const
 void rr_room_destroy(rr_arena_room *room);
 void rr_room_tick(rr_arena_room *room, int64_t now);
 int32_t rr_room_cast(rr_arena_room *room, int32_t slot, int32_t card, int32_t target, int64_t now);
+void rr_room_forfeit_slot(rr_arena_room *room, int32_t slot, int64_t now);
 void rr_room_forfeit(rr_arena_room *room, int32_t team, int64_t now);
 rr_room_result rr_room_result_of(const rr_arena_room *room);
 int32_t rr_room_event_next(rr_arena_room *room, rr_room_event *out);
@@ -39,6 +40,9 @@ int32_t rr_room_hand(const rr_arena_room *room, int32_t slot, int32_t *out, int3
 int32_t rr_room_damage(const rr_arena_room *room, int32_t slot);
 int64_t rr_room_remaining(const rr_arena_room *room);
 int32_t rr_room_direct_cast(rr_arena_room *room, int32_t slot, int32_t card, int32_t target, int64_t now);
+int32_t rr_room_team_of(const rr_arena_room *room, int32_t slot);
+/* -1 for a missing partner or invalid slot. */
+int32_t rr_room_partner_of(const rr_arena_room *room, int32_t slot);
 int32_t rr_room_team_share(const rr_arena_room *room, int32_t team);
 rr_arena_room *rr_room_from_arrays(rr_arena_hero *const *heroes, int32_t seats, const int64_t *config,
                                    const int64_t *cards, int32_t fields, uint32_t bots, int64_t start);

@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using System.Text.Json;
 using Microsoft.Win32.SafeHandles;
 using Runeraid.V1;
 
@@ -7,22 +8,20 @@ namespace RuneRaid;
 
 internal sealed partial class NativeArenaBot : SafeHandleZeroOrMinusOneIsInvalid
 {
-    [LibraryImport("rrrules")] private static unsafe partial nint rr_bot_create(int* cards, int fields, int power, int stale);
+    [LibraryImport("rrrules")] private static unsafe partial nint rr_game_arena_bot(byte* balance, int size, int stale);
     [LibraryImport("rrrules")] private static partial void rr_bot_destroy(nint bot);
     [LibraryImport("rrrules")] private static unsafe partial int rr_bot_pick(NativeArenaBot bot, int* views, int seats, int slot, int* hand, int count, int solo);
     [LibraryImport("rrrules")] private static unsafe partial int rr_bot_target(NativeArenaBot bot, int* views, int seats, int slot, int card);
 
-    internal unsafe NativeArenaBot(ArenaNumbers numbers) : base(true)
+    static readonly Lazy<byte[]> singles = new(() => TournamentBalance("tournamentBalance"));
+    static readonly Lazy<byte[]> doubles = new(() => TournamentBalance("twoVTwoBalance"));
+    static byte[] TournamentBalance(string op) => JsonSerializer.SerializeToUtf8Bytes(
+        GameRules.Call(new { op, balance = GameBalance.Data }));
+
+    internal unsafe NativeArenaBot(int seats, bool tournament) : base(true)
     {
-        var fields = new List<int>();
-        foreach (var c in numbers.RoomCards)
-        {
-            int aim = c.Hero.Attack != 0 ? 0 : c.Self != 0 ? 1 : c.Ally != 0 ? 2 : c.AllyOrSelf != 0 ? 3 : 4;
-            int support = c.Hero.SoloHealPct > 0 || c.HealCatch != 0 ? 1 : c.GuardMs > 0 ? 2 :
-                c.Hero.BlockMs > 0 ? 3 : c.PowerGift > 0 ? 4 : 0;
-            fields.AddRange([c.Hero.Id, c.Hero.Cost, c.Hero.Damage, c.Hero.Element, aim, c.Revive, support]);
-        }
-        fixed (int* data = fields.ToArray()) SetHandle(rr_bot_create(data, fields.Count, numbers.RoomConfig.MaxPower, 5));
+        var bytes = !tournament ? GameBalance.Bytes : seats == 4 ? doubles.Value : singles.Value;
+        fixed (byte* data = bytes) SetHandle(rr_game_arena_bot(data, bytes.Length, 5));
         if (IsInvalid) throw new InvalidDataException("Invalid Arena bot configuration");
     }
 
@@ -56,20 +55,27 @@ internal sealed partial class NativeArenaBot : SafeHandleZeroOrMinusOneIsInvalid
     }
 }
 
-internal sealed class ArenaPlayerBot : RulesSession
+internal sealed class ArenaPlayerBot(bool tournament = true) : RulesSession
 {
     readonly Stopwatch clock = Stopwatch.StartNew();
-    readonly NativeArenaBot bot = new(ArenaNumbers.Current);
+    NativeArenaBot? bot;
+    int seats;
     long nextCast;
     ulong castId;
 
     public override void Send(Envelope message)
     {
         if (message.TourneyState is not { } state || clock.ElapsedMilliseconds < nextCast) return;
+        if (bot == null || seats != state.Heroes.Count)
+        {
+            seats = state.Heroes.Count;
+            bot?.Dispose();
+            bot = new NativeArenaBot(seats, tournament);
+        }
         if (bot.Choose(state, (int)message.Slot) is not { } move) return;
         Messages.Enqueue(new() { Slot = message.Slot, TourneyCast = new() {
             CardId = (uint)move.Card, TargetSlot = (uint)move.Target, CastId = ++castId } });
         nextCast = clock.ElapsedMilliseconds + 1500;
     }
-    public override void Dispose() => bot.Dispose();
+    public override void Dispose() => bot?.Dispose();
 }

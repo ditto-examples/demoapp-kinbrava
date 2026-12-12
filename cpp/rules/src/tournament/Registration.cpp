@@ -151,24 +151,36 @@ string join_line(const string &check) {
         return "No team with that code.";
     return check == "TEAM_FULL" ? "That team is already full." : "";
 }
+namespace {
+string unique_code(Random &rng, std::set<string> &taken) {
+    constexpr char alphabet[] = "ACDEFHJKMNPRTUVWXY";
+    for (;;) {
+        string code;
+        for (int i = 0; i < 4; ++i) code += alphabet[rng.bound(sizeof(alphabet)-1)];
+        if (taken.insert(code).second) return code;
+    }
+}
+}
+J make_code(const J &q) {
+    auto taken = q.at("taken").get<std::set<string>>();
+    Random rng{uint64_t(num(q,"state"))};
+    std::set<string> valid;
+    for (const auto &s : taken) if (!s.empty() && normalized(s) == s) valid.insert(s);
+    need(valid.size() < 18*18*18*18, "No team codes available");
+    string code = unique_code(rng,valid);
+    return {{"code",code},{"state",int64_t(rng.state)}};
+}
 J new_codes(const J &t, const J &entries, int count, int64_t seed) {
     std::set<string> taken;
     for (const auto &e : entries)
         if (get(e, "tournamentId") == get(t, "tournamentId"))
             taken.insert(normalized(str(e, "teamCode")));
     taken.erase("");
-    constexpr char alphabet[] = "ACDEFHJKMNPRTUVWXY";
-    constexpr int size = sizeof(alphabet) - 1;
-    need(count <= 0 || size_t(count) <= size * size * size * size - taken.size(), "No team codes available");
+    constexpr size_t capacity = 18*18*18*18;
+    need(count <= 0 || size_t(count) <= capacity - taken.size(), "No team codes available");
     Random rng{uint64_t(seed)};
     J out = items();
-    while (int(out.size()) < count) {
-        string code;
-        for (int i = 0; i < 4; ++i)
-            code += alphabet[rng.bound(size)];
-        if (taken.insert(code).second)
-            out.push_back(code);
-    }
+    while (int(out.size()) < count) out.push_back(unique_code(rng,taken));
     return out;
 }
 J next_entry(const J &q) {

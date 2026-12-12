@@ -99,6 +99,8 @@ struct Random {
 string normalized(const string &code);
 J fill(int count, bool two);
 J split(const J &entries);
+J make_code(const J &q);
+J draw_teams(const J &entries, bool doubles, int64_t seed);
 J pair_solos(J solos, int64_t seed);
 J bracket_draw(J team_ids, int64_t seed);
 J next_match(const J &matches);
@@ -117,6 +119,7 @@ J lobby(const J &tournaments, const J &entries, const J &q);
 J freeze(const J &v, const J &balance);
 J ladder(const J &t, const J &player);
 J correction_sheet(const J &b, const string &id, const J &texts);
+J screen_rule(const J &q);
 J query(const J &q);
 int64_t seed_for(int64_t seed, const string &use);
 string class_name(const string &id, const J &balance);

@@ -20,6 +20,20 @@ J query(const J &q) {
         return write_entry(q.at("entry"));
     if (op == "normalizeCode")
         return normalized(str(q, "code"));
+    if (op == "makeCode") return make_code(q);
+    if (op == "drawTeams") return draw_teams(q.at("entries"),two(q),num(q,"seed"));
+    if (op == "fewestSameClass") {
+        std::map<string,int> counts;
+        int largest = 0;
+        for (const auto &id : q.at("classes")) largest = std::max(largest,++counts[id.get<string>()]);
+        return std::max(0,(2*largest-int(q.at("classes").size()))/2);
+    }
+    if (op == "bracketSizes") {
+        J sizes = items();
+        for (int size = two(q) ? 4 : 2; size <= 32; size *= 2) sizes.push_back(size);
+        return sizes;
+    }
+    if (op == "matchCount") return num(q,"teams")-1;
     if (op == "fill")
         return fill(int(num(q, "count")), two(q));
     if (op == "fillLine")
@@ -85,7 +99,7 @@ J query(const J &q) {
         return correction_sheet(q.at("b"), str(q, "match"), get(q, "text", words(true)));
     if (op == "winnerTeam")
         return winner_team(by(q.at("b").at("matches"), "id", get(q, "match")));
-    throw std::invalid_argument("Unknown tournament operation");
+    return screen_rule(q);
 }
 } // namespace rr::tournament
 char *rr_tournament_query(const char *data, int32_t size) {

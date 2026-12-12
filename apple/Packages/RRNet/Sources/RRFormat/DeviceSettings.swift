@@ -1,4 +1,5 @@
 import Foundation
+import RRRules
 
 // System Configuration (docs/superpowers/specs/2026-11-20-settings-events-stats-design.md, project 1):
 // what the cog's screen saves on this device (UserDefaults), and the `RR_*` launch switches that win
@@ -261,23 +262,42 @@ public enum ClaimCodeHistory {
         return entries(defaults).map(\.code)
     }
 
+    private struct Request: Encodable {
+        var action: String
+        var list: [LocalClaim]
+        var heroId: String?
+        var entry: LocalClaim?
+    }
+
+    private static func apply(_ action: String, list: [LocalClaim], heroId: String? = nil, entry: LocalClaim? = nil) -> [LocalClaim] {
+        struct Reply: Decodable { let value: [LocalClaim] }
+        let request = Request(action: action, list: list, heroId: heroId, entry: entry)
+        // LocalClaim contains only JSON scalars. The ABI preserves these fields verbatim.
+        do {
+            let data = try JSONEncoder().encode(request)
+            let reply = data.withUnsafeBytes { buffer in
+                rr_records_query(buffer.bindMemory(to: CChar.self).baseAddress, Int32(clamping: data.count))
+            }
+            guard let reply else { preconditionFailure("Could not allocate the claim history response") }
+            defer { rr_records_free(reply) }
+            return try JSONDecoder().decode(Reply.self, from: Data(bytes: reply, count: strlen(reply))).value
+        } catch { preconditionFailure("Invalid local claim history response: \(error)") }
+    }
+
     public static func save(_ list: [LocalClaim], _ defaults: UserDefaults = .standard) {
-        if let data = try? JSONEncoder().encode(Array(list.suffix(max))) { defaults.set(data, forKey: key) }
+        if let data = try? JSONEncoder().encode(apply("localSave", list: list)) { defaults.set(data, forKey: key) }
     }
 
     /// The codes MY CODES shows: only those of the selected hero (`heroId`, `HeroCharacter.id`), in `list`'s order. No hero
     /// selected (nil or blank) shows none, so a shared booth phone never hands the previous player's codes to the next
     /// one. CLEAR PLAYERS still removes them all. Twin of the shared Kotlin `LocalClaims.forHero`.
     public static func forHero(_ list: [LocalClaim], _ heroId: String?) -> [LocalClaim] {
-        guard let heroId, !heroId.isEmpty else { return [] }
-        return list.filter { $0.heroId == heroId }
+        apply("localForHero", list: list, heroId: heroId)
     }
 
     /// `list` with `entry` added, or replacing the entry with the same code.
     public static func upsert(_ list: [LocalClaim], _ entry: LocalClaim) -> [LocalClaim] {
-        var out = list
-        if let i = out.firstIndex(where: { $0.code == entry.code }) { out[i] = entry } else { out.append(entry) }
-        return Array(out.suffix(max))
+        apply("localUpsert", list: list, entry: entry)
     }
 
     public static func clear(_ defaults: UserDefaults = .standard) {

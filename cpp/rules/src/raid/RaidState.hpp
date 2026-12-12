@@ -65,7 +65,11 @@ struct Random {
         } while (r >= limit);
         return r % n;
     }
-    Time between(Time a, Time b) { return a + Time(below(uint64_t(b - a) + 1)); }
+    Time between(Time a, Time b) {
+        if (b < a) throw std::invalid_argument("Empty random range");
+        auto span = uint64_t(b) - uint64_t(a) + 1;
+        return span == 0 ? Time(next()) : Time(uint64_t(a) + below(span));
+    }
     template <class T> vector<T> shuffle(vector<T> v) {
         for (size_t i = v.size(); i > 1; --i)
             std::swap(v[i - 1], v[below(i)]);
@@ -145,6 +149,7 @@ class Room {
             (void)p.at(key);
     }
     Json command(const Json&);
+    Json sampleHit(const Json &request, bool poisonTick);
 
   private:
     Json balance;
@@ -215,7 +220,7 @@ class Room {
     bool claim(Seat&, int);
     void tickPoison(int, Time);
     Json useItem(Seat&, const Json&, optional<string>, Time);
-    void hitMonster(int, Seat&, const Json&, Time, Json&);
+    void hitMonster(int, Seat&, const Json&, Time, Json&, bool *backstabbed = nullptr);
     Json strike(int, Seat&, int, bool, Time);
     void basicAttack(int, Time);
     int abilityDamage(const Json&, int) const;

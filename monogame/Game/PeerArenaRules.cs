@@ -28,7 +28,6 @@ internal sealed partial class PeerArenaRules : IDisposable
 
     readonly string match, classId;
     readonly bool owner;
-    readonly ArenaNumbers numbers = ArenaNumbers.Current;
     readonly ArenaReplayWitness witness;
     readonly Queue<(uint Rtt, long Offset)> samples = new();
     readonly Dictionary<uint, uint> sent = new();
@@ -52,10 +51,11 @@ internal sealed partial class PeerArenaRules : IDisposable
         this.match = match;
         this.classId = classId;
         this.owner = owner;
-        flow = new() { Owner = owner ? 1 : 0, Countdown = numbers.CountdownMs };
-        uint hp = (uint)numbers.MaxHp(otherClass);
+        flow = new() { Owner = owner ? 1 : 0, Countdown = ArenaNumbers.CountdownMs };
+        var shadow = NativeArenaHero.Create(otherClass, 0);
+        uint hp = (uint)NativeArenaHero.rr_arena_snapshot(shadow, 0).MaxHp;
         remote = new() { Hp = hp, MaxHp = hp };
-        witness = new(numbers.Hero(otherClass, 0));
+        witness = new(shadow);
     }
 
     internal void Send(Envelope packet) => inbox.Enqueue(packet);
@@ -97,10 +97,10 @@ internal sealed partial class PeerArenaRules : IDisposable
             if (hero != null) ReceiveLive(e, hero, now);
         }
         if (hero == null && rr_start_tick(ref flow, now, offset ?? 0, offset.HasValue ? 1 : 0) != 0)
-            hero = numbers.Hero(classId, flow.Target);
+            hero = NativeArenaHero.Create(classId, flow.Target);
         if (hero == null) return;
         var view = NativeArenaHero.rr_arena_snapshot(hero, now);
-        if (!mine.HasValue && (view.Hp == 0 || now - flow.Target >= numbers.MatchMs || theirs.HasValue))
+        if (!mine.HasValue && (view.Hp == 0 || now - flow.Target >= ArenaNumbers.MatchMs || theirs.HasValue))
         {
             var end = new End { Dead = view.Hp == 0 ? 1 : 0, Hp = (int)((long)view.Hp * 1000 / view.MaxHp) };
             if (end.Dead != 0) end.Stamp = clock = rr_clock_tick(clock, MatchClock(now));
@@ -210,7 +210,7 @@ internal sealed partial class PeerArenaRules : IDisposable
         var glow = (Element)(v.Weakness + 1);
         Messages.Enqueue(new() { ArenaState = new() { Hp = (uint)v.Hp, MaxHp = (uint)v.MaxHp, PowerTenths = (uint)(v.PowerMilli / 100),
             Glow = v.Glowing != 0 ? glow : Element.Unspecified, KnockedOut = v.Hp == 0, Shielded = v.Shielded != 0 } });
-        var state = new TourneyState { MatchId = match, MsLeft = (uint)Math.Max(0, numbers.MatchMs - (now - flow.Target)), PowerMilli = (uint)v.PowerMilli };
+        var state = new TourneyState { MatchId = match, MsLeft = (uint)Math.Max(0, ArenaNumbers.MatchMs - (now - flow.Target)), PowerMilli = (uint)v.PowerMilli };
         state.Heroes.Add(new TourneyHeroState { Hp = (uint)v.Hp, MaxHp = (uint)v.MaxHp, Weakness = ArenaNumbers.Elements[v.Weakness],
             Glowing = v.Glowing != 0, KnockedOut = v.Hp == 0, Shielded = v.Shielded != 0 });
         state.Heroes.Add(new TourneyHeroState { Slot = 1, Hp = remote.Hp, MaxHp = remote.MaxHp, Glowing = remote.Glow != Element.Unspecified,

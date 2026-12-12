@@ -1,4 +1,5 @@
 #include "rrrecords.h"
+#include "../../claims/include/rrclaims.h"
 #include "Text.hpp"
 #include "../third_party/nlohmann/json.hpp"
 #include <algorithm>
@@ -63,7 +64,7 @@ struct Arena {
     string id, outcome;
     Time at;
     Side me, rival;
-    Json event, hash;
+    Json event, hash, self_bot;
     bool bots, own_bot;
 };
 struct Claim { string hash, host, record; Time at; int index; };
@@ -105,13 +106,103 @@ Arena read_arena(const Json &j, bool typed) {
     number(j,"hpLeft");
     number(j,"damageDealt");
     return {word(id,"matchId"),outcome,whole(j,"playedAtMs"),side(me,word(typed ? me : id,"heroId")),
-        side(rival,word(rival,"heroId")),optional(j,"eventName"),hash,bots,own_bot(bots,optional(j,"selfBot"),hash)};
+        side(rival,word(rival,"heroId")),optional(j,"eventName"),hash,optional(j,"selfBot"),bots,own_bot(bots,optional(j,"selfBot"),hash)};
 }
 Claim read_claim(const Json &j, bool typed, int index) {
     const auto &id = typed ? j : j.at("_id");
     string kind = lower(word(j,"kind"));
     if (kind != "arena" && kind != "run") throw std::invalid_argument("kind");
     return {word(id,"codeHash"),word(id,"hostCode"),word(j,"recordId"),whole(j,"claimedAtMs"),index};
+}
+
+string upper(string s) {
+    for (auto &c : s) if (c >= 'a' && c <= 'z') c += 'A'-'a';
+    return s;
+}
+Json optional_text(const Json &j, const char *key) {
+    const auto value = optional(j,key);
+    return value.is_string() ? value : Json(nullptr);
+}
+Json side_fields(const Side &s) {
+    return {{"heroId",s.id},{"characterName",s.name},{"classId",s.cls},{"portraitId",s.portrait},{"deviceCode",s.device}};
+}
+Json read_document(const string &kind, const Json &raw) {
+    try {
+        if (kind == "run") {
+            const auto r = read_run(raw,false);
+            const auto outcome = word(raw,"outcome");
+            if (outcome != lower(outcome)) return nullptr;
+            Json rows = Json::array();
+            for (const auto &p : r.rows) {
+                auto row = side_fields(p.hero);
+                row.update(Json{{"damage",p.damage},{"healing",p.heal},{"isBot",p.bot},
+                    {"saves",number(raw.at("players").at(p.hero.id),"saves")},
+                    {"codeHash",optional_text(raw.at("players").at(p.hero.id),"codeHash")}});
+                rows.push_back(std::move(row));
+            }
+            return {{"runId",r.id},{"startedAtMs",whole(raw,"startedAtMs")},{"endedAtMs",r.at},{"hostCode",r.host},
+                {"tableLabel",r.label},{"eventName",optional_text(raw,"eventName")},{"difficulty",r.difficulty},
+                {"outcome",upper(outcome)},{"score",r.score},{"roomsCleared",number(raw,"roomsCleared")},
+                {"players",rows},{"team",r.team},{"hasBots",r.bots}};
+        }
+        if (kind == "arena") {
+            const auto a = read_arena(raw,false);
+            if (a.outcome != word(raw,"outcome")) return nullptr;
+            return {{"matchId",a.id},{"playedAtMs",a.at},{"eventName",optional_text(raw,"eventName")},
+                {"me",side_fields(a.me)},{"opponent",side_fields(a.rival)},{"outcome",upper(a.outcome)},
+                {"hpLeft",number(raw,"hpLeft")},{"damageDealt",number(raw,"damageDealt")},{"hasBots",a.bots},
+                {"codeHash",optional_text(raw,"codeHash")},{"selfBot",a.self_bot.is_boolean() ? a.self_bot : Json(nullptr)}};
+        }
+        if (kind == "claim") {
+            const auto c = read_claim(raw,false,0);
+            auto k = word(raw,"kind");
+            if (k != lower(k)) return nullptr;
+            return {{"codeHash",c.hash},{"kind",upper(k)},{"recordId",c.record},{"hostCode",c.host},{"claimedAtMs",c.at}};
+        }
+    } catch (const Json::exception &) { return nullptr; }
+      catch (const std::invalid_argument &) { return nullptr; }
+    throw std::invalid_argument("Unknown record kind");
+}
+Json write_document(const string &kind, const Json &r, bool merge) {
+    auto doc = r;
+    doc["v"] = 1;
+    auto optional_field = [merge](Json &out, const char *key) {
+        if (optional(out,key).is_null()) {
+            if (merge) out[key] = nullptr;
+            else out.erase(key);
+        }
+    };
+    if (kind == "claim") {
+        doc["_id"] = {{"codeHash",r.at("codeHash")},{"hostCode",r.at("hostCode")}};
+        doc.erase("codeHash"); doc.erase("hostCode");
+        doc["kind"] = lower(word(r,"kind"));
+        return doc;
+    }
+    optional_field(doc,"eventName");
+    doc["outcome"] = lower(word(r,"outcome"));
+    if (kind == "arena") {
+        auto me = r.at("me");
+        doc["_id"] = {{"matchId",r.at("matchId")},{"heroId",me.at("heroId")}};
+        doc.erase("me"); doc.erase("matchId");
+        me.erase("heroId"); doc.update(me);
+        optional_field(doc,"codeHash"); optional_field(doc,"selfBot");
+        return doc;
+    }
+    if (kind != "run") throw std::invalid_argument("Unknown record kind");
+    doc["_id"] = {{"runId",r.at("runId")},{"hostCode",r.at("hostCode")}};
+    doc.erase("runId"); doc.erase("hostCode");
+    Json rows = Json::object();
+    int seat = 0;
+    for (const auto &p : r.at("players")) {
+        auto row = p;
+        auto id = word(row,"heroId");
+        row.erase("heroId");
+        row["seat"] = seat++;
+        optional_field(row,"codeHash");
+        rows[id] = std::move(row);
+    }
+    doc["players"] = std::move(rows);
+    return doc;
 }
 
 class Records {
@@ -219,6 +310,43 @@ public:
         for (auto &h : hits) out.push_back(std::move(h.value));
         return out;
     }
+    Json code_status() const {
+        const auto hash = request.value("lookupHash", string{}), record = request.value("record", string{});
+        if (!hash.empty()) for (const auto &hit : hits()) {
+            if (!record.empty() && hit.at("record") != record) continue;
+            const int index = number(hit,"index");
+            bool ranked = number(hit,"row") >= 0 ? !runs.at(index).bots : !botted.count(arena.at(index).id);
+            return {{"hit",hit}, {"claim",claim_status(hash)}, {"ranked",ranked}, {"registered",true}};
+        }
+        return {{"hit",nullptr}, {"claim",{{"indices",Json::array()},{"state","UNCLAIMED"}}},
+                {"ranked",false},{"registered",false}};
+    }
+    Json bot_only() const {
+        std::map<Id,bool> raid;
+        for (const auto &r : runs) {
+            if (r.host.empty() || r.id.empty()) continue;
+            bool all_bots = !r.rows.empty() && std::all_of(r.rows.begin(),r.rows.end(),
+                [](const auto &p) { return p.bot && p.hash.is_null(); });
+            auto [it, inserted] = raid.emplace(Id{r.host,r.id},all_bots);
+            if (!inserted) it->second &= all_bots;
+        }
+        Json run_ids = Json::array(), arena_ids = Json::array();
+        for (const auto &[id, only_bots] : raid) if (only_bots)
+            run_ids.push_back({{"hostCode",id.first},{"runId",id.second}});
+        std::map<string,vector<const Arena *>> groups;
+        for (const auto &a : arena) if (!a.id.empty()) groups[a.id].push_back(&a);
+        for (const auto &[id,members] : groups) {
+            if (members.size() != 2) continue;
+            const auto *a = members[0], *b = members[1];
+            if (!a->hash.is_null() || !b->hash.is_null() || a->self_bot != true || b->self_bot != true ||
+                a->me.id.empty() || b->me.id.empty() || a->me.id == b->me.id ||
+                a->me.id != b->rival.id || b->me.id != a->rival.id) continue;
+            if (a->me.id > b->me.id) std::swap(a,b);
+            for (auto *r : {a,b}) arena_ids.push_back({{"matchId",id},{"heroId",r->me.id}});
+        }
+        return {{"runIds",run_ids},{"arenaIds",arena_ids}};
+    }
+    const std::set<string> &bot_match_ids() const { return botted; }
     Json rank() const;
 };
 
@@ -319,9 +447,75 @@ Json Records::rank() const {
     }
     return {{"teams",teams},{"damage",damage},{"healing",healing},{"arena",wins}};
 }
+// Phone history is private to the device. Preserve every caller-specific field on copies and updates.
+Json local_claims(const Json &q, const string &action) {
+    auto list = q.at("list").get<vector<Json>>();
+    if (action == "localForHero") {
+        const auto hero = optional(q,"heroId");
+        Json result = Json::array();
+        if (hero.is_string() && !rr_text::trim(hero.get<string>()).empty())
+            for (const auto &item : list) if (optional(item,"heroId") == hero) result.push_back(item);
+        return result;
+    }
+    if (action == "localUpsert") {
+        const auto &entry = q.at("entry");
+        const auto &code = entry.at("code");
+        auto existing = std::find_if(list.begin(),list.end(),[&](const Json &x){return x.at("code") == code;});
+        if (existing == list.end()) list.push_back(entry);
+        else *existing = entry;
+    }
+    constexpr size_t max_history = 100;
+    if (list.size() > max_history) list.erase(list.begin(),list.end()-max_history);
+    return list;
+}
 Json query(const Json &q) {
-    const Records records(q);
     const auto action = word(q,"action");
+    if (action == "claimTyping") {
+        auto text=word(q,"text");
+        if (text.size()>=INT32_MAX) throw std::invalid_argument("Invalid claim text");
+        vector<char> rejected(text.size()+1);
+        rr_claim_typed result{};
+        if (!rr_claim_typing(text.data(),text.size(),&result,rejected.data(),rejected.size()))
+            throw std::invalid_argument("Invalid claim text");
+        const char *states[]{"EMPTY","PARTIAL","COMPLETE","TYPO"};
+        return {{"state",states[result.state]},{"body",result.body},{"display",result.display},{"rejected",rejected.data()}};
+    }
+    if (action == "readDocument") {
+        auto result = read_document(word(q,"kind"),q.at("raw"));
+        if (!result.is_null() && q.value("lowerEnums",false)) {
+            const char *key = result.contains("outcome") ? "outcome" : "kind";
+            result[key] = lower(word(result,key));
+        }
+        return result;
+    }
+    if (action == "teamKey") return q.at("ids").get<std::set<string>>();
+    if (action == "rowsHaveBots") {
+        const auto &rows = q.at("players");
+        return std::any_of(rows.begin(),rows.end(),[](const auto &r){return optional(r,"isBot") == true;});
+    }
+    if (action == "runLabel") {
+        auto id=word(q,"id"), style=word(q,"style");
+        if (style=="header" && id.empty()) return optional(q,"fallback");
+        if (style=="word") {
+            string out;
+            bool start=true;
+            for (char c : id) {
+                if (c=='_') { start=true; continue; }
+                if (start && !out.empty()) out+=' ';
+                out+=start && c>='a' && c<='z' ? char(c+'A'-'a') : c;
+                start=false;
+            }
+            return out;
+        }
+        std::replace(id.begin(),id.end(),'_',' ');
+        return id;
+    }
+    if (action == "writeDocument") return write_document(word(q,"kind"),q.at("record"),q.value("merge",false));
+    if (action == "localForHero" || action == "localUpsert" || action == "localSave") return local_claims(q, action);
+    const Records records(q);
+    if (action == "botOnly") return records.bot_only();
+    if (action == "codeStatus") return records.code_status();
+    if (action == "botMatchIds") return records.bot_match_ids();
     if (action == "names") return records.names();
     if (action == "rank") return records.rank();
     if (action == "status") return records.claim_status(word(q,"hash"));

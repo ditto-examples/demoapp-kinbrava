@@ -333,7 +333,7 @@ internal sealed partial class DesktopGame : Game
         }
         if (profile.AutoPlay && (session is MeshSession or ArenaSession || (events != null && !spectating && currentMatch.Length > 0)))
         {
-            playerBot ??= session is MeshSession ? RulesSession.Create("raid-bot", [profile.ClassId]) : new ArenaPlayerBot();
+            playerBot ??= session is MeshSession ? RulesSession.Create("raid-bot", [profile.ClassId]) : new ArenaPlayerBot(tournament: session is not ArenaSession);
             var observed = e.Clone();
             observed.Slot = slot;
             playerBot.Send(observed);

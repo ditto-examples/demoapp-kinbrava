@@ -1,4 +1,3 @@
-import CryptoKit
 import Foundation
 import Security
 import RRClaims
@@ -27,7 +26,6 @@ extension Stats {
         public static let hashRounds = Int(rr_claim_rounds())
 
         /// Characters dropped from typed input (same list as the Kotlin twin).
-        private static let separators: Set<Character> = ["-", "\u{2010}", "\u{2011}", "\u{2012}", "\u{2013}", "\u{2014}", "_", ".", "\u{00B7}"]
 
         /// A new code from the system's secure random source (`SecRandomCopyBytes`), in display form.
         public static func generate() -> String {
@@ -55,9 +53,9 @@ extension Stats {
 
         /// The 11-character body of a typed or scanned code (upper case, no separators, no prefix) if it's valid.
         public static func body(_ input: String) -> String? {
-            let cleaned = String(input.uppercased().filter { !$0.isWhitespace && !separators.contains($0) })
+            let upper = input.uppercased()
             var output = [CChar](repeating: 0, count: 12)
-            guard rr_claim_body(cleaned, Int32(clamping: cleaned.utf8.count), &output) != 0 else { return nil }
+            guard rr_claim_parse(upper, Int32(clamping: upper.utf8.count), &output) != 0 else { return nil }
             return String(cString: output)
         }
 
@@ -70,18 +68,16 @@ extension Stats {
         /// `salt + body`. Nil for an invalid code. The salt is fixed so a lookup is a direct hash; the rounds make
         /// guessing slow.
         public static func digest(of input: String) -> String? {
-            guard let body = body(input) else { return nil }
-            var h = SHA256.hash(data: Data((salt + body).utf8))
-            for _ in 1..<hashRounds { h = h.withUnsafeBytes { SHA256.hash(data: $0) } }
-            let hexDigits = Array("0123456789abcdef".utf8)
-            var out: [UInt8] = []
-            out.reserveCapacity(64)
-            for b in h { out.append(hexDigits[Int(b >> 4)]); out.append(hexDigits[Int(b & 0xf)]) }
-            return String(decoding: out, as: UTF8.self)
+            let upper = input.uppercased()
+            var output = [CChar](repeating: 0, count: 65)
+            guard rr_claim_digest(upper, Int32(clamping: upper.utf8.count), &output) != 0 else { return nil }
+            return String(cString: output)
         }
 
         private static func display(_ body: String) -> String {
-            "\(prefix)-\(body.prefix(4))-\(body.dropFirst(4).prefix(4))-\(body.dropFirst(8))"
+            var output = [CChar](repeating: 0, count: 17)
+            rr_claim_display(body, Int32(clamping: body.utf8.count), &output)
+            return String(cString: output)
         }
     }
 }

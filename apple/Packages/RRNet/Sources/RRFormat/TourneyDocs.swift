@@ -1,12 +1,6 @@
 import Foundation
 
-// The PvP Tournament's two synced collections, as the write documents the Apple apps send, namespaced under
-// `Tourney` (`Tourney.TournamentDoc`, …) so app files that also import RRShared, whose Kotlin twins are
-// `TourneyDoc` / `TourneyEntryDoc`, need no module qualifiers.
-// The Kotlin twin is shared/…/tournament/TourneyDocs.kt, which also holds the readers (the apps parse through their
-// RRShared adapters; there is no Swift reader). Both are tested against the same JSON vectors (`TourneyDocsTest.kt`,
-// `TourneyDocsTests.swift`). Change both together.
-//
+// Tournament document shapes for the Apple Ditto client. The C++ rules read and validate replicated records.
 // Shapes (data-modeling skill: one writer per document, so plain REGISTER fields; composite object `_id`s carrying the
 // scope, never copied into the body; a keyed MAP where entries are per player):
 // - `tournaments`: `_id {eventId: "dev", tournamentId}`, written only by the host. `removed` is a MAP keyed by player id
@@ -87,7 +81,7 @@ extension Tourney {
     /// `teamCode` was written. `bot`: a test entry the host wrote for `RR_TOURNEY_BOTS`. `teamCreator`: this entry made its
     /// `teamCode` with CREATE A TEAM, so it always keeps that team (shared `Teams.takeOrder`); false with no code and on
     /// an older build's entry.
-    public struct EntryDoc: Equatable, Sendable {
+    public struct EntryDoc: Equatable, Sendable, Codable {
         public var tournamentId: String
         public var playerId: String
         public var heroId: String
@@ -133,7 +127,7 @@ extension Tourney {
     public enum MatchEnd: String, Sendable, Codable { case played, forfeit, test }
 
     /// One frozen entrant (`entrants[playerId]`); `name` is already resolved (never blank).
-    public struct Entrant: Equatable, Sendable {
+    public struct Entrant: Equatable, Sendable, Codable {
         public var playerId: String, heroId: String, name: String, heroClass: String
         public var portraitId: Int
         public var deviceCode: String
@@ -145,7 +139,7 @@ extension Tourney {
     }
 
     /// One frozen team (`teams[id]`), 2v2 only: ids like "a+b", `members` are player ids.
-    public struct Team: Equatable, Sendable {
+    public struct Team: Equatable, Sendable, Codable {
         public var id: String, name: String
         public var members: [String]
         public init(id: String, members: [String], name: String) { self.id = id; self.members = members; self.name = name }

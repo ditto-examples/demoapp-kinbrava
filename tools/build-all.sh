@@ -23,8 +23,8 @@ run() {
   fi
 }
 
-# --- Kotlin: shared rules + Android ---
-run shared-jvmTest        ./gradlew :shared:jvmTest
+# --- Native rules through the Android/JVM bindings ---
+run android-core-test     ./gradlew :android:core:test
 
 # --- Message contract: fixtures current, Swift and Kotlin both match them ---
 run proto-fixtures-check  swift run --package-path tools/fixturegen fixturegen --check
@@ -39,7 +39,7 @@ android_player() {
     ./gradlew "$@" ":android-cocos:app:assembleKotlinDitto${variant}"
 }
 
-run android-debug         android_player Debug :android:core:test :android-cocos:app:testKotlinDittoDebugUnitTest
+run android-debug         android_player Debug :android-cocos:app:testKotlinDittoDebugUnitTest
 run android-release       android_player Release
 
 # --- Apple: both apps × iOS simulator, iOS device, macOS ---

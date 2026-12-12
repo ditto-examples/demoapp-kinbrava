@@ -1,4 +1,4 @@
-import RRClock
+import RRRules
 
 /// How long a phone with no clock offset yet waits, after receiving `ArenaStart`, before it starts at once
 /// (`.now("no offset")`). Kotlin twin: `ARENA_START_OFFSET_WAIT_MS`.

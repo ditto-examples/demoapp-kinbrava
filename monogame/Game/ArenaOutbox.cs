@@ -57,11 +57,7 @@ internal static class ArenaOutbox
                 if (entry.Prize is { } prize)
                 {
                     bool missing = !profile.Prizes.Contains(prize);
-                    if (missing)
-                    {
-                        profile.Prizes.Add(prize);
-                        if (profile.Prizes.Count > 100) profile.Prizes.RemoveAt(0);
-                    }
+                    if (missing) profile.AddPrize(prize);
                     // Retry an unfinished profile save even if this process already has the code in memory.
                     if (pending || missing) profile.Save();
                 }

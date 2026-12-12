@@ -67,7 +67,7 @@ import kotlin.math.ceil
 /**
  * One C++↔Kotlin/C++ Arena match session. [PocArenaSmoke] owns the single native Ditto instance,
  * binds, and subscriptions; this serial session owns one match's lobby/document flow, protocol-8
- * state machine, per-(peer, topic) state machines, shared `:shared` combat/witness/end rules, and
+ * state machine, per-(peer, topic) state machines, native combat/witness/end rules, and
  * Cocos live snapshots.
  */
 class PocArenaSession(

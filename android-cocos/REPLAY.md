@@ -2,7 +2,7 @@
 
 This is the Stage 0 **parity workload** for arms A (Compose/Kotlin), B (Cocos/Kotlin Ditto),
 and C (Cocos/C++ Ditto). The canonical definition and rule execution are in
-`shared/src/commonMain/kotlin/com/ditto/runeraid/replay/ArenaReplay.kt`; do not fork the cast
+`cpp/rules/src/replay/ArenaReplay.cpp`; do not fork the cast
 schedule into an app or renderer.
 
 ## Fixed contract
@@ -96,7 +96,7 @@ sends a duplicate launch intent during live play; `recreate` exercises activity/
 ## Tests and current evidence
 
 ```sh
-./gradlew :shared:jvmTest :android:net:testDebugUnitTest
+./gradlew :android:core:test :android:net:testDebugUnitTest
 ./gradlew :android:app:assembleDebug :android:app:assembleRelease
 ./gradlew :android-cocos:app:testCppDittoDebugUnitTest :android-cocos:app:testKotlinDittoDebugUnitTest
 ./gradlew :android-cocos:app:assembleCppDittoDebug :android-cocos:app:assembleKotlinDittoDebug

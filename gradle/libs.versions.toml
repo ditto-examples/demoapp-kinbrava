@@ -15,7 +15,7 @@ android-minSdk = "29"
 # Stream messages: Kotlin code generated from proto/runeraid/v1/messages.proto (android/proto).
 wire = "7.2.2"
 gson = "2.15.0"
-# Balance JSON loading in shared/. 1.13.0 is newer than two weeks; stay on 1.12.0 for now.
+# Android balance JSON loading. 1.13.0 is newer than two weeks; stay on 1.12.0 for now.
 kotlinx-serialization = "1.12.0"
 # Prize code QR on Android (io.nayuki qrcodegen: one small pure-Java class, no reflection, R8-safe; Apple uses CoreImage).
 qrcodegen = "1.8.0"
@@ -35,6 +35,5 @@ kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serializa
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
 android-library = { id = "com.android.library", version.ref = "agp" }
-android-kmp-library = { id = "com.android.kotlin.multiplatform.library", version.ref = "agp" }
 wire = { id = "com.squareup.wire", version.ref = "wire" }
 kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }

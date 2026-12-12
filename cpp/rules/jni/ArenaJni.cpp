@@ -1,10 +1,19 @@
 #include <algorithm>
 #include "rrarena_arrays.h"
+#include "rrgame.h"
+#include <string>
 #include <jni.h>
 #include <cstdint>
 #include <vector>
 
 namespace {
+std::string utf8(JNIEnv *env, jbyteArray bytes) {
+    auto size = env->GetArrayLength(bytes);
+    std::string value(size, '\0');
+    if (size) env->GetByteArrayRegion(bytes, 0, size, reinterpret_cast<jbyte *>(value.data()));
+    return value;
+}
+
 rr_arena_hero *peer(JNIEnv *env, jobject owner) {
     static const jfieldID handle = env->GetFieldID(env->GetObjectClass(owner), "handle", "J");
     return reinterpret_cast<rr_arena_hero *>(env->GetLongField(owner, handle));
@@ -17,20 +26,17 @@ jintArray copy(JNIEnv *env, const int32_t *out, int len) {
 }
 extern "C" {
 #define HERO(name) Java_com_ditto_runeraid_rules_NativeArenaHero_##name
-JNIEXPORT jlong JNICALL Java_com_ditto_runeraid_rules_NativeHeroes_create(JNIEnv *env, jobject, jlongArray config,
-        jlongArray cards, jintArray deck, jintArray weaknesses, jlong start) {
+JNIEXPORT jlong JNICALL Java_com_ditto_runeraid_rules_NativeHeroes_create(JNIEnv *env, jobject,
+        jbyteArray config, jbyteArray class_id, jbyteArray deck, jlong start) {
     try {
-        std::vector<jlong> c(env->GetArrayLength(config)), a(env->GetArrayLength(cards));
-        std::vector<jint> d(env->GetArrayLength(deck)), w(env->GetArrayLength(weaknesses));
-        env->GetLongArrayRegion(config, 0, c.size(), c.data());
-        env->GetLongArrayRegion(cards, 0, a.size(), a.data());
-        env->GetIntArrayRegion(deck, 0, d.size(), d.data());
-        env->GetIntArrayRegion(weaknesses, 0, w.size(), w.data());
+        auto balance = utf8(env, config), id = utf8(env, class_id), order = utf8(env, deck);
         if (env->ExceptionCheck()) return 0;
-        std::vector<int64_t> cv(c.begin(), c.end()), av(a.begin(), a.end());
-        return reinterpret_cast<jlong>(rr_arena_from_arrays(cv.data(), cv.size(), av.data(), av.size(),
-            d.data(), d.size(), w.data(), w.size(), start));
-    } catch (...) { return 0; }
+        return reinterpret_cast<jlong>(rr_game_hero(balance.data(), static_cast<int32_t>(balance.size()),
+                                                     id.c_str(), start, order.c_str()));
+    } catch (const std::bad_alloc &) {
+        env->ThrowNew(env->FindClass("java/lang/OutOfMemoryError"), "Creating Arena rules");
+        return 0;
+    }
 }
 JNIEXPORT void JNICALL Java_com_ditto_runeraid_rules_NativeHeroes_release(JNIEnv *, jobject, jlong handle) {
     rr_arena_destroy(reinterpret_cast<rr_arena_hero *>(handle));
@@ -117,21 +123,17 @@ jlongArray longs(JNIEnv *env, const int64_t *data, int size) {
 }
 extern "C" {
 #define ROOM(name) Java_com_ditto_runeraid_rules_NativeArenaRoom_##name
-JNIEXPORT jlong JNICALL Java_com_ditto_runeraid_rules_NativeRooms_create(JNIEnv *env, jobject, jobjectArray heroes, jlongArray config,
-        jlongArray cards, jint bots, jlong start) {
-    auto count = env->GetArrayLength(heroes);
-    if ((count != 2 && count != 4) || env->GetArrayLength(config) != 4) return 0;
-    rr_arena_hero *initial[4]{};
-    for (int i = 0; i < count; ++i) initial[i] = peer(env, env->GetObjectArrayElement(heroes, i));
+JNIEXPORT jlong JNICALL Java_com_ditto_runeraid_rules_NativeRooms_create(JNIEnv *env, jobject,
+        jbyteArray config, jbyteArray class_ids, jint bots, jlong start) {
     try {
-        jlong c[4]; env->GetLongArrayRegion(config, 0, 4, c);
-        std::vector<jlong> a(env->GetArrayLength(cards));
-        env->GetLongArrayRegion(cards, 0, a.size(), a.data());
+        auto balance = utf8(env, config), classes = utf8(env, class_ids);
         if (env->ExceptionCheck()) return 0;
-        int64_t cv[]{c[0], c[1], c[2], c[3]};
-        std::vector<int64_t> av(a.begin(), a.end());
-        return reinterpret_cast<jlong>(rr_room_from_arrays(initial, count, cv, av.data(), av.size(), bots, start));
-    } catch (...) { return 0; }
+        return reinterpret_cast<jlong>(rr_game_arena_room(balance.data(), static_cast<int32_t>(balance.size()),
+                                                           classes.c_str(), start, static_cast<uint32_t>(bots)));
+    } catch (const std::bad_alloc &) {
+        env->ThrowNew(env->FindClass("java/lang/OutOfMemoryError"), "Creating Arena rules");
+        return 0;
+    }
 }
 JNIEXPORT void JNICALL Java_com_ditto_runeraid_rules_NativeRooms_release(JNIEnv *, jobject, jlong handle) {
     rr_room_destroy(reinterpret_cast<rr_arena_room *>(handle));
@@ -139,11 +141,23 @@ JNIEXPORT void JNICALL Java_com_ditto_runeraid_rules_NativeRooms_release(JNIEnv 
 JNIEXPORT jint JNICALL ROOM(cast)(JNIEnv *env, jobject owner, jint slot, jint card, jint target, jlong now) {
     return rr_room_direct_cast(room(env, owner), slot, card, target, now);
 }
+JNIEXPORT jint JNICALL ROOM(matchCast)(JNIEnv *env, jobject owner, jint slot, jint card, jint target, jlong now) {
+    return rr_room_cast(room(env, owner), slot, card, target, now);
+}
+JNIEXPORT void JNICALL ROOM(forfeitSlot)(JNIEnv *env, jobject owner, jint slot, jlong now) {
+    rr_room_forfeit_slot(room(env, owner), slot, now);
+}
 JNIEXPORT void JNICALL ROOM(tick)(JNIEnv *env, jobject owner, jlong now) {
     rr_room_tick(room(env, owner), now);
 }
 JNIEXPORT void JNICALL ROOM(forfeit)(JNIEnv *env, jobject owner, jint team, jlong now) {
     rr_room_forfeit(room(env, owner), team, now);
+}
+JNIEXPORT jint JNICALL ROOM(team)(JNIEnv *env, jobject owner, jint slot) {
+    return rr_room_team_of(room(env, owner), slot);
+}
+JNIEXPORT jint JNICALL ROOM(partner)(JNIEnv *env, jobject owner, jint slot) {
+    return rr_room_partner_of(room(env, owner), slot);
 }
 JNIEXPORT jint JNICALL ROOM(teamShare)(JNIEnv *env, jobject owner, jint team) {
     return rr_room_team_share(room(env, owner), team);
@@ -197,9 +211,16 @@ public:
 };
 }
 extern "C" {
-JNIEXPORT jlong JNICALL Java_com_ditto_runeraid_rules_NativeBots_create(JNIEnv *env, jobject, jintArray input, jint power, jint stale) {
-    BotInput cards(env, input);
-    return reinterpret_cast<jlong>(rr_bot_create(cards.data, cards.size, power, stale));
+JNIEXPORT jlong JNICALL Java_com_ditto_runeraid_rules_NativeBots_create(JNIEnv *env, jobject,
+        jbyteArray config, jint stale) {
+    try {
+        auto balance = utf8(env, config);
+        if (env->ExceptionCheck()) return 0;
+        return reinterpret_cast<jlong>(rr_game_arena_bot(balance.data(), static_cast<int32_t>(balance.size()), stale));
+    } catch (const std::bad_alloc &) {
+        env->ThrowNew(env->FindClass("java/lang/OutOfMemoryError"), "Creating Arena rules");
+        return 0;
+    }
 }
 JNIEXPORT void JNICALL Java_com_ditto_runeraid_rules_NativeBots_release(JNIEnv *, jobject, jlong handle) {
     rr_bot_destroy(reinterpret_cast<rr_arena_bot *>(handle));
@@ -234,9 +255,33 @@ JNIEXPORT jstring JNICALL CLAIM(body)(JNIEnv *env, jobject, jstring text) {
     const char *input = env->GetStringUTFChars(text, nullptr);
     if (!input) return nullptr;
     char output[12];
-    int ok = rr_claim_body(input, env->GetStringUTFLength(text), output);
+    int ok = rr_claim_parse(input, env->GetStringUTFLength(text), output);
     env->ReleaseStringUTFChars(text, input);
     return ok ? env->NewStringUTF(output) : nullptr;
+}
+JNIEXPORT jstring JNICALL CLAIM(display)(JNIEnv *env,jobject,jstring text) {
+    const char *input=env->GetStringUTFChars(text,nullptr);
+    if (!input) return nullptr;
+    char out[17];
+    auto ok=rr_claim_display(input,env->GetStringUTFLength(text),out);
+    env->ReleaseStringUTFChars(text,input);
+    return ok ? env->NewStringUTF(out) : nullptr;
+}
+JNIEXPORT jstring JNICALL CLAIM(digest)(JNIEnv *env,jobject,jstring text) {
+    const char *input=env->GetStringUTFChars(text,nullptr);
+    if (!input) return nullptr;
+    char hex[65];
+    auto ok=rr_claim_digest(input,env->GetStringUTFLength(text),hex);
+    env->ReleaseStringUTFChars(text,input);
+    return ok ? env->NewStringUTF(hex) : nullptr;
+}
+JNIEXPORT jstring JNICALL CLAIM(hashBytes)(JNIEnv *env,jobject,jbyteArray bytes,jint rounds) {
+    auto *data=env->GetByteArrayElements(bytes,nullptr);
+    if (!data) return nullptr;
+    char hex[65];
+    auto ok=rr_sha256_hex(reinterpret_cast<const uint8_t*>(data),env->GetArrayLength(bytes),rounds,hex);
+    env->ReleaseByteArrayElements(bytes,data,JNI_ABORT);
+    return ok ? env->NewStringUTF(hex) : nullptr;
 }
 JNIEXPORT jstring JNICALL CLAIM(draw)(JNIEnv *env, jobject, jbyteArray entropy) {
     auto input = env->GetByteArrayElements(entropy, nullptr);
@@ -267,6 +312,33 @@ extern "C" JNIEXPORT jbyteArray JNICALL Java_com_ditto_runeraid_stats_NativeReco
 #include "rrarena_clock.h"
 extern "C" {
 #define CLOCK(name) Java_com_ditto_runeraid_rules_NativePeerClock_##name
+JNIEXPORT jlongArray JNICALL CLOCK(stamp)(JNIEnv *env, jobject, jint mode, jlong ms, jint counter, jlong now, jlong window) {
+    rr_stamp stamp = mode == 0 ? rr_stamp_wire(ms, counter) : rr_stamp_limit({ms, counter}, now, window, mode == 2);
+    jlong fields[]{stamp.ms, stamp.counter};
+    auto out = env->NewLongArray(2);
+    if (out) env->SetLongArrayRegion(out, 0, 2, fields);
+    return out;
+}
+JNIEXPORT jint JNICALL CLOCK(compare)(JNIEnv *, jobject, jlong ms, jint counter, jlong other_ms, jint other_counter) {
+    return rr_stamp_compare({ms, counter}, {other_ms, other_counter});
+}
+JNIEXPORT jlong JNICALL CLOCK(offset)(JNIEnv *env, jobject, jlongArray state, jboolean add, jlong now, jint rtt, jlong responder) {
+    jlong input[RR_OFFSET_FIELDS];
+    int64_t samples[RR_OFFSET_FIELDS], result = INT64_MIN;
+    env->GetLongArrayRegion(state, 0, RR_OFFSET_FIELDS, input);
+    if (env->ExceptionCheck()) return result;
+    std::copy_n(input, RR_OFFSET_FIELDS, samples);
+    if (add) {
+        rr_offset_add(samples, now, rtt, responder);
+        std::copy_n(samples, RR_OFFSET_FIELDS, input);
+        env->SetLongArrayRegion(state, 0, RR_OFFSET_FIELDS, input);
+    }
+    rr_offset_best(samples, &result);
+    return result;
+}
+JNIEXPORT jint JNICALL CLOCK(endStatus)(JNIEnv *, jobject, jboolean mine, jboolean theirs, jlong since, jlong now) {
+    return rr_end_status(mine, theirs, since, now);
+}
 JNIEXPORT jlongArray JNICALL CLOCK(clock)(JNIEnv *env,jobject,jint merge,jlong prev,jint count,jlong remote,jint rc,jlong now) {
     int64_t fields[2];
     rr_clock_fields(merge,prev,count,remote,rc,now,fields);
@@ -343,4 +415,101 @@ JNIEXPORT jlongArray JNICALL WITNESS(end)(JNIEnv *env,jobject obj,jint seq,jlong
     return out;
 }
 JNIEXPORT jlong JNICALL WITNESS(replayAt)(JNIEnv *env,jobject obj,jlong at) { return rr_witness_replay_at(witness(env,obj),at); }
+}
+
+#include "rrreplay.h"
+extern "C" {
+#define REPLAY(name) Java_com_ditto_runeraid_replay_ReplayNative_##name
+
+JNIEXPORT jobjectArray JNICALL REPLAY(cardIds)(JNIEnv *env, jobject) {
+    const auto count = rr_replay_card_count();
+    auto type = env->FindClass("java/lang/String");
+    if (!type) return nullptr;
+    auto out = env->NewObjectArray(count, type, nullptr);
+    if (!out) return nullptr;
+    for (int i = 0; i < count; ++i) {
+        auto id = env->NewStringUTF(rr_replay_card(i));
+        if (!id) return nullptr;
+        env->SetObjectArrayElement(out, i, id);
+        env->DeleteLocalRef(id);
+    }
+    return out;
+}
+JNIEXPORT jintArray JNICALL REPLAY(schedule)(JNIEnv *env, jobject) {
+    std::vector<jint> fields;
+    for (int i = 0; i < rr_replay_event_count(); ++i) {
+        const auto e = rr_replay_event_at(i);
+        fields.insert(fields.end(), {e.at_ms, e.opponent, e.cast, e.card_index});
+    }
+    return copy(env, fields.data(), static_cast<jsize>(fields.size()));
+}
+JNIEXPORT jboolean JNICALL REPLAY(supported)(JNIEnv *, jobject, jint version, jlong match_ms) {
+    return rr_replay_supported(version, match_ms);
+}
+JNIEXPORT jintArray JNICALL REPLAY(advance)(JNIEnv *env, jobject, jobject local, jobject opponent,
+                                            jlongArray state, jlong start, jlong elapsed, jintArray wire_ids) {
+    try {
+        jlong fields[4];
+        env->GetLongArrayRegion(state, 0, 4, fields);
+        if (env->ExceptionCheck()) return nullptr;
+        rr_replay_cursor cursor{int32_t(fields[0]), int32_t(fields[1]), fields[2], fields[3]};
+        std::vector<jint> ids(env->GetArrayLength(wire_ids));
+        env->GetIntArrayRegion(wire_ids, 0, static_cast<jsize>(ids.size()), ids.data());
+        if (env->ExceptionCheck()) return nullptr;
+        std::vector<rr_replay_applied> changes(rr_replay_event_count());
+        int n = rr_replay_advance(&cursor, peer(env, local), peer(env, opponent), start, elapsed, ids.data(),
+                                  static_cast<int>(ids.size()), changes.data(), static_cast<int>(changes.size()));
+        if (n < 0) {
+            env->ThrowNew(env->FindClass("java/lang/IllegalArgumentException"),
+                          n == -2 ? "The replay hero cannot cast its scripted card" : "Invalid replay time or state");
+            return nullptr;
+        }
+        const jlong updated[]{cursor.next, cursor.result, cursor.elapsed, cursor.finished};
+        env->SetLongArrayRegion(state, 0, 4, updated);
+        if (env->ExceptionCheck()) return nullptr;
+        std::vector<jint> applied;
+        applied.reserve(7 * n);
+        for (int i = 0; i < n; ++i) {
+            const auto &c = changes[i];
+            applied.insert(applied.end(), {c.event_index, c.attack, c.hit.damage, c.hit.weak, c.hit.knocked_out,
+                                          c.hit.blocked, c.hit.reflected});
+        }
+        return copy(env, applied.data(), static_cast<jsize>(applied.size()));
+    } catch (const std::bad_alloc &) {
+        env->ThrowNew(env->FindClass("java/lang/OutOfMemoryError"), "Allocating Arena replay frame");
+        return nullptr;
+    }
+}
+}
+
+#include "rrscalars.h"
+extern "C" {
+#define SCALAR(name) Java_com_ditto_runeraid_rules_NativeScalars_##name
+JNIEXPORT jlong JNICALL SCALAR(range)(JNIEnv *env, jobject, jlongArray state, jlong from, jlong to) {
+    jlong bits = 0;
+    env->GetLongArrayRegion(state, 0, 1, &bits);
+    if (env->ExceptionCheck()) return 0;
+    uint64_t seed = static_cast<uint64_t>(bits);
+    auto value = rr_random_range(&seed, from, to);
+    bits = static_cast<jlong>(seed);
+    env->SetLongArrayRegion(state, 0, 1, &bits);
+    return value;
+}
+JNIEXPORT jdouble JNICALL SCALAR(unit)(JNIEnv *env, jobject, jlongArray state) {
+    jlong bits = 0;
+    env->GetLongArrayRegion(state, 0, 1, &bits);
+    if (env->ExceptionCheck()) return 0;
+    uint64_t seed = static_cast<uint64_t>(bits);
+    auto value = rr_random_unit(&seed);
+    bits = static_cast<jlong>(seed);
+    env->SetLongArrayRegion(state, 0, 1, &bits);
+    return value;
+}
+JNIEXPORT jint JNICALL SCALAR(available)(JNIEnv *, jobject, jint power, jlong at, jint cap, jint refill, jlong now) {
+    return rr_power_available(power, at, cap, refill, now);
+}
+JNIEXPORT jint JNICALL SCALAR(spend)(JNIEnv *, jobject, jint power, jint cost) { return rr_power_spend(power, cost); }
+JNIEXPORT jint JNICALL SCALAR(gain)(JNIEnv *, jobject, jint power, jint cap, jint points) {
+    return rr_power_gain(power, cap, points);
+}
 }

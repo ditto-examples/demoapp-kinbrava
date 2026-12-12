@@ -1,9 +1,7 @@
 import Foundation
 import RRFormat
 
-// Event stats screens' data (spec project 2): the synced records as the device holds them, and the rankings and
-// lookups over them. Ranking, lookup and claim rules are the shared Kotlin `Leaderboard` / `RecordLookup` / `Claims` /
-// `PhoneCodes` (shared/…/stats); RRNet can't link RRShared, so each app adapts them to `StatsRules` (like `RaidRules`).
+// Swift models for the event screens. SharedStatsRules queries the C++ records library.
 
 /// Every `runs`, `arenaResults` and `claims` document on this device, as Ditto JSON (`StatsSync` keeps it live).
 /// `version` goes up on every change, so a rules adapter can parse once per change.

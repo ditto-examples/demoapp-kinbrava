@@ -28,6 +28,48 @@ int32_t rr_arena_result(rr_arena_end mine, rr_arena_end theirs, int32_t smaller_
     if (mine.dead || theirs.dead) return mine.dead ? -1 : 1;
     return (mine.hp_per_mille > theirs.hp_per_mille) - (mine.hp_per_mille < theirs.hp_per_mille);
 }
+rr_stamp rr_stamp_wire(int64_t ms, int32_t counter) {
+    constexpr int32_t max_counter = 1'000'000;
+    return {ms < 0 ? INT64_MAX : ms, counter < 0 ? max_counter : std::min(counter, max_counter)};
+}
+int32_t rr_stamp_compare(rr_stamp a, rr_stamp b) {
+    auto x = std::tie(a.ms, a.counter);
+    auto y = std::tie(b.ms, b.counter);
+    return int32_t(x > y) - int32_t(x < y);
+}
+rr_stamp rr_stamp_limit(rr_stamp stamp, int64_t now, int64_t window, int32_t future_only) {
+    window = std::max<int64_t>(0, window);
+    int64_t lower = sub(now, window);
+    int64_t upper = now > INT64_MAX - window ? INT64_MAX : now + window;
+    if (!future_only && stamp.ms < lower) return {lower, 0};
+    if (stamp.ms > upper) return {upper, 0};
+    return stamp;
+}
+void rr_offset_add(int64_t *samples, int64_t now, int32_t rtt, int64_t responder) {
+    constexpr int64_t max_clock_ms = 3'155'760'000'000;
+    if (!samples || rtt < 0 || now < 0 || now > max_clock_ms || responder < 0 || responder > max_clock_ms) return;
+    int count = int(std::clamp<int64_t>(samples[0], 0, 16));
+    if (count == 16) {
+        std::move(samples + 3, samples + RR_OFFSET_FIELDS, samples + 1);
+        --count;
+    }
+    samples[1 + 2 * count] = rtt;
+    samples[2 + 2 * count] = responder - (now - rtt / 2);
+    samples[0] = count + 1;
+}
+int32_t rr_offset_best(const int64_t *samples, int64_t *offset) {
+    if (!samples || !offset || samples[0] < 1) return 0;
+    int best = 1;
+    for (int i = 3; i < 2 * std::min<int64_t>(samples[0], 16); i += 2)
+        if (samples[i] < samples[best]) best = i;
+    *offset = samples[best + 1];
+    return 1;
+}
+int32_t rr_end_status(int32_t mine, int32_t theirs, int64_t since, int64_t now) {
+    if (!mine) return 0;
+    if (theirs) return 1;
+    return sub(now, since) >= 10'000 ? 2 : 0;
+}
 rr_stamp rr_clock_tick(rr_stamp prev, int64_t now) {
     return now > prev.ms ? rr_stamp{now, 0} : rr_stamp{prev.ms, increment(prev.counter)};
 }

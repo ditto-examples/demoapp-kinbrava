@@ -8,9 +8,7 @@ namespace RuneRaid;
 internal static partial class ClaimCodes
 {
     [LibraryImport("rrrules")] private static unsafe partial int rr_claim_draw(byte* random, int size, byte* output);
-    [LibraryImport("rrrules")] private static unsafe partial int rr_claim_body(byte* clean, int size, byte* output);
-    [LibraryImport("rrrules")] private static partial nint rr_claim_salt();
-    [LibraryImport("rrrules")] private static partial int rr_claim_rounds();
+    [LibraryImport("rrrules")] private static unsafe partial int rr_claim_digest(byte* input, int size, byte* hex);
 
     internal static unsafe JsonObject Generate()
     {
@@ -23,22 +21,10 @@ internal static partial class ClaimCodes
 
     internal static unsafe string Hash(string input)
     {
-        const string separators = "-‐‑‒–—_.·";
-        string cleaned = string.Concat(input.ToUpperInvariant().Where(c => !char.IsWhiteSpace(c) && !separators.Contains(c)));
-        byte[] data = Encoding.UTF8.GetBytes(cleaned);
-        byte* body = stackalloc byte[12];
-        fixed (byte* p = data)
-            if (rr_claim_body(p, data.Length, body) == 0) throw new InvalidOperationException("Enter a valid prize code");
-        string salt = Marshal.PtrToStringUTF8(rr_claim_salt())!;
-        Span<byte> digest = stackalloc byte[SHA256.HashSizeInBytes];
-        Span<byte> next = stackalloc byte[SHA256.HashSizeInBytes];
-        SHA256.HashData(Encoding.UTF8.GetBytes(salt + Encoding.ASCII.GetString(body, 11)), digest);
-        int rounds = rr_claim_rounds();
-        for (int round = 1; round < rounds; round++)
-        {
-            SHA256.HashData(digest, next);
-            next.CopyTo(digest);
-        }
-        return Convert.ToHexStringLower(digest);
+        byte[] data = Encoding.UTF8.GetBytes(input.ToUpperInvariant());
+        byte* hex = stackalloc byte[65];
+        fixed (byte* text = data)
+            if (rr_claim_digest(text, data.Length, hex) == 0) throw new InvalidOperationException("Enter a valid prize code");
+        return Encoding.ASCII.GetString(hex, 64);
     }
 }

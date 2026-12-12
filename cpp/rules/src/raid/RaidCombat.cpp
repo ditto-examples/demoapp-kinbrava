@@ -1,8 +1,9 @@
+#include "rrscalars.h"
 #include "RaidState.hpp"
 
 namespace raid {
 bool Room::pay(Seat& s, const Json& c, Time now) {
-    int value = power(s, held(now)) - 1000 * num(c, "cost");
+    int value = rr_power_spend(power(s, held(now)), num(c, "cost"));
     if (value < 0)
         return false;
     auto it = std::find(s.deck.begin(), s.deck.end(), str(c, "id"));
@@ -118,7 +119,7 @@ std::pair<string, bool> Room::weakness(const Monster& m, Time now) const {
         phase += period;
     return {ws->at(phase / slot).get<string>(), phase % slot < glow};
 }
-void Room::hitMonster(int i, Seat& s, const Json& c, Time now, Json& o) {
+void Room::hitMonster(int i, Seat& s, const Json& c, Time now, Json& o, bool *backstabbed) {
     auto& m = monsters[i];
     const auto& combo = balance.at("combo");
     const auto& weak = balance.at("weakness");
@@ -149,8 +150,10 @@ void Room::hitMonster(int i, Seat& s, const Json& c, Time now, Json& o) {
     if (shatter)
         numerator *= num(combo, "shatterMultiplier");
     if (flag(c, "backstab") && m.lastAttack && m.lastAttack->by != s.id &&
-        now - m.lastAttack->at <= ms(fx, "backstabWindowMs"))
+        now - m.lastAttack->at <= ms(fx, "backstabWindowMs")) {
         numerator *= 2;
+        if (backstabbed) *backstabbed = true;
+    }
     if (m.markPct && base > 0) {
         numerator *= 100 + (judgment ? num(combo, "judgmentPct") : m.markPct);
         denominator *= 100;
@@ -232,7 +235,7 @@ Json Room::support(Seat& s, const Json& c, Time now, optional<string> wanted) {
         target->guardUntil = now + ms(c, "guardMs");
     }
     if (int gift = num(c, "powerGift"); gift > 0) {
-        target->power = min(num(balance.at("power"), "max") * 1000, power(*target, held(now)) + gift * 1000);
+        target->power = rr_power_gain(power(*target, held(now)), num(balance.at("power"), "max"), gift);
         target->anchor = held(now);
     }
     if (flag(c, "revive")) {

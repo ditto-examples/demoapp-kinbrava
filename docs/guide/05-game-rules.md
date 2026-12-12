@@ -1,51 +1,23 @@
-# 05 — Game rules (the shared Kotlin engine)
+# 05 — Game rules
 
-This page describes the rules as the code runs them today. The intended design is in [../01-game-design.md](../01-game-design.md); the differences are listed at the end.
-
-Rules live in one place: `shared/` (Kotlin Multiplatform). Game numbers live in one file: `balance/balance.json`. The apps never compute damage, combos or results themselves.
+SpriteKit, Cocos2d-x and MonoGame run the same C++ engine. The host owns each Raid and tournament room. In peer Arena, each device owns its hero. All three clients exchange messages generated from `proto/runeraid/v1/messages.proto`.
 
 ## Module layout
 
-| Path | What it holds |
+| Source | Responsibility |
 | --- | --- |
-| `shared/build.gradle.kts` | KMP targets: Android, JVM (for tests), `iosArm64`, `iosSimulatorArm64`, `macosArm64`. Apple targets build a static framework named `RRShared`. Also the `generateBalance` task. |
-| `shared/src/commonMain/kotlin/com/ditto/runeraid/rules/Balance.kt` | `Balance` and its parts (`PowerBalance`, `CardDef`, `MonsterDef`, …), enums (`Element`, `MonsterTier`, `CardTarget`, `RoomKind`), `Balance.validate()`, `Balance.default`, the Tournament overrides (`TournamentBalance`, `ArenaOverride`, `ClassOverride`, `CardOverride`, `Balance.forTournament()`), and `CardText` |
-| `…/rules/Raid.kt` | `Hand`, `CastStatus`, `CatchQuality`, `CastOutcome`, `RaidEvent`, the view types (`MonsterView`, `PlayerView`, `LootView`, `RoomView`) and `RaidRoom` |
-| `…/rules/Abilities.kt` | `Telegraph` (a winding-up ability: monster, ability wire id, target, start, lands-at), `AbilityText.counters` (the counter list phones show), and the internal `Abilities` (pick, interval, damage, freeze pause) |
-| `…/rules/Combat.kt` | `MonsterState`, `Setup`, `Poison`, `Combo`, `Hit`, `HitResult` and `Combat` (damage, combos, poison ticks, attack delay) |
-| `…/rules/Arena.kt` | `ArenaHero`, `ArenaHitOutcome`, `ArenaHeroView`, `ArenaResult`, `ArenaRules` |
-| `…/rules/ArenaRoom.kt` | The PvP Tournament's host-run match: `ArenaRoom` (two `ArenaHero`s on the host's clock), `ArenaRoomEvent`, `ArenaRoomEnd`, `ArenaRoomResult`, `ArenaRoomView` (see [The Tournament](#the-tournament-bracket-teams-arenaroom)) |
-| `shared/src/commonMain/kotlin/com/ditto/runeraid/tournament/` | `Bracket.kt` (`TourneyFormat`, `BracketFill`, `BracketMatch`, `MatchStatus`, `MatchEnd`, `Bracket`), `Teams.kt` (`TourneyEntry`, `TourneyTeam`, `TeamDraw`, `Teams`): sizes, the draw, team codes, solo pairing; `TourneyDocs.kt` (`TourneyDoc`, `TourneyEntryDoc`, `TourneyStatus`, `TourneyDocs`: the `tournaments` / `tournamentEntries` documents, phase 2; the tolerant JSON reader they share with `stats/RecordDocs` is `docs/DocJson.kt`); `Registration.kt` (`Registration` and its view and text types: who is in, teams, every lobby, phone and host line, phase 2). The phase 2 files have callers on both phones and the host (guide 03); the draw, `advance` and the match have none yet; `Ladder.kt` (`Ladder`, `TourneyBracket`, `HostLadder`, `PhoneLadder`, `LadderState`, `LadderChange`: START, the bracket read back, test results, every ladder line, phase 3) |
-| `…/rules/Power.kt` | `PowerBar` (power as a value at an anchor time plus a refill rate) |
-| `…/rules/Weakness.kt` | `Weakness.at()` and `WeaknessState` (which element glows when) |
-| `…/rules/Scaling.kt` | `Scaling.monsterHp()` |
-| `…/rules/SeededRng.kt` | `SeededRng` (SplitMix64, same sequence on every platform) |
-| `…/rules/PlayerNames.kt` | `PlayerNames` (hero name rules) |
-| `…/rules/RuneRaidRules.kt` | `RuneRaidRules.VERSION` (`"0.2.0-full-combat"`) and `banner()`, the line both Apple apps print at launch to prove the bridge works |
-| `shared/src/commonMain/kotlin/com/ditto/runeraid/stats/` | Event stats, all rules, no Ditto: `ClaimCode` (format, check character, typing, iterated SHA-256 hash; `Sha256`, `SecureRandom`), `RunRecord` / `ArenaRecord` / `ClaimRecord` and their document shapes (`Records`, `RecordDocs`), `RunRecords.fromRoom`, `Leaderboard`, `Claims` / `RecordLookup`, `PhoneCodes` (when a phone may show a code), `LocalClaim`. See [10-records-leaderboard-claims.md](10-records-leaderboard-claims.md) |
-| `…/bot/BotBrain.kt` | Demo bots: `BotSkill` (MASHER, CASUAL, GOOD, EXPERT), `BotView`, `BotMove`, `BotBrain.decide` (one decision from the bot's picture of the room) |
-| `…/bot/BotPlayer.kt` | `BotPlayer`: envelope bytes in (`onMessage`), envelope bytes out (`tick` → `BotOutput` on CTRL or LIVE) plus `BotGesture`s for the screen |
-| `shared/src/jvmMain/kotlin/com/ditto/runeraid/bot/` | `SimHost` (a headless table: `RaidRoom` + the envelopes `TableHost` sends, Targeted included) and `Simulate.kt` (`./gradlew :shared:simulate` → `docs/balance-sim.md`, with the gate table; `--balance <json>` simulates another balance file); `ArenaSim.kt` (`./gradlew :shared:simulateArena` → `docs/arena-sim.md`: phone-to-phone duels and host-run `ArenaRoom` duels) |
-| `shared/proto/` | `:shared:proto`: Wire-generated Kotlin for `proto/runeraid/v1/messages.proto` on every Kotlin target. `:shared` uses it as `implementation` (so the messages never reach the `RRShared` header, where names like `Difficulty` would clash with the rules' own); `:android:proto` re-exports it |
-| `shared/src/commonTest/kotlin/com/ditto/runeraid/` | Common tests (rules, `tournament/`, `bot/BotBrainTest`, `bot/BotPlayerTest`, `stats/`) plus `jvmTest/…/bot/SimHostTest`, `BalanceGatesTest` and `ArenaSimTest`: 653 in all on 2026-11-27 (see [Tests](#tests)) |
+| `cpp/rules/src/raid/` | Raid room, combat, boss abilities, events and snapshots |
+| `cpp/rules/src/Arena*.cpp` | Hero and team combat, bots, match clock and witnesses |
+| `cpp/rules/src/bot/` and `cpp/rules/src/replay/` | Raid bot decisions and deterministic Arena replays |
+| `cpp/rules/src/tournament/` | Registration, bracket progression, staff actions and tournament text |
+| `cpp/rules/src/Records.cpp` and `cpp/claims/` | Event records, rankings, prize codes and hashes |
+| `cpp/rules/src/catalog/` | Balance validation, tournament overrides, class and card configuration, combat text |
+| `cpp/rules/include/` | C interfaces used by SwiftPM, Android JNI and C# interop |
+| `android/core/src/test/` | JVM regression tests and balance simulators that exercise the native engine |
 
-`shared/` has no Ditto and no UI. Its dependencies are `kotlinx-serialization-json` and `:shared:proto` (Wire runtime).
+## How the game loads its balance
 
-## How balance.json gets into the binary
-
-`shared/build.gradle.kts` registers a task `generateBalance`:
-
-1. It reads `balance/balance.json`.
-2. It refuses a file that contains `"""` and escapes `$`.
-3. It writes `shared/build/generated/balance/kotlin/com/ditto/runeraid/rules/EmbeddedBalance.kt` with one constant: `internal const val EMBEDDED_BALANCE_JSON`.
-4. `commonMain` uses that folder as a source dir, so every compile runs the task first.
-
-`Balance.default` (a `lazy` in `Balance.companion`) parses that constant with `Json { ignoreUnknownKeys = false }` and calls `validate()`. So:
-
-- No platform loads a file or a resource at runtime.
-- A misspelled key in `balance.json` fails parsing (unknown keys are errors).
-- A bad value fails `validate()`: duplicate ids or wire ids, wire id 0, unknown card in a deck, an `arenaOnly` card in a Raid deck, a wing with no grunt, a cost above `power.max`, poison with no duration, and so on.
-- After editing `balance.json`, rebuild. Android picks it up through Gradle. The Apple apps pick it up because the Xcode pre-build phase runs `./gradlew :shared:embedAndSignAppleFrameworkForXcode`.
+The canonical file is `balance/balance.json`. Android embeds it during the Gradle build. RRNet includes it as a SwiftPM resource and the desktop build includes it in the assets directory. The native engine applies tournament and 2v2 overrides when it creates a room. To exercise changes, run `./gradlew :android:core:test :android:core:simulate :android:core:simulateArena`.
 
 ### What is in balance.json
 
@@ -283,7 +255,7 @@ A hidden one-room run (design `docs/superpowers/specs/2026-11-20-ditto-office-ad
 - **Moves** (`cycleAbilities`: in order, no roll): Karate Chop (708, charge, 2.6 s tell), Always Rock (709, charge, `counts` 3 over 3.6 s, heavier; always rock; phones read the beats from `AbilityCounts.beatStartsMs(def, windupMs)` / `beatAt(def, windupMs, msLeft)` with State's `ability_windup_ms` and `ability_ms`, phase two included), Vulcan Salute (710, slam, 3 s). Per-ability `windupMs` overrides the profile's; every wind-up is at least `raid.minWindupMs` (2.5 s; validated).
 - **Executive Recovery** (711, kind `heal`, the monster's `recovery`): once per fight, the first tick Adam is alive and under `belowPct` 25 % (strictly), with no telegraph up and at least its `quietBeforeMs` (2 s) since the room's last telegraph ended (not the longer room quiet gap or his timer), it winds up 4.5 s. It starts while he is frozen too: a freeze pauses the wind-up, so it delays the heal but never prevents it. Then it then sets his HP to `healToPct` 75 % of max, rounded down (`Abilities.recoveredHp`; never lowers HP). It is spent when it starts. Interrupt cancels it for good; a freeze pauses it; killing him during the wind-up drops it (a cast at the landing millisecond that arrived first, or a poison tick in the landing tick, wins: no heal). Events: `AbilityLanded` (no hits), `MonsterRecovered(monsterIndex, abilityWireId, amount, hp)`, then `PhaseTwo(monsterIndex)` (also after an interrupted recovery). `abilityDamage` is 0 for it.
 - **Phase two** (`MonsterView.phaseTwo`): the next-ability interval and the room's quiet gap × `phaseTwoGapPct` (65 %), each wind-up × `phaseTwoWindupPct` (85 %), never under `raid.minWindupMs`.
-- **Tuning note**: the bands are two-sided on 200-run samples (about ±3.5 points), so retune by sweeping Adam's `hp` or `partyHpPct` (`./gradlew :shared:simulate --args="out.md --balance copy.json"`), never by widening a gate. Gates: Expert ×3 40–60 %; Expert ×3 with the recovery noticed only half the time (`SimHost.recoveryNoticedPct` 50, a human-like table) ≥ 20 %; Expert solo 10–20 % (he's the CEO: it takes several people); Expert ×4 60–90 % (the one band widened by a ruling, 2026-11-21, from ≤ 70 then ≤ 80: no HP or pace kept Casual ×4 ≥ Casual ×3 with fewer expert wins, and four experts winning ~85 % was accepted; the other bands follow the rule above); Expert win % rising 1 < 2 < 3 < 4; and at every skill (Casual, Good, Expert) the win % never falls by more than 3 points as the party grows 1 → 4 (a fourth player never makes the table worse off). The party-of-4 pace exists because the shared 4-player bracket (attacks every 3.5–6 s, abilities at 75 %) let Expert tables win 90 %+ while Casual tables lost; HP alone could not satisfy both.
+- **Tuning note**: the bands are two-sided on 200-run samples (about ±3.5 points), so retune by sweeping Adam's `hp` or `partyHpPct` (`./gradlew :android:core:simulate --args="out.md --balance copy.json"`), never by widening a gate. Gates: Expert ×3 40–60 %; Expert ×3 with the recovery noticed only half the time (`SimHost.recoveryNoticedPct` 50, a human-like table) ≥ 20 %; Expert solo 10–20 % (he's the CEO: it takes several people); Expert ×4 60–90 % (the one band widened by a ruling, 2026-11-21, from ≤ 70 then ≤ 80: no HP or pace kept Casual ×4 ≥ Casual ×3 with fewer expert wins, and four experts winning ~85 % was accepted; the other bands follow the rule above); Expert win % rising 1 < 2 < 3 < 4; and at every skill (Casual, Good, Expert) the win % never falls by more than 3 points as the party grows 1 → 4 (a fourth player never makes the table worse off). The party-of-4 pace exists because the shared 4-player bracket (attacks every 3.5–6 s, abilities at 75 %) let Expert tables win 90 %+ while Casual tables lost; HP alone could not satisfy both.
 - **Bots**: a recovery is answered with Interrupt, else a freeze, never a shield; against a boss whose recovery hasn't come up yet a bot spends its Interrupt only to save itself from a knockout. `BotPlayer` reads the office profile from Adam's wire id (`Balance.specialRunForBoss`), since PhaseChange carries only the table's difficulty. Simulator only: `BotBrain.ignoreRecovery` (set for the whole table per recovery by `SimHost`) lets a recovery through unnoticed.
 
 ### Room clock and enrage
@@ -372,7 +344,7 @@ There is no host. **Each phone runs one `ArenaHero` for its own hero** and is th
 
 Rules:
 
-- **HP**: the class's `arenaHp` (Warrior 420, Mage 300, Cleric 300, Rogue 250; tuned with `./gradlew :shared:simulateArena`, see `docs/arena-sim.md`). Host-run tournament matches read balance.json `tournament` overrides on top ([Tournament numbers](#tournament-numbers-balancejson-tournament)), empty today, so they play the same numbers; the phones' Arena never reads the section. Gated in `ArenaSimTest` with reaction-delay bots ([Host-run vs phone-to-phone balance](#host-run-vs-phone-to-phone-balance-arenasim)).
+- **HP**: the class's `arenaHp` (Warrior 420, Mage 300, Cleric 300, Rogue 250; tuned with `./gradlew :android:core:simulateArena`, see `docs/arena-sim.md`). Host-run tournament matches read balance.json `tournament` overrides on top ([Tournament numbers](#tournament-numbers-balancejson-tournament)), empty today, so they play the same numbers; the phones' Arena never reads the section. Gated in `ArenaSimTest` with reaction-delay bots ([Host-run vs phone-to-phone balance](#host-run-vs-phone-to-phone-balance-arenasim)).
 - **Deck**: `ArenaHero.deck()` = the class's `arenaDeck` from the balance, complete; every class has exactly 4 attacks (`validate()`). Warrior 6, Mage 5 (Firebolt, Frost Lance, Scorch, Siphon, Mana Shield), Cleric 6, Rogue 6 cards. Hand of 4, same `Hand` rules.
 - **Weaknesses**: every class glows at least one element another class's PvP deck deals (`ArenaTest.everyClassHasAWeaknessAnOpponentCanHit`).
 - **Weakness glow**: the hero cycles through the class's `arenaWeaknesses` with `arena.glowMs` / `arena.darkMs` (2 s / 2 s), starting when the hero is made (after the countdown). The target judges weakness at arrival: glowing element matches, or Exploit → ×3.
@@ -637,7 +609,7 @@ The gates (`ArenaSimTest`, seed offset 1.5e10, never used before, 500 matches pe
 
 On three seed sets (1.5e10, 1.7e10, 1.9e10) the smallest margin to the band is .040 (Rogue, host-run) and to 0.05 is .036 (Rogue). Pairs are one-sided and not gated (Mage over Cleric about .91). They replace `syncedArenaKeepsEveryClassInRange`, the ±1000 ms engine check (`hostRunEngineMatchesPhoneToPhoneAtTheSameNumbersAndTiming`) and the Tournament gate (`tournamentDuelsKeepEveryClassInRange`). `aZeroStartGapPhoneDuelIsTheSameDuelAsTheHostRunRoomExceptTimeOutTies` stays: with instant bots, the same numbers and a 0 ms gap, the two engines play the same duel cast for cast over 800 duels; the winner differs only in time-out ties at equal HP (10 of 800 today), a draw on the phones and a damage tie-break in the room.
 
-`./gradlew :shared:simulateArena` writes `docs/arena-sim.md`: the phone-to-phone and the host-run tables under the reaction model (4×4 matrix, per-class rates with an In range column, per-class means, the engines side by side), then a History section with the instant-bot tables (the fixed-beat phone-to-phone table, the host-run table over eight timings, the ±1000 ms engine check). `--tune castSpread,tempoSpread` prints the host-run table at another instant-bot timing (with `--balance <file>`) and writes nothing.
+`./gradlew :android:core:simulateArena` writes `docs/arena-sim.md`: the phone-to-phone and the host-run tables under the reaction model (4×4 matrix, per-class rates with an In range column, per-class means, the engines side by side), then a History section with the instant-bot tables (the fixed-beat phone-to-phone table, the host-run table over eight timings, the ±1000 ms engine check). `--tune castSpread,tempoSpread` prints the host-run table at another instant-bot timing (with `--balance <file>`) and writes nothing.
 
 ### Tournament numbers (balance.json `tournament`)
 
@@ -668,7 +640,7 @@ Design: `docs/superpowers/specs/2026-11-18-demo-bots-design.md`. Numbers: the `b
 
 ### Balance simulator and the gates
 
-`./gradlew :shared:simulate` (about 20 s) plays 200 full runs per setup (parties 1–4 × Easy / Normal / Hard × Masher / Casual / Good / Expert) through `SimHost` (the real `RaidRoom` and envelopes, 20 Hz, 20–80 ms delay each way) and rewrites `docs/balance-sim.md`: victory %, median run time of the wins, rooms, counter and fizzle rates, timeouts (15 min cap), falls / deaths / saves, a per-ability counter table, room lengths, damage taken by source, and the **gate table**. Parties of 2–4 are gated (solo is reported, not gated):
+`./gradlew :android:core:simulate` (about 20 s) plays 200 full runs per setup (parties 1–4 × Easy / Normal / Hard × Masher / Casual / Good / Expert) through `SimHost` (the real `RaidRoom` and envelopes, 20 Hz, 20–80 ms delay each way) and rewrites `docs/balance-sim.md`: victory %, median run time of the wins, rooms, counter and fizzle rates, timeouts (15 min cap), falls / deaths / saves, a per-ability counter table, room lengths, damage taken by source, and the **gate table**. Parties of 2–4 are gated (solo is reported, not gated):
 
 | Difficulty | Run time (median won run) | Win rate |
 | --- | --- | --- |
@@ -676,7 +648,7 @@ Design: `docs/superpowers/specs/2026-11-18-demo-bots-design.md`. Numbers: the `b
 | Normal | 240–360 s (Good) | Good ≥ 85 %, Masher ≤ 25 % |
 | Hard | 420–480 s (Expert) | Expert ≥ 80 %, Good ≥ 60 %, Masher ≤ 5 % |
 
-`jvmTest/…/bot/BalanceGatesTest` runs the same gate code (`evaluateGates`) on 60 runs per cell with a different seed offset (1 000 003), so it's an independent sample from the report; it fails `:shared:jvmTest` (and `tools/build-all.sh`) if a balance change breaks a gate. Today all 10 gates pass in both, but some cells are thin: Easy Good × 2 at 93 %, Hard Masher × 3 at 3 %, Hard Expert × 3 at 85 % ([balance-sim.md](../balance-sim.md)); the weak party is warrior + mage + rogue (no cleric). Tune with `--balance <file>` (plus `--runs` / `--seed-offset` to check other samples) before editing `balance.json`.
+`jvmTest/…/bot/BalanceGatesTest` runs the same gate code (`evaluateGates`) on 60 runs per cell with a different seed offset (1 000 003), so it's an independent sample from the report; it fails `:android:core:test` (and `tools/build-all.sh`) if a balance change breaks a gate. Today all 10 gates pass in both, but some cells are thin: Easy Good × 2 at 93 %, Hard Masher × 3 at 3 %, Hard Expert × 3 at 85 % ([balance-sim.md](../balance-sim.md)); the weak party is warrior + mage + rogue (no cleric). Tune with `--balance <file>` (plus `--runs` / `--seed-offset` to check other samples) before editing `balance.json`.
 
 ## Names: `PlayerNames`
 
@@ -726,10 +698,10 @@ Android uses `:shared` directly (`android/net/build.gradle.kts`: `api(project(":
 ### Change a number
 
 1. Edit `balance/balance.json`.
-2. `./gradlew :shared:jvmTest`. Some tests pin numbers (for example `BalanceTest`, `FullCombatTest`); update them if the change is on purpose.
+2. `./gradlew :android:core:test`. Some tests pin numbers (for example `BalanceTest`, `FullCombatTest`); update them if the change is on purpose.
 3. Rebuild the apps (`tools/build-all.sh`). Nothing else to touch.
 
-Exceptions: the fixed strings in `CardText`, the gold zone at 0.6 (`HealCatchGrade.sweet` / `HealCatchGrade.SWEET`), and `AbilityText.counters` (follows the counter rules, not numbers). After a balance change run `./gradlew :shared:simulate` and check the gates (`BalanceGatesTest` runs in `:shared:jvmTest`).
+Exceptions: the fixed strings in `CardText`, the gold zone at 0.6 (`HealCatchGrade.sweet` / `HealCatchGrade.SWEET`), and `AbilityText.counters` (follows the counter rules, not numbers). After a balance change run `./gradlew :android:core:simulate` and check the gates (`BalanceGatesTest` runs in `:android:core:test`).
 
 ### Add a card
 
@@ -763,7 +735,7 @@ Note: a wing's monsters appear only in the rooms a difficulty's `rooms` list put
 
 ## Tests
 
-Run `./gradlew :shared:jvmTest` (JVM target, no emulator). 855 tests on 2026-12-04 (end of phase 7), 0 failing; 653 tests on 2026-11-27 (591 before the two phase 2 Task 1 tests, 593 before the 13 Task 2 `TourneyDocsTest` tests, 606 before the 29 Task 3 `RegistrationTest` tests, 635 before Task 5's `newTeamCodes` test, 636 before Task 6's five host-screen tests, 641 before Task 7's two phone-screen tests; unchanged by Task 8, which removed one assertion with `NOT_READY_LINE`; 643 before Task 9's five 2v2 phone tests, 648 before its review round's two, 650 before the final review's three rule tests), none failing, about 36 s (`./gradlew :shared:macosArm64Test`: 636, the common ones on Kotlin/Native). The table below lists the rules, tournament, bot and balance suites; the `stats/`, `Hlc` and other suites added since 2026-11-20 are not all listed:
+Run `./gradlew :android:core:test` (JVM target, no emulator). 855 tests on 2026-12-04 (end of phase 7), 0 failing; 653 tests on 2026-11-27 (591 before the two phase 2 Task 1 tests, 593 before the 13 Task 2 `TourneyDocsTest` tests, 606 before the 29 Task 3 `RegistrationTest` tests, 635 before Task 5's `newTeamCodes` test, 636 before Task 6's five host-screen tests, 641 before Task 7's two phone-screen tests; unchanged by Task 8, which removed one assertion with `NOT_READY_LINE`; 643 before Task 9's five 2v2 phone tests, 648 before its review round's two, 650 before the final review's three rule tests), none failing, about 36 s (`./gradlew :shared:macosArm64Test`: 636, the common ones on Kotlin/Native). The table below lists the rules, tournament, bot and balance suites; the `stats/`, `Hlc` and other suites added since 2026-11-20 are not all listed:
 
 | File | Tests | Covers |
 | --- | --- | --- |

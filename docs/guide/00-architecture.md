@@ -21,15 +21,15 @@ Rune Raid is a pixel-art co-op card battler that exists to show off **Ditto Data
 │ RRNet: DittoBootstrap, StreamHub,            │   android/net: DittoService, StreamHub,
 │ TableHost, TableClient, ArenaClient          │   TableClient, ArenaClient, MeshPresence
 ├──────────── Messages (generated) ───────────┤
-│ RRProto (swift-protobuf)  ← proto/runeraid/v1/messages.proto →  shared/proto (Wire, KMP)
+│ RRProto (swift-protobuf)  ← proto/runeraid/v1/messages.proto →  android/proto (Wire), MonoGame (protoc)
 ├──────────── Rules (shared C++)    ──────────┤
 │ cpp/rules: Raid, Arena, bots, registration, brackets and event records
-│   → KMP mobile bindings (Apple / Android) and in-process .NET interop (MonoGame)
+│   → SwiftPM (Apple), JNI (Android), .NET interop (MonoGame)
 └──────────────────────────────────────────────┘
 ```
 
-- **One source of truth each:** stream messages only in `messages.proto`; game numbers only in `balance/balance.json`; gameplay rules in `cpp/rules` with mobile adapters in `shared/`; Ditto calls and UI only in native code. See [AGENTS.md](../../AGENTS.md) "Where things live".
-- **RRNet can't link RRShared** (SwiftPM package vs the KMP framework), so RRNet defines protocols (`RaidRules`, `ArenaRulesProvider`) and plain snapshots; the apps adapt the Kotlin types (`SharedRaidRules`, `SharedArenaRules`, `RaidCatalog.shared`). Details: [05-game-rules.md](05-game-rules.md).
+- **One source of truth each:** stream messages only in `messages.proto`; game numbers only in `balance/balance.json`; gameplay rules in `cpp/rules` with adapters in RRNet and `android/core`; Ditto calls and UI only in native code. See [AGENTS.md](../../AGENTS.md) "Where things live".
+- **Apple bindings** live in RRNet. Its Swift adapters translate native room snapshots and events for SpriteKit and SwiftUI. See [05-game-rules.md](05-game-rules.md).
 
 ## How data moves
 
@@ -44,7 +44,7 @@ Ditto runs in **small-peers mode with the offline license** by default, because 
 
 ## A Raid in one paragraph
 
-The host opens Ditto, publishes a `tables` document with a 4-letter join code and starts its `StreamHub`. A player types the code; `TableClient` finds the document, learns the host's peer key and opens streams to it; it sends `Hello` and gets `Welcome` with a seat. The lobby shows every seated hero and the ping to the host. The host presses Start: its `RaidRoom` (shared Kotlin) ticks, players send casts, the host sends state and events back, and every phone draws what the host says. The host is authoritative for the Raid; in Arena each phone runs its own `ArenaHero` and the two phones trade hits directly. Flow and screens: [06-game-flow-and-screens.md](06-game-flow-and-screens.md).
+The host opens Ditto, publishes a `tables` document with a 4-letter join code and starts its `StreamHub`. A player types the code; `TableClient` finds the document, learns the host's peer key and opens streams to it; it sends `Hello` and gets `Welcome` with a seat. The lobby shows every seated hero and the ping to the host. The host presses Start: its `RaidRoom` (C++) ticks, players send casts, the host sends state and events back, and every phone draws what the host says. The host is authoritative for the Raid; in Arena each phone runs its own `ArenaHero` and the two phones trade hits directly. Flow and screens: [06-game-flow-and-screens.md](06-game-flow-and-screens.md).
 
 ## Guide pages
 
@@ -54,7 +54,7 @@ The host opens Ditto, publishes a `tables` document with a 4-letter join code an
 | [02-tools-testing-and-art.md](02-tools-testing-and-art.md) | Test switches, multi-device testing, screenshots, art pipeline, fonts, palette, skills-testing process |
 | [03-networking.md](03-networking.md) | Ditto setup, presence metadata, StreamHub, tables, Arena matches, transports, RTT logs |
 | [04-messages.md](04-messages.md) | The protobuf schema, codegen, fixtures |
-| [05-game-rules.md](05-game-rules.md) | The shared Kotlin rules engine and balance data |
+| [05-game-rules.md](05-game-rules.md) | The shared C++ rules engine and balance data |
 | [06-game-flow-and-screens.md](06-game-flow-and-screens.md) | Every screen and phase on host and player |
 | [07-platform-map.md](07-platform-map.md) | Which Swift file matches which Kotlin file |
 | [08-mesh-graph.md](08-mesh-graph.md) | The presence/mesh graph screen |

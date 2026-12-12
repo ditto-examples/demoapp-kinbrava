@@ -33,8 +33,6 @@ hs_err_pid*.log
 replay_pid*.log
 # Keep the Gradle wrapper (it is required to build)
 !gradle/wrapper/gradle-wrapper.jar
-# Kotlin/Native framework output for Xcode (lives under shared/build, listed for clarity)
-shared/build/xcode-frameworks/
 
 # ============================================================
 # Android

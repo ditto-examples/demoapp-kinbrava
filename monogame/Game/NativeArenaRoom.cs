@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using System.Text.Json;
 using Microsoft.Win32.SafeHandles;
 using Runeraid.V1;
 
@@ -7,19 +8,11 @@ namespace RuneRaid;
 internal sealed partial class NativeArenaRoom : SafeHandleZeroOrMinusOneIsInvalid
 {
     [StructLayout(LayoutKind.Sequential)]
-    internal struct Config { internal int MaxPower, GuardDamagePct, ReviveHpPct; internal long Duration; }
-    [StructLayout(LayoutKind.Sequential)]
-    internal struct RoomCard
-    {
-        internal NativeArenaHero.Card Hero;
-        internal int Ally, AllyOrSelf, Self, Revive, HealCatch, PowerGift, TargetsAll;
-        internal long GuardMs;
-    }
-    [StructLayout(LayoutKind.Sequential)]
     struct RoomEvent { internal int Kind, Caster, Target, Aimed, Card, Damage, Weak, Blocked, Reflected, KnockedOut, Healed, Power, Revived, Shielded, Guarded; internal long At; }
     [StructLayout(LayoutKind.Sequential)]
     struct Result { internal int Ended, Winner, Reason; internal long At; }
-    [LibraryImport("rrrules")] private static unsafe partial nint rr_room_create(in Config config, nint* heroes, int count, RoomCard* cards, int cardCount, uint bots, long start);
+    [LibraryImport("rrrules", StringMarshalling = StringMarshalling.Utf8)]
+    private static unsafe partial nint rr_game_arena_room(byte* balance, int size, string classesJson, long start, uint bots);
     [LibraryImport("rrrules")] private static partial void rr_room_destroy(nint room);
     [LibraryImport("rrrules")] private static partial int rr_room_cast(NativeArenaRoom room, int slot, int card, int target, long now);
     [LibraryImport("rrrules")] private static partial void rr_room_tick(NativeArenaRoom room, long now);
@@ -37,19 +30,11 @@ internal sealed partial class NativeArenaRoom : SafeHandleZeroOrMinusOneIsInvali
     {
         this.match = match;
         slots = classes.Length;
-        var numbers = ArenaNumbers.ForRoom(slots);
-        var initial = new List<NativeArenaHero>(slots);
-        try
-        {
-            foreach (var id in classes) initial.Add(numbers.Hero(id, 0));
-            var handles = initial.Select(h => h.DangerousGetHandle()).ToArray();
-            fixed (nint* h = handles)
-            fixed (RoomCard* cards = numbers.RoomCards)
-                SetHandle(rr_room_create(numbers.RoomConfig, h, slots, cards, numbers.RoomCards.Length, bots, 0));
-        }
-        finally { foreach (var h in initial) h.Dispose(); }
+        var bytes = GameBalance.Bytes;
+        fixed (byte* data = bytes) SetHandle(rr_game_arena_room(data, bytes.Length, JsonSerializer.Serialize(classes), 0, bots));
         if (IsInvalid) throw new InvalidDataException("Invalid tournament setup");
     }
+    internal long TimeRemaining => rr_room_remaining(this);
     protected override bool ReleaseHandle() { rr_room_destroy(handle); return true; }
 
     internal void Update(long now, IEnumerable<Envelope> input, Action<Envelope> emit)

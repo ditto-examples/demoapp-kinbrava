@@ -119,14 +119,35 @@ internal sealed class Profile
         Save();
     }
 
-    internal void AddPrize(string id, string code, string hash)
+    static readonly JsonSerializerOptions PrizeOptions = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
+    List<PrizeCode>? viewedPrizes;
+    string? viewedHero;
+    List<PrizeCode> heroPrizes = [];
+
+    internal List<PrizeCode> PrizesForHero()
     {
-        Prizes.Add(new(id, code, hash, HeroId));
-        if (Prizes.Count > 100) Prizes.RemoveAt(0);
+        if (ReferenceEquals(Prizes, viewedPrizes) && HeroId == viewedHero) return heroPrizes;
+        heroPrizes = PrizeRule("localForHero");
+        heroPrizes.Reverse();
+        viewedPrizes = Prizes;
+        viewedHero = HeroId;
+        return heroPrizes;
+    }
+
+    internal void AddPrize(string id, string code, string hash) => AddPrize(new PrizeCode(id, code, hash, HeroId));
+    internal void AddPrize(PrizeCode prize) => Prizes = PrizeRule("localUpsert", prize);
+
+    List<PrizeCode> PrizeRule(string action, PrizeCode? entry = null)
+    {
+        var q = new JsonObject {
+            ["action"] = action, ["list"] = JsonSerializer.SerializeToNode(Prizes, PrizeOptions),
+            ["heroId"] = HeroId, ["entry"] = JsonSerializer.SerializeToNode(entry, PrizeOptions)
+        };
+        return new NativeRecords().Call(q).Deserialize<List<PrizeCode>>(PrizeOptions)!;
     }
     internal void ClearPlayers()
     {
-        Heroes.Clear(); Prizes.Clear(); BotMode = false;
+        Heroes.Clear(); Prizes = []; BotMode = false;
         DeviceId = Guid.NewGuid().ToString(); HeroId = Guid.NewGuid().ToString();
         Name = "Adventurer"; Class = HeroClass.Warrior; Portrait = 1;
         NextCode = NextHash = CurrentRun = Code = "";
@@ -163,18 +184,23 @@ internal sealed class Profile
 internal sealed class Catalog
 {
     readonly Dictionary<uint, JsonNode> items = [];
+    readonly HashSet<uint> attacks = [];
     public uint Interrupt { get; }
     public Catalog(string file)
     {
         var balance = JsonNode.Parse(File.ReadAllText(file))!;
         foreach (var group in new[] { "cards", "loot", "monsters", "abilities" })
             foreach (var item in balance[group]!.AsArray())
-                items[(uint)item!["wireId"]!] = item;
+            {
+                uint id = (uint)item!["wireId"]!;
+                items[id] = item;
+                if (group == "cards" && (bool)GameRules.Call(new { op = "cardFacts", card = item })["isAttack"]!) attacks.Add(id);
+            }
         Interrupt = (uint)balance["raid"]!["interruptWireId"]!;
         items[Interrupt] = new JsonObject { ["name"] = "Interrupt", ["id"] = "interrupt" };
     }
     public string Name(uint id) => items.GetValueOrDefault(id)?["name"]?.ToString() ?? id.ToString();
-    public bool IsAttack(uint id) => (int?)items.GetValueOrDefault(id)?["damage"] > 0;
+    public bool IsAttack(uint id) => attacks.Contains(id);
     public string Art(uint id) => items.GetValueOrDefault(id)?["id"]?.ToString() ?? "";
     public int Cost(uint id) => (int?)items.GetValueOrDefault(id)?["cost"] ?? 0;
     public string Element(uint id) => items.GetValueOrDefault(id)?["element"]?.ToString() ?? "";

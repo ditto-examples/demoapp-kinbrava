@@ -43,3 +43,25 @@ internal sealed partial class RaidRoom : SafeHandleZeroOrMinusOneIsInvalid
         }
     }
 }
+
+internal static partial class GameRules
+{
+    [LibraryImport("rrrules")] private static unsafe partial nint rr_game_query(byte* request, int size);
+    [LibraryImport("rrrules")] private static partial void rr_game_free(nint response);
+
+    internal static unsafe JsonNode Call<T>(T request)
+    {
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(request);
+        fixed (byte* input = bytes)
+        {
+            var reply = rr_game_query(input, bytes.Length);
+            if (reply == 0) throw new OutOfMemoryException();
+            try
+            {
+                var envelope = JsonNode.Parse(Marshal.PtrToStringUTF8(reply)!)!;
+                return envelope["value"] ?? throw new InvalidDataException((string?)envelope["error"]);
+            }
+            finally { rr_game_free(reply); }
+        }
+    }
+}

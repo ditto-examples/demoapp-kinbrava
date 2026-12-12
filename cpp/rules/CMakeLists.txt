@@ -13,6 +13,9 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
         add_executable(arena_rules_test tests/ArenaHeroTest.cpp)
         target_link_libraries(arena_rules_test PRIVATE rrrules)
         add_test(NAME arena_rules COMMAND arena_rules_test)
+        add_executable(game_catalog_test tests/GameCatalogTest.cpp)
+        target_link_libraries(game_catalog_test PRIVATE rrrules)
+        add_test(NAME game_catalog COMMAND game_catalog_test "${CMAKE_CURRENT_SOURCE_DIR}/../../balance/balance.json")
     endif()
 endif()
 
@@ -47,3 +50,12 @@ target_sources(rrrules PRIVATE
 if(ANDROID OR RR_RULES_JNI)
     target_sources(rrrules PRIVATE jni/TournamentJni.cpp)
 endif()
+
+target_sources(rrrules PRIVATE src/catalog/Factories.cpp)
+
+target_sources(rrrules PRIVATE src/catalog/Presentation.cpp src/catalog/Names.cpp src/catalog/Validation.cpp src/catalog/Diagnostic.cpp)
+if(RR_RULES_JNI OR ANDROID)
+    target_sources(rrrules PRIVATE jni/GameJni.cpp)
+endif()
+
+target_sources(rrrules PRIVATE src/replay/ArenaReplay.cpp src/Scalars.cpp)
