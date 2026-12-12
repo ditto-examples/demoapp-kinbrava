@@ -45,6 +45,8 @@ Our MonoGame build loads the same card PNGs and Pixelify Sans font as the other 
 
 In a peer duel, the C# client passes a card ID and a timestamp to the C++ combat library and turns the result into a protobuf message. The Apple and Android clients use that same hero implementation. The tournament host also uses a C++ match room for damage, shields, partner revives and the final result. The same boundary works for a co-op Raid. C# receives a cast over Ditto, passes the seat and card to the native room, and sends the resulting state back through the generated protobuf types. A bot can take the seat of a human player without changing that path. We exercised Raid, 1v1 and 2v2 with the packaged C# executable and the native libraries. Two C# peers also finished an Arena duel over Ditto and saved their prize records.
 
+One parity test caught a mistake at that boundary. Divine Shield costs three power in a peer duel and four in a 2v2 tournament. The desktop bot originally read the base card catalog, so it could choose a shield at three power and have its cast rejected by the tournament host. The C# adapter now asks the C++ engine for the bot for that match format. We can test both power levels without opening a window or drawing a card.
+
 ## Why choose C# here?
 
 For a .NET team, a renderer, a protobuf client, and a native SDK can live in one familiar project. We can use the same debugger for a missing cast result and an incorrect target rectangle. We can also exercise the network executable without creating an OpenGL context, then use exactly the same assemblies in the graphical game. MonoGame leaves us in control of that boundary.

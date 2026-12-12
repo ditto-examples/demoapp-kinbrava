@@ -11,6 +11,7 @@ internal sealed class EventSession : IDisposable
     readonly Profile profile;
     readonly string mode, storage;
     readonly string? connect;
+    readonly JsonNode? prizeIds;
     readonly ConcurrentQueue<JsonObject> commands = new();
     readonly CancellationTokenSource stop = new();
     readonly Task worker;
@@ -30,6 +31,8 @@ internal sealed class EventSession : IDisposable
     public EventSession(Profile profile, string mode, string? storage = null, string? connect = null)
     {
         this.profile = profile; this.mode = mode; this.storage = storage ?? Path.Combine(Profile.Folder, "mesh"); this.connect = connect ?? Environment.GetEnvironmentVariable("RR_TCP_CONNECT");
+        if (mode == "prizes")
+            prizeIds = JsonSerializer.SerializeToNode(profile.PrizesForHero().Select(p => new { record = p.RunId, hash = p.Hash }));
         worker = Task.Run(() => Work(stop.Token));
     }
     public void Select(string id) => Queue("select", new() { ["id"] = id });
@@ -108,7 +111,8 @@ internal sealed class EventSession : IDisposable
                         catch (Exception e) when (!token.IsCancellationRequested) { message = e.Message; }
                     }
                     if (wrote) continue;
-                    request["action"] = mode == "tournament" ? "view" : mode == "leaderboard" ? "rank" : "lookup";
+                    request["action"] = mode == "tournament" ? "view" : mode == "leaderboard" ? "rank" : mode == "prizes" ? "prizeStatuses" : "lookup";
+                    if (prizeIds != null) request["codes"] = prizeIds.DeepClone();
                     request["id"] = SelectedId;
                     if (mode == "claims")
                         foreach (var pair in lookup) if (pair.Key != "action") request[pair.Key] = pair.Value?.DeepClone();

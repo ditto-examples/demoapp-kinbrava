@@ -283,14 +283,16 @@ public:
         for (auto c : sorted) indices.push_back(c->index);
         return {{"state",sorted.empty() ? "UNCLAIMED" : sorted.size() == 1 ? "CLAIMED" : "CLAIMED_TWICE"},{"indices",indices}};
     }
-    Json hits() const {
+    Json hits(const std::set<Id> *prize_ids = nullptr) const {
         struct Hit { Time at; Json value; };
         vector<Hit> hits;
         const bool code = request.value("method",string{}) == "code";
         const string query = fold(request.value("query",string{})), hash = request.value("lookupHash",string{});
         const Time from = request.value("from",Time(0)), to = request.value("now",Time(INT64_MAX));
         auto add = [&](int index, int row, const Side &s, const string &id, const Json &h, Time at) {
-            if (code) { if (hash.empty() || h != hash) return; }
+            if (prize_ids) {
+                if (!h.is_string() || !prize_ids->count({id, h.get<string>()})) return;
+            } else if (code) { if (hash.empty() || h != hash) return; }
             else if (at < from || at > to || (fold(s.name).find(query) == string::npos && fold(name(s)).find(query) == string::npos)) return;
             hits.push_back({at,{{"record",id},{"hash",h},{"name",s.name},{"kind",row < 0 ? "ARENA" : "RUN"},
                 {"index",index},{"row",row},{"state",h.is_string() ? claim_status(h.get<string>()).at("state") : Json(nullptr)}}});
@@ -311,16 +313,33 @@ public:
         for (auto &h : hits) out.push_back(std::move(h.value));
         return out;
     }
+    Json registered_code(const Json &hit) const {
+        const int index = number(hit, "index");
+        const bool ranked = number(hit, "row") >= 0 ? !runs.at(index).bots : !botted.count(arena.at(index).id);
+        return {{"hit",hit},{"claim",claim_status(hit.at("hash").get<string>())},{"ranked",ranked},{"registered",true}};
+    }
     Json code_status() const {
         const auto hash = request.value("lookupHash", string{}), record = request.value("record", string{});
         if (!hash.empty()) for (const auto &hit : hits()) {
-            if (!record.empty() && hit.at("record") != record) continue;
-            const int index = number(hit,"index");
-            bool ranked = number(hit,"row") >= 0 ? !runs.at(index).bots : !botted.count(arena.at(index).id);
-            return {{"hit",hit}, {"claim",claim_status(hash)}, {"ranked",ranked}, {"registered",true}};
+            if (hit.at("hash") == hash && (record.empty() || hit.at("record") == record)) return registered_code(hit);
         }
         return {{"hit",nullptr}, {"claim",{{"indices",Json::array()},{"state","UNCLAIMED"}}},
                 {"ranked",false},{"registered",false}};
+    }
+    Json prize_statuses() const {
+        std::set<Id> requested;
+        for (const auto &code : request.at("codes")) {
+            auto record = word(code,"record"), hash = word(code,"hash");
+            if (!record.empty() && !hash.empty()) requested.emplace(record,hash);
+        }
+        Json statuses = Json::object();
+        if (requested.empty()) return statuses;
+        for (const auto &hit : hits(&requested)) {
+            auto &row = statuses[hit.at("record").get<string>()];
+            auto hash = hit.at("hash").get<string>();
+            if (!row.contains(hash)) row[hash] = registered_code(hit);
+        }
+        return statuses;
     }
     Json bot_only() const {
         std::map<Id,bool> raid;
@@ -516,6 +535,7 @@ Json query(const Json &q) {
     const Records records(q);
     if (action == "botOnly") return records.bot_only();
     if (action == "codeStatus") return records.code_status();
+    if (action == "prizeStatuses") return records.prize_statuses();
     if (action == "botMatchIds") return records.bot_match_ids();
     if (action == "matchesEvent") return records.matches_event(optional(q,"value"));
     if (action == "names") return records.names();

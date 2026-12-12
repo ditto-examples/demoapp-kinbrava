@@ -81,6 +81,12 @@ internal sealed class Profile
                     System.Globalization.NumberStyles.AllowHexSpecifier, System.Globalization.CultureInfo.InvariantCulture, out _) || string.IsNullOrWhiteSpace(p.HeroId) ||
                 p.Heroes.Any(h => h == null) || p.Prizes.Any(prize => prize == null))
                 throw new JsonException("Invalid saved profile");
+            p.Name = RestoredName(p.Name);
+            for (int i = 0; i < p.Heroes.Count; ++i)
+            {
+                var hero = p.Heroes[i];
+                p.Heroes[i] = hero with { Name = RestoredName(hero.Name) };
+            }
             return p;
         }
         catch (JsonException)
@@ -89,6 +95,15 @@ internal sealed class Profile
             damaged = true;
             return null;
         }
+    }
+
+    internal static string CleanName(string raw) => GameRules.Call(new { op = "cleanName", raw }).GetValue<string>();
+    internal static string? NameProblem(string clean) => (string?)GameRules.CallOptional(new { op = "nameProblem", raw = clean });
+
+    static string RestoredName(string raw)
+    {
+        string clean = CleanName(raw).TrimEnd();
+        return NameProblem(clean) == null ? clean : "Adventurer";
     }
 
     internal void SelectHero(HeroProfile hero)

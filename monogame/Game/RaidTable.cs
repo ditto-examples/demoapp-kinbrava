@@ -288,7 +288,7 @@ internal sealed class RaidTable : Session
         if (!Enum.TryParse<Difficulty>(Difficulty, true, out var pick))
         {
             var votes = seats.Where(s => s.Vote.HasValue).Select(s => s.Vote!.Value.ToString().ToLowerInvariant());
-            pick = Enum.Parse<Difficulty>((string)GameRules.Call(new { op = "tally", votes }), true);
+            pick = Enum.Parse<Difficulty>(GameRules.Call(new { op = "tally", votes }).GetValue<string>(), true);
         }
         return new() { Phase = Phase.Lobby, Difficulty = pick, DifficultySetByHost = Difficulty != "vote" };
     }

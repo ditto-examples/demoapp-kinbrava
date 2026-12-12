@@ -32,6 +32,18 @@ internal sealed class BoothStreams : IDisposable
         lock (gate) return streams.TryGetValue((peer, topic), out var link) && link.Stream.CurrentStatus == DittoDataStreamStatus.Open;
     }
 
+    // An idle hello may wait for its registration document. Reply only on its original stream.
+    internal bool WithOpenStream(Packet packet, Action? action = null)
+    {
+        lock (gate)
+        {
+            if (!streams.TryGetValue((packet.Peer, packet.Topic), out var link) || link.Stream != packet.Stream ||
+                link.Stream.CurrentStatus != DittoDataStreamStatus.Open) return false;
+            action?.Invoke();
+            return true;
+        }
+    }
+
     public IEnumerable<Packet> Drain()
     {
         while (packets.TryDequeue(out var p))

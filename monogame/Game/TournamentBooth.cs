@@ -18,6 +18,7 @@ internal sealed class TournamentBooth : Session
     readonly ConcurrentQueue<JsonObject> cancellations = new();
     readonly Func<Ditto, JsonObject, Task> writeDocument;
     readonly SpectatorSnapshots spectatorSnapshots = new();
+    readonly PendingLinks pendingLinks = new();
     readonly Dictionary<string, Guest> guests = [];
     readonly HashSet<int> ready = [];
     readonly Dictionary<int, RecentCastIds> castIds = [];
@@ -283,6 +284,34 @@ internal sealed class TournamentBooth : Session
         foreach (var g in guests.Values.Where(g => g.Role is TourneyRole.Fighter or TourneyRole.Spectator)) hub!.Transmit(g.Peer, "rr_ctrl", packet);
         Messages.Enqueue(packet);
     }
+    void ReceiveHello(BoothStreams.Packet packet, TourneyHello hello, long now)
+    {
+        if (packet.Topic != "rr_ctrl" || hello.ProtocolVersion != 13 || (string?)View?["id"] != hello.TournamentId) return;
+        string peer = packet.Peer, player = Convert.ToHexStringLower(hello.PlayerId.Span);
+        var streams = hub!;
+        void WelcomeHello()
+        {
+            Welcome(peer, player, hello.Watch);
+            if (guests.TryGetValue(peer, out var fighter) && fighter.Role == TourneyRole.Fighter)
+                castIds.Remove(fighter.Slot);
+        }
+        if (!hello.Watch && LinkTournament == hello.TournamentId && !entrants.Contains(player) &&
+            !guests.ContainsKey(peer) && !seats.Any(s => !s.Bot && s.PlayerId == player))
+        {
+            // The control stream and the replicated entry document can arrive in either order.
+            pendingLinks.Hold(peer, player, hello.TournamentId, now, () => streams.WithOpenStream(packet),
+                accepted => streams.WithOpenStream(packet, () =>
+                {
+                    if (accepted) WelcomeHello();
+                    else streams.Transmit(peer, packet.Topic, new() { TourneyWelcome = new() { Role = TourneyRole.None } });
+                }));
+            return;
+        }
+        pendingLinks.Forget(peer, player);
+        if (NeedsResume) streams.Transmit(peer, packet.Topic, new() { TourneyWelcome = new() { Role = TourneyRole.None, Full = true } });
+        else WelcomeHello();
+    }
+
     void Tick(long now)
     {
         foreach (var g in guests.Values.Where(g => !hub!.Connected(g.Peer, "rr_ctrl")).ToArray())
@@ -298,18 +327,9 @@ internal sealed class TournamentBooth : Session
                     RecordPing(guest.Id, now, (int)(now - sent));
                 continue;
             }
-            if (e.TourneyHello is { } h)
+            if (e.TourneyHello is { } hello)
             {
-                if (p.Topic == "rr_ctrl" && h.ProtocolVersion == 13 && (string?)View?["id"] == h.TournamentId)
-                {
-                    if (NeedsResume) hub.Transmit(p.Peer, p.Topic, new() { TourneyWelcome = new() { Role = TourneyRole.None, Full = true } });
-                    else
-                    {
-                        Welcome(p.Peer, Convert.ToHexStringLower(h.PlayerId.Span), h.Watch);
-                        if (guests.TryGetValue(p.Peer, out var fighter) && fighter.Role == TourneyRole.Fighter)
-                            castIds.Remove(fighter.Slot);
-                    }
-                }
+                ReceiveHello(p, hello, now);
                 continue;
             }
             if (!guests.TryGetValue(p.Peer, out var g) || g.Role != TourneyRole.Fighter) continue;
@@ -327,6 +347,7 @@ internal sealed class TournamentBooth : Session
             }
             if (e.TourneyAim is { } a && p.Topic == "rr_live") aims[g.Slot] = new() { Slot = (uint)g.Slot, CardId = a.CardId, TargetSlot = a.TargetSlot, Progress = a.Progress };
         }
+        pendingLinks.Settle(LinkTournament, entrants, now);
         AllReady = seats.Length > 0 && seats.All(s => s.Bot || ready.Contains(s.Slot));
         if (now - clockPing >= 1000)
         {
@@ -373,6 +394,43 @@ internal sealed class TournamentBooth : Session
         if (newestPublicState != null && match != null && spectatorSnapshots.CanSend(now))
             foreach (var guest in guests.Values.Where(g => g.Role == TourneyRole.Spectator))
                 hub.Transmit(guest.Peer, "rr_live", newestPublicState);
+    }
+
+    string? LinkTournament => !NeedsResume && (string?)View?["status"] is "registration" or "running" ? (string?)View?["id"] : null;
+
+    internal sealed class PendingLinks
+    {
+        sealed record Link(string Player, string Tournament, long Since, Func<bool> Open, Action<bool> Reply);
+        readonly Dictionary<string, Link> waiting = [];
+
+        internal void Hold(string peer, string player, string tournament, long now, Func<bool> open, Action<bool> reply)
+        {
+            // Repeated hellos on an open stream keep the original deadline. A replaced stream starts its own wait.
+            if (waiting.TryGetValue(peer, out var previous) && previous.Player == player &&
+                previous.Tournament == tournament && previous.Open()) return;
+            Forget(peer, player);
+            waiting[peer] = new(player, tournament, now, open, reply);
+        }
+
+        internal void Forget(string peer, string player)
+        {
+            waiting.Remove(peer);
+            foreach (var (other, link) in waiting)
+                if (link.Player == player) waiting.Remove(other);
+        }
+
+        internal void Settle(string? tournament, HashSet<string> entrants, long now)
+        {
+            foreach (var (peer, link) in waiting)
+            {
+                if (!link.Open()) { waiting.Remove(peer); continue; }
+                bool sameTournament = tournament == link.Tournament;
+                bool accepted = sameTournament && entrants.Contains(link.Player);
+                if (sameTournament && !accepted && now - link.Since < 10_000) continue;
+                waiting.Remove(peer);
+                link.Reply(accepted);
+            }
+        }
     }
 
     // Fighters and the local booth keep their own cadence. A delayed tick sends only the newest public snapshot.

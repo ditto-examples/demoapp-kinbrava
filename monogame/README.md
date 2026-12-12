@@ -66,8 +66,10 @@ The event-rules check exercises concurrent requests, cancellation, rankings and 
 
 The desktop game runs the same native Raid, Arena, bot and tournament rules as the mobile clients. The migration check compared Raid views and events across 15 seeds and compared 169 tournament responses with the former implementation. All four classes at all four bot skill levels produced byte-identical protobuf messages on desktop and mobile. The Swift, Cocos and MonoGame renderers consume the resulting state independently.
 
-Three reviewers traced the published application's entry points and inspected the native packages. All 55 functions the desktop game imports from `rrrules` are present on each target. The Linux ARM64, Linux x64 and Windows x64 archives contain no Java runtime, JARs, Kotlin sources or class files.
+Three reviewers traced the published application's entry points and inspected the native packages. The desktop game imports the rules through the C ABI. The Linux ARM64, Linux x64 and Windows x64 archives contain no Java runtime, JARs, Kotlin sources or class files.
 
 The migration run paired the Linux ARM64 player with a Swift simulator host. The packaged x64 host also accepted a cast from the Android emulator. The physical iPad was unavailable for this run. The physical results in the table above predate the rules migration.
 
 The article draft follows a single card cast through all three renderers. [One card cast in SpriteKit, Cocos2d-x, and MonoGame](../docs/articles/monogame-desktop.md)
+
+SwiftPM builds the same rules directly for the Apple apps, and the Cocos player calls them through JNI. Android owns its Wire messages, platform bindings and JVM test harness. Run `./gradlew :android:core:test :android:proto:test` for the Android-side contract checks.

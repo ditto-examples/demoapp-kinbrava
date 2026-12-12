@@ -174,17 +174,29 @@ internal sealed partial class DesktopGame
 
     void DrawPrizes()
     {
-        Header("My prize codes");
+        EventHeader("My prize codes");
+        var statuses = events?.View;
         var codes = profile.PrizesForHero();
         PageList(codes.Count, 7);
         if (codes.Count == 0) Label("Play a Raid at a table to earn a prize code.", 32, 120);
         int y = 105;
         foreach (var code in codes.Skip(listOffset).Take(7))
         {
-            Label(code.Code, 34, y, 26, Gold);
-            Label(code.RunId, 350, y + 3, 17, Muted);
-            Button(new(861, y - 1, 106, 38), "QR", () => { shownCode = code.Code; qr = null; });
+            var status = statuses?[code.RunId]?[code.Hash];
+            if ((bool?)status?["registered"] == true)
+            {
+                Label(code.Code, 34, y, 26, Gold);
+                string state = (string?)status["claim"]?["state"] ?? "";
+                string detail = state switch { "CLAIMED" => "Claimed", "CLAIMED_TWICE" => "Claimed more than once", _ => code.RunId };
+                Label(detail, 350, y + 3, 17, Muted);
+                Button(new(861, y - 1, 106, 38), "QR", () => { shownCode = code.Code; qr = null; });
+            }
+            else Label("Saving your prize code…", 34, y, 22, Muted);
             y += 64;
+        }
+        if (shownCode != "" && !codes.Any(p => p.Code == shownCode && (bool?)statuses?[p.RunId]?[p.Hash]?["registered"] == true))
+        {
+            shownCode = ""; qr = null;
         }
         if (shownCode != "")
         {

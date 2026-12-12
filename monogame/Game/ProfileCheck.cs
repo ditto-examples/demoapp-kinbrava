@@ -10,6 +10,16 @@ internal static class ProfileCheck
         {
             string path = Path.Combine(directory.FullName, "desktop.json");
             var original = Profile.Load();
+            string clean = Profile.CleanName("  Ri@ver   Ranger XXX");
+            if (clean != "River Ranger" || Profile.NameProblem(clean) != null ||
+                Profile.NameProblem(Profile.CleanName("!!")) == null || Profile.NameProblem("nazi") == null)
+                throw new InvalidDataException("Hero editor disagrees with the shared name rules");
+            original.Name = "nazi";
+            original.Save();
+            var repaired = Profile.Load();
+            if (repaired.Name != "Adventurer" || repaired.Heroes.Single().Name != "Adventurer" ||
+                repaired.HeroId != original.HeroId || repaired.DeviceId != original.DeviceId)
+                throw new InvalidDataException("Older hero identity was lost or an invalid name reached people");
             original.Name = "Keeper";
             original.NextCode = "previously issued";
             original.AddPrize("finished-run", "saved-code", "saved-hash");

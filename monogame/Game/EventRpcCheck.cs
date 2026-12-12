@@ -52,6 +52,20 @@ internal static class EventRpcCheck
         var claim = await EventRpc.Shared.Call(mark, token);
         request["claims"] = new JsonArray(claim.DeepClone());
         await Check("7kq4 2m9x pa7", "M1", "CLAIMED");
+        var wallet = request.DeepClone().AsObject();
+        wallet["action"] = "prizeStatuses";
+        wallet["codes"] = new JsonArray(
+            new JsonObject { ["record"] = "M1", ["hash"] = hash },
+            new JsonObject { ["record"] = "M2", ["hash"] = hash },
+            new JsonObject { ["record"] = "M3", ["hash"] = otherHash });
+        var statuses = await EventRpc.Shared.Call(wallet, token);
+        if ((bool?)statuses["M1"]?[hash]?["registered"] != true ||
+            (string?)statuses["M1"]?[hash]?["claim"]?["state"] != "CLAIMED" ||
+            statuses["M2"] != null || statuses["M3"] != null)
+            throw new InvalidDataException("Prize visibility must match both the saved hash and its synced record");
+        wallet["arena"] = new JsonArray();
+        if ((await EventRpc.Shared.Call(wallet, token)).AsObject().Count != 0)
+            throw new InvalidDataException("An unsynced prize must remain pending");
         request["claims"] = new JsonArray();
         await Check(code, "M1", "UNCLAIMED");
         await Check(otherCode, "M2", "UNCLAIMED");

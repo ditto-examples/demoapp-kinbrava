@@ -108,7 +108,8 @@ internal sealed partial class DesktopGame : Game
             if (!editing || char.IsControl(e.Character)) return;
             if (page == Page.Join && field.Length < 4 && char.IsAsciiLetterOrDigit(e.Character))
                 field += char.ToUpperInvariant(e.Character);
-            else if ((page is Page.Hero or Page.Tournament or Page.Claims or Page.Mesh or Page.Settings) && field.Length < 32) field += e.Character;
+            else if (page == Page.Hero) field = Profile.CleanName(field + e.Character);
+            else if ((page is Page.Tournament or Page.Claims or Page.Mesh or Page.Settings) && field.Length < 32) field += e.Character;
         };
     }
 
@@ -189,8 +190,9 @@ internal sealed partial class DesktopGame : Game
 
     void SaveHero()
     {
-        if (string.IsNullOrWhiteSpace(field)) { Notify("Enter a hero name"); return; }
-        profile.Name = field.Trim();
+        string clean = Profile.CleanName(field).TrimEnd();
+        if (Profile.NameProblem(clean) is { } reason) { Notify(reason); return; }
+        profile.Name = clean;
         editingHero = null; profile.Save(); Home();
     }
 
@@ -447,7 +449,7 @@ internal sealed partial class DesktopGame : Game
         Button(new(767, 477, 211, 48), "Host tournament", () => { Start(Page.Booth, () => new TournamentBooth(profile)); staffAsk = null; correction = ""; });
         Button(new(543, 537, 211, 48), "Leaderboard", () => EventPage(Page.Leaderboard, "leaderboard"));
         Button(new(767, 537, 211, 48), "Prize claims", () => EventPage(Page.Claims, "claims"));
-        Button(new(543, 593, 435, 36), "My prize codes", () => { listOffset = 0; shownCode = ""; qr = null; page = Page.Prizes; });
+        Button(new(543, 593, 435, 36), "My prize codes", () => { shownCode = ""; qr = null; EventPage(Page.Prizes, "prizes"); });
     }
 
     void DrawHero()

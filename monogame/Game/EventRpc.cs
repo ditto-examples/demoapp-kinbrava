@@ -23,7 +23,7 @@ internal sealed partial class EventRpc : IDisposable
         try
         {
             ObjectDisposedException.ThrowIf(disposed, this);
-            var result = await Task.Run(() => (string?)request["action"] is "code" or "rank" or "lookup" or "claim"
+            var result = await Task.Run(() => (string?)request["action"] is "code" or "rank" or "lookup" or "claim" or "prizeStatuses"
                 ? records.Call(request) : Tournament(request), token).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
             return result;

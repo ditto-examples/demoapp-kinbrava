@@ -49,7 +49,9 @@ internal static partial class GameRules
     [LibraryImport("rrrules")] private static unsafe partial nint rr_game_query(byte* request, int size);
     [LibraryImport("rrrules")] private static partial void rr_game_free(nint response);
 
-    internal static unsafe JsonNode Call<T>(T request)
+    internal static JsonNode Call<T>(T request) => CallOptional(request) ?? throw new InvalidDataException("Missing game rule result");
+
+    internal static unsafe JsonNode? CallOptional<T>(T request)
     {
         var bytes = JsonSerializer.SerializeToUtf8Bytes(request);
         fixed (byte* input = bytes)
@@ -59,7 +61,8 @@ internal static partial class GameRules
             try
             {
                 var envelope = JsonNode.Parse(Marshal.PtrToStringUTF8(reply)!)!;
-                return envelope["value"] ?? throw new InvalidDataException((string?)envelope["error"]);
+                if (envelope["error"] != null) throw new InvalidDataException((string?)envelope["error"]);
+                return envelope["value"];
             }
             finally { rr_game_free(reply); }
         }

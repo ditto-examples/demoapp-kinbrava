@@ -413,7 +413,6 @@ Numbers: the match uses the Arena's `balance.json` numbers with the `tournament`
 `Bracket.draw(teamIds, seed)` needs 2, 4, 8, 16 or 32 distinct team ids, or it throws (`drawRefusesAnUnfilledBracket`).
 
 - **It sorts the ids itself** (natural `String` order) before the shuffle, so the same ids in any order and the same seed give the same bracket (`drawIgnoresTheOrderTheIdsComeIn`; the spec's "same seed, same bracket on a host restart" then holds for any caller). `Teams.pairSolos` sorts by player id for the same reason.
-- **Swift must call it with `try`.** `Bracket.draw`, `Teams.pairSolos`, `Teams.draw` and the `ArenaRoom` constructor are `@Throws(IllegalArgumentException::class)`, so the RRShared header exports them with an `error:` parameter (checked in the header). Every other shared function a Swift adapter calls returns a value and never throws (`Registration` included; test `nothingThrowsOnOddInput`).
 
 - **Round 1:** a seeded Fisher–Yates shuffle of the ids (`SeededRng`, so the same seed gives the same bracket on every platform), with neighbours paired. Every later round's matches exist from the start with unknown teams.
 - **Match ids:** `r<round>m<index>` (round from 1, index from 0). The winner of index i feeds index i / 2 of the next round: as team A when i is even, else team B. The final feeds nothing. Teams − 1 matches in all (`drawOfEightHasSevenMatches`).
@@ -456,7 +455,6 @@ A `TourneyEntry` is one registered device: player id, class, typed team code (""
 - **The host board (`board`).** `title` ("PVP TOURNAMENT · 1V1 · REGISTRATION OPEN"), `countLine` (the fill line), in 2v2 a `teamsLine` ("2 teams ready · 2 solo players (paired at the start)") and a `solosLine` ("Solos: 3 Warrior · 1 Mage"), the three `steps`, and the rows in arrival order (accepted, then over-limit) with a `teamLine` ("Team: Vex & Mara", "Waiting for a partner · KHAT", "Solo", "Solo (team was full)", "Over the limit of 32"). `HostRow.className` is never an id (`aHostRowNamesItsClassNeverAnId`).
 - **The host screen's words.** `hostText` (every button title, dialog and idle line), `hostLaunchLine(state)` (one line per unresolved `HostLaunchState`; null when READY; `everyLaunchStateButReadyHasAHostLine`), `modeLockLine(registrationOpen, raidTableInUse, inRaid, launch)` (the reason the RAID | PVP TOURNAMENT switch is greyed, null when it is not; the host's `canSwitchMode` is exactly "this is null"; `theModeSwitchSaysWhyItIsLocked`), `openLockLine(raidTableInUse)` (OPEN REGISTRATION greyed with the same "Finish or leave the raid first" while the Raid table is in use; `openIsLockedByTheRaidTable`), `hostText.raidPaused` ("Raid is paused during the tournament", in place of the JOIN CODE in tournament mode) and `removeTitle(name)` ("Remove Vex from the tournament?"; `theRemoveQuestionNamesTheHero`). `phoneText` has the phone's fixed words, including the team buttons' titles and "Give this code to your partner" (`Registration.GIVE_CODE`).
 - **Player-facing text names heroes, never slots.** Where a hero name is blank the class name stands in (above).
-- **Swift names.** Kotlin/Native exports a function whose name starts with `new` with a `do` prefix (`Registration.doNewTeamCode`, `doNewTeamCodes`), and a property named `register` is renamed in the Objective-C header (`PhoneText.registerTitle`, `withdrawTitle`; the Swift struct keeps `register` / `withdraw`).
 
 ### START and the ladder (`tournament/Ladder.kt`)
 
@@ -665,33 +663,13 @@ Design: `docs/superpowers/specs/2026-11-18-demo-bots-design.md`. Numbers: the `b
 
 Scores and other numbers players see (HP, damage, heals) go through `NumberText.grouped(n)`: a comma every three digits whatever the device's locale (`8,202`, never `8202` or `8.202`). Android uses the shared Kotlin `NumberText` (`shared/.../rules/NumberText.kt`, `NumberTextTest`); Apple uses RRNet's Swift twin (`apple/Packages/RRNet/Sources/RRFormat/NumberText.swift`, re-exported by RRNet, tested by `swift test --package-path apple/Packages/RRNet --filter RRFormatTests`). Don't interpolate a number straight into a SwiftUI `Text`: it would use the locale's separator.
 
-## How Swift uses the rules
+## Platform bindings
 
-RRNet is a SwiftPM package. It can't link the Gradle-built `RRShared` framework. So:
+The Apple apps use RRNet’s Swift adapters. Its SwiftPM target compiles `cpp/rules/src`, and the adapters import its C headers, own native room handles and convert native events into the snapshots used by SwiftUI and SpriteKit.
 
-1. RRNet defines plain Swift types and protocols in `apple/Packages/RRNet/Sources/RRNet/RaidModel.swift` and `ArenaClient.swift`:
-   - `RaidRules` (the host's engine: `addPlayer`, `removePlayer`, `startRoom`, `tick`, `cast`, `catchResult`, `claimLoot`, `drainEvents`, `snapshot`);
-   - `ArenaRulesProvider` (`matchMs`, `countdownMs`, `makeHero`, `outcome`, `iConnect`) and `ArenaHeroRules` (`prepareCast`, `receiveHit`, `recordHit`, `sendsToOpponent`, `snapshot`, `damageDealt`, `weaknessHits`);
-   - snapshots and enums: `RaidSnapshot`, `RaidMonsterSnapshot`, `RaidPlayerSnapshot`, `RaidLootSnapshot`, `RaidCastOutcome`, `RaidHostEvent`, `ArenaHeroSnapshot`, `ArenaHitResult`, `RaidElement`, `RaidCombo`, `RaidRoomKind`, `RaidCardTarget`, `RaidCastStatus`;
-   - `RaidCatalog`: cards (`RaidCard`, with `summary` / `targetHint` from `CardText`), classes, monster and loot names, `powerMax`, `refillPerSecond`, `healWindowMs`.
-2. The apps link `RRShared` and adapt:
-   - `apple/RuneRaidHost/RuneRaidHostApp.swift`: `SharedRaidRules: RaidRules` wraps a Kotlin `RaidRoom` (seeded with the launch time in seconds) and maps each Kotlin type to its Swift twin. `TableHost(rules: SharedRaidRules())`.
-   - `apple/RuneRaidPlayer/RuneRaidPlayerApp.swift`: `SharedArenaRules: ArenaRulesProvider` and `SharedArenaHero: ArenaHeroRules` wrap `ArenaHero` / `ArenaRules`. It also wires `CharacterRoster.cleanName` / `nameProblem` to `PlayerNames`.
-   - Both files define the same `RaidCatalog.shared(_ balance:)` extension. Keep the two copies identical.
-3. Only translation lives in the adapters. Enums cross by name: `RaidElement(kotlinName:)`, `RaidCombo(kotlinName:)`, `RaidRoomKind(kotlinName:)`, `RaidCardTarget(kotlinName:)`.
+Android generates its protobuf messages in `:android:proto`. The apps use Kotlin types in `:android:core` to call JNI, and CMake links the rules into each Android ABI. The JVM tests use the same JNI adapter linked for the host.
 
-Kotlin/Native naming in Swift: `Balance.companion.default_`, `RuneRaidRules.shared`, `CardText.shared`, `PlayerNames.shared`, `ArenaRules.shared`; numbers are `Int32` / `Int64`.
-
-Do not name a Kotlin member `self`, `description`, `hash` or `class` in anything Swift sees. That is why `CardTarget.CASTER` (JSON `"self"`) is not called `SELF`: Kotlin/Native would export it as `self` and crash the Apple apps at launch (comment on `CardTarget.CASTER` in `Balance.kt`).
-
-## How Android uses the rules
-
-Android uses `:shared` directly (`android/net/build.gradle.kts`: `api(project(":shared"))`). There is no adapter.
-
-- `android/net/.../TableClient.kt`: `UiState.balance = Balance.default`, cards as `CardDef`.
-- `android/net/.../ArenaClient.kt`: builds `ArenaHero(balance, classId, now())`, calls `ArenaRules.iConnect` and `ArenaRules.result`.
-- `android/app/.../MainActivity.kt`: `CardText.summary` / `targetHint` on cards; `android/app/.../CharacterScreens.kt`: `PlayerNames.clean` / `problem` / `MAX_LENGTH`.
-- Android has no host app, so it never runs `RaidRoom`.
+MonoGame calls the C ABI from C#. Safe handles own native room and hero lifetimes. The host and player exchange generated protobuf messages over Ditto Data Streams.
 
 ## Recipes
 
@@ -708,12 +686,8 @@ Exceptions: the fixed strings in `CardText`, the gold zone at 0.6 (`HealCatchGra
 1. Add it to `cards` in `balance/balance.json` with a new, never-used `wireId` in the class's range.
 2. Put its id in a class `deck` (or set `arenaOnly: true` and add it to a class's `arenaDeck`).
 3. If it only uses existing fields, you're done after a rebuild.
-4. If it needs a new effect:
-   - add a field with a default to `CardDef` (`Balance.kt`), and a range check in `validate()` if needed;
-   - implement it in `Combat.resolveHit` and/or `RaidRoom.castAttack` / `castSupport`, and in `ArenaHero.prepareCast` / `receiveHit` if it works in the Arena;
-   - add a phrase to `CardText.summary`;
-   - if the phones need the field (beyond `summary`), add it to `RaidCard` in `RaidModel.swift` and to both `RaidCatalog.shared` copies; Android reads `CardDef` directly.
-5. Add tests in `shared/src/commonTest` (`FullCombatTest` has examples).
+4. For a new effect, add its validation and card text under `cpp/rules/src/catalog`. Implement the cast in `cpp/rules/src/raid` and, for Arena cards, the appropriate Arena hero or room function. Extend platform data models for any new field the screens consume.
+5. Add a regression under `cpp/rules/tests` or `android/core/src/test` and verify the native adapters surface the same result.
 
 ### Add a monster
 

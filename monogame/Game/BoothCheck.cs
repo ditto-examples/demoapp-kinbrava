@@ -13,6 +13,7 @@ internal static class BoothCheck
         using var workflow = new CancellationTokenSource(TimeSpan.FromMinutes(5));
         CheckSpectatorCadence();
         CheckFighterRebind();
+        CheckPendingLinks();
         var recent = new RecentCastIds();
         for (ulong i = 0; i <= 64; i++) if (!recent.Remember(i)) throw new InvalidDataException("Distinct cast was refused");
         if (recent.Remember(1) || !recent.Remember(0)) throw new InvalidDataException("Wrong cast history window");
@@ -215,6 +216,58 @@ internal static class BoothCheck
             "SELECT * FROM tournamentEntries WHERE _id.playerId = :player AND _id.tournamentId = :tournament",
             new() { ["player"] = EventSession.PlayerId(profile), ["tournament"] = tournament });
         return JsonNode.Parse(rows.Items.Single().JsonString())!;
+    }
+
+    static void CheckPendingLinks()
+    {
+        var pending = new TournamentBooth.PendingLinks();
+        var open = new HashSet<string>();
+        var answers = new List<(string Stream, bool Accepted)>();
+        void Hold(string peer, string stream, long now)
+        {
+            open.Add(stream);
+            pending.Hold(peer, "player", "round", now, () => open.Contains(stream), accepted => answers.Add((stream, accepted)));
+        }
+        void Expect(params (string, bool)[] expected)
+        {
+            if (!answers.SequenceEqual(expected)) throw new InvalidDataException($"Unexpected waiting link replies: {string.Join(", ", answers)}");
+            answers.Clear();
+        }
+
+        Hold("phone", "first", 0);
+        pending.Settle("round", [], 2_000);
+        Expect();
+        pending.Settle("round", ["player"], 2_010);
+        pending.Settle("round", ["player"], 12_500);
+        Expect(("first", true));
+
+        Hold("phone", "timeout", 20_000);
+        Hold("phone", "timeout", 25_000);
+        pending.Settle("round", [], 29_999);
+        Expect();
+        pending.Settle("round", [], 30_000);
+        Expect(("timeout", false));
+
+        Hold("phone", "old-stream", 40_000);
+        open.Remove("old-stream");
+        Hold("phone", "new-stream", 49_000);
+        pending.Settle("round", [], 50_000);
+        Expect();
+        Hold("new-peer", "other-peer", 51_000);
+        pending.Settle("round", ["player"], 51_010);
+        Expect(("other-peer", true));
+
+        Hold("phone", "closed", 60_000);
+        open.Remove("closed");
+        pending.Settle("round", ["player"], 60_100);
+        Expect();
+        Hold("phone", "old-tournament", 70_000);
+        pending.Settle("next-round", ["player"], 70_010);
+        Expect(("old-tournament", false));
+        Hold("phone", "now-a-fighter", 80_000);
+        pending.Forget("new-peer", "player");
+        pending.Settle("round", ["player"], 80_010);
+        Expect();
     }
 
     static void CheckFighterRebind()
