@@ -39,6 +39,11 @@ scrolled moves the list toward the top. Tapping outside a floating form, tapping
 to dismiss and pressing Android Back all save the settings and return to the current lobby or
 match. TalkBack exposes the sheet controls while the form is open.
 
+## Sound
+
+Every screen has its music and every button, card and duel effect its sound, on both apps; SETTINGS has a SOUND section
+(ON/OFF, Master, Music, Effects). Which screen plays what, the cues and the switches: [11 — Game sound](11-sound.md).
+
 ## Who decides what
 
 | Thing | Authority | Where |

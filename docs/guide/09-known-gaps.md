@@ -435,3 +435,20 @@ Plan `docs/superpowers/plans/2026-12-03-pvp-tournament-cocos-parity.md`, reports
 **Seen on hardware in the lab run (Task 9, 2026-12-04; `task-9-report.md`),** with physical phones against an iPad mini **simulator** host (the physical iPad was locked): whole 1v1 and 2v2 tournaments, YOU'RE UP, phone against phone, the no-show FORFEIT and RESUME, CHANGE RESULT with the booth-changed line, 1v1 and 2v2 watching with the watched countdown, the full line, champion and team results, the permissions line with permissions missing (it kept "Missing: …" after Allow; fixed, the page is now rebuilt on resume), the Fold5 folded to the cover screen and Game Mode changes mid-duel, and the Arena against an iPhone.
 
 **Not verified on hardware yet:** anything against the physical iPad mini host; TalkBack by a person (the focus ring on a 2v2 hero, the Actions menu, the spoken winner and correction; checked through UiAutomation only); the opponents' caption on a genuinely short phone; Revive on a knocked-out partner (the Cocos cleric was knocked out first); rotation mid-duel on a phone; System Configuration opened over the duel; the needs-update card; a forfeit card on a phone that is on TOURNAMENT when its seat is forfeited (only the ladder's "beat … by forfeit" line was seen); the PLAY AGAIN line on screen (only its log line); the audible and vibrating call alert (not observable remotely); a navigation reopened mid-duel (the final fix wave's `matchActive`; JVM test only, see STATUS).
+
+## Game sound (2026-12-12)
+
+Guide [11](11-sound.md); plan `docs/superpowers/plans/2026-12-09-game-sound-3-players-and-settings.md`.
+
+- **Raid combat sounds are not wired.** The Raid plays its wing music, card and button sounds; the heroes' casts, hits and
+  the monsters' moments are game-sound plan 4 (`rrsfx::mapRaid` exists, nothing calls it yet).
+- **Android "other audio" is asked only on resume** (`AudioManager.isMusicActive()` in `MainActivity.onResume`, which
+  also runs at launch). A podcast started while the game is in front is not noticed until the next resume, and a very
+  quick pause and resume could still count the game's own stream. Apple follows the silence hint live.
+- **Per-cue gains are still to be tuned by ear.** The catalog's `gainDb` values are the first pass; a listening pass on
+  devices (lag, clicks, loop seams, loudness per cue) is outstanding.
+- **A cast can click twice.** Casting my own card plays `ui.card.cast` from the scene, and the duel's Cast effect event
+  maps to `ui.card.cast` too, so the two can stack within a few milliseconds (the limiter allows 3 per cue).
+- **Bot casts at a Raid table are silent for cards:** only screen casts play `ui.card.cast` (plan 4 decides the rest).
+- **Swift taps click on touch-down** (the button styles' pressed edge), so a press dragged off a button still clicks.
+
