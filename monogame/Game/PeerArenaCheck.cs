@@ -6,6 +6,11 @@ internal static class PeerArenaCheck
 {
     internal static void Run()
     {
+        if (ClaimCodes.Hash("rr–7kq4 2m9x pa7") != "043bbb05e5b249499cfb0c28e0a9e35ce0b34daec8756630f10159ffa7f5409c")
+            throw new InvalidDataException("Prize digest disagrees with the mobile fixture");
+        var award = ClaimCodes.Generate();
+        if (ClaimCodes.Hash((string)award["code"]!) != (string)award["hash"]!)
+            throw new InvalidDataException("Generated prize cannot be redeemed");
         long start = ArenaNumbers.Current.CountdownMs;
         long end = start + ArenaNumbers.Current.MatchMs;
         using (var rules = Begin(start))

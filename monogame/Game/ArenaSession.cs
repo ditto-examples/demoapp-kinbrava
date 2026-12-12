@@ -161,29 +161,27 @@ internal sealed class ArenaSession : Session
                 var me = new { heroId = profile.HeroId, deviceCode = profile.DeviceId[..4].ToUpperInvariant(), characterName = profile.Name, classId = profile.ClassId, portraitId = profile.Portrait };
                 var theirPeer = ditto.Presence.Graph.RemotePeers.FirstOrDefault(p => p.PeerKey == peer);
                 var them = new { heroId = rivalHero, deviceCode = theirPeer.PeerMetadata?.GetValueOrDefault("code")?.ToString() ?? "", characterName = Opponent.Name, classId = Opponent.Class, portraitId = Opponent.Portrait };
-                var record = new
+                var outcome = result == null || result.WinnerSlot < 0 ? "draw" : result.WinnerSlot == 0 ? "win" : "lose";
+                var dealt = result?.DamageDealt[0] ?? damage;
+                var doc = new JsonObject
                 {
-                    matchId = MatchId,
-                    playedAtMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
-                    eventName = profile.EventName,
-                    me,
-                    opponent = them,
-                    outcome = result == null || result.WinnerSlot < 0 ? "DRAW" : result.WinnerSlot == 0 ? "WIN" : "LOSE",
-                    hpLeft = hp,
-                    damageDealt = result?.DamageDealt[0] ?? damage,
-                    hasBots = opponentBot || profile.AutoPlay,
-                    codeHash = (string?)code?["hash"],
-                    selfBot = profile.AutoPlay
+                    ["_id"] = new JsonObject { ["matchId"] = MatchId, ["heroId"] = me.heroId },
+                    ["v"] = 1, ["playedAtMs"] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+                    ["eventName"] = profile.EventName, ["deviceCode"] = me.deviceCode,
+                    ["characterName"] = me.characterName, ["classId"] = me.classId, ["portraitId"] = me.portraitId,
+                    ["opponent"] = System.Text.Json.JsonSerializer.SerializeToNode(them),
+                    ["outcome"] = outcome, ["hpLeft"] = hp, ["damageDealt"] = dealt,
+                    ["hasBots"] = opponentBot || profile.AutoPlay, ["selfBot"] = profile.AutoPlay,
+                    ["codeHash"] = (string?)code?["hash"]
                 };
-                var doc = await records.Call(new() { ["action"] = "arenaRecord", ["record"] = System.Text.Json.JsonSerializer.SerializeToNode(record) }, CancellationToken.None);
                 var match = new JsonObject
                 {
                     ["_id"] = new JsonObject { ["eventId"] = "dev", ["matchId"] = MatchId },
                     ["status"] = "done",
-                    ["results"] = new JsonObject { [player] = new JsonObject { ["outcome"] = record.outcome.ToLowerInvariant(), ["confirmed"] = confirmed, ["hpLeft"] = hp, ["damageDealt"] = record.damageDealt } }
+                    ["results"] = new JsonObject { [player] = new JsonObject { ["outcome"] = outcome, ["confirmed"] = confirmed, ["hpLeft"] = hp, ["damageDealt"] = dealt } }
                 };
                 var prize = code == null ? null : new PrizeCode(MatchId, (string)code["code"]!, (string)code["hash"]!, profile.HeroId);
-                ArenaOutbox.Stage(profile, MatchId, prize, doc.AsObject(), match, confirmed);
+                ArenaOutbox.Stage(profile, MatchId, prize, doc, match, confirmed);
             }
             long nextPublish = 0, nextEndWrite = 0;
             bool staged = false;

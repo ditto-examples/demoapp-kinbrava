@@ -8,6 +8,7 @@ internal sealed class EventRpc(Func<ProcessStartInfo> command) : IDisposable
 {
     internal static EventRpc Shared { get; } = new(() => RulesCommand.Create(["events"]));
 
+    readonly NativeRecords records = new();
     readonly SemaphoreSlim exchange = new(1, 1);
     readonly object lifecycle = new();
     Process? worker;
@@ -44,6 +45,11 @@ internal sealed class EventRpc(Func<ProcessStartInfo> command) : IDisposable
         try
         {
             token.ThrowIfCancellationRequested();
+            if (ReferenceEquals(this, Shared) && (string?)request["action"] is "code" or "rank" or "lookup" or "claim")
+            {
+                ObjectDisposedException.ThrowIf(disposed, this);
+                return await Task.Run(() => records.Call(request), token).ConfigureAwait(false);
+            }
             string payload = request.ToJsonString();
             var child = GetWorker();
             string? refusal;

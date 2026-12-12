@@ -18,6 +18,7 @@ internal static class Program
         if (args is ["--check-practice"]) { PracticeCheck.Run().GetAwaiter().GetResult(); return; }
         if (args is ["--check-host"]) { TableCheck.Host().GetAwaiter().GetResult(); return; }
         if (args is ["--check-player", var code]) { TableCheck.Play(code).GetAwaiter().GetResult(); return; }
+        if (args is ["--check-native-arena-match"]) { ArenaCheck.Run(true, checkStores: false).GetAwaiter().GetResult(); return; }
         if (args is ["--check-arena-result"]) { ArenaCheck.Run(true).GetAwaiter().GetResult(); return; }
         if (args is ["--check-arena"]) { ArenaCheck.Run().GetAwaiter().GetResult(); return; }
         if (args is ["--check-table"]) { TableCheck.Run().GetAwaiter().GetResult(); return; }

@@ -106,7 +106,7 @@ class LeaderboardTest {
     @Test
     fun theEventFilterMatchesTheLabelLooselyAndNullMeansAllTime() {
         val runs = listOf(
-            F.run("dev", listOf(a, b), score = 1_000, event = "DevCon 2026"),
+            F.run("dev", listOf(a, b), score = 1_000, event = "\u00a0DevCon 2026\u00a0"),
             F.run("other", listOf(F.row("c"), F.row("d")), score = 2_000, event = "Other"),
             F.run("none", listOf(F.row("e"), F.row("f")), score = 3_000, event = null),
         )

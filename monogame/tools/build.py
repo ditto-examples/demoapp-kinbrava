@@ -112,7 +112,7 @@ def vm_native(source, rid, stage, access):
     cache.mkdir(parents=True, exist_ok=True)
     script = ROOT / "monogame/tools/vm-native.sh"
     run("docker", "run", "--rm", "--platform", "linux/arm64",
-        "-v", f"{source}:/code:ro", "-v", f"{ROOT / 'cpp/fx'}:/fx:ro", "-v", f"{ROOT / 'cpp/rules'}:/rules:ro",
+        "-v", f"{source}:/code:ro", "-v", f"{ROOT / 'cpp'}:/cpp:ro",
         "-v", f"{access}:/access:ro", "-v", f"{script}:/compile.sh:ro",
         "-v", f"{stage}:/output", "-v", f"{cache}:/tool",
         "ubuntu:24.04", "bash", "/compile.sh", rid)
@@ -121,6 +121,7 @@ def vm_native(source, rid, stage, access):
 def notices(dest, ditto, access):
     out = dest / "Notices"
     out.mkdir(exist_ok=True)
+    shutil.copy2(ROOT / "cpp/rules/third_party/nlohmann/LICENSE.MIT", out / "nlohmann-json.txt")
     shutil.copy2(ditto / "sdks/dotnet/Ditto/License.md", out / "Ditto.md")
     for name in ("LICENSE-MIT", "LICENSE-APACHE"):
         shutil.copy2(access / name, out / f"AccessKit-{name}")

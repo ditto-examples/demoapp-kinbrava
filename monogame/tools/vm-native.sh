@@ -53,11 +53,11 @@ fi
 cd /code
 cargo build --locked --release -j 4 -p dittoffi --features encryption "${target_args[@]}"
 cp "/tool/target/$output/$ffi" "/output/$ffi"
-cmake -S /fx -B /tmp/rrfx -DRRFX_SHARED=ON -DCMAKE_BUILD_TYPE=Release "${cmake_args[@]}"
+cmake -S /cpp/fx -B /tmp/rrfx -DRRFX_SHARED=ON -DCMAKE_BUILD_TYPE=Release "${cmake_args[@]}"
 cmake --build /tmp/rrfx --parallel 4
 cp /tmp/rrfx/*"$fx" "/output/$fx"
 jdk=$(dirname "$(dirname "$(readlink -f "$(command -v javac)")")")
-cmake -S /rules -B /tmp/rrrules -DBUILD_SHARED_LIBS=ON -DRR_RULES_JNI=ON "-DRR_JNI_HEADERS=$jdk/include" -DCMAKE_BUILD_TYPE=Release "${cmake_args[@]}"
+cmake -S /cpp/rules -B /tmp/rrrules -DBUILD_SHARED_LIBS=ON -DRR_RULES_JNI=ON "-DRR_JNI_HEADERS=$jdk/include" -DCMAKE_BUILD_TYPE=Release "${cmake_args[@]}"
 cmake --build /tmp/rrrules --parallel 4
 rules=${fx/rrfx/rrrules}
 cp "/tmp/rrrules/$rules" "/output/$rules"

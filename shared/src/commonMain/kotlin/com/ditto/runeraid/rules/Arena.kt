@@ -96,6 +96,7 @@ data class ArenaHeroView(
     val hpPerMille: Int get() = if (maxHp == 0) 0 else hp * 1000 / maxHp
 }
 
+@kotlinx.serialization.Serializable
 enum class ArenaResult { WIN, LOSE, DRAW }
 
 object ArenaRules {

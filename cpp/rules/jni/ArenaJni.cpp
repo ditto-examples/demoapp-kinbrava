@@ -215,3 +215,50 @@ JNIEXPORT jint JNICALL BOT(target)(JNIEnv *env, jobject owner, jintArray views, 
     return rr_bot_target(bot(env, owner), v.data, v.size / 6, slot, card);
 }
 }
+
+#include "rrclaims.h"
+extern "C" {
+#define CLAIM(name) Java_com_ditto_runeraid_stats_NativeClaimCodes_##name
+JNIEXPORT jstring JNICALL CLAIM(alphabet)(JNIEnv *env, jobject) { return env->NewStringUTF(rr_claim_alphabet()); }
+JNIEXPORT jstring JNICALL CLAIM(salt)(JNIEnv *env, jobject) { return env->NewStringUTF(rr_claim_salt()); }
+JNIEXPORT jint JNICALL CLAIM(rounds)(JNIEnv *, jobject) { return rr_claim_rounds(); }
+JNIEXPORT jint JNICALL CLAIM(check)(JNIEnv *env, jobject, jstring text) {
+    const char *input = env->GetStringUTFChars(text, nullptr);
+    if (!input) return 0;
+    int check = rr_claim_check(input, env->GetStringUTFLength(text));
+    env->ReleaseStringUTFChars(text, input);
+    return check;
+}
+JNIEXPORT jstring JNICALL CLAIM(body)(JNIEnv *env, jobject, jstring text) {
+    const char *input = env->GetStringUTFChars(text, nullptr);
+    if (!input) return nullptr;
+    char output[12];
+    int ok = rr_claim_body(input, env->GetStringUTFLength(text), output);
+    env->ReleaseStringUTFChars(text, input);
+    return ok ? env->NewStringUTF(output) : nullptr;
+}
+JNIEXPORT jstring JNICALL CLAIM(draw)(JNIEnv *env, jobject, jbyteArray entropy) {
+    auto input = env->GetByteArrayElements(entropy, nullptr);
+    if (!input) return nullptr;
+    char output[17];
+    int ok = rr_claim_draw(reinterpret_cast<const uint8_t *>(input), env->GetArrayLength(entropy), output);
+    env->ReleaseByteArrayElements(entropy, input, JNI_ABORT);
+    return ok ? env->NewStringUTF(output) : nullptr;
+}
+}
+
+#include "rrrecords.h"
+#include <cstring>
+extern "C" JNIEXPORT jbyteArray JNICALL Java_com_ditto_runeraid_stats_NativeRecords_query(
+        JNIEnv *env, jobject, jbyteArray request) {
+    auto input = env->GetByteArrayElements(request, nullptr);
+    if (!input) return nullptr;
+    auto reply = rr_records_query(reinterpret_cast<const char *>(input), env->GetArrayLength(request));
+    env->ReleaseByteArrayElements(request, input, JNI_ABORT);
+    if (!reply) return nullptr;
+    size_t length = std::strlen(reply);
+    auto result = env->NewByteArray(static_cast<jsize>(length));
+    if (result) env->SetByteArrayRegion(result,0,static_cast<jsize>(length),reinterpret_cast<const jbyte*>(reply));
+    rr_records_free(reply);
+    return result;
+}

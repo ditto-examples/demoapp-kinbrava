@@ -16,10 +16,10 @@ package com.ditto.runeraid.stats
  * same vectors (`ClaimCodeTest`, `ClaimCodeTests.swift`).
  */
 object ClaimCode {
-    const val ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"
+    val ALPHABET = NativeClaimCodes.alphabet()
     const val PREFIX = "RR"
     /** Prepended to the 11-character body before hashing. Changing it orphans every code already handed out. */
-    const val SALT = "runeraid-claim-v1:"
+    val SALT = NativeClaimCodes.salt()
     /** Random characters; the check character makes the body eleven. */
     const val RANDOM_LENGTH = 10
     const val BODY_LENGTH = 11
@@ -27,11 +27,8 @@ object ClaimCode {
      * SHA-256 applications in [digestOf]: h₁ = SHA-256(UTF-8(SALT + body)), hₙ₊₁ = SHA-256(hₙ) (the 32 raw
      * bytes), output hex(h₅₀₀₀₀). Changing it orphans every code already handed out.
      */
-    const val HASH_ROUNDS = 50_000
+    val HASH_ROUNDS = NativeClaimCodes.rounds()
 
-    private const val BASE = 31
-    /** The inverse of the check character's weight (11) mod 31: 11 × 17 = 187 = 6 × 31 + 1. */
-    private const val INVERSE_OF_ELEVEN = 17
     /** Characters dropped from typed input. */
     private const val SEPARATORS = "-‐‑‒–—_.·"
 
@@ -44,25 +41,10 @@ object ClaimCode {
      * A code from random bytes (rejection sampling: bytes 248–255 are skipped so every character is equally
      * likely), or null if fewer than ten bytes were usable. Exposed for tests and the Swift twin's vectors.
      */
-    fun fromRandomBytes(bytes: ByteArray): String? {
-        val chars = StringBuilder(BODY_LENGTH)
-        for (b in bytes) {
-            val v = b.toInt() and 0xff
-            if (v >= BASE * 8) continue
-            chars.append(ALPHABET[v % BASE])
-            if (chars.length == RANDOM_LENGTH) break
-        }
-        if (chars.length < RANDOM_LENGTH) return null
-        val random = chars.toString()
-        return display(random + checkCharacter(random)!!)
-    }
+    fun fromRandomBytes(bytes: ByteArray): String? = NativeClaimCodes.draw(bytes)
 
-    /** The check character for ten alphabet characters, or null if [random] isn't ten of them. */
-    fun checkCharacter(random: String): String? {
-        if (random.length != RANDOM_LENGTH || random.any { it !in ALPHABET }) return null
-        val sum = random.withIndex().sumOf { (i, c) -> (i + 1) * ALPHABET.indexOf(c) } % BASE
-        return ALPHABET[(BASE - sum) % BASE * INVERSE_OF_ELEVEN % BASE].toString()
-    }
+    fun checkCharacter(random: String): String? =
+        NativeClaimCodes.check(random).takeIf { it != 0 }?.toChar()?.toString()
 
     /** The 11-character body of a typed or scanned code (upper case, no separators, no prefix) if it's valid. */
     fun body(input: String): String? {
@@ -71,11 +53,7 @@ object ClaimCode {
             if (c.isWhitespace() || c in SEPARATORS) continue
             cleaned.append(c)
         }
-        var s = cleaned.toString()
-        if (s.length == PREFIX.length + BODY_LENGTH && s.startsWith(PREFIX)) s = s.substring(PREFIX.length)
-        if (s.length != BODY_LENGTH || s.any { it !in ALPHABET }) return null
-        val sum = s.withIndex().sumOf { (i, c) -> (i + 1) * ALPHABET.indexOf(c) }
-        return if (sum % BASE == 0) s else null
+        return NativeClaimCodes.body(cleaned.toString())
     }
 
     /** The display form (`RR-7KQ4-2M9X-PA7`) of a valid code, or null. Also the QR content. */

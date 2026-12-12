@@ -1,7 +1,6 @@
 package com.ditto.runeraid.desktop
 
 import com.ditto.runeraid.rules.Balance
-import com.ditto.runeraid.stats.*
 import com.ditto.runeraid.tournament.*
 import com.google.gson.GsonBuilder
 import com.google.gson.JsonObject
@@ -12,8 +11,6 @@ internal object EventRules {
     private val json = GsonBuilder().serializeNulls().create()
     private const val protocol = 13
     private val balance = Balance.default
-    // The event worker processes requests sequentially. Only the current code's digest is reusable.
-    private var lastCodeHash: Pair<String, String>? = null
     private fun JsonObject.string(key: String) = get(key)?.takeUnless { it.isJsonNull }?.asString.orEmpty()
     private fun JsonObject.docs(key: String) = getAsJsonArray(key)?.map { it.toString() }.orEmpty()
 
@@ -26,17 +23,7 @@ internal object EventRules {
 
     private fun apply(q: JsonObject): Any? {
         val action = q.string("action")
-        if ((action != "lookup" && action != "claim") || q.string("method") != "code") lastCodeHash = null
         val now = System.currentTimeMillis()
-        if (action == "code") {
-            val code = ClaimCode.generate()
-            return mapOf("code" to code, "hash" to ClaimCode.digestOf(code))
-        }
-        if(action=="arenaRecord") {
-            val record=json.fromJson(q["record"],ArenaRecord::class.java)
-            return RecordDocs.arenaWriteDocument(record)
-        }
-        if (action in listOf("rank", "lookup", "claim")) return records(q, action, now)
         val tournaments = q.docs("tournaments").mapNotNull(TourneyDocs::tournamentFromJson)
         val entries = q.docs("entries").mapNotNull(TourneyDocs::entryFromJson)
         if(action.startsWith("booth/")) return BoothRules.apply(q,tournaments,entries,now)
@@ -98,38 +85,5 @@ internal object EventRules {
         val updated = Registration.nextEntry(previous, t.tournamentId, player, hero, code,
             action == "withdraw", balance.version, protocol, now, view, action == "create")
         return TourneyDocs.entryWriteDocument(updated)
-    }
-
-    private fun lookupHash(input: String): String {
-        val body = ClaimCode.body(input)
-        if (body == null) {
-            lastCodeHash = null
-            throw IllegalArgumentException("Enter a valid prize code")
-        }
-        lastCodeHash?.let { (previous, hash) -> if (previous == body) return hash }
-        val hash = requireNotNull(ClaimCode.digestOf(body))
-        lastCodeHash = body to hash
-        return hash
-    }
-
-    private fun records(q: JsonObject, action: String, now: Long): Any {
-        val runs = RecordDocs.runsFromJson(q.docs("runs"))
-        val arena = RecordDocs.arenaResultsFromJson(q.docs("arena"))
-        if (action == "rank") return Leaderboard.build(runs, arena, q.string("event").ifBlank { null })
-        val claims = RecordDocs.claimsFromJson(q.docs("claims"))
-        val hits = if (q.string("method") == "code") {
-            val hash = lookupHash(q.string("query"))
-            RecordLookup.byCodeHash(hash, runs, arena)
-        } else RecordLookup.byName(q.string("query"), q.get("from")?.asLong ?: 0, now, runs, arena)
-        if (action == "claim") {
-            val hit = hits.firstOrNull { it.recordId == q.string("record") && it.codeHash == q.string("hash") }
-            require(hit?.codeHash != null) { "No matching claim" }
-            val hash = requireNotNull(hit.codeHash)
-            require(Claims.status(hash, claims).state == ClaimState.UNCLAIMED) { "Already claimed" }
-            return RecordDocs.claimDocument(ClaimRecord(hash, hit.kind, hit.recordId, q.string("hostCode"), now))
-        }
-        return hits.map { hit -> mapOf("record" to hit.recordId, "hash" to hit.codeHash,
-            "name" to (hit.row?.characterName ?: hit.arena?.me?.characterName ?: ""), "kind" to hit.kind.name,
-            "state" to hit.codeHash?.let { Claims.status(it, claims).state.name }) }
     }
 }

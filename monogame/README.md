@@ -1,6 +1,6 @@
 # Kinbrava Mesh for MonoGame
 
-This desktop worktree contains a playable Raid host and player, peer Arena, and tournament booth and fighter. The UI, input, Ditto integration and renderer run in C# 15 with the .NET 11.0.101 SDK and MonoGame DesktopGL 3.8.6.1. The packages ship the .NET 10.0.16 LTS runtime. Repeated 2v2 tests exposed an intermittent runtime-async crash under Linux x64 emulation on .NET 11.0.0 and 11.0.1. The LTS runtime passed five consecutive four-fighter tournaments and a complete Arena match. Peer Arena combat and the host-run 1v1 and 2v2 tournament fights use the shared C++ library in `cpp/rules`. The C# client calls it directly, and the Apple and Android apps reach the same combat implementation through their existing rules API. Raid, Raid player autoplay, event records and tournament administration still depend on Kotlin and the bundled Java 17 runtime. Removing that dependency is a merge requirement. The project generates C# messages from the mobile protobuf schema, calls the shared C++ effects engine through its C ABI, and packages the original artwork and fonts.
+This desktop worktree contains a playable Raid host and player, peer Arena, and tournament booth and fighter. The UI, input, Ditto integration and renderer run in C# 15 with the .NET 11.0.101 SDK and MonoGame DesktopGL 3.8.6.1. The packages ship the .NET 10.0.16 LTS runtime. Repeated 2v2 tests exposed an intermittent runtime-async crash under Linux x64 emulation on .NET 11.0.0 and 11.0.1. The LTS runtime passed five consecutive four-fighter tournaments and a complete Arena match. Peer Arena combat and the host-run 1v1 and 2v2 tournament fights use the shared C++ library in `cpp/rules`. The C# client calls it directly, and the Apple and Android apps reach the same combat implementation through their existing rules API. Raid, Raid player autoplay and tournament administration still depend on Kotlin and the bundled Java 17 runtime. Prize codes, claim lookup and leaderboards run in process through C# and shared C++. Removing the remaining JVM dependency is a merge requirement. The project generates C# messages from the mobile protobuf schema, calls the shared C++ effects engine through its C ABI, and packages the original artwork and fonts.
 
 ## Play a build
 
@@ -52,7 +52,7 @@ Run the following from a published Linux directory. Use `RuneRaid.exe` on Window
 ./RuneRaid --check-tournament-ui  # requires a graphical session
 ```
 
-The event-rules check exercises worker cancellation and restart, then looks up prize codes with the bundled Kotlin rules. Tournament and Arena checks print the phase they are waiting for, including host recovery and offline claim lookup.
+The event-rules check exercises worker cancellation and restart, then looks up prize codes with the shared C++ rules. Tournament and Arena checks print the phase they are waiting for, including host recovery and offline claim lookup.
 
 | Area | Evidence and remaining checks |
 | --- | --- |

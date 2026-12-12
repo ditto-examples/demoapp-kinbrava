@@ -7,7 +7,7 @@ namespace RuneRaid;
 
 internal static class ArenaCheck
 {
-    public static async Task Run(bool finish = false)
+    public static async Task Run(bool finish = false, bool checkStores = true)
     {
         var folder = Directory.CreateTempSubdirectory("kinbrava-arena-");
         Environment.SetEnvironmentVariable("RR_DESKTOP_DATA", folder.FullName);
@@ -15,7 +15,7 @@ internal static class ArenaCheck
         {
             await CheckAwardRecovery();
             await CheckProvisionalAward();
-            await CheckOfflineStores();
+            if (checkStores) await CheckOfflineStores();
             using var listener = new TcpListener(IPAddress.Loopback, 0);
             listener.Start(); int port = ((IPEndPoint)listener.LocalEndpoint).Port; listener.Stop();
             using var a = new ArenaSession(new() { Class = HeroClass.Mage, Name = "Mage" }, Path.Combine(folder.FullName, "a"), port: port);

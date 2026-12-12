@@ -55,12 +55,14 @@ kotlin {
         val nativeSources = rootProject.file("cpp/rules")
         val buildRules = tasks.register<Exec>("buildRules${target.name.replaceFirstChar { it.uppercase() }}") {
             inputs.dir(nativeSources)
+            inputs.dir(rootProject.file("cpp/claims"))
+            inputs.file(rootProject.file("tools/build-apple-rules.sh"))
             outputs.file(rulesDir.resolve("librrrules.a"))
             commandLine("bash", rootProject.file("tools/build-apple-rules.sh"), sdk, nativeSources, rulesDir)
         }
         val interop = target.compilations.getByName("main").cinterops.create("arena") {
             definitionFile.set(project.file("src/nativeInterop/cinterop/arena.def"))
-            includeDirs(nativeSources.resolve("include"))
+            includeDirs(nativeSources.resolve("include"), rootProject.file("cpp/claims/include"))
             extraOpts("-libraryPath", rulesDir.absolutePath)
         }
         tasks.named(interop.interopProcessingTaskName).configure { dependsOn(buildRules) }

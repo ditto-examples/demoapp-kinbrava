@@ -38,6 +38,7 @@ val configureHostRules by tasks.registering(Exec::class) {
 val buildHostRules by tasks.registering(Exec::class) {
     dependsOn(configureHostRules)
     inputs.dir("cpp/rules")
+    inputs.dir("cpp/claims")
     outputs.file(rulesHostDir.map { it.file(System.mapLibraryName("rrrules")) })
     commandLine("cmake", "--build", rulesHostDir.get().asFile, "--config", "Release")
 }

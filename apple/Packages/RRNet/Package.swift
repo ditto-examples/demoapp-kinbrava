@@ -35,7 +35,8 @@ let package = Package(
         // ../../../../cpp/fx, as RRProto's .proto is a symlink. The C bridge, not Swift's C++ interop: interop would spread to
         // every importer of RRFormat and RRNet (DittoSwift, both apps). `FxEngine` in RRFormat wraps it.
         .target(name: "RRFx", exclude: ["tests", "CMakeLists.txt"], cxxSettings: [.headerSearchPath(".")]),
-        .target(name: "RRFormat", dependencies: ["RRFx", .product(name: "RRProto", package: "RRProto")]),
+        .target(name: "RRClaims"),
+        .target(name: "RRFormat", dependencies: ["RRFx", "RRClaims", .product(name: "RRProto", package: "RRProto")]),
         // `swift test --package-path apple/Packages/RRNet --filter RRFormatTests`
         .testTarget(name: "RRFormatTests", dependencies: ["RRFormat", .product(name: "RRProto", package: "RRProto")]),
     ],

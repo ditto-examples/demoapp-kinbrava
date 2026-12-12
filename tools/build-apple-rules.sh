@@ -11,11 +11,13 @@ case "$sdk" in
     *) exit 2 ;;
 esac
 sysroot=$(xcrun --sdk "$sdk" --show-sdk-path)
+shopt -s nullglob
 objects=()
-for source in "$src"/src/*.cpp; do
-    file=$(basename "$source" .cpp)
+for source in "$src"/src/*.cpp "$src"/src/*/*.cpp "$src"/../claims/*.cpp; do
+    dir=$(basename "$(dirname "$source")")
+    file="$dir-$(basename "$source" .cpp)"
     object="$out/$file.o"
-    xcrun --sdk "$sdk" clang++ -target "$target" -isysroot "$sysroot" -std=c++17 -O2 -I "$src/include" -c "$source" -o "$object"
+    xcrun --sdk "$sdk" clang++ -target "$target" -isysroot "$sysroot" -std=c++17 -O2 -I "$src/include" -I "$src/../claims/include" -c "$source" -o "$object"
     objects+=("$object")
 done
 xcrun libtool -static -o "$out/librrrules.a" "${objects[@]}"

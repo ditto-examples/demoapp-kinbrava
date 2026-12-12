@@ -13,6 +13,7 @@ import com.ditto.runeraid.rules.ArenaResult
  */
 
 /** How a run ended. [ENDED]: the host pressed End raid (or the table broke up) before a win or a loss. */
+@kotlinx.serialization.Serializable
 enum class RunOutcome(val wire: String) {
     WON("won"), LOST("lost"), ENDED("ended");
 
@@ -22,6 +23,7 @@ enum class RunOutcome(val wire: String) {
 }
 
 /** Which kind of record a claim code belongs to. */
+@kotlinx.serialization.Serializable
 enum class RecordKind(val wire: String) {
     RUN("run"), ARENA("arena");
 
@@ -45,6 +47,7 @@ internal fun ArenaResult.flipped(): ArenaResult = when (this) {
  * One seat in a run: the hero, the run totals from the results counting (`RaidStats.run`), and the player's
  * claim-code hash ([ClaimCode.digestOf]; null for bots, which get no code, or a phone that never sent one).
  */
+@kotlinx.serialization.Serializable
 data class RunPlayerRow(
     val heroId: String,
     val deviceCode: String,
@@ -59,6 +62,7 @@ data class RunPlayerRow(
 )
 
 /** One run at one table, written by the host when the run ends. [players] keep seat order. */
+@kotlinx.serialization.Serializable
 data class RunRecord(
     val runId: String,
     val startedAtMs: Long,
@@ -103,6 +107,7 @@ data class RunRecord(
 }
 
 /** One side of an Arena match. */
+@kotlinx.serialization.Serializable
 data class ArenaSide(
     val heroId: String,
     val deviceCode: String,
@@ -115,6 +120,7 @@ data class ArenaSide(
  * One phone's record of an Arena match ([me] is the writer). Both phones write one; the pair shares
  * [matchId], and the leaderboard counts the match once.
  */
+@kotlinx.serialization.Serializable
 data class ArenaRecord(
     val matchId: String,
     val playedAtMs: Long,
@@ -140,6 +146,7 @@ data class ArenaRecord(
  * A host marked a code claimed. One document per (code hash, host): two hosts claiming the same code
  * offline make two documents, and both see "claimed twice" once they sync.
  */
+@kotlinx.serialization.Serializable
 data class ClaimRecord(
     val codeHash: String,
     val kind: RecordKind,
