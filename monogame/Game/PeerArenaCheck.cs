@@ -55,6 +55,8 @@ internal static class PeerArenaCheck
     {
         uint bots = (1u << classes.Length) - 1;
         using var room = new NativeArenaRoom(classes, bots, "CHECK");
+        using var player = new NativeArenaBot(ArenaNumbers.Current);
+        bool choseCard = false;
         var packets = new List<Envelope>();
         for (long now = 0; now <= ArenaNumbers.ForRoom(classes.Length).RoomConfig.Duration + 250; now += 250)
         {
@@ -64,10 +66,11 @@ internal static class PeerArenaCheck
             if (states.Length != classes.Length || states.Where((p, i) =>
                     p.Slot != i || p.TourneyState.Hand.Count == 0 || p.TourneyState.Heroes.Count != classes.Length).Any())
                 throw new InvalidDataException("Booth failed to deliver every seat its own state");
+            choseCard |= player.Choose(states[0].TourneyState, 0) is { Target: >= 0 };
             var result = packets.SingleOrDefault(p => p.TourneyMatch?.Phase == TourneyPhase.Finished);
             if (result == null) continue;
             var outcome = result.TourneyMatch.Outcome;
-            if (outcome.DamageDealt.Count != classes.Length || outcome.HpPerMille.Count != classes.Length ||
+            if (!choseCard || outcome.DamageDealt.Count != classes.Length || outcome.HpPerMille.Count != classes.Length ||
                 outcome.DamageDealt.All(damage => damage == 0))
                 throw new InvalidDataException("Booth finished without combat results");
             return;

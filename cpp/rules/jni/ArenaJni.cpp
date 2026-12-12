@@ -177,3 +177,41 @@ JNIEXPORT jintArray JNICALL ROOM(hand)(JNIEnv *env, jobject owner, jint slot) {
     return out;
 }
 }
+
+#include "rrarena_bot.h"
+namespace {
+rr_arena_bot *bot(JNIEnv *env, jobject owner) {
+    static const jfieldID handle = env->GetFieldID(env->GetObjectClass(owner), "handle", "J");
+    return reinterpret_cast<rr_arena_bot *>(env->GetLongField(owner, handle));
+}
+class BotInput {
+    JNIEnv *env;
+    jintArray input;
+public:
+    jint size;
+    jint *data;
+    BotInput(JNIEnv *env, jintArray input) : env(env), input(input), size(env->GetArrayLength(input)),
+        data(size ? env->GetIntArrayElements(input, nullptr) : nullptr) {}
+    ~BotInput() { if (data) env->ReleaseIntArrayElements(input, data, JNI_ABORT); }
+};
+}
+extern "C" {
+JNIEXPORT jlong JNICALL Java_com_ditto_runeraid_rules_NativeBots_create(JNIEnv *env, jobject, jintArray input, jint power, jint stale) {
+    BotInput cards(env, input);
+    return reinterpret_cast<jlong>(rr_bot_create(cards.data, cards.size, power, stale));
+}
+JNIEXPORT void JNICALL Java_com_ditto_runeraid_rules_NativeBots_release(JNIEnv *, jobject, jlong handle) {
+    rr_bot_destroy(reinterpret_cast<rr_arena_bot *>(handle));
+}
+#define BOT(name) Java_com_ditto_runeraid_rules_NativeArenaBot_##name
+JNIEXPORT jint JNICALL BOT(held)(JNIEnv *env, jobject owner, jint card) { return rr_bot_held(bot(env, owner), card); }
+JNIEXPORT jint JNICALL BOT(tap)(JNIEnv *env, jobject owner, jint card) { return rr_bot_tap(bot(env, owner), card); }
+JNIEXPORT jint JNICALL BOT(pick)(JNIEnv *env, jobject owner, jintArray views, jint slot, jintArray hand, jboolean solo) {
+    BotInput v(env, views), h(env, hand);
+    return rr_bot_pick(bot(env, owner), v.data, v.size / 6, slot, h.data, h.size, solo);
+}
+JNIEXPORT jint JNICALL BOT(target)(JNIEnv *env, jobject owner, jintArray views, jint slot, jint card) {
+    BotInput v(env, views);
+    return rr_bot_target(bot(env, owner), v.data, v.size / 6, slot, card);
+}
+}

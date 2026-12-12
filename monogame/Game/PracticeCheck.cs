@@ -12,7 +12,7 @@ internal static class PracticeCheck
             ("duel", new[] { "mage", "cleric", "warrior", "rogue" }) })
         {
             using var engine = RulesSession.Create(mode, classes);
-            using var bot = RulesSession.Create("player-bot", [classes[0]]);
+            using RulesSession bot = mode == "raid" ? RulesSession.Create("raid-bot", [classes[0]]) : new ArenaPlayerBot();
             using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(22));
             bool accepted = false;
             while (!accepted && !deadline.IsCancellationRequested)

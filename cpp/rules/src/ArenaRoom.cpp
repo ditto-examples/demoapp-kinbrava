@@ -1,4 +1,5 @@
 #include "rrarena_room.h"
+#include "rrarena_bot.h"
 #include "rrarena_arrays.h"
 #include <algorithm>
 #include <array>
@@ -16,7 +17,7 @@ struct Seat {
     int guard = -1, poisoner = -1, poison_damage = 0;
     int64_t guard_until = 0;
     bool reported = false;
-    std::vector<int32_t> last_hand, ages;
+    std::unique_ptr<rr_arena_bot, decltype(&rr_bot_destroy)> bot{nullptr, rr_bot_destroy};
     std::optional<int64_t> bot_cast;
 };
 }
@@ -32,7 +33,19 @@ struct rr_arena_room {
     rr_arena_room(rr_room_config c, rr_arena_hero *const *heroes, int count, const rr_room_card *all,
                   int card_count, uint32_t mask, int64_t at)
         : config(c), cards(all, all + card_count), seats(count), bots(mask), start(at), now(at), end(at + c.duration) {
-        for (int i = 0; i < count; ++i) seats[i].hero.reset(rr_clone_hero(heroes[i]));
+        std::vector<int32_t> policy;
+        if (mask) for (const auto &c : cards) {
+            int aim = c.hero.attack ? 0 : c.self ? 1 : c.ally ? 2 : c.ally_or_self ? 3 : 4;
+            int support = c.hero.solo_heal_pct || c.heal_catch ? 1 : c.guard_ms ? 2 : c.hero.block_ms ? 3 : c.power_gift ? 4 : 0;
+            policy.insert(policy.end(), {c.hero.id, c.hero.cost, c.hero.damage, c.hero.element, aim, c.revive, support});
+        }
+        for (int i = 0; i < count; ++i) {
+            seats[i].hero.reset(rr_clone_hero(heroes[i]));
+            if (mask & (1u << i)) {
+                seats[i].bot.reset(rr_bot_create(policy.data(), int(policy.size()), config.max_power, 5));
+                if (!seats[i].bot) throw std::bad_alloc();
+            }
+        }
     }
     int size() const { return static_cast<int>(seats.size()); }
     bool valid(int s) const { return s >= 0 && s < size(); }
@@ -149,73 +162,22 @@ struct rr_arena_room {
         if (paid == RR_CAST_OK) { e.kind = 4; e.target = s; events.push_back(e); }
         return paid;
     }
-    static int share(rr_arena_view v) { return static_cast<int>(int64_t(v.hp)*1000/v.max_hp); }
-    int target(int s, const rr_room_card &c) {
-        if (c.hero.attack) {
-            int best = -1;
-            bool best_weak = false;
-            int best_hp = 1001;
-            for (int t = 0; t < size(); ++t) if (opponent(s, t)) {
-                auto v = rr_arena_snapshot(hero(t), now);
-                bool weak = v.glowing && v.weakness == c.hero.element;
-                int hp = share(v);
-                if (best < 0 || (weak && !best_weak) || (weak == best_weak && hp < best_hp)) {
-                    best = t; best_weak = weak; best_hp = hp;
-                }
-            }
-            return best;
-        }
-        int self = c.self || c.ally_or_self ? s : -1, p = partner(s);
-        if (p < 0) return c.ally ? -1 : self;
-        if (c.revive) return down(p) ? p : -1;
-        if (down(p) || c.self) return self;
-        auto mate = rr_arena_snapshot(hero(p), now), me = rr_arena_snapshot(hero(s), now);
-        bool aimed = mate.glowing || share(mate) < share(me);
-        bool support = false;
-        if (c.hero.solo_heal_pct || c.heal_catch) support = share(mate) < 500 && share(mate) < share(me);
-        else if (c.guard_ms) support = aimed && !guarded(p);
-        else if (c.hero.block_ms) support = aimed && !mate.shielded;
-        else if (c.power_gift) support = mate.power_milli < config.max_power * 500;
-        return support ? p : self;
-    }
     void bot(int s) {
         auto &seat = seats[s];
         if (down(s) || (seat.bot_cast && now - *seat.bot_cast < 1500)) return;
-        auto me = rr_arena_snapshot(hero(s), now);
+        std::array<int32_t, 24> views{};
+        for (int i = 0; i < size(); ++i) {
+            const auto v = rr_arena_snapshot(hero(i), now);
+            int32_t fields[] = {int(int64_t(v.hp) * 1000 / v.max_hp), v.power_milli,
+                v.glowing ? v.weakness : -1, down(i), v.shielded, guarded(i)};
+            std::copy_n(fields, 6, views.begin() + i * 6);
+        }
         std::vector<int32_t> hand(rr_arena_hand(hero(s), nullptr, 0));
         rr_arena_hand(hero(s), hand.data(), int(hand.size()));
-        if (hand != seat.last_hand) {
-            std::vector<int32_t> ages;
-            for (auto id : hand) {
-                auto i = std::find(seat.last_hand.begin(), seat.last_hand.end(), id);
-                ages.push_back(i == seat.last_hand.end() ? 0 : 1 + seat.ages[i-seat.last_hand.begin()]);
-            }
-            seat.last_hand = hand;
-            seat.ages = std::move(ages);
-        }
-        int best = -1, best_target = -1, best_rank = 0, best_value = 0;
-        for (size_t i = 0; i < hand.size(); ++i) {
-            auto &c = *card(hand[i]);
-            if (int64_t(c.hero.cost)*1000 > me.power_milli) continue;
-            int t = target(s, c), rank = 0, value = 0;
-            if (!valid(t)) continue;
-            if (!c.hero.attack) {
-                if (c.revive && t == partner(s)) rank = 6;
-                else if (share(me) < 500 && !me.shielded && t == s) rank = 5;
-                else if (t == partner(s)) rank = 4;
-            } else {
-                auto other = rr_arena_snapshot(hero(t), now);
-                if (other.glowing && other.weakness == c.hero.element) rank = 3;
-                else if (me.power_milli >= 6000) {
-                    if (seat.ages[i] >= 5) { rank = 2; value = seat.ages[i]; }
-                    else { rank = 1; value = c.hero.damage; }
-                }
-            }
-            if (rank > best_rank || (rank && rank == best_rank && value > best_value)) {
-                best = hand[i]; best_target = t; best_rank = rank; best_value = value;
-            }
-        }
-        if (best >= 0) { seat.bot_cast = now; cast(s, best, best_target, now); }
+        const int id = rr_bot_pick(seat.bot.get(), views.data(), size(), s, hand.data(), int(hand.size()), 0);
+        if (id < 0) return;
+        const int aim = rr_bot_target(seat.bot.get(), views.data(), size(), s, id);
+        if (aim >= 0) { seat.bot_cast = now; cast(s, id, aim, now); }
     }
 };
 rr_arena_room *rr_room_create(const rr_room_config *c, rr_arena_hero *const *h, int32_t n,

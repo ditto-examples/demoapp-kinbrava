@@ -21,7 +21,7 @@ fun main(args: Array<String>) {
         } }
     }
     val update = when (args.first()) {
-        "player-bot" -> DesktopBot(classes.single())::update
+        "raid-bot" -> DesktopBot(classes.single())::update
         "raid", "table" -> DesktopRaid(classes, args.first() == "table")::update
         else -> error("Unknown game mode")
     }
