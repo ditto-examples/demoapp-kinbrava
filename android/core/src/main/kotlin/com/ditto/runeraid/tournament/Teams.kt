@@ -65,9 +65,6 @@ object Teams {
     /** Fewest same-class teams any pairing of these classes can have. */
     fun fewestSameClass(classIds: List<String>): Int = tournamentRule("fewestSameClass", "classes" field classIds)
 
-    /** Who holds a code first: its creator, then by [TourneyEntry.registeredAtMs], then by playerId. */
-    val takeOrder: Comparator<TourneyEntry> = compareBy({ !it.creator }, { it.registeredAtMs }, { it.playerId })
-
     /**
      * Prebuilt teams, entries left to pair (by playerId), and the demoted playerIds (by playerId). A code's team is its
      * creator (if it is among them) and the earliest other taker: creators first, then by [TourneyEntry.registeredAtMs],

@@ -33,7 +33,7 @@ object BotOnlyRules {
  * - An Arena match is bot-only only when it has exactly two records, from the two different heroes of the match
  *   (each one's opponent is the other), and EVERY record has `selfBot == true`. A record without `selfBot` (an older
  *   build), a match with one record synced, or a human on either side keeps the match. The `hasBots` / `codeHash`
- *   fallback of [isBotSide] is deliberately not used here.
+ *   fallback of the native Arena bot-side rule is deliberately not used here.
  */
 fun botOnlyRecords(runs: List<RunRecord>, arena: List<ArenaRecord>): BotOnlyRecords =
     RecordRules.botOnly(runs, arena)

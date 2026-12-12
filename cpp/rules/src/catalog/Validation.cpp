@@ -99,8 +99,10 @@ void base(const Json &b) {
         attacks += target == "monster";
         revive |= two && flag(card, "revive");
       }
-      require(common < 0 || common == attacks,
-              string(group) + " needs the same number of attacks");
+      require(
+          common < 0 || common == attacks,
+          string(group) +
+              " needs the same number of attacks as each class's arenaDeck");
       common = attacks;
     }
   }
@@ -190,7 +192,7 @@ void base(const Json &b) {
       auto group = word(p, "group");
       auto bossWing = word(p, "bossWing");
       require(!hidden || groups.count(group) == 0,
-              "Special run group is also a difficulty's");
+              "Special run group " + group + " is also a difficulty's");
       if (!hidden)
         groups.insert(group);
       require(!list(p, "rooms").empty() || (hidden && !bossWing.empty()),

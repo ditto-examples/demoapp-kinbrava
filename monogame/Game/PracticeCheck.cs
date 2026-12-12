@@ -6,6 +6,14 @@ internal static class PracticeCheck
 {
     internal static async Task Run()
     {
+        using (var room = new RaidRoom(7))
+        {
+            if ((bool?)room.Call(new { op = "addPlayer", id = "test", classId = "mage", nowMs = 0 }) != true)
+                throw new InvalidDataException("Practice player could not enter the Raid");
+            var wire = new RaidWire(room, ["test"], (_, _, _) => { });
+            foreach (float accuracy in new[] { float.NaN, float.NegativeInfinity, float.PositiveInfinity })
+                wire.Handle(0, new Envelope { CatchResult = new CatchResult { CatchId = 1, Success = true, Accuracy = accuracy } }, 1);
+        }
         foreach (var (mode, classes) in new[] {
             ("raid", new[] { "mage", "warrior" }),
             ("duel", new[] { "mage", "warrior" }),

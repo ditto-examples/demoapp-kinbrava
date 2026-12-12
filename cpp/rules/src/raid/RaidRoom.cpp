@@ -383,7 +383,7 @@ Json Room::command(const Json& q) {
         for (auto h : heals)
             if (h.id == num(q, "catchId") && h.to == id)
                 return resolve(h, !flag(q, "success") ? "MISSED"
-                                  : q.value("accuracy", 0.0f) >=
+                                  : q.contains("accuracy") && q.at("accuracy").is_number() && q.at("accuracy").get<float>() >=
                                           balance.at("heal").at("perfectAccuracy").get<float>()
                                       ? "PERFECT"
                                       : "CAUGHT");

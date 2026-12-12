@@ -399,7 +399,7 @@ class RaidRoom(balance: Balance, seed: Long) {
         codec.decodeFromJsonElement(call("cast", "playerId" to playerId, "cardWireId" to cardWireId, "nowMs" to nowMs,
             "monsterIndex" to monsterIndex, "targetPlayerId" to targetPlayerId))
     fun catchResult(playerId: String, catchId: Int, success: Boolean, accuracy: Float, nowMs: Long): Int? =
-        call("catchResult", "playerId" to playerId, "catchId" to catchId, "success" to success, "accuracy" to accuracy, "nowMs" to nowMs).jsonPrimitive.intOrNull
+        call("catchResult", "playerId" to playerId, "catchId" to catchId, "success" to success, "accuracy" to accuracy.takeIf { it.isFinite() }, "nowMs" to nowMs).jsonPrimitive.intOrNull
     fun claimLoot(playerId: String, lootId: Int, nowMs: Long): Boolean =
         call("claimLoot", "playerId" to playerId, "lootId" to lootId, "nowMs" to nowMs).jsonPrimitive.boolean
     fun setAway(id: String, away: Boolean, nowMs: Long) { call("setAway", "id" to id, "away" to away, "nowMs" to nowMs) }

@@ -33,6 +33,11 @@ Json Room::sampleHit(const Json &q, bool tick) {
                  {"froze", false},          {"poisoned", false},
                  {"marked", false},         {"backstab", false}};
   int before = m.hp;
+  if (!tick && before <= 0) {
+    result["killed"] = false;
+    result["monster"] = v;
+    return result;
+  }
   if (tick) {
     tickPoison(0, ms(q, "nowMs"));
     result["damage"] = before - m.hp;
@@ -136,7 +141,8 @@ Json diagnostic(const string &op, const Json &q) {
     auto hit = duration(v, "damage") * number(p, "damagePct", 100) *
                (flag(q, "enraged") ? number(p, "enrageDamagePct", 100) : 100) /
                10000;
-    return flag(v, "signature") && flag(p, "lethalSignature")
+    return op == "abilityDamage" && flag(v, "signature") &&
+                   flag(p, "lethalSignature")
                ? std::max(hit, duration(q, "targetMaxHp"))
                : hit;
   }

@@ -36,7 +36,7 @@ internal sealed class RaidWire(RaidRoom room, string[] ids, Action<int,Envelope,
             send(slot, new() { CastResult = result }, now);
         }
         else if (e.CatchResult is { } caught)
-            room.Call(new { op = "catchResult", playerId = id, catchId = (int)caught.CatchId, success = caught.Success, accuracy = caught.Accuracy, nowMs = now });
+            room.Call(new { op = "catchResult", playerId = id, catchId = (int)caught.CatchId, success = caught.Success, accuracy = float.IsFinite(caught.Accuracy) ? (float?)caught.Accuracy : null, nowMs = now });
         else if (e.ItemClaim is { } item)
             room.Call(new { op = "claimLoot", playerId = id, lootId = (int)item.ItemId, nowMs = now });
         else if (e.ContinueRoom is { } ready)

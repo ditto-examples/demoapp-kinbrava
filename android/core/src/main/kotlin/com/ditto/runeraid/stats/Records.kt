@@ -129,7 +129,7 @@ data class ArenaRecord(
     val codeHash: String?,
     /**
      * This record's own player ([me]) played by itself (autoplay): true for a bot's record, false for a human's, null when
-     * the writing build did not know the field (older builds). Readers use [isBotSide].
+     * the writing build did not know the field (older builds). Readers use the native Arena bot-side rule.
      */
     val selfBot: Boolean? = null,
 )

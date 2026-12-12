@@ -28,6 +28,7 @@ struct NumberTextTests {
 
     @Test func otherIntegerTypes() {
         #expect(NumberText.grouped(UInt32(8_202)) == "8,202")
+        #expect(NumberText.grouped(UInt64.max) == "18,446,744,073,709,551,615")
         #expect(NumberText.grouped(Int64.max) == "9,223,372,036,854,775,807")
     }
 }

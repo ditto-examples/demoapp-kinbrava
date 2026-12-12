@@ -20,6 +20,11 @@ internal sealed partial class PeerArenaRules : IDisposable
     struct StartFlow { internal long Target, Agreed, OwnTarget, Received, Countdown; internal int Owner, Counting, HasAgreed, Waiting, Started, Via; }
 
     [LibraryImport("rrrules")] private static partial int rr_arena_result(End mine, End theirs, int smallerKey);
+    [LibraryImport("rrrules")] private static partial Stamp rr_stamp_wire(long ms, int counter);
+    [LibraryImport("rrrules")] private static partial Stamp rr_stamp_limit(Stamp stamp, long now, long window, int futureOnly);
+    [LibraryImport("rrrules")] private static unsafe partial void rr_offset_add(long* samples, long now, int rtt, long responder);
+    [LibraryImport("rrrules")] private static unsafe partial int rr_offset_best(long* samples, out long offset);
+    [LibraryImport("rrrules")] private static partial int rr_end_status(int mine, int theirs, long since, long now);
     [LibraryImport("rrrules")] private static partial Stamp rr_clock_tick(Stamp previous, long now);
     [LibraryImport("rrrules")] private static partial Stamp rr_clock_merge(Stamp previous, Stamp remote, long now);
     [LibraryImport("rrrules")] private static partial int rr_start_countdown(ref StartFlow flow, long now);
@@ -29,7 +34,7 @@ internal sealed partial class PeerArenaRules : IDisposable
     readonly string match, classId;
     readonly bool owner;
     readonly ArenaReplayWitness witness;
-    readonly Queue<(uint Rtt, long Offset)> samples = new();
+    readonly long[] offsetSamples = new long[33]; // RR_OFFSET_FIELDS
     readonly Dictionary<uint, uint> sent = new();
     readonly HashSet<uint> received = new();
     readonly Queue<Envelope> inbox = new();
@@ -61,11 +66,17 @@ internal sealed partial class PeerArenaRules : IDisposable
     internal void Send(Envelope packet) => inbox.Enqueue(packet);
     long MatchClock(long now) => now + (owner ? 0 : offset ?? 0);
     static long Signed(ulong wire) => (long)Math.Min(wire, (ulong)long.MaxValue);
-    static Stamp ReadStamp(HlcStamp wire, long now, bool isEnd)
+    static Stamp ReadStamp(HlcStamp wire, long now, bool isEnd) =>
+        rr_stamp_limit(rr_stamp_wire(unchecked((long)wire.Ms), unchecked((int)wire.Counter)), now, 2000, isEnd ? 1 : 0);
+
+    unsafe void ObserveClock(long now, Pong pong)
     {
-        long value = Signed(wire.Ms);
-        long clipped = Math.Clamp(value, isEnd ? 0 : now - 2000, now + 2000);
-        return new() { Ms = clipped, Counter = clipped == value ? (int)Math.Min(wire.Counter, 1_000_000) : 0 };
+        int rtt = unchecked((int)((uint)now - pong.ClientTimeMs));
+        fixed (long* samples = offsetSamples)
+        {
+            rr_offset_add(samples, now, rtt, unchecked((long)pong.ResponderTimeMs));
+            offset = rr_offset_best(samples, out long best) == 0 ? null : best;
+        }
     }
 
     internal void Poll(long now)
@@ -77,16 +88,7 @@ internal sealed partial class PeerArenaRules : IDisposable
         }
         while (inbox.TryDequeue(out var e))
         {
-            if (e.Pong is { } pong)
-            {
-                uint rtt = unchecked((uint)now - pong.ClientTimeMs);
-                if (rtt <= int.MaxValue && now is >= 0 and <= 3_155_760_000_000L && pong.ResponderTimeMs <= 3_155_760_000_000UL)
-                {
-                    samples.Enqueue((rtt, (long)pong.ResponderTimeMs - (now - rtt / 2)));
-                    if (samples.Count > 16) samples.Dequeue();
-                    offset = samples.MinBy(s => s.Rtt).Offset;
-                }
-            }
+            if (e.Pong is { } pong) ObserveClock(now, pong);
             if (e.Ping is { } ping)
                 Messages.Enqueue(new() { Pong = new() { ClientTimeMs = ping.ClientTimeMs, ResponderTimeMs = (ulong)now } });
             if (e.ArenaHello is { ProtocolVersion: 13 } hello && hello.MatchId == match && rr_start_countdown(ref flow, now) != 0)
@@ -126,7 +128,7 @@ internal sealed partial class PeerArenaRules : IDisposable
             }
         }
         if (verdict.HasValue || now - lastState >= 100) PublishState(view, now);
-        if (mine.HasValue && !theirs.HasValue && !provisional && now - sinceEnd >= 10000)
+        if (!provisional && rr_end_status(mine.HasValue ? 1 : 0, theirs.HasValue ? 1 : 0, sinceEnd, now) == 2)
         {
             Messages.Enqueue(new() { TourneyMatch = new() { MatchId = match, Phase = TourneyPhase.Finished } });
             provisional = true;

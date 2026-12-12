@@ -264,6 +264,7 @@ public:
             ++index;
         }
     }
+    bool matches_event(const Json &event) const { return matches(event); }
     Json names() const {
         Json out = Json::object();
         for (const auto &[id,n] : latest) out[id] = n.name;
@@ -516,6 +517,7 @@ Json query(const Json &q) {
     if (action == "botOnly") return records.bot_only();
     if (action == "codeStatus") return records.code_status();
     if (action == "botMatchIds") return records.bot_match_ids();
+    if (action == "matchesEvent") return records.matches_event(optional(q,"value"));
     if (action == "names") return records.names();
     if (action == "rank") return records.rank();
     if (action == "status") return records.claim_status(word(q,"hash"));

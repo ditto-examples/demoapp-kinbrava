@@ -92,7 +92,8 @@ public final class SharedRaidRules: RaidRules {
             monsterIndex: r.monsterIndex.number?.intValue ?? -1, targetPlayerID: r.targetPlayerId.string, catchID: r.catchId.number?.intValue ?? 0)
     }
     public func catchResult(playerID: String, catchID: Int, success: Bool, accuracy: Float, nowMs: Int64) -> Int? {
-        call("catchResult", ["id": playerID, "catchId": catchID, "success": success, "accuracy": accuracy, "nowMs": nowMs]).number?.intValue
+        let score: Any = accuracy.isFinite ? NSNumber(value: accuracy) : NSNull()
+        return call("catchResult", ["id": playerID, "catchId": catchID, "success": success, "accuracy": score, "nowMs": nowMs]).number?.intValue
     }
     public func claimLoot(playerID: String, lootID: Int, nowMs: Int64) -> Bool {
         call("claimLoot", ["id": playerID, "lootId": lootID, "nowMs": nowMs]).flag

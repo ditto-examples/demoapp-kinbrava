@@ -32,6 +32,23 @@ struct NativeGameplayTests {
         #expect(room.drainEvents().contains { if case .finished = $0 { true } else { false } })
     }
 
+    @Test(arguments: [Float.nan, .infinity, -.infinity], [true, false])
+    func catchWithNonfiniteAccuracy(accuracy: Float, success: Bool) throws {
+        let raid = SharedRaidRules(seed: 123)
+        #expect(raid.addPlayer(id: "healer", classID: "cleric", nowMs: 0))
+        #expect(raid.addPlayer(id: "target", classID: "mage", nowMs: 0))
+        raid.startRoom(nowMs: 0)
+        let heal = try #require(raid.catalog.cards.first { $0.cardID == "heal" })
+        let cast = raid.cast(playerID: "healer", cardWireID: heal.wireID, monsterIndex: -1, targetPlayerID: "target", nowMs: 0)
+        #expect(cast.status == .ok)
+        #expect(raid.catchResult(playerID: "target", catchID: cast.catchID, success: success, accuracy: accuracy, nowMs: 100) != nil)
+        let qualities = raid.drainEvents().compactMap { event -> RaidCatchQuality? in
+            if case let .healed(_, _, _, quality) = event { return quality }
+            return nil
+        }
+        #expect(qualities == [success ? .caught : .missed])
+    }
+
     @Test func tournamentRegistrationThroughResult() throws {
         let host = SharedTourneyHostRules(), phone = SharedTourneyPhoneRules()
         let id = "native-test"

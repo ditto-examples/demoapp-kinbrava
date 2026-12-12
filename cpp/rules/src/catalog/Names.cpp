@@ -5,15 +5,16 @@ namespace rrgame {
 namespace {
 struct Range {
   unsigned first, last;
+  bool letter;
 };
 constexpr Range allowed[] = {
 #include "LetterDigitRanges.inc"
 };
-bool letterDigit(unsigned value) {
+const Range *nameRange(unsigned value) {
   auto r =
       std::lower_bound(std::begin(allowed), std::end(allowed), value,
                        [](Range range, unsigned c) { return range.last < c; });
-  return r != std::end(allowed) && r->first <= value;
+  return r != std::end(allowed) && r->first <= value ? r : nullptr;
 }
 } // namespace
 Json names(const string &op, const Json &q) {
@@ -31,15 +32,16 @@ Json names(const string &op, const Json &q) {
       while (extra-- && i < raw.size())
         c = (c << 6) | (static_cast<unsigned char>(raw[i++]) & 63);
     }
+    const auto *range = nameRange(c);
     if (c < 128 && std::isalpha(static_cast<unsigned char>(c)))
       letters += static_cast<char>(std::tolower(c));
     else if (c == 0x212a)
       letters += 'k';
     else if (c == 0x130)
       letters += 'i';
-    else if (c > 127 && letterDigit(c))
+    else if (c > 127 && range && range->letter)
       letters += raw.substr(begin, i - begin);
-    if (!letterDigit(c) && c != ' ' && c != 39 && c != '-')
+    if (!range && c != ' ' && c != 39 && c != '-')
       continue;
     if (c == ' ' && (name.empty() || name.back() == ' '))
       continue;

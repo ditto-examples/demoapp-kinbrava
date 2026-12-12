@@ -200,7 +200,7 @@ data class EntryHero(
  *
  * **2v2 teams** are a code's creator (`teamCreator`, the entry that made it with CREATE A TEAM) and the other live entry
  * carrying the code that is **first in line** (`registeredAtMs`, then playerId: the order the host counts in;
- * [Teams.takeOrder]), and their members are named in that order on every screen, so both phones and the host show the same
+ * the native code-taker order), and their members are named in that order on every screen, so both phones and the host show the same
  * "Team: Vex & Mara". The creator always keeps its team, whatever the clocks say. With [Registration.joinCheck] a third
  * phone can only carry a taken code through a race it couldn't see; the race is then settled by the place in line, so
  * (fix6) a counted taker always ranks ahead of one on the waiting list (a counted team is never broken by a waiting-list

@@ -39,6 +39,9 @@ int main(int argc, char **argv) {
         query({{"op", "cleanName"}, {"raw", "  Zoë🔥  O'Neil"}}).at("value") ==
             "Zoë O'Neil",
         "Cross-platform name cleaning");
+    check(query({{"op", "nameProblem"}, {"raw", "sh١it"}}).at("value") ==
+              "Pick a different name",
+          "The moderation key must drop Unicode decimal digits");
     auto bytes = balance.dump();
     auto size = static_cast<int32_t>(bytes.size());
     std::unique_ptr<rr_arena_hero, decltype(&rr_arena_destroy)> hero(

@@ -65,14 +65,6 @@ fun botMatchIds(records: List<ArenaRecord>): Set<String> = RecordRules.botMatchI
 /** True when any record of Arena match [matchId] says bots played ([botMatchIds]). */
 fun arenaMatchHasBots(records: List<ArenaRecord>, matchId: String): Boolean = matchId in botMatchIds(records)
 
-/**
- * True for the record a phone in bot mode wrote (its own player was a bot). Read from [ArenaRecord.selfBot]. A record
- * without that field (written by an older build) falls back to `hasBots && codeHash == null` (a bot never gets a code).
- * That fallback is wrong for one case: a human's record of a result that was not confirmed (no claim code is made) against
- * a bot, from an older build, is taken for a bot's, so lookup by name hides it and it names nobody.
- */
-internal val ArenaRecord.isBotSide: Boolean get() = selfBot ?: (hasBots && codeHash == null)
-
 /** Every board for one filter. */
 @kotlinx.serialization.Serializable
 data class LeaderboardView(
@@ -102,7 +94,7 @@ object Leaderboard {
         RecordRules.rank(runs, arena, eventName)
 
     fun matchesEvent(recordEvent: String?, filter: String?): Boolean =
-        filter.isNullOrBlank() || recordEvent?.trim()?.equals(filter.trim(), ignoreCase = true) == true
+        RecordRules.matchesEvent(recordEvent, filter)
 
     fun latestNames(runs: List<RunRecord>, arena: List<ArenaRecord>): Map<String, String> = RecordRules.names(runs, arena)
 
@@ -118,5 +110,4 @@ object Leaderboard {
     fun arenaWins(arena: List<ArenaRecord>, eventName: String?, runs: List<RunRecord> = emptyList()): List<ArenaRank> =
         build(runs, arena, eventName).arena
 
-    fun heroKey(heroId: String, deviceCode: String): String = "$heroId@$deviceCode"
 }

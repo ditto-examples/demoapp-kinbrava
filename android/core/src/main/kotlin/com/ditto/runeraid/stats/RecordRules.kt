@@ -32,6 +32,8 @@ internal object RecordRules {
     }
     fun rank(runs: List<RunRecord>, arena: List<ArenaRecord>, event: String?): LeaderboardView =
         Json.decodeFromJsonElement(request("rank", runs, arena, event = event.orEmpty()))
+    fun matchesEvent(value: String?, filter: String?): Boolean =
+        request("matchesEvent", query = value.orEmpty(), event = filter.orEmpty()) { put("value", value) }.jsonPrimitive.boolean
     fun names(runs: List<RunRecord>, arena: List<ArenaRecord>): Map<String, String> =
         Json.decodeFromJsonElement(request("names", runs, arena))
     fun status(hash: String, claims: List<ClaimRecord>): ClaimStatus {

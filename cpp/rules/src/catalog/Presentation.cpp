@@ -127,14 +127,17 @@ Json utility(const string &op, const Json &q) {
     return names(op, q);
   if (op == "grouped") {
     const auto &value = q.at("value");
-    require(value.is_number_integer() || value.is_string(), "Expected a decimal integer");
+    require(value.is_number_integer() || value.is_string(),
+            "Expected a decimal integer");
     auto digits = value.is_string() ? value.get<string>() : value.dump();
     size_t first = !digits.empty() && digits.front() == '-' ? 1 : 0;
-    require(digits.size() > first && digits.find_first_not_of("0123456789", first) == string::npos,
+    require(digits.size() > first &&
+                digits.find_first_not_of("0123456789", first) == string::npos,
             "Expected a decimal integer");
     string result = digits.substr(0, first);
     for (size_t i = first; i < digits.size(); ++i) {
-      if (i > first && (digits.size() - i) % 3 == 0) result.push_back(',');
+      if (i > first && (digits.size() - i) % 3 == 0)
+        result.push_back(',');
       result.push_back(digits[i]);
     }
     return result;
