@@ -66,6 +66,8 @@ targets:
         DittoOfflineLicense: $(DITTO_OFFLINE_LICENSE)
     settings:
       base:
+        CURRENT_PROJECT_VERSION: "6"
+        MARKETING_VERSION: "1.1"
         PRODUCT_BUNDLE_IDENTIFIER: com.ditto.runeraid.host
         TARGETED_DEVICE_FAMILY: "2"          # iPad only on iOS
         SUPPORTS_MACCATALYST: NO
