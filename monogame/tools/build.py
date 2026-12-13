@@ -128,6 +128,22 @@ def vm_native(source, rid, stage, access):
         "ubuntu:24.04", "bash", "/compile.sh", rid)
 
 
+def check_staged_sdk(library, reuse):
+    # The managed and native FFI bindings must come from the same SDK commit.
+    stamp = library.parent / "ditto-sdk-build.txt"
+    with library.open("rb") as stream:
+        digest = hashlib.sha256()
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    expected = f"{SDK_REVISION} {digest.hexdigest()}\n"
+    if reuse:
+        if not stamp.is_file() or stamp.read_text() != expected:
+            raise SystemExit(f"Rebuild the native Ditto SDK for {library.parent.name} from source before "
+                             "using --staged-native. The library does not match a recorded build of the pinned SDK.")
+    else:
+        stamp.write_text(expected)
+
+
 def windows_runtime(stage):
     # AccessKit links the Microsoft C runtime. Keep the app-local DLL alongside the game.
     url = ("https://download.microsoft.com/download/4/7/c/47c6134b-d61f-4024-83bd-b9c9ea951c25/"
@@ -215,10 +231,12 @@ def main():
     elif not args.staged_native:
         native_libraries(source, args.rid)
     suffix = {"win": ".dll", "linux": ".so", "osx": ".dylib"}[args.rid.split("-")[0]]
+    prefix = "" if args.rid.startswith("win") else "lib"
     for name in ["rrfx", "rrrules", "dittoffi"]:
-        file = native / (("" if args.rid.startswith("win") else "lib") + name + suffix)
+        file = native / f"{prefix}{name}{suffix}"
         if not file.is_file():
             raise SystemExit(f"Missing target library {file}")
+    check_staged_sdk(native / f"{prefix}dittoffi{suffix}", args.staged_native)
     dest = BUILD / "desktop" / args.rid
     dest.parent.mkdir(parents=True, exist_ok=True)
     # Stage an entire depot so a failed publish preserves the last working build.

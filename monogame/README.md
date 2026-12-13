@@ -33,7 +33,7 @@ python3 monogame/tools/build.py --rid win-x64 --vm-native --archive
 python3 monogame/tools/build.py --rid linux-x64 --vm-native --archive
 ```
 
-For subsequent managed-only changes, `--staged-native` reuses the libraries in `build/desktop-native/<rid>/`.
+For subsequent managed-only changes, `--staged-native` reuses the libraries in `build/desktop-native/<rid>/`. The wrapper checks the native Ditto library’s SHA-256 against the recorded source build for the pinned SDK. Rebuild native libraries once after an SDK update.
 
 ## Verification
 
@@ -72,7 +72,7 @@ The desktop game runs the same native Raid, Arena, bot and tournament rules as t
 
 Three reviewers traced the published application's entry points and inspected the native packages. The desktop game imports the rules through the C ABI. The Linux ARM64, Linux x64 and Windows x64 archives contain no Java runtime, JARs, Kotlin sources or class files.
 
-The migration run paired the Linux ARM64 player with a Swift simulator host. The packaged x64 host also accepted a cast from the Android emulator. The physical iPad was unavailable for this run. The physical results in the table above predate the rules migration.
+The migration run paired the Linux ARM64 player with a Swift simulator host. The packaged x64 host also accepted a cast from the Android emulator. After the migration, the packaged Linux x64 player joined the physical 11-inch iPad Pro running host 1.1 (6) with Ditto 5.4.0-preview.1. It received its private hand and cast over LAN using the built-in client settings.
 
 The article draft follows a single card cast through all three renderers. [One card cast in SpriteKit, Cocos2d-x, and MonoGame](../docs/articles/monogame-desktop.md)
 
