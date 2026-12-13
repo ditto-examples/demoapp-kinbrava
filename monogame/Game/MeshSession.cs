@@ -18,6 +18,12 @@ internal sealed class MeshSession : Session
     readonly LatencyLog latency = new("player");
     readonly System.Collections.Concurrent.ConcurrentQueue<TransportMode> transportChanges = new();
     public volatile int LastRtt;
+    int received;
+    long sampleTime = Environment.TickCount64;
+    internal volatile int MessagesPerSecond;
+    internal volatile int[] PingSamples = [];
+    internal volatile string HostRoute = "", EventLabel = "";
+    internal bool ControlOpen { get { lock (gate) return links.ContainsKey("rr_ctrl"); } }
     readonly System.Collections.Concurrent.ConcurrentQueue<PhaseChange> phases = new();
     readonly Dictionary<string, DittoDataStream> links = [];
     readonly Dictionary<string, uint> sequences = [];
@@ -119,12 +125,14 @@ internal sealed class MeshSession : Session
             {
                 using var result = await ditto.Store.ExecuteAsync(query, args);
                 var peers = ditto.Presence.Graph.RemotePeers.Select(p => p.PeerKey).ToHashSet();
-                var peer = result.Items.Select(r => JsonNode.Parse(r.JsonString()))
+                var table = result.Items.Select(r => JsonNode.Parse(r.JsonString()))
                     .Where(doc => peers.Contains((string?)doc?["hostPeerKey"] ?? ""))
                     .OrderByDescending(doc => (string?)doc?["updatedAt"], StringComparer.Ordinal)
-                    .Select(doc => (string?)doc?["hostPeerKey"]).FirstOrDefault();
+                    .FirstOrDefault();
+                var peer = (string?)table?["hostPeerKey"];
                 if (peer != null)
                 {
+                    EventLabel = string.Join(" · ", new[] { (string?)table?["tableLabel"], (string?)table?["eventName"] }.Where(s => !string.IsNullOrWhiteSpace(s)));
                     // Both topics serve the same match. A failure on one reconnects just that topic.
                     using var session = CancellationTokenSource.CreateLinkedTokenSource(token);
                     try
@@ -198,9 +206,27 @@ internal sealed class MeshSession : Session
                             });
                             return;
                         }
+                        Interlocked.Increment(ref received);
                         if (e.Pong != null && (live || hello.ArenaHello == null))
                         {
-                            if (!live) { LastRtt = unchecked((int)((uint)Environment.TickCount64 - e.Pong.ClientTimeMs)); latency.Record(ditto.Presence.Graph, peer, LastRtt); }
+                            if (!live)
+                            {
+                                LastRtt = unchecked((int)((uint)Environment.TickCount64 - e.Pong.ClientTimeMs));
+                                var graph = ditto.Presence.Graph;
+                                latency.Record(graph, peer, LastRtt);
+                                if (profile != null && LastRtt >= 0)
+                                {
+                                    long now = Environment.TickCount64, span = now - sampleTime;
+                                    if (span >= 900)
+                                    {
+                                        MessagesPerSecond = (int)(1000L * Interlocked.Exchange(ref received, 0) / span);
+                                        sampleTime = now;
+                                    }
+                                    PingSamples = [.. PingSamples.TakeLast(59), LastRtt];
+                                    HostRoute = string.Join(" + ", graph.LocalPeer.Connections
+                                        .Where(c => c.PeerKey1 == peer || c.PeerKey2 == peer).Select(c => c.ConnectionType.ToString()).Distinct());
+                                }
+                            }
                             return;
                         }
                         if (!live && profile != null && e.SetTransports != null) transportChanges.Enqueue(e.SetTransports.Mode);

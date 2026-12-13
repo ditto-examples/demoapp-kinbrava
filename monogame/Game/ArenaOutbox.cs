@@ -59,7 +59,7 @@ internal static class ArenaOutbox
                     bool missing = !profile.Prizes.Contains(prize);
                     if (missing) profile.AddPrize(prize);
                     // Retry an unfinished profile save even if this process already has the code in memory.
-                    if (pending || missing) profile.Save();
+                    if (pending || missing) profile.SavePreferences();
                 }
                 if (pending) File.Move(path, Path.ChangeExtension(path, ".json"), true);
             }

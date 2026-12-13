@@ -50,9 +50,11 @@ internal sealed class MenuMesh : IDisposable
 {
     readonly CancellationTokenSource stop = new();
     readonly Task worker;
-    public MenuMesh(Profile profile, HeroProfile? savedHero = null, string? storage = null, string? connect = null)
+    public volatile bool Ready;
+    public volatile string Error = "";
+    public MenuMesh(Profile profile, string? storage = null, string? connect = null)
     {
-        var hero = new RegistrationHero(profile, savedHero);
+        var hero = new RegistrationHero(profile);
         worker = Task.Run(async () =>
         {
             try
@@ -62,6 +64,7 @@ internal sealed class MenuMesh : IDisposable
                 DesktopMesh.Configure(ditto, profile, connect ?? Environment.GetEnvironmentVariable("RR_TCP_CONNECT"));
                 DesktopMesh.Player(ditto, profile, "menu");
                 ditto.Sync.Start();
+                Ready = true;
                 while (!stop.IsCancellationRequested)
                 {
                     await ArenaOutbox.Publish(profile, ditto);
@@ -70,7 +73,7 @@ internal sealed class MenuMesh : IDisposable
                 }
             }
             catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
-            catch (Exception error) { Console.Error.WriteLine($"Menu mesh: {error.Message}"); }
+            catch (Exception error) { Ready = false; Error = error.Message; Console.Error.WriteLine($"Menu mesh: {error.Message}"); }
         });
     }
     public void Dispose() { stop.Cancel(); worker.GetAwaiter().GetResult(); stop.Dispose(); }

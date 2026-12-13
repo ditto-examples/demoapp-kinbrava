@@ -122,6 +122,7 @@ internal sealed partial class DesktopGame
 
     void DrawRaid()
     {
+        if (SeatedLobby && session is MeshSession lobbyClient) { DrawRaidLobby(lobbyClient); return; }
         string stage = phase?.Wing.ToString() ?? "";
         stage = System.Text.Json.JsonNamingPolicy.SnakeCaseLower.ConvertName(stage);
         Art("background_" + (stage is "" or "unspecified" ? "crypt" : stage), new(0, 0, Width, 445), true);

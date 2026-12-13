@@ -83,7 +83,6 @@ internal sealed partial class DesktopGame : Game
     int focus = -1;
     uint draggedCard;
     GamePadState pad;
-    HeroProfile? editingHero;
     string stageId = "colosseum";
     string[] stages = [];
     MonsterAnimation boss = null!;
@@ -147,6 +146,7 @@ internal sealed partial class DesktopGame : Game
         session?.Dispose();
         fx.Dispose();
         foreach (var t in textures.Values) t.Dispose();
+        clipRasterizer.Dispose();
         menuScrim.Dispose();
         boldFonts.Dispose();
         fonts.Dispose();
@@ -158,12 +158,9 @@ internal sealed partial class DesktopGame : Game
     {
         StopPlayerBot();
         StopMenuMesh();
-        if (page == Page.Hero && editingHero != null)
-        {
-            profile.HeroId = editingHero.Id; profile.Name = editingHero.Name; profile.Class = editingHero.Class; profile.Portrait = editingHero.Portrait;
-        }
+
         clearPrompt = false; incomingCard = 0; aiming = false; tournamentPhase = TourneyPhase.Unspecified;
-        editingHero = null; focus = -1; draggedCard = 0; listOffset = 0; stageId = stages.Length == 0 ? "colosseum" : stages[Random.Shared.Next(stages.Length)];
+        focus = -1; draggedCard = 0; listOffset = 0; stageId = stages.Length == 0 ? "colosseum" : stages[Random.Shared.Next(stages.Length)];
         CloseScanner();
         events?.Dispose(); events = null;
         session?.Dispose();
@@ -192,17 +189,10 @@ internal sealed partial class DesktopGame : Game
 
     void Join()
     {
-        if (field.Length != 4) { Notify("Enter a four-character table code"); return; }
+        if (!CanJoinRaid) return;
         profile.Code = field; profile.Save();
-        Start(Page.Raid, () => new MeshSession(profile));
-    }
-
-    void SaveHero()
-    {
-        string clean = Profile.CleanName(field).TrimEnd();
-        if (Profile.NameProblem(clean) is { } reason) { Notify(reason); return; }
-        profile.Name = clean;
-        editingHero = null; profile.Save(); Home();
+        Start(Page.Join, () => new MeshSession(profile));
+        field = profile.Code; joinError = "";
     }
 
     void Notify(string message) { notice = message; noticeUntil = clock + 4; }
@@ -210,7 +200,7 @@ internal sealed partial class DesktopGame : Game
     protected override void Update(GameTime time)
     {
         if (clearingPlayers == null && menuMesh == null && events == null && (session == null || session is RulesSession) && MeshSession.HasConfiguration)
-            menuMesh = new MenuMesh(profile, editingHero);
+            menuMesh = new MenuMesh(profile);
         clock = time.TotalGameTime.TotalSeconds;
         if (clearingPlayers is { IsCompleted: true } cleared)
         {
@@ -225,16 +215,15 @@ internal sealed partial class DesktopGame : Game
             int button = accessible.FindButton(act.Id);
             if (button < 0 || button >= buttons.Count || act.Id >> 32 != (uint)page + 1) continue;
             focus = button;
-            if (page == Page.Home) RevealMenuButton(button);
+            if (PlayerMenuPage) RevealMenuButton(button);
             if (act.Click) buttons[button].Press();
         }
         var keys = Keyboard.GetState();
         var next = Mouse.GetState();
         SetViewportTransform();
         float scale = transform.M11;
-        if (page == Page.Home)
-            menuScroll = Math.Clamp(menuScroll + (mouse.ScrollWheelValue - next.ScrollWheelValue) / 120f * 64, 0, menuScrollLimit);
         pointer = Vector2.Transform(new Vector2(next.X, next.Y), Matrix.Invert(transform)).ToPoint();
+        ScrollPlayerPage((mouse.ScrollWheelValue - next.ScrollWheelValue) / 120f * 64);
         bool Key(Keys k) => keys.IsKeyDown(k) && keyboard.IsKeyUp(k);
         var nextPad = GamePad.GetState(PlayerIndex.One);
         bool Pad(Buttons k) => nextPad.IsButtonDown(k) && pad.IsButtonUp(k);
@@ -242,10 +231,16 @@ internal sealed partial class DesktopGame : Game
         {
             int direction = Key(Keys.Up) || Pad(Buttons.DPadUp) || Pad(Buttons.DPadLeft) || keys.IsKeyDown(Keys.LeftShift) ? -1 : 1;
             focus = (focus + direction + buttons.Count) % buttons.Count;
-            if (page == Page.Home) RevealMenuButton(focus);
+            if (PlayerMenuPage) RevealMenuButton(focus);
         }
         else if (focus >= 0 && focus < buttons.Count && (Key(Keys.Enter) || Pad(Buttons.A))) buttons[focus].Press();
-        else if (Key(Keys.Escape) || Pad(Buttons.B)) { if (page == Page.Home) Exit(); else if (clearingPlayers == null && !FighterLocked) Home(); }
+        else if (Key(Keys.Escape) || Pad(Buttons.B))
+        {
+            if (page == Page.Home) Exit();
+            else if (page == Page.Hero) CloseBook();
+            else if (SeatedLobby) LeaveRaidLobby();
+            else if (clearingPlayers == null && !FighterLocked) Home();
+        }
         else if (Key(Keys.Back) && editing && field.Length != 0) field = field[..^1];
         else if (Key(Keys.Enter) && page == Page.Join) Join();
         else if (Key(Keys.Enter) && page == Page.Hero) SaveHero();
@@ -325,14 +320,14 @@ internal sealed partial class DesktopGame : Game
         if (e.Healed is { } heal) Notify($"Healed for {heal.Amount}");
         if (e.Targeted is { } target) Notify($"Incoming attack   ·   {target.Damage} damage");
         if (e.ItemAwarded is { } item) Notify(catalog.Name(item.ItemType) + " claimed");
-        if (e.Welcome != null) slot = e.Welcome.Slot;
-        if (e.JoinRefused != null) Notify(e.JoinRefused.Reason.ToString());
+        if (e.Welcome != null) { slot = e.Welcome.Slot; if (page == Page.Join && session is MeshSession) { page = Page.Raid; focus = -1; } }
+        if (e.JoinRefused != null) { joinError = e.JoinRefused.Reason.ToString(); Notify(joinError); }
         if (e.State is { } state)
         {
             raid = state;
             boss.Observe(raid.Monsters.FirstOrDefault(m => m.Id == boss.Monster), Environment.TickCount64);
         }
-        if (e.Phase != null) { phase = e.Phase; if (phase.Phase == Phase.Lobby) { raid = null; outcome = ""; selected = 0; prompt = null; } results = null; if (phase.Phase == Phase.Results) outcome = $"{phase.Outcome}   ·   {phase.Score} points"; }
+        if (e.Phase != null) { phase = e.Phase; if (phase.Phase == Phase.Lobby) { if (session is not MeshSession) raid = null; outcome = ""; selected = 0; prompt = null; } results = null; if (phase.Phase == Phase.Results) outcome = $"{phase.Outcome}   ·   {phase.Score} points"; }
         if (e.RoomResults != null) results = e.RoomResults;
         if (e.CatchPrompt != null) { prompt = e.CatchPrompt; catchStart = Environment.TickCount64; }
         if (e.CastResult != null && e.CastResult.Outcome != CastOutcome.Ok) Notify(e.CastResult.Outcome.ToString());
@@ -448,37 +443,4 @@ internal sealed partial class DesktopGame : Game
         if (!FighterLocked) Button(new(892, 14, 104, 42), "Back", Home);
     }
 
-    void DrawHero()
-    {
-        Header("Hero");
-        Art($"portrait_{profile.Portrait:00}", new(42, 122, 295, 295));
-        Button(new(42, 444, 135, 46), "Previous", () => profile.Portrait = (profile.Portrait + 22) % 24 + 1);
-        Button(new(187, 444, 150, 46), "Next", () => profile.Portrait = profile.Portrait % 24 + 1);
-        Label("Name", 392, 120, 20, Muted); Label(field + "_", 392, 156, 32);
-        int i = 0;
-        foreach (var cls in Enum.GetValues<HeroClass>().Where(c => c != HeroClass.Unspecified))
-            Button(new(392 + 210 * (i % 2), 238 + 64 * (i++ / 2), 194, 50), cls.ToString(), () => profile.Class = cls, profile.Class == cls);
-        Button(new(392, 371, 196, 44), "Switch hero", () =>
-        {
-            if (profile.Heroes.Count == 0) return;
-            int index = profile.Heroes.FindIndex(h => h.Id == profile.HeroId);
-            profile.SelectHero(profile.Heroes[(index + 1) % profile.Heroes.Count]); field = profile.Name;
-        });
-        Button(new(604, 371, 192, 44), "New hero", () =>
-        {
-            profile.HeroId = Guid.NewGuid().ToString(); field = ""; profile.Name = "Adventurer";
-            profile.Class = HeroClass.Warrior; profile.Portrait = 1;
-        });
-        Button(new(392, 444, 404, 48), "Save hero", SaveHero, true);
-    }
-
-    void DrawJoin()
-    {
-        Art("background_menu", new(0, 0, Width, Height), true); Header("Join a Raid");
-        Fill(new(302, 174, 420, 272), Ink * .96f);
-        Label("Table code", 336, 209, 26, Muted); Label(field.PadRight(4, '_'), 336, 253, 48, Gold);
-        Button(new(336, 356, 352, 54), "Join table", Join, true);
-        Button(new(336, 466, 352, 48), "Hero", OpenHero);
-        Button(new(336, 526, 352, 48), "My prize codes", () => { shownCode = ""; qr = null; EventPage(Page.Prizes, "prizes"); });
-    }
 }

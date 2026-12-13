@@ -23,7 +23,7 @@
     <PackageReference Include="Google.Protobuf" Version="3.36.2" />
     <PackageReference Include="Grpc.Tools" Version="2.86.0" PrivateAssets="All" />
     <Protobuf Include="$(RepoRoot)proto/runeraid/v1/messages.proto" ProtoRoot="$(RepoRoot)proto" GrpcServices="None" />
-    <Content Include="$(RepoRoot)apple/Packages/RRNet/Sources/RRNet/Resources/**/*.png;$(RepoRoot)apple/Packages/RRNet/Sources/RRNet/Resources/Animations/*.json;$(RepoRoot)apple/Packages/RRNet/Sources/RRNet/Resources/Fonts/*.*;$(RepoRoot)art/branding/kinbrava/wordmark.png;$(RepoRoot)art/arenas/arenas.json" Link="Assets/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="$(RepoRoot)apple/Packages/RRNet/Sources/RRNet/Resources/**/*.png;$(RepoRoot)apple/Packages/RRNet/Sources/RRNet/Resources/Animations/*.json;$(RepoRoot)apple/Packages/RRNet/Sources/RRNet/Resources/Fonts/*.*;$(RepoRoot)art/branding/kinbrava/wordmark.png;$(RepoRoot)art/arenas/arenas.json;$(RepoRoot)apple/Packages/RRNet/Sources/RRNet/Resources/Portraits/portraits.json" Link="Assets/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="$(RepoRoot)balance/balance.json" Link="Assets/balance.json" CopyToOutputDirectory="PreserveNewest" />
     <DesktopNativeLibrary Include="rrrules;rrfx;dittoffi" />
     <DesktopNativeLibrary Include="accesskit" Condition="$(RuntimeIdentifier.StartsWith('osx-')) != 'true'" />

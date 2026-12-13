@@ -252,6 +252,20 @@ internal sealed class RaidTable : Session
                 }
             }
             if (lobbyVoteRemoved) PublishLobby();
+            if (game == null)
+            {
+                var roster = new State();
+                for (int i = 0; i < seats.Count; i++)
+                {
+                    var seat = seats[i];
+                    roster.Heroes.Add(new HeroState {
+                        Slot = (uint)i, Name = NameOf(seat), HeroClass = seat.Hero.HeroClass,
+                        PortraitId = seat.Hero.PortraitId, Vote = seat.Vote ?? Runeraid.V1.Difficulty.Unspecified,
+                        Away = away.Contains(i), Bot = seat.LocalBot || seat.Hero.BotMode
+                    });
+                }
+                foreach (var seat in seats.Where(s => !s.LocalBot)) Transmit(seat.Peer, "rr_live", new() { State = roster });
+            }
             foreach (var seat in seats.Where(s => !s.LocalBot))
                 foreach (var topic in new[] { "rr_ctrl", "rr_live" }) Transmit(seat.Peer, topic, new() { Ping = new() { ClientTimeMs = (uint)lastPing } });
         }
@@ -290,7 +304,7 @@ internal sealed class RaidTable : Session
             var votes = seats.Where(s => s.Vote.HasValue).Select(s => s.Vote!.Value.ToString().ToLowerInvariant());
             pick = Enum.Parse<Difficulty>(GameRules.Call(new { op = "tally", votes }).GetValue<string>(), true);
         }
-        return new() { Phase = Phase.Lobby, Difficulty = pick, DifficultySetByHost = Difficulty != "vote" };
+        return new() { Phase = Phase.Lobby, Difficulty = pick, DifficultySetByHost = Difficulty != "vote", SpecialRun = Office ? "ditto_office" : "" };
     }
 
     bool TakeRunHash(Seat seat, Hello latest)

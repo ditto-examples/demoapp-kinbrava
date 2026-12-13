@@ -64,7 +64,7 @@ internal sealed class Profile
             }
             else if (damaged || damagedBackup)
                 profile.RecoveryNotice = "A new profile was created. Your damaged profile was kept in the data folder.";
-            profile.Save();
+            profile.WriteProfile(keepPrevious: true);
         }
         ArenaOutbox.RestorePrizes(profile);
         return profile;
@@ -114,7 +114,7 @@ internal sealed class Profile
     {
         var next = await rules.Call(new() { ["action"] = "code" }, token);
         NextCode = (string)next["code"]!; NextHash = (string)next["hash"]!; CurrentRun = "";
-        Save();
+        SavePreferences();
     }
 
     internal async Task NotePhase(PhaseChange phase, EventRpc rules, CancellationToken token)
@@ -131,7 +131,7 @@ internal sealed class Profile
         if (existing != null) { NextCode = existing.Code; NextHash = existing.Hash; }
         else AddPrize(id, NextCode, NextHash);
         CurrentRun = id;
-        Save();
+        SavePreferences();
     }
 
     static readonly JsonSerializerOptions PrizeOptions = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
@@ -168,13 +168,18 @@ internal sealed class Profile
         NextCode = NextHash = CurrentRun = Code = "";
         WriteProfile(keepPrevious: false);
     }
-    internal void Save() => WriteProfile(keepPrevious: true);
+    internal void SavePreferences() => WriteProfile(keepPrevious: true);
 
-    void WriteProfile(bool keepPrevious)
+    internal void Save()
     {
         int index = Heroes.FindIndex(h => h.Id == HeroId);
         var current = new HeroProfile(HeroId, Name, Class, Portrait);
         if (index < 0) Heroes.Add(current); else Heroes[index] = current;
+        SavePreferences();
+    }
+
+    void WriteProfile(bool keepPrevious)
+    {
         Directory.CreateDirectory(Folder);
         var temp = Path.Combine(Folder, Path.GetRandomFileName());
         try
@@ -201,9 +206,15 @@ internal sealed class Catalog
     readonly Dictionary<uint, JsonNode> items = [];
     readonly HashSet<uint> attacks = [];
     public uint Interrupt { get; }
+    public Dictionary<Difficulty, int> ReviveSeconds { get; } = [];
+    public List<(HeroClass Id, string Name, string Role)> Classes { get; } = [];
     public Catalog(string file)
     {
         var balance = JsonNode.Parse(File.ReadAllText(file))!;
+        foreach (var (id, ms) in balance["raid"]!["reviveWindowMs"]!.AsObject())
+            ReviveSeconds[Enum.Parse<Difficulty>(id, true)] = (int)ms! / 1000;
+        foreach (var cls in balance["classes"]!.AsArray())
+            Classes.Add((Enum.Parse<HeroClass>((string)cls!["id"]!, true), (string)cls["name"]!, (string)cls["role"]!));
         foreach (var group in new[] { "cards", "loot", "monsters", "abilities" })
             foreach (var item in balance[group]!.AsArray())
             {

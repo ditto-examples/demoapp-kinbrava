@@ -3,12 +3,12 @@ using DittoSDK;
 
 namespace RuneRaid;
 
-// The editor mutates Profile while the form is open. Only a saved selection follows existing registrations.
-internal sealed class RegistrationHero(Profile profile, HeroProfile? savedHero = null)
+// An open registration follows the saved hero selection.
+internal sealed class RegistrationHero(Profile profile)
 {
     readonly string player = EventSession.PlayerId(profile);
     readonly string device = profile.DeviceId[..4].ToUpperInvariant();
-    readonly HeroProfile hero = savedHero ?? new(profile.HeroId, profile.Name, profile.Class, profile.Portrait);
+    readonly HeroProfile hero = new(profile.HeroId, profile.Name, profile.Class, profile.Portrait);
 
     bool Different(JsonNode? row) =>
         row != null && (string?)row["_id"]?["playerId"] == player && (bool?)row["withdrawn"] != true &&

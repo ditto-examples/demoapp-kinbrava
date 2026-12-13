@@ -15,7 +15,7 @@ internal sealed partial class DesktopGame
     void SetViewportTransform()
     {
         var view = GraphicsDevice.Viewport;
-        if (page == Page.Home)
+        if (PlayerMenuPage)
         {
             var bounds = Window.ClientBounds;
             float density = Math.Max(1f, (float)view.Width / Math.Max(1, bounds.Width));
@@ -79,7 +79,7 @@ internal sealed partial class DesktopGame
             y += 64;
         }
         Row("DEMO", "menu_demo", null);
-        Row("RAID W/HOST", "mode_raid", () => { field = profile.Code; editing = true; focus = -1; page = Page.Join; });
+        Row("RAID W/HOST", "mode_raid", () => OpenRaidJoin(profile.Code));
         Row("ARENA PVP", "mode_arena", () => Start(Page.Arena, () => new ArenaSession(profile)));
         Row("TOURNAMENT", "menu_tournament", () => EventPage(Page.Tournament, "tournament"));
         Row("LEADERBOARDS", "menu_leaderboards", () => EventPage(Page.Leaderboard, "leaderboard"));
@@ -100,23 +100,23 @@ internal sealed partial class DesktopGame
 
     void DrawMenuFrame(Rectangle box)
     {
-        // The shared 305 x 125 frame has 28 px horizontal and 24 px vertical caps at 0.4 scale.
-        if (Texture("button_frame") is not { } frame) return;
-        ReadOnlySpan<int> srcX = [0, 28, frame.Width - 28, frame.Width];
-        ReadOnlySpan<int> srcY = [0, 24, frame.Height - 24, frame.Height];
-        ReadOnlySpan<int> dstX = [box.Left, box.Left + 11, box.Right - 11, box.Right];
-        ReadOnlySpan<int> dstY = [box.Top, box.Top + 10, box.Bottom - 10, box.Bottom];
+        DrawFrame("button_frame", box, 28, 28, 24, 24, .4f, Color.White);
+    }
+
+    void DrawFrame(string id, Rectangle box, int left, int right, int top, int bottom, float scale, Color tint)
+    {
+        if (Texture(id) is not { } frame) return;
+        int capX(int cap) => Math.Min(box.Width / 2, (int)MathF.Round(cap * scale));
+        int capY(int cap) => Math.Min(box.Height / 2, (int)MathF.Round(cap * scale));
+        ReadOnlySpan<int> srcX = [0, left, frame.Width - right, frame.Width];
+        ReadOnlySpan<int> srcY = [0, top, frame.Height - bottom, frame.Height];
+        ReadOnlySpan<int> dstX = [box.Left, box.Left + capX(left), box.Right - capX(right), box.Right];
+        ReadOnlySpan<int> dstY = [box.Top, box.Top + capY(top), box.Bottom - capY(bottom), box.Bottom];
         for (int row = 0; row < 3; row++)
             for (int col = 0; col < 3; col++)
                 batch.Draw(frame,
                     new Rectangle(dstX[col], dstY[row], dstX[col + 1] - dstX[col], dstY[row + 1] - dstY[row]),
-                    new Rectangle(srcX[col], srcY[row], srcX[col + 1] - srcX[col], srcY[row + 1] - srcY[row]), Color.White);
-    }
-
-    void OpenHero()
-    {
-        editingHero = new(profile.HeroId, profile.Name, profile.Class, profile.Portrait);
-        field = profile.Name; editing = true; focus = -1; page = Page.Hero;
+                    new Rectangle(srcX[col], srcY[row], srcX[col + 1] - srcX[col], srcY[row + 1] - srcY[row]), tint);
     }
 
     void OpenPresence()

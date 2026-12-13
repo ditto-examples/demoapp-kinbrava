@@ -62,15 +62,16 @@ internal sealed partial class DesktopGame
         Label("Network", 35, 99, 24, Muted);
         int x = 35;
         foreach (var (mode, name) in new[] { ("all", "All"), ("lan", "Local network"), ("ble", "Bluetooth"), ("p2p", "Peer Wi-Fi") })
-        { Button(new(x, 142, 222, 45), name, () => { profile.Transport = mode; profile.Save(); StopMenuMesh(); }, mode == profile.Transport); x += 237; }
+        { Button(new(x, 142, 222, 45), name, () => { profile.Transport = mode; profile.SavePreferences(); StopMenuMesh(); }, mode == profile.Transport); x += 237; }
         Button(new(35, 218, 458, 48), $"Effects   ·   {profile.EffectsChoice}   ({(reducedFx ? "reduced" : "full")})",
-            () => { profile.Effects = profile.EffectsChoice switch { "auto" => "full", "full" => "reduced", _ => "auto" }; RefreshEffects(); profile.Save(); });
-        Button(new(505, 218, 458, 48), "Presence Viewer", OpenPresence);
+            () => { profile.Effects = profile.EffectsChoice switch { "auto" => "full", "full" => "reduced", _ => "auto" }; RefreshEffects(); profile.SavePreferences(); });
+        Button(new(505, 218, 218, 48), "Presence Viewer", OpenPresence);
+        Button(new(731, 218, 232, 48), "My prize codes", () => { shownCode = ""; qr = null; EventPage(Page.Prizes, "prizes"); });
         Button(new(35, 292, 458, 45), "Event   ·   " + profile.EventName, () => { settingField = "event"; field = profile.EventName; editing = true; });
         Button(new(505, 292, 458, 45), "Table   ·   " + profile.TableLabel, () => { settingField = "table"; field = profile.TableLabel; editing = true; });
         Button(new(35, 525, 458, 45), "Clear players from device", () => clearPrompt = true);
         Button(new(505, 525, 458, 45), profile.BotMode ? "Player   ·   Bot" : "Player   ·   Human",
-            () => { profile.BotMode = !profile.BotMode; profile.Save(); });
+            () => { profile.BotMode = !profile.BotMode; profile.SavePreferences(); });
         if (settingField == "")
         {
             Button(new(35, 362, 294, 45), "Host a Raid table", () => Start(Page.Raid, () => new RaidTable(profile)));
@@ -83,7 +84,7 @@ internal sealed partial class DesktopGame
         if (settingField != "")
         {
             Label(field + "_", 36, 370, 25, Gold);
-            Button(new(35, 421, 458, 45), "Save label", () => { if (settingField == "event") profile.EventName = field.Trim(); else profile.TableLabel = field.Trim(); profile.Save(); settingField = ""; editing = false; });
+            Button(new(35, 421, 458, 45), "Save label", () => { if (settingField == "event") profile.EventName = field.Trim(); else profile.TableLabel = field.Trim(); profile.SavePreferences(); settingField = ""; editing = false; });
         }
         if (clearPrompt || clearingPlayers != null)
         {
