@@ -4,13 +4,16 @@ using Runeraid.V1;
 
 namespace RuneRaid;
 
-internal abstract class Session : IDisposable
+internal abstract class Session : IDisposable, IAsyncDisposable
 {
     public readonly ConcurrentQueue<Envelope> Messages = new();
     public string Status => Volatile.Read(ref status);
     protected string status = "";
     public abstract void Send(Envelope message);
     public abstract void Dispose();
+
+    // Synchronous native rooms can drain their outstanding tick away from the render thread.
+    public virtual ValueTask DisposeAsync() => new(Task.Run(Dispose));
 }
 
 // Reliable delivery can repeat a cast. Each seated player has an independent window.

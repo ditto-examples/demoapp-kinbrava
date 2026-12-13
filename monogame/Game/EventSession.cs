@@ -1,12 +1,15 @@
 using System.Collections.Concurrent;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Threading.Channels;
 using DittoSDK;
+using DittoSDK.Exceptions;
+using DittoSDK.Store;
 using Runeraid.V1;
 
 namespace RuneRaid;
 
-internal sealed class EventSession : IDisposable
+internal sealed class EventSession : IDisposable, IAsyncDisposable
 {
     readonly Profile profile;
     readonly string mode, storage;
@@ -20,7 +23,18 @@ internal sealed class EventSession : IDisposable
     JsonNode? view;
     JsonObject lookup = new() { ["method"] = "name", ["query"] = "" };
     volatile bool watch;
-    internal volatile bool AllTime;
+    readonly Channel<bool> changes = Channel.CreateBounded<bool>(new BoundedChannelOptions(1) { SingleReader = true });
+    volatile bool allTime;
+    internal bool AllTime
+    {
+        get => allTime;
+        set
+        {
+            if (value == allTime) return;
+            allTime = value;
+            changes.Writer.TryWrite(true);
+        }
+    }
     MeshSession? link;
     public ConcurrentQueue<Envelope> Packets { get; } = new();
     public void Watch() => watch = true;
@@ -42,6 +56,7 @@ internal sealed class EventSession : IDisposable
         var command = values ?? new();
         command["action"] = action;
         commands.Enqueue(command);
+        changes.Writer.TryWrite(true);
     }
 
     async Task Work(CancellationToken token)
@@ -56,15 +71,40 @@ internal sealed class EventSession : IDisposable
             ditto.Sync.Start();
             var subs = new List<IDisposable>();
             var collections = mode == "tournament" ? new[] { "tournaments", "tournamentEntries" } : new[] { "runs", "arenaResults", "claims" };
+            // Tournament links and presence still need their periodic handshake tick.
+            // Record screens wake on writes and filter changes. Only the worker reads the store.
+            bool observeRecords = mode != "tournament";
+            var dirty = new ConcurrentDictionary<string, bool>();
+            var observers = new List<DittoStoreObserver>();
+            var snapshots = new Dictionary<string, JsonArray>();
+            void Invalidate(string name)
+            {
+                dirty[name] = true;
+                changes.Writer.TryWrite(true);
+            }
+
             string linkKey = "";
             Envelope? greeting = null;
             long retryHello = 0;
             try
             {
                 foreach (var name in collections)
-                    subs.Add(ditto.Sync.RegisterSubscription($"SELECT * FROM {name}", new Dictionary<string, object>()));
+                {
+                    string query = $"SELECT * FROM {name}";
+                    subs.Add(ditto.Sync.RegisterSubscription(query, new Dictionary<string, object>()));
+                    if (observeRecords)
+                    {
+                        observers.Add(ditto.Store.RegisterObserver(query, result =>
+                        {
+                            result.Dispose();
+                            Invalidate(name);
+                        }));
+                        Invalidate(name);
+                    }
+                }
                 while (!token.IsCancellationRequested)
                 {
+                    if (observeRecords) await changes.Reader.ReadAsync(token);
                     var request = new JsonObject
                     {
                         ["event"] = mode == "leaderboard" && AllTime ? "" : profile.SharedEventName,
@@ -81,13 +121,31 @@ internal sealed class EventSession : IDisposable
                             deviceCode = profile.DeviceId[..4].ToUpperInvariant()
                         })
                     };
+                    bool readFailed = false;
                     foreach (var name in collections)
                     {
-                        using var records = await ditto.Store.ExecuteAsync($"SELECT * FROM {name}");
-                        var docs = new JsonArray();
-                        foreach (var result in records.Items) docs.Add(JsonNode.Parse(result.JsonString()));
-                        request[name switch { "tournamentEntries" => "entries", "arenaResults" => "arena", _ => name }] = docs;
+                        string key = name switch { "tournamentEntries" => "entries", "arenaResults" => "arena", _ => name };
+                        if (!observeRecords || dirty.TryRemove(name, out _))
+                        {
+                            try
+                            {
+                                using var records = await ditto.Store.ExecuteAsync($"SELECT * FROM {name}");
+                                var docs = new JsonArray(records.Items.Select(item => JsonNode.Parse(item.JsonString())).ToArray());
+                                if (observeRecords) snapshots[key] = docs;
+                                else request[key] = docs;
+                            }
+                            catch (DittoException e) when (observeRecords && !token.IsCancellationRequested)
+                            {
+                                message = e.Message;
+                                Invalidate(name);
+                                readFailed = true;
+                                await Task.Delay(350, token);
+                                break;
+                            }
+                        }
+                        if (observeRecords) request[key] = snapshots[key].DeepClone();
                     }
+                    if (readFailed) continue;
                     if (mode == "tournament" && await hero.Reconcile(ditto, rules, request, token)) continue;
                     bool wrote = false;
                     while (commands.TryDequeue(out var cmd))
@@ -106,6 +164,7 @@ internal sealed class EventSession : IDisposable
                             using var update = await ditto.Store.ExecuteAsync($"INSERT INTO {collection} DOCUMENTS (:doc) ON ID CONFLICT DO UPDATE",
                                 new() { ["doc"] = Documents.Value(doc)! });
                             message = "";
+                            if (observeRecords) Invalidate(collection);
                             wrote = true;
                             break;
                         }
@@ -161,20 +220,22 @@ internal sealed class EventSession : IDisposable
                         }
                     }
                     catch (InvalidOperationException e) { message = e.Message; Volatile.Write(ref view, null); }
-                    await Task.Delay(350, token);
+                    if (!observeRecords) await Task.Delay(350, token);
                 }
             }
-            finally { if (link != null) { link.Dispose(); await link.Stopped; } foreach (var sub in subs) sub.Dispose(); }
+            finally
+            {
+                foreach (var observer in observers) { observer.Cancel(); observer.Dispose(); }
+                if (link != null) { link.Dispose(); await link.Stopped; }
+                foreach (var sub in subs) sub.Dispose();
+            }
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception e) { message = e.Message; }
     }
 
-    public void Dispose()
-    {
-        if (Interlocked.Exchange(ref disposed, 1) != 0) return;
-        stop.Cancel();
-        worker.GetAwaiter().GetResult();
-        stop.Dispose();
-    }
+    public void Dispose() => DisposeAsync().AsTask().GetAwaiter().GetResult();
+
+    public ValueTask DisposeAsync() => Interlocked.Exchange(ref disposed, 1) == 0
+        ? SessionShutdown.StopAsync(stop, worker) : ValueTask.CompletedTask;
 }

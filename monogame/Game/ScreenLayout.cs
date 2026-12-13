@@ -12,12 +12,12 @@ internal sealed partial class DesktopGame
     {
         Page.Arena => duel == null,
         Page.Tournament => duel == null && !FighterLocked,
-        Page.Raid => results != null || session is RaidTable { Playing: false },
+        Page.Raid => results != null || phase?.Phase == Runeraid.V1.Phase.Results || session is RaidTable { Playing: false },
         Page.Booth => duel == null || Text((session as TournamentBooth)?.View, "phase") != "live",
         Page.Leaderboard or Page.Claims or Page.Prizes => true,
         _ => false
     };
-    bool ModalOpen => claim != null || shownCode.Length > 0 || staffAsk != null || correction.Length > 0 || outcome.Length > 0;
+    bool ModalOpen => claim != null || shownCode.Length > 0 || staffAsk != null || correction.Length > 0 || (outcome.Length > 0 && page != Page.Raid);
 
     void FinishContent(int bottom)
     {

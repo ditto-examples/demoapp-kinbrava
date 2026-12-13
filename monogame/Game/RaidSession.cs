@@ -8,6 +8,7 @@ namespace RuneRaid;
 internal sealed class RaidSession : RulesSession
 {
     readonly ConcurrentQueue<Envelope> input = new();
+    readonly ConcurrentQueue<uint> hostContinues = new();
     readonly CancellationTokenSource stop = new();
     readonly Task worker;
     readonly RaidRoom room;
@@ -81,6 +82,8 @@ internal sealed class RaidSession : RulesSession
             {
                 long now = clock.ElapsedMilliseconds;
                 while (input.TryDequeue(out var e)) Handle(e,now);
+                while (hostContinues.TryDequeue(out uint roomIndex))
+                    room.Call(new { op = "hostContinue", roomIndex, nowMs = now });
                 for (int s = 0; s < bots.Length; ++s) if (bots[s] is { } bot)
                 {
                     bot.Advance(now);
@@ -140,6 +143,8 @@ internal sealed class RaidSession : RulesSession
         File.WriteAllText(path,record.ToJsonString());
         File.Move(path,Path.Combine(directory,run + ".json"),true);
     }
+    internal void HostContinue(uint roomIndex) => hostContinues.Enqueue(roomIndex);
+
     public override void Send(Envelope message) => input.Enqueue(message);
     public override void Dispose()
     {

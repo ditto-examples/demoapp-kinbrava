@@ -35,7 +35,26 @@ internal sealed partial class DesktopGame : Game
     Task? clearingPlayers;
     RulesSession? playerBot;
     void StopPlayerBot() { playerBot?.Dispose(); playerBot = null; }
-    void StopMenuMesh() { menuMesh?.Dispose(); menuMesh = null; }
+    readonly SessionShutdown shutdown = new();
+    Action? openWhenReady;
+
+    void StopMenuMesh() { shutdown.Retire(menuMesh); menuMesh = null; }
+
+    void OpenAfterShutdown(Page target, Action open)
+    {
+        page = target;
+        openWhenReady = open;
+        CompleteNavigation();
+    }
+
+    void CompleteNavigation()
+    {
+        if (!shutdown.Drained.IsCompleted || openWhenReady == null) return;
+        var open = openWhenReady;
+        openWhenReady = null;
+        try { open(); }
+        catch (Exception error) { Home(); Notify(error.Message); }
+    }
     State? raid;
     PhaseChange? phase;
     RoomResults? results;
@@ -60,13 +79,15 @@ internal sealed partial class DesktopGame : Game
     void PublishAccessibility()
     {
         var items = new List<AccessibleWindow.Item>();
+        // The macOS AccessKit adapter converts backing pixels to AppKit points itself.
+        var scale = OperatingSystem.IsMacOS() ? Vector2.One : clientToBuffer;
         Rectangle Screen(Rectangle box)
         {
             var p = Vector2.Transform(new Vector2(box.X, box.Y), transform);
-            p /= clientToBuffer;
-            return new((int)p.X, (int)p.Y, (int)(transform.M11 * box.Width / clientToBuffer.X), (int)(transform.M22 * box.Height / clientToBuffer.Y));
+            p /= scale;
+            return new((int)p.X, (int)p.Y, (int)(transform.M11 * box.Width / scale.X), (int)(transform.M22 * box.Height / scale.Y));
         }
-        ulong pageId = ((ulong)page + 1) << 32;
+        ulong pageId = (splashVisible ? 0xFFUL : (ulong)page + 1) << 32;
         for (int i = 0; i < buttons.Count; i++)
         {
             var button = buttons[i]; items.Add(new(pageId + (uint)i + 1, button.Name, Screen(button.Box), i));
@@ -77,7 +98,7 @@ internal sealed partial class DesktopGame : Game
             if (buttons.Any(b => b.Box.Contains(label.Box.Center))) continue;
             items.Add(new(pageId + 0x10000 + (uint)i, label.Text, Screen(label.Box), -1, label.Text == notice));
         }
-        accessible!.Publish(page.ToString(), items.ToArray(), focus, IsActive, Window.ClientBounds);
+        accessible!.Publish(splashVisible ? "Intro" : page.ToString(), items.ToArray(), focus, IsActive, Window.ClientBounds);
     }
     Point pointer;
     double clock;
@@ -107,8 +128,9 @@ internal sealed partial class DesktopGame : Game
         nextEffectsCheck = clock + 5;
     }
 
-    public DesktopGame()
+    public DesktopGame(bool showSplash = false)
     {
+        splashVisible = showSplash && Environment.GetEnvironmentVariable("RR_SPLASH") != "0";
         var display = GraphicsAdapter.DefaultAdapter.CurrentDisplayMode;
         graphics = new(this) {
             PreferredBackBufferWidth = Math.Max(1, (int)(display.Width * .86f)),
@@ -151,29 +173,49 @@ internal sealed partial class DesktopGame : Game
             retinaView = MacDesktop.EnableRetina();
             MacDesktop.SetApplicationIcon();
         }
-        accessible = new(windowsHandle);
+        accessible = new(OperatingSystem.IsMacOS() ? MacDesktop.WindowForView(retinaView) : windowsHandle);
         fx = new();
         RefreshEffects();
         if (profile.RecoveryNotice != null) Notify(profile.RecoveryNotice);
     }
 
+    bool contentReleased;
+
+    protected override void Dispose(bool disposing)
+    {
+        try
+        {
+            // RunOneFrame and platform shutdown can dispose the game without an Exit tick.
+            if (disposing && batch != null) UnloadContent();
+        }
+        finally { base.Dispose(disposing); }
+    }
+
     protected override void UnloadContent()
     {
+        if (contentReleased) return;
+        contentReleased = true;
         StopPlayerBot();
         StopMenuMesh();
         callAlert.Dispose();
         accessible?.Dispose();
         CloseScanner();
-        events?.Dispose();
-        session?.Dispose();
-        fx.Dispose();
+        shutdown.Retire(events);
+        shutdown.Retire(session);
+        // At process shutdown all native owners must finish before the rules runtime is released.
+        shutdown.Drained.GetAwaiter().GetResult();
+        try { clearingPlayers?.GetAwaiter().GetResult(); }
+        catch (Exception e) { Console.Error.WriteLine($"Could not finish clearing players: {e}"); }
+        fx?.Dispose();
         foreach (var t in textures.Values) t.Dispose();
         clipRasterizer.Dispose();
-        menuScrim.Dispose();
-        boldFonts.Dispose();
-        fonts.Dispose();
-        pixel.Dispose();
-        batch.Dispose();
+        menuScrim?.Dispose();
+        splashGradient?.Dispose();
+        targetRules?.Dispose();
+        boldFonts?.Dispose();
+        fonts?.Dispose();
+        pixel?.Dispose();
+        batch?.Dispose();
     }
 
     void Home()
@@ -181,12 +223,14 @@ internal sealed partial class DesktopGame : Game
         StopPlayerBot();
         StopMenuMesh();
 
+        ResetDuelInput();
         clearPrompt = false; incomingCard = 0; aiming = false; tournamentPhase = TourneyPhase.Unspecified;
         claim = null; shownCode = correction = ""; staffAsk = null; bracketRound = 0; showCompletedBracket = false; raidActionPage = 0;
         focus = -1; draggedCard = 0; stageId = stages.Length == 0 ? "colosseum" : stages[Random.Shared.Next(stages.Length)];
         CloseScanner();
-        events?.Dispose(); events = null;
-        session?.Dispose();
+        openWhenReady = null;
+        shutdown.Retire(events); events = null;
+        shutdown.Retire(session);
         session = null;
         raid = null; phase = null; results = null; duel = null; prompt = null;
         outcome = notice = "";
@@ -199,8 +243,7 @@ internal sealed partial class DesktopGame : Game
     void Start(Page target, Func<Session> open)
     {
         Home();
-        try { session = open(); page = target; }
-        catch (Exception e) { Notify(e.Message); }
+        OpenAfterShutdown(target, () => session = open());
     }
 
     void Local(bool isRaid, int count)
@@ -222,7 +265,8 @@ internal sealed partial class DesktopGame : Game
 
     protected override void Update(GameTime time)
     {
-        if (clearingPlayers == null && menuMesh == null && events == null && (session == null || session is RulesSession) && MeshSession.HasConfiguration)
+        CompleteNavigation();
+        if (shutdown.Drained.IsCompleted && openWhenReady == null && clearingPlayers == null && menuMesh == null && events == null && (session == null || session is RulesSession) && MeshSession.HasConfiguration)
             menuMesh = new MenuMesh(profile);
         clock = time.TotalGameTime.TotalSeconds;
         if (clearingPlayers is { IsCompleted: true } cleared)
@@ -233,6 +277,10 @@ internal sealed partial class DesktopGame : Game
         }
         if (clock >= nextEffectsCheck) RefreshEffects();
         callAlert.Update();
+        var keys = Keyboard.GetState();
+        var next = Mouse.GetState();
+        var nextPad = GamePad.GetState(PlayerIndex.One);
+        if (HandleSplashInput(clock, keys, next, nextPad)) { base.Update(time); return; }
         while (accessible != null && accessible.Actions.TryDequeue(out var act))
         {
             int button = accessible.FindButton(act.Id);
@@ -241,14 +289,11 @@ internal sealed partial class DesktopGame : Game
             if (Scrolls) RevealMenuButton(button);
             if (act.Click) buttons[button].Press();
         }
-        var keys = Keyboard.GetState();
-        var next = Mouse.GetState();
         SetViewportTransform();
         float scale = transform.M11;
         pointer = Vector2.Transform(new Vector2(next.X, next.Y) * clientToBuffer, Matrix.Invert(transform)).ToPoint();
         ScrollPlayerPage((mouse.ScrollWheelValue - next.ScrollWheelValue) / 120f * 64);
         bool Key(Keys k) => keys.IsKeyDown(k) && keyboard.IsKeyUp(k);
-        var nextPad = GamePad.GetState(PlayerIndex.One);
         bool Pad(Buttons k) => nextPad.IsButtonDown(k) && pad.IsButtonUp(k);
         if (buttons.Count > 0 && (Key(Keys.Tab) || Key(Keys.Down) || Key(Keys.Up) || Pad(Buttons.DPadDown) || Pad(Buttons.DPadUp) || Pad(Buttons.DPadLeft) || Pad(Buttons.DPadRight)))
         {
@@ -273,7 +318,7 @@ internal sealed partial class DesktopGame : Game
         else if (Key(Keys.Enter) && page == Page.Join) Join();
         else if (Key(Keys.Enter) && page == Page.Hero) SaveHero();
         else if (Key(Keys.F11)) graphics.ToggleFullScreen();
-        else if (next.LeftButton == ButtonState.Pressed && mouse.LeftButton == ButtonState.Released)
+        else if (!HandleDuelPointer(pointer, mouse.LeftButton, next.LeftButton, clock) && next.LeftButton == ButtonState.Pressed && mouse.LeftButton == ButtonState.Released)
         {
             focus = -1;
             if (page == Page.Settings && !settingsViewport.Contains(pointer) && !clearPrompt && clearingPlayers == null) CloseSettings();
@@ -291,16 +336,10 @@ internal sealed partial class DesktopGame : Game
             meshZoom = Math.Clamp(meshZoom * MathF.Pow(1.12f, (next.ScrollWheelValue - mouse.ScrollWheelValue) / 120f), .3f, 3f);
             if (next.RightButton == ButtonState.Pressed && mouse.RightButton == ButtonState.Pressed) meshPan += new Vector2(next.X - mouse.X, next.Y - mouse.Y) * clientToBuffer / scale;
         }
-        if (!ModalOpen && clock >= nextAim && (selected != 0 || aiming) && (session != null || events != null))
+        if (!ModalOpen && page == Page.Raid && session is MeshSession && clock >= nextAim && (selected != 0 || aiming))
         {
             nextAim = clock + .067; aiming = selected != 0;
-            if (page == Page.Arena) session?.Send(new() { ArenaAim = new() { CardId = selected, Progress = aiming ? 100u : 0 } });
-            else if (page == Page.Tournament && !spectating)
-            {
-                var target = targets.FindIndex(t => t.Box.Contains(pointer));
-                events?.Send(new() { TourneyAim = new() { CardId = target < 0 ? 0 : selected, TargetSlot = target < 0 ? 0 : (uint)targets[target].Slot, Progress = 100 } });
-            }
-            else if (page == Page.Raid && session is MeshSession) session.Send(new() { Aim = new() { CardId = selected, X = Math.Clamp((pointer.X - raidStage.X) / (float)Math.Max(1, raidStage.Width), 0, 1), Y = Math.Clamp((pointer.Y - raidStage.Y) / (float)Math.Max(1, raidStage.Height), 0, 1) } });
+            session.Send(new() { Aim = new() { CardId = selected, X = Math.Clamp((pointer.X - raidStage.X) / (float)Math.Max(1, raidStage.Width), 0, 1), Y = Math.Clamp((pointer.Y - raidStage.Y) / (float)Math.Max(1, raidStage.Height), 0, 1) } });
         }
         ReadScanner();
         if (events != null)
@@ -315,13 +354,15 @@ internal sealed partial class DesktopGame : Game
         {
             if (session is RaidTable table) table.Poll();
             while (session.Messages.TryDequeue(out var e)) Receive(e);
-            if (prompt != null && Environment.TickCount64 - catchStart >= prompt.WindowMs) prompt = null;
+            if (prompt != null && Environment.TickCount64 - catchStart >= prompt.WindowMs)
+                AnswerCatch(prompt.CatchId, Environment.TickCount64);
         }
         SelectCardByKey(keys);
         if (playerBot != null && outcome.Length == 0)
             while (playerBot.Messages.TryDequeue(out var move))
             {
                 move.Slot = slot;
+                if (move.CatchResult is { } caught && prompt?.CatchId == caught.CatchId) prompt = null;
                 if (events != null) { if (!spectating) events.Send(move); }
                 else session?.Send(move);
             }
@@ -355,9 +396,37 @@ internal sealed partial class DesktopGame : Game
             raid = state;
             boss.Observe(raid.Monsters.FirstOrDefault(m => m.Id == boss.Monster), Environment.TickCount64);
         }
-        if (e.Phase != null) { phase = e.Phase; if (phase.Phase == Phase.Lobby) { if (session is not MeshSession) raid = null; outcome = ""; selected = 0; prompt = null; } results = null; if (phase.Phase == Phase.Results) outcome = $"{phase.Outcome}   ·   {phase.Score} points"; }
-        if (e.RoomResults != null) results = e.RoomResults;
-        if (e.CatchPrompt != null) { prompt = e.CatchPrompt; catchStart = Environment.TickCount64; }
+        if (e.Phase is { } nextPhase)
+        {
+            bool sameRoom = nextPhase.Phase is Phase.Room or Phase.Boss && results?.RoomIndex == nextPhase.RoomIndex;
+            bool finalBoard = nextPhase.Phase == Phase.Results && nextPhase.Outcome == RaidOutcome.Victory && results?.LastRoom == true;
+            if (phase?.RunId != nextPhase.RunId || (!sameRoom && !finalBoard)) results = null;
+            phase = nextPhase;
+            if (phase.Phase == Phase.Lobby)
+            {
+                if (session is not MeshSession) raid = null;
+                outcome = "";
+                selected = 0;
+                prompt = null;
+            }
+            if (phase.Phase == Phase.Results)
+            {
+                outcome = $"{phase.Outcome}   ·   {phase.Score} points";
+                prompt = null;
+                menuScroll = 0;
+            }
+        }
+        if (e.RoomResults is { } board)
+        {
+            if (results?.RoomIndex != board.RoomIndex) menuScroll = 0;
+            results = board;
+            resultsReceivedAt = Environment.TickCount64;
+        }
+        if (e.CatchPrompt is { } offered && session is not RaidTable)
+        {
+            prompt = offered;
+            catchStart = Environment.TickCount64;
+        }
         if (e.CastResult != null && e.CastResult.Outcome != CastOutcome.Ok) Notify(e.CastResult.Outcome.ToString());
         if (e.TourneyState != null) duel = e.TourneyState;
         if (e.TourneyCastResult is { } cast && (int)cast.Status != 1) Notify(cast.Status.ToString().Replace("TourneyCast", ""));
@@ -400,11 +469,16 @@ internal sealed partial class DesktopGame : Game
 
     protected override void Draw(GameTime time)
     {
-        GraphicsDevice.Clear(LobbyBackground); headerButtonStart = -1; buttons.Clear(); targets.Clear(); labels.Clear();
+        GraphicsDevice.Clear(LobbyBackground); headerButtonStart = -1; buttons.Clear(); targets.Clear(); labels.Clear(); duelCards.Clear();
         collectLabels = accessible != null && clock >= nextAccess;
         SetViewportTransform();
         batch.Begin(samplerState: SamplerState.PointClamp, transformMatrix: transform);
-        switch (page)
+        if (openWhenReady != null)
+        {
+            Header(page.ToString());
+            MessagePanel(new(ContentLeft, 72, ContentWidth, 64), "Connecting…");
+        }
+        else switch (page)
         {
             case Page.Home: DrawHome(); break;
             case Page.Hero: DrawHero(); break;
@@ -436,6 +510,7 @@ internal sealed partial class DesktopGame : Game
                 Fill(new(r.Left, r.Top, 3, r.Height), Jade); Fill(new(r.Right - 3, r.Top, 3, r.Height), Jade);
             }
         }
+        if (splashVisible) DrawSplash();
         if (collectLabels) { PublishAccessibility(); nextAccess = clock + .15; }
         batch.End();
         base.Draw(time);

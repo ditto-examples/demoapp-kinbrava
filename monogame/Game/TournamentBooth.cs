@@ -69,7 +69,8 @@ internal sealed class TournamentBooth : Session
         else actions.Enqueue(cmd);
     }
     public override void Send(Envelope e) { }
-    public override void Dispose() { stop.Cancel(); worker.GetAwaiter().GetResult(); stop.Dispose(); }
+    public override void Dispose() => DisposeAsync().AsTask().GetAwaiter().GetResult();
+    public override ValueTask DisposeAsync() => SessionShutdown.StopAsync(stop, worker);
     void StopFight() { match?.Dispose(); match = null; countdown = 0; aims.Clear(); spectatorSnapshots.Reset(); }
 
     internal static async Task WriteDocument(Ditto ditto, JsonObject document)

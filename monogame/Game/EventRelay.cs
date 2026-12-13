@@ -46,7 +46,7 @@ internal sealed class EventRelay : IDisposable
 
 // A configured desktop still relays tournament and score documents from its home
 // screen and during local practice, just as a phone at the booth does.
-internal sealed class MenuMesh : IDisposable
+internal sealed class MenuMesh : IDisposable, IAsyncDisposable
 {
     readonly CancellationTokenSource stop = new();
     readonly Task worker;
@@ -81,5 +81,6 @@ internal sealed class MenuMesh : IDisposable
             catch (Exception error) { Ready = false; Error = error.Message; Console.Error.WriteLine($"Menu mesh: {error.Message}"); }
         });
     }
-    public void Dispose() { stop.Cancel(); worker.GetAwaiter().GetResult(); stop.Dispose(); }
+    public void Dispose() => DisposeAsync().AsTask().GetAwaiter().GetResult();
+    public ValueTask DisposeAsync() => SessionShutdown.StopAsync(stop, worker);
 }

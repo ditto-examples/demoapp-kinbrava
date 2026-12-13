@@ -71,6 +71,10 @@ internal sealed partial class DesktopGame
         foreach (uint card in cards)
         {
             var box = new Rectangle(x, top + 28, w, HandHeight - 36);
+            var rest = box;
+            if (PlayingDuel && duelPress is { Dragging: true } drag && drag.Card == card)
+                box.Offset(drag.Translation);
+            x = box.X;
             string kind = catalog.Element(card) switch { "fire" => "fire", "ice" => "ice", "poison" => "poison", "holy" => "gold", "physical" => "steel", _ => "support" };
             var (left, right, upper, lower) = kind switch { "gold" => (19, 19, 19, 18), "fire" => (27, 27, 30, 26), "poison" => (32, 31, 29, 32), _ => (27, 27, 26, 25) };
             float scale = Math.Clamp(w / 220f, .25f, .65f);
@@ -94,11 +98,13 @@ internal sealed partial class DesktopGame
             Fill(new(banner.X, banner.Y + nameHeight, banner.Width, foot - nameHeight), new Color(247, 230, 194));
             MenuText(summary, new(banner.X + 3, banner.Y + nameHeight, banner.Width - 6, foot - nameHeight), 10, BookInk, false, 0);
             if (power < catalog.Cost(card)) Fill(box, Color.Black * .38f);
-            buttons.Add((box, () =>
+            if (page != Page.Raid) duelCards.Add((rest, card));
+            buttons.Add((rest, () =>
             {
-                selected = draggedCard = card;
+                if (page == Page.Raid) selected = draggedCard = card;
+                else TapDuelCard(card);
             }, $"{catalog.Name(card)}, {catalog.Cost(card)} power"));
-            x += w + 6;
+            x = rest.Right + 6;
         }
     }
 
@@ -171,7 +177,7 @@ internal sealed partial class DesktopGame
             if (h.Marked) flags.Add("Marked");
             if (h.Glowing) flags.Add(h.Weakness);
             FighterCard(box, image, name, string.Join(" · ", flags), h.Hp, h.MaxHp, ally);
-            if (!observer) buttons.Add((box, () => CastAt(s, true), $"{name}, {h.Hp} of {h.MaxHp} health"));
+            if (!observer && classes.Length == 2 && !ally) buttons.Add((box, () => { if (selected != 0) CastDuelCard(selected); }, $"{name}, {h.Hp} of {h.MaxHp} health"));
         }
         fx.Layout(heroTiles, owner);
         if (!observer) DrawHand(duel.Hand, duel.PowerMilli / 1000f, partyHeight);

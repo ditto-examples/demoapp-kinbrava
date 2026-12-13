@@ -314,6 +314,11 @@ internal sealed class RaidTable : Session
         return true;
     }
 
+    internal void ContinueRoom(uint roomIndex)
+    {
+        if (game is RaidSession raid) raid.HostContinue(roomIndex);
+    }
+
     public void EndMatch() => game?.Send(new() { Phase = new() { Phase = Phase.Results } });
     public void StartMatch()
     {

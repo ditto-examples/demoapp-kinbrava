@@ -57,12 +57,8 @@ internal sealed class MeshViewer : Session
     public override void Send(Envelope e)
     {
     }
-    public override void Dispose()
-    {
-        stop.Cancel();
-        worker.GetAwaiter().GetResult();
-        stop.Dispose();
-    }
+    public override void Dispose() => DisposeAsync().AsTask().GetAwaiter().GetResult();
+    public override ValueTask DisposeAsync() => SessionShutdown.StopAsync(stop, worker);
 }
 
 internal sealed partial class DesktopGame
@@ -81,6 +77,8 @@ internal sealed partial class DesktopGame
             using var game = new DesktopGame();
             game.RunOneFrame();
             game.buttons.Single(b => b.Name == "PRESENCE VIEWER").Press();
+            if (!SpinWait.SpinUntil(() => { game.CompleteNavigation(); return game.session is MeshViewer; }, TimeSpan.FromSeconds(20)))
+                throw new TimeoutException("Presence Viewer did not open after the previous session closed.");
             var mesh = (MeshViewer)game.session!;
             if (!SpinWait.SpinUntil(() => mesh.Snapshot != null, TimeSpan.FromSeconds(20)))
                 throw new InvalidOperationException("Presence Viewer could not read the local peer. " + mesh.Status);

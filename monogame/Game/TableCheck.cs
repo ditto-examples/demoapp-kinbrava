@@ -151,6 +151,12 @@ internal static class TableCheck
                 await WaitForHost(() => profile.Prizes.Count == round, "player retained this run's code");
                 table.EndMatch();
                 await WaitForMessage(e => e.Phase?.Phase == Phase.Results, "raid results");
+                if (round == 1)
+                {
+                    var localPrize = profile.Prizes.Single();
+                    await WaitForHost(() => player.ResultPrize is { Registered: true } prize && prize.Prize == localPrize,
+                        "final results show the current registered prize");
+                }
                 // Leave the first Results up for the refreshed Hello. After the second, start immediately
                 // so a new hash may arrive while the following raid is underway.
                 if (round == 1) await WaitForMessage(e => e.Welcome != null, "next claim hash received by the host");
@@ -160,8 +166,11 @@ internal static class TableCheck
             if (profile.Prizes.Select(p => p.Hash).Distinct().Count() != 3) throw new InvalidDataException("Duplicate prize hash");
 
             using var stats = new EventSession(profile, "claims", Path.Combine(folder.FullName, "booth-query"), $"127.0.0.1:{port}");
+            using var wallet = new EventSession(profile, "prizes", Path.Combine(folder.FullName, "wallet-peer"), $"127.0.0.1:{port}");
             foreach (var prize in profile.Prizes)
             {
+                string? WalletClaim() => (string?)wallet.View?[prize.RunId]?[prize.Hash]?["claim"]?["state"];
+                await WaitForHost(() => WalletClaim() == "UNCLAIMED", "sync unclaimed wallet prize");
                 var qr = PrizeQr.Encode(prize.Code);
                 int width = qr.Width * 4, height = qr.Height * 4;
                 var rgb = new byte[width * height * 3];
@@ -182,6 +191,7 @@ internal static class TableCheck
                     }
                     return marked && row["state"]?.ToString() == "CLAIMED";
                 }, "redeem prize for " + prize.RunId);
+                await WaitForHost(() => WalletClaim() == "CLAIMED", "wallet observed remote prize redemption");
             }
             Console.WriteLine("Raid lobby votes, aim reticle, authoritative casts and three independently redeemable run prizes passed");
             table.StartMatch();

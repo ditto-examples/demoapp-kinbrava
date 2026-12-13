@@ -123,11 +123,20 @@ internal static class ArenaCheck
                 $"Claims rows: {claims.View?.AsArray().Count}, first state: {claims.View?.AsArray().FirstOrDefault()?["state"]}", 20);
             await lookup.Until(() => claims.View?.AsArray().FirstOrDefault()?["state"]?.ToString() == "CLAIMED");
         }
+        profile.EventEnabled = true;
+        profile.EventName = "Another event";
         using (var board = new EventSession(profile, "leaderboard"))
         {
             var ranking = new CheckStage("offline leaderboard showing both Arena wins", () =>
                 $"Arena ranking rows: {board.View?["arena"]?.AsArray().Count}, first wins: {board.View?["arena"]?.AsArray().FirstOrDefault()?["wins"]}", 20);
+            await ranking.Until(() => board.View?["arena"] is JsonArray { Count: 0 });
+            board.AllTime = true;
             await ranking.Until(() => (int?)board.View?["arena"]?.AsArray().FirstOrDefault()?["wins"] == 2);
+            var unchanged = board.View;
+            await Task.Delay(1100); // More than three intervals of the former full-store poll.
+            if (!ReferenceEquals(board.View, unchanged)) throw new InvalidDataException("Idle leaderboard recomputed unchanged records");
+            board.AllTime = false;
+            await ranking.Until(() => board.View?["arena"] is JsonArray { Count: 0 });
         }
         Console.WriteLine("Offline leaderboard and claims recovered the prior Arena award and saw the new Arena result");
     }

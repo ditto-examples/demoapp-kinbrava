@@ -12,9 +12,13 @@ internal static class Program
         using var eventRules = EventRpc.Shared;
         if (args is ["--check-peer-rules"]) { PeerArenaCheck.Run(); return; }
         if (args is ["--check-event-rpc"]) { EventRpcCheck.Run().GetAwaiter().GetResult(); return; }
+        if (args is ["--check-navigation"]) { DesktopGame.CheckNavigation(); return; }
+        if (args is ["--check-duel-input"]) { DesktopGame.CheckDuelInput(); return; }
+        if (args is ["--check-splash"]) { DesktopGame.CheckSplash(); return; }
         if (args is ["--check-screen-layout"]) { DesktopGame.CheckScreenLayout(); return; }
         if (args is ["--check-settings"]) { DesktopGame.CheckSettings(); return; }
         if (args is ["--check-presence"]) { DesktopGame.CheckPresence(); return; }
+        if (args is ["--check-raid-results"]) { DesktopGame.CheckRaidResults(); return; }
         if (args is ["--check-raid-menu"]) { DesktopGame.CheckRaidMenu(); return; }
         if (args is ["--check-tournament-ui"]) { DesktopGame.CheckTournamentInput(); return; }
         if (args is ["--check-tournament", var format] && format is "1v1" or "2v2") { BoothCheck.Run(format == "1v1" ? 2 : 4).GetAwaiter().GetResult(); return; }
@@ -42,7 +46,7 @@ internal static class Program
             Console.WriteLine($"{files.Length} protobuf fixtures passed");
             return;
         }
-        using var game = new DesktopGame();
+        using var game = new DesktopGame(showSplash: true);
         game.Run();
     }
 }

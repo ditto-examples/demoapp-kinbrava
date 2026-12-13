@@ -1,0 +1,31 @@
+#!/usr/bin/env python3
+"""Build and check the desktop client without a private Ditto checkout or database."""
+import argparse
+import os
+from build import BUILD, ROOT, accesskit, game_libraries, host_rid, run
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--graphics", action="store_true", help="Also exercise rendering on a graphical desktop.")
+    options = parser.parse_args()
+    rid = host_rid()
+    directory = BUILD / "desktop-check" / rid
+    native = directory / "native"
+    game_libraries(rid, native, directory / "fx", directory / "rules")
+    accesskit(native, rid, staged=False)
+    game = directory / "game"
+    run("dotnet", "publish", "Game/RuneRaid.csproj", "-c", "Release", "-r", rid,
+        "--self-contained", "--artifacts-path", directory / "artifacts", "-o", game,
+        f"-p:DesktopCheckNativeDir={native}", cwd=ROOT / "monogame")
+    binary = game / ("RuneRaid.exe" if os.name == "nt" else "RuneRaid")
+    run(binary, "--check-fixtures", ROOT / "proto/fixtures")
+    for check in ["profile", "peer-rules", "event-rpc", "practice"]:
+        run(binary, f"--check-{check}")
+    if options.graphics:
+        for check in ["screen-layout", "duel-input", "raid-results", "navigation", "splash"]:
+            run(binary, f"--check-{check}")
+
+
+if __name__ == "__main__":
+    main()

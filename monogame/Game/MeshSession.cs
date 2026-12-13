@@ -22,6 +22,8 @@ internal sealed class MeshSession : Session
     long sampleTime = Environment.TickCount64;
     internal volatile int MessagesPerSecond;
     internal volatile int[] PingSamples = [];
+    RaidPrizeWatch? prizeWatch;
+    internal RaidPrizeView? ResultPrize => Volatile.Read(ref prizeWatch)?.View;
     internal volatile string TableCode = "";
     internal volatile string HostRoute = "", EventLabel = "";
     internal bool ControlOpen { get { lock (gate) return links.ContainsKey("rr_ctrl"); } }
@@ -107,6 +109,8 @@ internal sealed class MeshSession : Session
         {
             using var ditto = Open(Path.Combine(Profile.Folder, "mesh"));
             using var relay = new EventRelay(ditto);
+            using var prizes = new RaidPrizeWatch(ditto);
+            Volatile.Write(ref prizeWatch, prizes);
             var rules = EventRpc.Shared;
             if (profile.NextCode.Length == 0) await profile.GenerateCode(rules, token);
             DesktopMesh.Player(ditto, profile, "raid");
@@ -157,6 +161,9 @@ internal sealed class MeshSession : Session
                                 {
                                     var previous = profile.NextHash;
                                     await profile.NotePhase(phase, rules, token);
+                                    prizes.Select(phase.Phase == Phase.Results && !profile.AutoPlay
+                                        ? profile.Prizes.LastOrDefault(p => p.RunId == phase.RunId && p.HeroId == profile.HeroId)
+                                        : null);
                                     if (previous != profile.NextHash) SendOn("rr_ctrl", profile.Hello);
                                 }
                                 await Task.Delay(100, session.Token);
@@ -284,10 +291,12 @@ internal sealed class MeshSession : Session
 
     public override void Send(Envelope message) => SendOn(message.ArenaState != null || message.ArenaAim != null || message.Aim != null || message.DoorHover != null || message.TourneyAim != null ? "rr_live" : "rr_ctrl", message);
 
-    public override void Dispose()
+    public override void Dispose() => DisposeAsync().AsTask().GetAwaiter().GetResult();
+
+    public override async ValueTask DisposeAsync()
     {
         if (Interlocked.Exchange(ref disposed, 1) != 0) return;
-        stop.Cancel();
-        worker.GetAwaiter().GetResult(); latency.Dispose(); stop.Dispose();
+        try { await SessionShutdown.StopAsync(stop, worker).ConfigureAwait(false); }
+        finally { latency.Dispose(); }
     }
 }

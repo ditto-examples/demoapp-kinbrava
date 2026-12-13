@@ -4,7 +4,7 @@ using Microsoft.Xna.Framework;
 
 namespace RuneRaid;
 
-// AccessKit exposes this snapshot to Windows UI Automation and Linux AT-SPI.
+// AccessKit exposes this snapshot to AppKit, Windows UI Automation and Linux AT-SPI.
 // Native callbacks may arrive on other threads. Only Update invokes game actions.
 internal sealed unsafe partial class AccessibleWindow : IDisposable
 {
@@ -15,20 +15,32 @@ internal sealed unsafe partial class AccessibleWindow : IDisposable
     nint adapter;
     GCHandle handle;
     bool? previousFocus;
+    static bool macFocusForwarderInstalled;
     [StructLayout(LayoutKind.Sequential)]
     readonly record struct Rect(double X0, double Y0, double X1, double Y1);
     // Prefix of accesskit_action_request from accesskit-c 0.24.0, on 64-bit desktop targets.
     [StructLayout(LayoutKind.Explicit)]
     struct Request { [FieldOffset(0)] public byte Action; [FieldOffset(24)] public ulong Target; }
 
-    public AccessibleWindow(nint windowsHandle)
+    public AccessibleWindow(nint nativeWindow)
     {
-        if (!OperatingSystem.IsWindows() && !OperatingSystem.IsLinux()) return;
+        if (!OperatingSystem.IsMacOS() && !OperatingSystem.IsWindows() && !OperatingSystem.IsLinux()) return;
         handle = GCHandle.Alloc(this); var context = GCHandle.ToIntPtr(handle);
         try
         {
             if (OperatingSystem.IsLinux()) adapter = accesskit_unix_adapter_new(&Build, context, &Act, context, &Deactivate, context);
-            else adapter = accesskit_windows_subclassing_adapter_new(windowsHandle, &Build, context, &Act, context);
+            else if (OperatingSystem.IsMacOS())
+            {
+                // The pinned SDL2 backend focuses its SDLWindow, while AccessKit owns the content view.
+                // AccessKit adds this Objective-C method once for the lifetime of the process.
+                if (!macFocusForwarderInstalled)
+                {
+                    accesskit_macos_add_focus_forwarder_to_window_class("SDLWindow");
+                    macFocusForwarderInstalled = true;
+                }
+                adapter = accesskit_macos_subclassing_adapter_for_window(nativeWindow, &Build, context, &Act, context);
+            }
+            else adapter = accesskit_windows_subclassing_adapter_new(nativeWindow, &Build, context, &Act, context);
         }
         catch { handle.Free(); throw; }
     }
@@ -44,10 +56,16 @@ internal sealed unsafe partial class AccessibleWindow : IDisposable
             var r = new Rect(bounds.Left, bounds.Top, bounds.Right, bounds.Bottom);
             accesskit_unix_adapter_set_root_window_bounds(adapter, r, r);
         }
+        else if (OperatingSystem.IsMacOS() && previousFocus != active)
+        {
+            RaiseMacEvents(accesskit_macos_subclassing_adapter_update_view_focus_state(adapter, active));
+            previousFocus = active;
+        }
         if (next.Screen == previous.Screen && next.Focus == previous.Focus && next.Items.SequenceEqual(previous.Items)) return;
         Volatile.Write(ref frame, next);
         var context = GCHandle.ToIntPtr(handle);
         if (OperatingSystem.IsLinux()) accesskit_unix_adapter_update_if_active(adapter, &Build, context);
+        else if (OperatingSystem.IsMacOS()) RaiseMacEvents(accesskit_macos_subclassing_adapter_update_if_active(adapter, &Build, context));
         else accesskit_windows_subclassing_adapter_update_if_active(adapter, &Build, context);
     }
     [UnmanagedCallersOnly] static void Deactivate(nint context) { }
@@ -88,10 +106,23 @@ internal sealed unsafe partial class AccessibleWindow : IDisposable
     public void Dispose()
     {
         if (adapter == 0) return;
-        if (OperatingSystem.IsLinux()) accesskit_unix_adapter_free(adapter); else accesskit_windows_subclassing_adapter_free(adapter);
+        if (OperatingSystem.IsLinux()) accesskit_unix_adapter_free(adapter);
+        else if (OperatingSystem.IsMacOS()) accesskit_macos_subclassing_adapter_free(adapter);
+        else accesskit_windows_subclassing_adapter_free(adapter);
         adapter = 0; handle.Free();
     }
 
+    static void RaiseMacEvents(nint events)
+    {
+        if (events != 0) accesskit_macos_queued_events_raise(events);
+    }
+
+    [LibraryImport("accesskit", StringMarshalling = StringMarshalling.Utf8)] private static partial void accesskit_macos_add_focus_forwarder_to_window_class(string className);
+    [LibraryImport("accesskit")] private static partial nint accesskit_macos_subclassing_adapter_for_window(nint window, delegate* unmanaged<nint, nint> activate, nint ctx, delegate* unmanaged<nint, nint, void> action, nint actCtx);
+    [LibraryImport("accesskit")] private static partial nint accesskit_macos_subclassing_adapter_update_if_active(nint adapter, delegate* unmanaged<nint, nint> update, nint ctx);
+    [LibraryImport("accesskit")] private static partial nint accesskit_macos_subclassing_adapter_update_view_focus_state(nint adapter, [MarshalAs(UnmanagedType.I1)] bool focus);
+    [LibraryImport("accesskit")] private static partial void accesskit_macos_subclassing_adapter_free(nint adapter);
+    [LibraryImport("accesskit")] private static partial void accesskit_macos_queued_events_raise(nint events);
     [LibraryImport("accesskit")] private static partial nint accesskit_unix_adapter_new(delegate* unmanaged<nint, nint> activate, nint ctx, delegate* unmanaged<nint, nint, void> action, nint actCtx, delegate* unmanaged<nint, void> deactivate, nint deactCtx);
     [LibraryImport("accesskit")] private static partial nint accesskit_windows_subclassing_adapter_new(nint hwnd, delegate* unmanaged<nint, nint> activate, nint ctx, delegate* unmanaged<nint, nint, void> action, nint actCtx);
     [LibraryImport("accesskit")] private static partial void accesskit_unix_adapter_update_if_active(nint adapter, delegate* unmanaged<nint, nint> update, nint ctx);

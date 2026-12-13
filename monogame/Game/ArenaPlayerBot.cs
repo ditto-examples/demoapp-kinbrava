@@ -13,6 +13,10 @@ internal sealed partial class NativeArenaBot : SafeHandleZeroOrMinusOneIsInvalid
     [LibraryImport("rrrules")] private static unsafe partial int rr_bot_pick(NativeArenaBot bot, int* views, int seats, int slot, int* hand, int count, int solo);
     [LibraryImport("rrrules")] private static unsafe partial int rr_bot_target(NativeArenaBot bot, int* views, int seats, int slot, int card);
 
+    [LibraryImport("rrrules")] private static partial int rr_bot_tap(NativeArenaBot bot, int card);
+    internal enum CardAim { Unknown = -1, Opponent, Partner, Revive, Me, MeOrPartner }
+    internal CardAim Aim(uint card) => (CardAim)rr_bot_tap(this, (int)card);
+
     static readonly Lazy<byte[]> singles = new(() => TournamentBalance("tournamentBalance"));
     static readonly Lazy<byte[]> doubles = new(() => TournamentBalance("twoVTwoBalance"));
     static byte[] TournamentBalance(string op) => JsonSerializer.SerializeToUtf8Bytes(
@@ -27,15 +31,14 @@ internal sealed partial class NativeArenaBot : SafeHandleZeroOrMinusOneIsInvalid
 
     protected override bool ReleaseHandle() { rr_bot_destroy(handle); return true; }
 
-    internal unsafe (int Card, int Target)? Choose(TourneyState state, int slot)
+    static bool ReadViews(TourneyState state, int slot, Span<int> views)
     {
         int count = state.Heroes.Count;
-        if (count is not (2 or 4) || (uint)slot >= count || state.Hand.Count == 0) return null;
-        Span<int> views = stackalloc int[6 * count];
+        if (count is not (2 or 4) || (uint)slot >= count) return false;
         uint seen = 0;
         foreach (var h in state.Heroes)
         {
-            if (h.Slot >= count || (seen & (1u << (int)h.Slot)) != 0) return null;
+            if (h.Slot >= count || (seen & (1u << (int)h.Slot)) != 0) return false;
             seen |= 1u << (int)h.Slot;
             int i = (int)h.Slot * 6;
             views[i] = h.MaxHp == 0 ? 0 : (int)((long)h.Hp * 1000 / h.MaxHp);
@@ -45,6 +48,21 @@ internal sealed partial class NativeArenaBot : SafeHandleZeroOrMinusOneIsInvalid
             views[i + 4] = h.Shielded ? 1 : 0;
             views[i + 5] = h.Guarded ? 1 : 0;
         }
+        return true;
+    }
+
+    internal unsafe int Target(TourneyState state, int slot, uint card)
+    {
+        Span<int> views = stackalloc int[24];
+        if (!ReadViews(state, slot, views)) return -1;
+        fixed (int* v = views) return rr_bot_target(this, v, state.Heroes.Count, slot, (int)card);
+    }
+
+    internal unsafe (int Card, int Target)? Choose(TourneyState state, int slot)
+    {
+        int count = state.Heroes.Count;
+        Span<int> views = stackalloc int[24];
+        if (state.Hand.Count == 0 || !ReadViews(state, slot, views)) return null;
         int[] hand = state.Hand.Select(id => (int)id).ToArray();
         fixed (int* v = views, h = hand)
         {

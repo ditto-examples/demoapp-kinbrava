@@ -39,16 +39,13 @@ internal sealed partial class DesktopGame
             Notify(ex.Message);
         }
     }
-    void CodeImage(string code, int x, int y, int size)
+    void CodeImage(ZXing.Common.BitMatrix matrix, int x, int y, int size)
     {
-        if (shownCode != code || qr == null)
-        {
-            qr = PrizeQr.Encode(code);
-            shownCode = code;
-        }
-        int k = Math.Max(1, size / qr.Width);
-        Fill(new(x, y, qr.Width * k, qr.Height * k), Color.White);
-        for (int r = 0; r < qr.Height; r++) for (int c = 0; c < qr.Width; c++) if (qr[c, r]) Fill(new(x + c * k, y + r * k, k, k), Color.Black);
+        int k = Math.Max(1, size / matrix.Width);
+        Fill(new(x, y, matrix.Width * k, matrix.Height * k), Color.White);
+        for (int r = 0; r < matrix.Height; r++)
+            for (int c = 0; c < matrix.Width; c++)
+                if (matrix[c, r]) Fill(new(x + c * k, y + r * k, k, k), Color.Black);
     }
     string currentMatch = "";
     bool tournamentResultDismissed;
@@ -91,8 +88,7 @@ internal sealed partial class DesktopGame
     void EventPage(Page target, string mode)
     {
         Home();
-        events = new(profile, mode);
-        page = target;
+        OpenAfterShutdown(target, () => events = new(profile, mode));
         field = "";
         editing = target is Page.Claims or Page.Tournament;
         lastLookup = lastLookupHash = "";
@@ -108,6 +104,7 @@ internal sealed partial class DesktopGame
     static IEnumerable<JsonNode> Rows(JsonNode? n) => n is JsonArray a ? a.OfType<JsonNode>() : [];
     void ClearTournamentDuel()
     {
+        ResetDuelInput();
         StopPlayerBot();
         duel = null;
         outcome = "";
@@ -223,7 +220,7 @@ internal sealed partial class DesktopGame
         int size = Math.Min(box.Width - 50, box.Height - 140);
         var matrix = qr ??= PrizeQr.Encode(shownCode);
         int actual = matrix.Width * Math.Max(1, size / matrix.Width);
-        CodeImage(shownCode, box.Center.X - actual / 2, box.Y + 25, size);
+        CodeImage(matrix, box.Center.X - actual / 2, box.Y + 25, size);
         MenuText(shownCode, new(box.X + 12, box.Y + 30 + actual, box.Width - 24, 45), 22, MenuGold, true, 0);
         Button(new(box.X + 20, box.Bottom - 62, box.Width - 40, 44), "Close", () =>
         {
@@ -365,13 +362,13 @@ internal sealed partial class DesktopGame
         if (lookupMethod == "name") Button(new(x + w - 132, y, 132, 38), windows[window], () =>
         {
             window = (window + 1) % windows.Length;
-            lastLookup = "";
+            if (field.Length > 0 && field == lastLookup) SubmitLookup(From());
         });
         y += 46;
-        long from = window switch { 1 => DateTimeOffset.Now.AddHours(-1).ToUnixTimeMilliseconds(), 2 => new DateTimeOffset(DateTime.Today).ToUnixTimeMilliseconds(), 3 => DateTimeOffset.Now.AddDays(-7).ToUnixTimeMilliseconds(), _ => 0 };
+        long From() => window switch { 1 => DateTimeOffset.Now.AddHours(-1).ToUnixTimeMilliseconds(), 2 => new DateTimeOffset(DateTime.Today).ToUnixTimeMilliseconds(), 3 => DateTimeOffset.Now.AddDays(-7).ToUnixTimeMilliseconds(), _ => 0 };
         RoundedPanel(new(x, y, w - 106, 48), 8, LobbyPanel);
         MenuText(field.Length == 0 && lookupMethod == "code" ? "RR-XXXX-XXXX-XXX" : field + "_", new(x + 10, y, w - 126, 48), 18, LobbyText);
-        Button(new(x + w - 100, y, 100, 48), "Look up", () => SubmitLookup(from));
+        Button(new(x + w - 100, y, 100, 48), "Look up", () => SubmitLookup(From()));
         y += 62;
         foreach (var hit in Rows(events?.View).Where(hit => field.Length > 0 && field == lastLookup && (lookupMethod != "code" || lastLookupHash.Length > 0 && Text(hit, "hash") == lastLookupHash)))
         {

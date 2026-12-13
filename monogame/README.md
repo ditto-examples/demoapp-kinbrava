@@ -37,7 +37,9 @@ For subsequent managed-only changes, `--staged-native` reuses the libraries in `
 
 ## Verification
 
-Two independent three-reviewer panels assessed the desktop release. Their reports record the approved fixes, regression tests and outstanding Steam release gates. [First review](../docs/monogame-production-review.md) · [Second review](../docs/monogame-production-review-2.md)
+`python3 monogame/tools/check.py` is the credential-free desktop gate. It compiles the native C++ libraries, publishes the C# client against the official Ditto 5.4.0-preview.1 package, and runs the protocol, profile, event, Arena and Raid checks. Windows and Linux run this on pull requests. Linux also renders the graphical checks under Xvfb with `--graphics`. The Mac aggregate build runs the headless gate. Check outputs live under `build/desktop-check`. Release depots use the source SDK build described above.
+
+Three panels reviewed the desktop release. The latest five-reviewer panel records its agreement on individual findings, the fixes, and outstanding Steam release checks. [First review](../docs/monogame-production-review.md) · [Second review](../docs/monogame-production-review-2.md) · [Five-reviewer assessment](../docs/monogame-production-review-3.md)
 
 The graphical matching and hit-target check, `--check-screen-layout`, renders the 2v2 duel at 420 × 660, 1440 × 900 and 3840 × 2160. On a Retina Mac it also compares the live OpenGL viewport with the backing surface.
 

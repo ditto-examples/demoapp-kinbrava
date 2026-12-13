@@ -398,7 +398,7 @@ Json Room::command(const Json& q) {
         emit("ResultsUpdated", {{"roomIndex", roomIndex}});
         return true;
     } else if (op == "hostContinue") {
-        if (!between() || results->host)
+        if (!between() || results->host || (q.contains("roomIndex") && roomIndex != num(q, "roomIndex")))
             return false;
         results->host = true;
         return true;

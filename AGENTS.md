@@ -10,7 +10,7 @@ Prepare the Android renderer with `python3 android-cocos/tools/bootstrap.py --ko
 
 | Task | Command |
 | --- | --- |
-| **Build everything (Mac)** | `tools/build-all.sh` — 13 steps: shared tests, proto fixtures check + Swift/Kotlin message tests, the `cpp/fx` C++ tests, Android debug/release, both Apple apps × iOS simulator/device/macOS; summary in `build/logs/summary.txt` |
+| **Build everything (Mac)** | `tools/build-all.sh` — 15 steps: Android core tests, proto fixtures check + Swift/Kotlin message tests, native effects and rules tests, MonoGame desktop build and checks, Android debug/release, both Apple apps × iOS simulator/device/macOS; summary in `build/logs/summary.txt` |
 | Shared rules tests | `./gradlew :android:core:test` |
 | Message fixtures: regenerate / check | `swift run --package-path tools/fixturegen fixturegen` / `… fixturegen --check` |
 | Message tests (Swift / Kotlin) | `swift test --package-path apple/Packages/RRProto` / `./gradlew :android:proto:test` |
@@ -39,7 +39,7 @@ Prepare the Android renderer with `python3 android-cocos/tools/bootstrap.py --ko
 
   Find them with `adb devices -l`. Use the emulator only when no physical device can do the check, and say why. **Apple:** simulators are fine for UI work while building (layouts, screens, screenshots).
 - **Every finished change ends on physical hardware.** Before calling work done, install the final build on the physical lab devices (the iPad host, iPhone 14, and the Android lab: Galaxy Z Fold5, Pixel 10a and whichever of the others the change touches) and play a run on them: real players use real devices. Simulators can't test Bluetooth, P2P Wi-Fi/AWDL, real radio range, background/foreground on a real OS, or real touch latency, so a simulator-only pass is never the last word.
-- **The full check, in order:** `tools/build-all.sh` (14 × PASS) → `./gradlew :android:core:simulate` (balance gates) → `./gradlew :android:core:simulateArena` (Arena 1v1 and 2v2 report, every class in range) → install on every physical device → a run on the physical devices (at least one human or bot phone per platform against the physical iPad host). Say in the report what ran where; anything only seen on a simulator is listed as "not verified on hardware".
+- **The full check, in order:** `tools/build-all.sh` (15 × PASS) → `./gradlew :android:core:simulate` (balance gates) → `./gradlew :android:core:simulateArena` (Arena 1v1 and 2v2 report, every class in range) → install on every physical device → a run on the physical devices (at least one human or bot phone per platform against the physical iPad host). Say in the report what ran where; anything only seen on a simulator is listed as "not verified on hardware".
 - **Leave devices ready to use.** The physical iPad host ends launched with only `RR_HOST_CODE=LABX`; don't leave test switches, bot mode or test heroes behind on any device (restore what was there).
 - Details and recipes: the `rune-raid-build-and-test` skill and `docs/guide/02-tools-testing-and-art.md`.
 

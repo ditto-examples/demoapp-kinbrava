@@ -32,6 +32,8 @@ run proto-swift-test      swift test --package-path apple/Packages/RRProto
 run proto-kotlin-test     ./gradlew :android:proto:test
 run cpp-fx-test          sh -c 'cmake -S cpp/fx -B build/cpp-fx -DCMAKE_BUILD_TYPE=Debug && cmake --build build/cpp-fx && ctest --test-dir build/cpp-fx --output-on-failure'
 run cpp-rules-test       sh -c 'cmake -S cpp/rules -B build/cpp-rules -DCMAKE_BUILD_TYPE=Debug && cmake --build build/cpp-rules && ctest --test-dir build/cpp-rules --output-on-failure'
+run monogame-desktop      python3 monogame/tools/check.py
+
 android_player() {
   local variant=$1
   shift

@@ -44,6 +44,12 @@ internal static partial class MacDesktop
         return view;
     }
 
+    internal static nint WindowForView(nint view)
+    {
+        nint window = Send(view, Sel("window"));
+        return window != 0 ? window : throw new InvalidOperationException("SDL has no AppKit window for accessibility.");
+    }
+
     private static readonly Lazy<nint> BackingSelector = new(() => Sel("convertSizeToBacking:"));
     internal static ViewSize BackingSize(nint view, int width, int height) =>
         ConvertSize(view, BackingSelector.Value, new(width, height));

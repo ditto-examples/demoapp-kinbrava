@@ -399,7 +399,12 @@ internal sealed partial class DesktopGame
         DrawSettingsAction(new(dialog.X + 22 + half, dialog.Bottom - 54, half, 42), "CLEAR PLAYERS", "trash", () =>
         {
             ApplySettings(); clearPrompt = false; StopMenuMesh();
-            clearingPlayers = Task.Run(() => EventRelay.WithdrawEntries(profile));
+            var drained = shutdown.Drained;
+            clearingPlayers = Task.Run(async () =>
+            {
+                await drained.ConfigureAwait(false);
+                await EventRelay.WithdrawEntries(profile).ConfigureAwait(false);
+            });
         });
     }
 }

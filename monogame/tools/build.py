@@ -52,23 +52,26 @@ def sdk_checkout(local_source):
     return path
 
 
-def native_libraries(source, rid):
+def game_libraries(rid, stage, fx, rules):
     system = rid.split("-")[0]
     suffix = {"win": ".dll", "linux": ".so", "osx": ".dylib"}[system]
     prefix = "" if system == "win" else "lib"
-    stage = BUILD / "desktop-native" / rid
     stage.mkdir(parents=True, exist_ok=True)
-    fx = BUILD / "desktop-fx" / rid
     run("cmake", "-S", ROOT / "cpp/fx", "-B", fx, "-DRRFX_SHARED=ON", "-DCMAKE_BUILD_TYPE=Release")
     run("cmake", "--build", fx, "--config", "Release", "--parallel")
     run("ctest", "--test-dir", fx, "-C", "Release", "--output-on-failure")
     shutil.copy2(next(fx.rglob(f"{prefix}rrfx{suffix}")), stage)
-    rules = BUILD / "desktop-rules-native" / rid
     run("cmake", "-S", ROOT / "cpp/rules", "-B", rules, "-DBUILD_SHARED_LIBS=ON",
         "-DRR_RULES_JNI=OFF", "-DCMAKE_BUILD_TYPE=Release")
     run("cmake", "--build", rules, "--config", "Release", "--parallel")
     run("ctest", "--test-dir", rules, "-C", "Release", "--output-on-failure")
     shutil.copy2(next(rules.rglob(f"{prefix}rrrules{suffix}")), stage)
+
+
+def native_libraries(source, rid):
+    system = rid.split("-")[0]
+    stage = BUILD / "desktop-native" / rid
+    game_libraries(rid, stage, BUILD / "desktop-fx" / rid, BUILD / "desktop-rules-native" / rid)
     if system == "osx":
         run("make", "-C", "crates/dittoffi", "build-dotnet-mac-aarch64", cwd=source)
         ffi = source / "sdks/dotnet/Ditto/libs/darwin-aarch64/libdittoffi.dylib"
@@ -77,7 +80,7 @@ def native_libraries(source, rid):
         run("cargo", "build", "--locked", "--release", "--lib", "-p", "dittoffi",
             "--features", "explicit-fs-storage,encryption", cwd=source,
             env=dict(os.environ, CARGO_TARGET_DIR=str(target)))
-        ffi = target / "release" / f"{prefix}dittoffi{suffix}"
+        ffi = target / "release" / ("dittoffi.dll" if system == "win" else "libdittoffi.so")
     shutil.copy2(ffi, stage)
 
 
@@ -99,7 +102,8 @@ def accesskit(stage, rid, staged, vm=False):
         for member in ("LICENSE-MIT", "LICENSE-APACHE"):
             bundle.extract(f"{root}/{member}", BUILD)
         name = "accesskit.dll" if rid.startswith("win-") else "libaccesskit.so"
-        if rid.startswith("osx-"):
+        if rid == "osx-arm64":
+            (stage / "libaccesskit.dylib").write_bytes(bundle.read(f"{root}/lib/macos/arm64/shared/libaccesskit.dylib"))
             return source
         if staged:
             if not (stage / name).is_file():

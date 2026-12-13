@@ -7,6 +7,14 @@ internal sealed partial class DesktopGame
 {
     Rectangle raidStage;
     int raidActionPage;
+    long resultsReceivedAt;
+    string? raidQrCode;
+    ZXing.Common.BitMatrix? raidQr;
+    static readonly Lazy<System.Text.Json.Nodes.JsonNode> RaidText = new(() => GameRules.Call(new { op = "raidResultText" }));
+    static readonly Lazy<double> CatchSweet = new(() => (double)GameRules.Call(new { op = "catchSweet" }));
+    static string RaidLabel(string key) => (string)RaidText.Value[key]!;
+    static string RaidLabel(string key, params object[] args) => string.Format(RaidLabel(key), args);
+
 
     void DrawRaid()
     {
@@ -24,14 +32,14 @@ internal sealed partial class DesktopGame
             return;
         }
         Header(phase?.RoomCount > 0 ? $"Raid · Room {phase.RoomIndex + 1} of {phase.RoomCount}" : "Raid table");
+        if (results != null || phase?.Phase == Phase.Results)
+        {
+            DrawRoomResults(results, raid);
+            return;
+        }
         if (raid == null)
         {
             MessagePanel(new(ContentLeft, 72, ContentWidth, 68), WaitText());
-            return;
-        }
-        if (results != null && outcome.Length == 0)
-        {
-            DrawRoomResults(results, raid);
             return;
         }
         int x = ContentLeft, w = ContentWidth;
@@ -41,7 +49,7 @@ internal sealed partial class DesktopGame
         int stageWidth = x + w - left;
         var drops = raid.Loot.Where(d => !d.Claimed).ToArray();
         int itemCount = host == null ? drops.Length + raid.Belt.Count + (raid.InterruptReady ? 1 : 0) : 0;
-        int actionCount = itemCount + (phase?.Phase == Phase.Doors ? phase.Doors.Count : 0) + (prompt != null ? 1 : 0);
+        int actionCount = itemCount + (phase?.Phase == Phase.Doors ? phase.Doors.Count : 0);
         int columns = Math.Max(2, stageWidth / 136);
         int partyCols = Math.Min(Math.Max(1, raid.Heroes.Count), Math.Max(2, stageWidth / 186));
         int partyRows = (raid.Heroes.Count + partyCols - 1) / partyCols;
@@ -57,7 +65,8 @@ internal sealed partial class DesktopGame
         int visibleCount = Math.Min(capacity, actionCount - firstAction);
         int rows = (visibleCount + (multiplePages ? 1 : 0) + columns - 1) / columns;
         int actionsTop = partyTop - rows * 39;
-        raidStage = new(left, 68, stageWidth, Math.Max(40, actionsTop - 74));
+        int catchHeight = prompt != null ? 48 : 0;
+        raidStage = new(left, 68, stageWidth, Math.Max(40, actionsTop - 74 - catchHeight));
         Art(backdrop, raidStage, true);
         if (session is MeshSession mesh)
             MenuText($"{mesh.LastRtt} ms", new(raidStage.Right - 80, raidStage.Y + 4, 70, 22), 13, Jade, true, 1);
@@ -139,12 +148,7 @@ internal sealed partial class DesktopGame
                 uint door = (uint)i;
                 ActionButton(phase.Doors[i].ToString(), () => session?.Send(new() { Slot = slot, Vote = new() { DoorIndex = door } }));
             }
-        if (prompt is { } catchPrompt) ActionButton("Catch", () =>
-        {
-            float elapsed = (Environment.TickCount64 - catchStart) / (float)Math.Max(1u, catchPrompt.WindowMs);
-            session?.Send(new() { Slot = slot, CatchResult = new() { CatchId = catchPrompt.CatchId, Success = true, Accuracy = Math.Clamp(1 - Math.Abs(2 * elapsed - 1), 0, 1) } });
-            prompt = null;
-        });
+        if (prompt != null) DrawCatch(new(left, actionsTop - catchHeight, stageWidth, catchHeight - 4));
         if (multiplePages)
         {
             int cellWidth = stageWidth / columns;
@@ -203,29 +207,157 @@ internal sealed partial class DesktopGame
         ScrollHeader("Raid · Host");
     }
 
-    void DrawRoomResults(RoomResults result, State state)
+    void AnswerCatch(uint id, long now)
+    {
+        if (prompt is not { } catchPrompt || catchPrompt.CatchId != id) return;
+        prompt = null;
+        double progress = (now - catchStart) / (double)Math.Max(1u, catchPrompt.WindowMs);
+        var grade = GameRules.Call(new { op = "catchGrade", progress });
+        session?.Send(new() { Slot = slot, CatchResult = new() {
+            CatchId = id, Success = (bool)grade["success"]!, Accuracy = (float)grade["accuracy"]!
+        } });
+    }
+
+    void DrawCatch(Rectangle box)
+    {
+        if (prompt is not { } pending) return;
+        var healer = raid?.Heroes.FirstOrDefault(h => h.Slot == pending.FromSlot);
+        string name = string.IsNullOrWhiteSpace(healer?.Name) ? healer?.HeroClass.ToString() ?? "Hero" : healer.Name;
+        string label = RaidLabel("heal", name);
+        Fill(box, LobbyBackground);
+        DrawFrame("message_frame", box, 35, 35, 29, 29, .31f, Color.White);
+        int split = box.Width / 2;
+        MenuText(label, new(box.X + 12, box.Y, split - 16, box.Height), 16, Jade, true);
+        var bar = new Rectangle(box.X + split, box.Center.Y - 5, box.Width - split - 16, 10);
+        Fill(bar, LobbyPanel);
+        int sweet = bar.X + (int)(CatchSweet.Value * bar.Width);
+        Fill(new(sweet - bar.Width / 10, bar.Y, Math.Max(3, bar.Width / 5), bar.Height), Gold);
+        double progress = Math.Clamp((Environment.TickCount64 - catchStart) / (double)Math.Max(1u, pending.WindowMs), 0, 1);
+        int cursor = bar.X + (int)(progress * (bar.Width - 3));
+        Fill(new(cursor, bar.Y - 3, 3, bar.Height + 6), Color.White);
+        buttons.Add((box, () => AnswerCatch(pending.CatchId, Environment.TickCount64), label));
+    }
+
+    void DrawRoomResults(RoomResults? board, State? state)
     {
         int x = ContentLeft, w = ContentWidth, y = ContentTop;
-        MessagePanel(new(x, y, w, 90), "ROOM CLEARED", $"{result.RoomPoints} points · {result.Score} total");
-        y += 104;
-        foreach (var hero in result.Heroes)
+        bool split = w >= 760;
+        int tableWidth = split ? w * 3 / 5 : w;
+        int right = split ? x + tableWidth + 16 : x;
+        int actionsWidth = split ? w - tableWidth - 16 : w;
+        int actionY = y;
+        if (board != null)
         {
-            var stats = hero.Room;
-            if (stats == null) continue;
-            var player = state.Heroes.FirstOrDefault(h => h.Slot == hero.Slot);
-            RecordRow(new(x, y, w, 57), player?.Name is { Length: > 0 } name ? name : player?.HeroClass.ToString() ?? "Hero",
-                $"{stats.Damage} damage · {stats.Healing} healing · {stats.Saves} saves");
-            y += 64;
+            MessagePanel(new(x, y, tableWidth, 76), board.LastRoom ? RaidLabel("victory") : RaidLabel("cleared", board.RoomIndex + 1, board.RoomCount),
+                RaidLabel(board.LastRoom ? "finalScore" : "points", board.RoomPoints, board.Score));
+            y += 82;
+            int readyWidth = board.LastRoom ? 0 : Math.Min(90, tableWidth / 6);
+            int statWidth = (tableWidth - readyWidth) / 6, nameWidth = tableWidth - 3 * statWidth - readyWidth;
+            void Row(string name, string damage, string healing, string saves, string status, bool heading)
+            {
+                int height = heading ? 28 : 40;
+                var tint = heading ? MenuMuted : LobbyText;
+                if (!heading) RoundedPanel(new(x, y, tableWidth, height), 6, LobbyPanel);
+                MenuText(name, new(x + 8, y, nameWidth - 10, height), heading ? 12 : 15, tint, true);
+                int c = x + nameWidth;
+                foreach (var value in new[] { damage, healing, saves })
+                {
+                    MenuText(value, new(c + 1, y, statWidth - 5, height), heading ? 11 : 15, tint, false, 1);
+                    c += statWidth;
+                }
+                if (status.Length > 0) MenuText(status, new(c + 2, y, readyWidth - 6, height), 11, MenuGold, true, 1);
+                y += height + 4;
+            }
+            Row(RaidLabel("hero"), RaidLabel("damage"), RaidLabel("healing"), RaidLabel("saves"), "", true);
+            foreach (var hero in board.Heroes)
+            {
+                var stats = (board.LastRoom ? hero.Run : hero.Room) ?? new HeroStats();
+                var player = state?.Heroes.FirstOrDefault(h => h.Slot == hero.Slot);
+                string name = string.IsNullOrWhiteSpace(player?.Name) ? player?.HeroClass.ToString() ?? "Hero" : player.Name;
+                Row(name, stats.Damage.ToString("N0"), stats.Healing.ToString("N0"), stats.Saves.ToString("N0"),
+                    board.LastRoom ? "" : RaidLabel(hero.Away ? "away" : hero.Continued ? "ready" : "waiting"), false);
+            }
+            if (!split) actionY = y + 6;
+            int seconds = (int)((board.LastRoom ? board.RunMs : board.RoomMs) / 1000);
+            RecordRow(new(right, actionY, actionsWidth, 44), RaidLabel("summary", seconds / 60, seconds % 60, board.LastRoom ? board.RunCombos : board.Combos));
+            actionY += 52;
+            if (board.RoomKind == RoomKind.Treasure && !board.LastRoom && state != null)
+                foreach (var drop in state.Loot)
+                {
+                    if (drop.Claimed || session is RaidTable)
+                        RecordRow(new(right, actionY, actionsWidth, 42), catalog.Name(drop.ItemId), drop.Claimed ? RaidLabel("claimed") : "");
+                    else Button(new(right, actionY, actionsWidth, 42), catalog.Name(drop.ItemId), () => ClaimDrop(drop.LootId));
+                    actionY += 48;
+                }
+            if (!board.LastRoom && phase?.Phase != Phase.Results)
+            {
+                long remaining = Math.Max(0, board.MsLeft - (Environment.TickCount64 - resultsReceivedAt));
+                RecordRow(new(right, actionY, actionsWidth, 40), RaidLabel("clock", board.Ready, board.Needed, (remaining + 999) / 1000));
+                actionY += 46;
+                if (session is RaidTable host)
+                    Button(new(right, actionY, actionsWidth, 46), RaidLabel("next"), () => host.ContinueRoom(board.RoomIndex), true);
+                else if (board.Heroes.Any(h => h.Slot == slot && (h.Continued || h.Away)))
+                    RecordRow(new(right, actionY, actionsWidth, 46), RaidLabel("waitForOthers"));
+                else Button(new(right, actionY, actionsWidth, 46), RaidLabel("next"),
+                    () => session?.Send(new() { Slot = slot, ContinueRoom = new() { RoomIndex = board.RoomIndex } }), true);
+                actionY += 54;
+                if (session is RaidTable) { MenuText(RaidLabel("moveAll"), new(right, actionY, actionsWidth, 25), 12, MenuMuted, false, 0); actionY += 30; }
+            }
         }
-        foreach (var drop in state.Loot)
+        else
         {
-            if (drop.Claimed || session is RaidTable) RecordRow(new(x, y, w, 42), catalog.Name(drop.ItemId), drop.Claimed ? "Claimed" : "");
-            else Button(new(x, y, w, 42), catalog.Name(drop.ItemId), () => ClaimDrop(drop.LootId));
-            y += 48;
+            MessagePanel(new(x, y, tableWidth, 80), outcome);
+            y += 90;
+            if (!split) actionY = y;
         }
-        if (session is RaidTable host) Button(new(x, y, w, 48), "End Raid", host.EndMatch);
-        else Button(new(x, y, w, 48), "Continue", () => session?.Send(new() { Slot = slot, ContinueRoom = new() { RoomIndex = result.RoomIndex } }), true);
-        FinishContent(y + 48);
+        if (phase?.Phase == Phase.Results)
+        {
+            if (session is RaidTable table)
+                Button(new(right, actionY, actionsWidth, 48), "Back to lobby", table.BackToLobby, true);
+            else
+            {
+                if (session is MeshSession mesh && !profile.AutoPlay)
+                {
+                    if (mesh.ResultPrize is { } prize && prize.Prize.RunId == phase.RunId && prize.Prize.HeroId == profile.HeroId)
+                    {
+                        if (prize.Registered) actionY = DrawRaidPrize(prize, right, actionY, actionsWidth);
+                        else
+                        {
+                            MessagePanel(new(right, actionY, actionsWidth, 52), RaidLabel("saving"));
+                            actionY += 60;
+                        }
+                    }
+                    MenuText(RaidLabel("waitForHost"), new(right, actionY, actionsWidth, 32), 14, MenuMuted, false, 0);
+                    actionY += 40;
+                }
+                Button(new(right, actionY, actionsWidth, 48), RaidLabel("leave"), Home);
+            }
+            actionY += 56;
+        }
+        FinishContent(Math.Max(y, actionY) + (prompt != null ? 58 : 0));
         ScrollHeader("Raid · Results");
+        if (prompt != null) DrawCatch(new(x, menuHeight - 56, w, 48));
+    }
+
+    int DrawRaidPrize(RaidPrizeView prize, int x, int y, int width)
+    {
+        if (raidQrCode != prize.Prize.Code || raidQr == null)
+        {
+            raidQr = PrizeQr.Encode(prize.Prize.Code);
+            raidQrCode = prize.Prize.Code;
+        }
+        int scale = Math.Max(1, Math.Min(170, width - 40) / raidQr.Width);
+        int qrSize = raidQr.Width * scale;
+        string claim = prize.Claim switch { "CLAIMED" => RaidLabel("claimed"), "CLAIMED_TWICE" => RaidLabel("claimedTwice"), _ => "" };
+        int h = qrSize + 116 + (prize.Ranked ? 0 : 25) + (claim == "" ? 0 : 25);
+        RoundedPanel(new(x, y, width, h), 9, LobbyPanel);
+        MenuText(RaidLabel("save"), new(x + 8, y + 5, width - 16, 32), 17, MenuGold, true, 0);
+        CodeImage(raidQr, x + (width - qrSize) / 2, y + 40, qrSize);
+        int top = y + qrSize + 45;
+        MenuText(prize.Prize.Code, new(x + 8, top, width - 16, 34), 22, LobbyText, true, 0);
+        MenuText(RaidLabel("screenshot"), new(x + 8, top + 35, width - 16, 26), 13, MenuMuted, false, 0);
+        if (!prize.Ranked) MenuText(RaidLabel("unranked"), new(x + 8, top + 61, width - 16, 24), 13, MenuGold, false, 0);
+        if (claim != "") MenuText(claim, new(x + 8, y + h - 28, width - 16, 24), 13, Jade, true, 0);
+        return y + h + 8;
     }
 }

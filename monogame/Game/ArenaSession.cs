@@ -41,7 +41,8 @@ internal sealed class ArenaSession : Session
 
     public void Choose(string id) => choices.Enqueue(id);
     public override void Send(Envelope e) => inputs.Enqueue(e);
-    public override void Dispose() { stop.Cancel(); worker.GetAwaiter().GetResult(); stop.Dispose(); }
+    public override void Dispose() => DisposeAsync().AsTask().GetAwaiter().GetResult();
+    public override ValueTask DisposeAsync() => SessionShutdown.StopAsync(stop, worker);
 
     async Task Run()
     {

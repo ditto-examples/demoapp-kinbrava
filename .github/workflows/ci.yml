@@ -12,6 +12,34 @@ on:
         default: false
 
 jobs:
+  desktop:
+    name: MonoGame (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: monogame/global.json
+      - name: Build and check the native Windows client
+        if: runner.os == 'Windows'
+        env:
+          CL: /utf-8
+        run: python monogame/tools/check.py
+      - name: Build and check the native Linux client and renderer
+        if: runner.os == 'Linux'
+        env:
+          LIBGL_ALWAYS_SOFTWARE: "1"
+          ALSOFT_DRIVERS: "null"
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb xauth libgl1-mesa-dri
+          xvfb-run -a -s "-screen 0 3840x2160x24" python3 monogame/tools/check.py --graphics
+
   kotlin:
     name: Android (${{ matrix.abi }})
     strategy:

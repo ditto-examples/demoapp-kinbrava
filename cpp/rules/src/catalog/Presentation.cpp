@@ -1,5 +1,6 @@
 #include "Catalog.hpp"
 #include <algorithm>
+#include <cmath>
 #include <iomanip>
 #include <limits>
 #include <sstream>
@@ -88,6 +89,28 @@ Json utility(const string &op, const Json &q) {
            : t == "ally" ? "a teammate"
                          : "a teammate or yourself";
   }
+  constexpr double catchSweet = 0.6;
+  if (op == "catchSweet")
+    return catchSweet;
+  if (op == "catchGrade") {
+    double progress = q.at("progress").get<double>();
+    bool caught = progress < 1;
+    return Json{{"success", caught},
+                {"accuracy", caught ? std::max(0.0, 1.0 - std::abs(progress - catchSweet) / 0.5) : 0.0}};
+  }
+  if (op == "raidResultText")
+    return Json{{"heal", "Heal from {0}"}, {"victory", "VICTORY · WHOLE RUN"},
+                {"cleared", "ROOM {0}/{1} CLEARED"}, {"points", "+{0:N0} POINTS · SCORE {1:N0}"},
+                {"finalScore", "+{0:N0} BOSS ROOM · FINAL SCORE {1:N0}"}, {"hero", "HERO"},
+                {"damage", "DAMAGE"}, {"healing", "HEALING"}, {"saves", "SAVES"},
+                {"summary", "{0}:{1:00} · {2:N0} COMBOS"}, {"ready", "READY"},
+                {"away", "AWAY"}, {"waiting", "WAITING"}, {"clock", "{0}/{1} READY · {2} s"},
+                {"waitForOthers", "WAITING FOR OTHERS…"}, {"next", "Continue"},
+                {"moveAll", "Moves everyone on"}, {"save", "SAVE THIS CODE TO CLAIM A PRIZE"},
+                {"saving", "Saving your prize code…"}, {"screenshot", "Take a screenshot. Whoever shows this code at a host claims the prize."},
+                {"unranked", "Bots played, so this one isn't on the leaderboard."},
+                {"claimed", "Claimed"}, {"claimedTwice", "Claimed more than once"},
+                {"waitForHost", "Waiting for the host to start the next raid…"}, {"leave", "Leave"}};
   if (op == "healCatch") {
     const auto &h = q.at("heal");
     return "TAP OR SWIPE UP · MISS " + h.at("missPct").dump() + "% · CATCH " +
