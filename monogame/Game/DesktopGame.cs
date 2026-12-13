@@ -263,9 +263,17 @@ internal sealed partial class DesktopGame : Game
 
     void Notify(string message) { notice = message; noticeUntil = clock + 4; }
 
+    bool meshSwitchRead;
+
     protected override void Update(GameTime time)
     {
         CompleteNavigation();
+        // RR_MESH=1: open the Presence viewer once at launch, as on Apple.
+        if (!meshSwitchRead && !splashVisible)
+        {
+            meshSwitchRead = true;
+            if (Environment.GetEnvironmentVariable("RR_MESH") == "1") OpenPresence();
+        }
         if (shutdown.Drained.IsCompleted && openWhenReady == null && clearingPlayers == null && menuMesh == null && events == null && (session == null || session is RulesSession) && MeshSession.HasConfiguration)
             menuMesh = new MenuMesh(profile);
         clock = time.TotalGameTime.TotalSeconds;

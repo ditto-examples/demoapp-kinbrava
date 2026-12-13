@@ -125,14 +125,23 @@ internal sealed partial class DesktopGame
         var previousClip = GraphicsDevice.ScissorRectangle;
         float scale = transform.M11;
         GraphicsDevice.ScissorRectangle = new((int)(canvas.X * scale), (int)(canvas.Y * scale), (int)(canvas.Width * scale), (int)(canvas.Height * scale));
-        batch.Begin(samplerState: Microsoft.Xna.Framework.Graphics.SamplerState.PointClamp, rasterizerState: clipRasterizer, transformMatrix: transform);
-        foreach (var edge in graph.Links)
+        // Links: soft-edged textures with linear filtering, so lines and dots are smooth.
+        batch.Begin(samplerState: Microsoft.Xna.Framework.Graphics.SamplerState.LinearClamp, rasterizerState: clipRasterizer, transformMatrix: transform);
+        string localKey = peers[0].PeerKey;
+        foreach (var pair in graph.Links.GroupBy(l => string.CompareOrdinal(l.PeerKey1, l.PeerKey2) < 0 ? (l.PeerKey1, l.PeerKey2) : (l.PeerKey2, l.PeerKey1)))
         {
-            if (!points.TryGetValue(edge.PeerKey1, out var a) || !points.TryGetValue(edge.PeerKey2, out var b)) continue;
-            if (focusPeer && peerKey != "" && peerKey != edge.PeerKey1 && peerKey != edge.PeerKey2) continue;
-            var delta = b - a;
-            batch.Draw(pixel, a, null, TransportColor(edge.ConnectionType), MathF.Atan2(delta.Y, delta.X), Vector2.Zero, new Vector2(delta.Length(), 2), Microsoft.Xna.Framework.Graphics.SpriteEffects.None, 0);
+            var links = pair.OrderBy(l => l.ConnectionType).ToArray();
+            if (!points.TryGetValue(pair.Key.Item1, out var a) || !points.TryGetValue(pair.Key.Item2, out var b)) continue;
+            if (focusPeer && peerKey != "" && peerKey != pair.Key.Item1 && peerKey != pair.Key.Item2) continue;
+            bool outward = pair.Key.Item1 != localKey && pair.Key.Item2 != localKey;
+            for (int i = 0; i < links.Length; i++)
+            {
+                var curve = MeshLines.Curve(a, b, MeshLines.Offset(i, links.Length) * meshZoom, outward, center, meshZoom);
+                DrawLink(curve, MeshLines.Dash(links[i].ConnectionType), TransportColor(links[i].ConnectionType), meshZoom);
+            }
         }
+        batch.End();
+        batch.Begin(samplerState: Microsoft.Xna.Framework.Graphics.SamplerState.PointClamp, rasterizerState: clipRasterizer, transformMatrix: transform);
         foreach (var p in peers)
         {
             string Meta(string k) => p.PeerMetadata.GetValueOrDefault(k)?.ToString() ?? "";
@@ -168,15 +177,26 @@ internal sealed partial class DesktopGame
                 peerKey + "   " + graph.Sync.GetValueOrDefault(peerKey));
             buttons.RemoveAll(b => detail.Intersects(b.Box));
         }
-        var legend = new Rectangle(x + 8, legendY, 124, 96);
+        var legend = new Rectangle(x + 8, legendY, 168, 96);
         buttons.RemoveAll(b => legend.Intersects(b.Box));
         RoundedPanel(legend, 8, LobbyPanel);
         int row = legend.Y + 4;
+        batch.End();
+        batch.Begin(samplerState: Microsoft.Xna.Framework.Graphics.SamplerState.LinearClamp, transformMatrix: transform);
         foreach (var type in Enum.GetValues<DittoConnectionType>())
         {
-            Fill(new(legend.X + 9, row + 7, 18, 3), TransportColor(type));
+            // The legend shows each line's shape too, so it reads without colour.
+            float lineY = row + 8.5f;
+            DrawLink([new(legend.X + 11, lineY), new(legend.X + 57, lineY)], MeshLines.Dash(type), TransportColor(type), 1);
+            row += 17;
+        }
+        batch.End();
+        batch.Begin(samplerState: Microsoft.Xna.Framework.Graphics.SamplerState.PointClamp, transformMatrix: transform);
+        row = legend.Y + 4;
+        foreach (var type in Enum.GetValues<DittoConnectionType>())
+        {
             string name = type switch { DittoConnectionType.AccessPoint => "LAN", DittoConnectionType.P2PWiFi => "P2P Wi-Fi", _ => type.ToString() };
-            MenuText(name, new(legend.X + 32, row, 84, 17), 12, LobbyText);
+            MenuText(name, new(legend.X + 66, row, 96, 17), 12, LobbyText);
             row += 17;
         }
         int y = menuHeight - 56, toolbarWidth = Math.Min(430, w), cw = (toolbarWidth - 18) / 4;
@@ -192,6 +212,36 @@ internal sealed partial class DesktopGame
             field = "";
         });
         Button(new(x + 3 * (cw + 6), y, cw, 42), focusPeer ? "Full mesh" : "Focus peer", () => focusPeer = !focusPeer);
+    }
+
+    Microsoft.Xna.Framework.Graphics.Texture2D? linkStroke, linkDot;
+
+    /// One link: each dashed run is a soft-edged band with a round dot at both ends (round caps); a
+    /// 0-long dash is just the dot.
+    void DrawLink(IReadOnlyList<Vector2> curve, float[] dash, Color color, float zoom)
+    {
+        if (linkStroke == null || linkDot == null)
+        {
+            // 1×16 band and 32×32 disc with a soft one-texel edge, premultiplied white.
+            linkStroke = new(GraphicsDevice, 1, 16);
+            linkStroke.SetData(Enumerable.Range(0, 16).Select(y => Color.White * Math.Clamp((8 - MathF.Abs(y + .5f - 8)) / 1.5f, 0, 1)).ToArray());
+            linkDot = new(GraphicsDevice, 32, 32);
+            linkDot.SetData(Enumerable.Range(0, 32 * 32).Select(i =>
+                Color.White * Math.Clamp((16 - Vector2.Distance(new(i % 32 + .5f, i / 32 + .5f), new(16, 16))) / 1.5f, 0, 1)).ToArray());
+        }
+        float width = MeshLines.Width * zoom;
+        foreach (var run in MeshLines.Runs(curve, dash, zoom))
+        {
+            for (int i = 1; i < run.Count; i++)
+            {
+                var delta = run[i] - run[i - 1];
+                if (delta.LengthSquared() < 1e-6f) continue;
+                batch.Draw(linkStroke, run[i - 1], null, color, MathF.Atan2(delta.Y, delta.X), new Vector2(0, 8),
+                    new Vector2(delta.Length(), width / 16), Microsoft.Xna.Framework.Graphics.SpriteEffects.None, 0);
+            }
+            foreach (var end in new[] { run[0], run[^1] })
+                batch.Draw(linkDot, end, null, color, 0, new Vector2(16, 16), width / 32, Microsoft.Xna.Framework.Graphics.SpriteEffects.None, 0);
+        }
     }
 
     static Color TransportColor(DittoConnectionType type) => type switch
