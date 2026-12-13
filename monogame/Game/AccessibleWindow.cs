@@ -21,21 +21,14 @@ internal sealed unsafe partial class AccessibleWindow : IDisposable
     [StructLayout(LayoutKind.Explicit)]
     struct Request { [FieldOffset(0)] public byte Action; [FieldOffset(24)] public ulong Target; }
 
-    public AccessibleWindow(nint window)
+    public AccessibleWindow(nint windowsHandle)
     {
         if (!OperatingSystem.IsWindows() && !OperatingSystem.IsLinux()) return;
         handle = GCHandle.Alloc(this); var context = GCHandle.ToIntPtr(handle);
         try
         {
             if (OperatingSystem.IsLinux()) adapter = accesskit_unix_adapter_new(&Build, context, &Act, context, &Deactivate, context);
-            else
-            {
-                // SDL_SysWMinfo starts with SDL_version, subsystem, then the Windows union's HWND.
-                byte* info = stackalloc byte[256];
-                SDL_GetVersion(info);
-                if (SDL_GetWindowWMInfo(window, info) == 0) throw new InvalidOperationException("Could not retrieve game window");
-                adapter = accesskit_windows_subclassing_adapter_new(*(nint*)(info + 8), &Build, context, &Act, context);
-            }
+            else adapter = accesskit_windows_subclassing_adapter_new(windowsHandle, &Build, context, &Act, context);
         }
         catch { handle.Free(); throw; }
     }
@@ -99,8 +92,6 @@ internal sealed unsafe partial class AccessibleWindow : IDisposable
         adapter = 0; handle.Free();
     }
 
-    [LibraryImport("SDL2")] private static partial void SDL_GetVersion(byte* version);
-    [LibraryImport("SDL2")] private static partial int SDL_GetWindowWMInfo(nint window, byte* info);
     [LibraryImport("accesskit")] private static partial nint accesskit_unix_adapter_new(delegate* unmanaged<nint, nint> activate, nint ctx, delegate* unmanaged<nint, nint, void> action, nint actCtx, delegate* unmanaged<nint, void> deactivate, nint deactCtx);
     [LibraryImport("accesskit")] private static partial nint accesskit_windows_subclassing_adapter_new(nint hwnd, delegate* unmanaged<nint, nint> activate, nint ctx, delegate* unmanaged<nint, nint, void> action, nint actCtx);
     [LibraryImport("accesskit")] private static partial void accesskit_unix_adapter_update_if_active(nint adapter, delegate* unmanaged<nint, nint> update, nint ctx);

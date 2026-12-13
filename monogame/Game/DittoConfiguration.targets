@@ -1,0 +1,50 @@
+<Project>
+  <!-- Package the same four client settings Gradle reads. Only the local build output contains their values. -->
+  <UsingTask TaskName="WriteDittoClientSettings" TaskFactory="RoslynCodeTaskFactory" AssemblyFile="$(MSBuildToolsPath)/Microsoft.Build.Tasks.Core.dll">
+    <ParameterGroup>
+      <SourceFile ParameterType="System.String" Required="true" />
+      <OutputFile ParameterType="System.String" Required="true" />
+    </ParameterGroup>
+    <Task>
+      <Using Namespace="System.IO" />
+      <Using Namespace="System.Collections.Generic" />
+      <Code Type="Fragment" Language="cs"><![CDATA[
+        var keys = new Dictionary<string, string> {
+            { "dittoDatabaseId", "DITTO_DATABASE_ID" }, { "dittoConnectUrl", "DITTO_CONNECT_URL" },
+            { "dittoDevelopmentToken", "DITTO_DEVELOPMENT_TOKEN" }, { "dittoOfflineLicense", "DITTO_OFFLINE_LICENSE" }
+        };
+        var settings = new Dictionary<string, string>();
+        if (File.Exists(SourceFile))
+            foreach (var line in File.ReadLines(SourceFile)) {
+                int eq = line.IndexOf('=');
+                if (eq < 0) continue;
+                var key = line.Substring(0, eq).Trim();
+                if (keys.ContainsKey(key)) settings[key] = line.Substring(eq + 1).Trim();
+            }
+        var output = new System.Text.StringBuilder();
+        foreach (var key in keys) {
+            string value;
+            if (!settings.TryGetValue(key.Key, out value)) value = Environment.GetEnvironmentVariable(key.Value);
+            output.AppendLine(key.Key + "=" + (value ?? ""));
+        }
+        Directory.CreateDirectory(Path.GetDirectoryName(OutputFile));
+        var contents = output.ToString();
+        if (!File.Exists(OutputFile) || File.ReadAllText(OutputFile) != contents)
+            File.WriteAllText(OutputFile, contents);
+      ]]></Code>
+    </Task>
+  </UsingTask>
+  <ItemGroup>
+    <UpToDateCheckInput Include="$(RepoRoot)ditto.properties" Condition="Exists('$(RepoRoot)ditto.properties')" />
+  </ItemGroup>
+  <Target Name="PrepareDittoClientSettings" BeforeTargets="PrepareForBuild">
+    <PropertyGroup>
+      <_DittoResource>$(IntermediateOutputPath)ditto-client.properties</_DittoResource>
+    </PropertyGroup>
+    <WriteDittoClientSettings SourceFile="$(RepoRoot)ditto.properties" OutputFile="$(_DittoResource)" />
+    <ItemGroup>
+      <EmbeddedResource Include="$(_DittoResource)" LogicalName="RuneRaid.DittoClientSettings" WithCulture="false" />
+      <FileWrites Include="$(_DittoResource)" />
+    </ItemGroup>
+  </Target>
+</Project>

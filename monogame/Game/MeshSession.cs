@@ -51,8 +51,15 @@ internal sealed class MeshSession : Session
         });
     }
 
-    internal static bool HasConfiguration => !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("RR_DITTO_PROPERTIES")) ||
-        !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("DITTO_DATABASE_ID"));
+    internal static bool HasConfiguration
+    {
+        get
+        {
+            try { return DesktopDittoSettings.Current.Configured; }
+            catch (IOException) { return false; }
+            catch (UnauthorizedAccessException) { return false; }
+        }
+    }
 
     internal static string StoreFolder => Path.Combine(Profile.Folder, "mesh");
 
@@ -73,34 +80,20 @@ internal sealed class MeshSession : Session
 
     internal static Ditto OpenStore(string folder)
     {
-        // Credentials remain in local environment or the developer's ignored properties file.
-        var configFile = Environment.GetEnvironmentVariable("RR_DITTO_PROPERTIES");
-        var properties = new Dictionary<string, string>();
-        if (!string.IsNullOrEmpty(configFile))
-            foreach (var line in File.ReadLines(configFile))
-            {
-                var parts = line.Split('=', 2);
-                if (parts.Length == 2) properties[parts[0].Trim()] = parts[1].Trim();
-            }
-        string Get(string env, string key) =>
-            Environment.GetEnvironmentVariable(env) ?? properties.GetValueOrDefault(key) ?? "";
-        var id = Get("DITTO_DATABASE_ID", "dittoDatabaseId");
-        var license = Get("DITTO_OFFLINE_LICENSE", "dittoOfflineLicense");
-        var url = Get("DITTO_CONNECT_URL", "dittoConnectUrl");
-        var token = Get("DITTO_DEVELOPMENT_TOKEN", "dittoDevelopmentToken");
-        bool server = Environment.GetEnvironmentVariable("RR_USE_SERVER") == "1" || (license.Length == 0 && url.Length != 0);
-        if (id.Length == 0 || (server ? token.Length == 0 || url.Length == 0 : license.Length == 0))
-            throw new InvalidOperationException(server ? "Ditto Server requires a database ID, connect URL and development token." : "Set DITTO_DATABASE_ID and DITTO_OFFLINE_LICENSE to join a table.");
+        var settings = DesktopDittoSettings.Current;
+        bool server = settings.UseServer;
+        if (!settings.Configured)
+            throw new InvalidOperationException("Missing Ditto client settings. Build with the mobile ditto.properties file or set RR_DITTO_PROPERTIES.");
         Directory.CreateDirectory(folder);
-        var config = new DittoConfig(id, server ? new DittoConfigConnect.Server(new Uri(url)) : new DittoConfigConnect.SmallPeersOnly(), folder)
+        var config = new DittoConfig(settings.DatabaseId, server ? new DittoConfigConnect.Server(new Uri(settings.ConnectUrl)) : new DittoConfigConnect.SmallPeersOnly(), folder)
         {
             SystemParameters = new() { ["ngn_data_streams_enabled"] = true, ["ngn_sync_enabled"] = false }
         };
         var ditto = Ditto.Open(config);
         try
         {
-            if (server) ditto.Auth.ExpirationHandler = (endpoint, _) => endpoint.Auth.LoginAsync(token, DittoSDK.Auth.DittoAuthenticationProvider.Development);
-            else ditto.SetOfflineOnlyLicenseToken(license);
+            if (server) ditto.Auth.ExpirationHandler = (endpoint, _) => endpoint.Auth.LoginAsync(settings.DevelopmentToken, DittoSDK.Auth.DittoAuthenticationProvider.Development);
+            else ditto.SetOfflineOnlyLicenseToken(settings.OfflineLicense);
             return ditto;
         }
         catch { ditto.Dispose(); throw; }

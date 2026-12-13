@@ -52,6 +52,8 @@ internal sealed partial class DesktopGame : Game
     string[] classes = [];
     readonly List<Rectangle> heroTiles = [];
     Matrix transform;
+    Vector2 clientToBuffer = Vector2.One;
+    nint windowsHandle;
     AccessibleWindow? accessible;
     readonly List<(string Text, Rectangle Box)> labels = [];
     double nextAccess;
@@ -62,7 +64,8 @@ internal sealed partial class DesktopGame : Game
         Rectangle Screen(Rectangle box)
         {
             var p = Vector2.Transform(new Vector2(box.X, box.Y), transform);
-            return new((int)p.X, (int)p.Y, (int)(transform.M11 * box.Width), (int)(transform.M22 * box.Height));
+            p /= clientToBuffer;
+            return new((int)p.X, (int)p.Y, (int)(transform.M11 * box.Width / clientToBuffer.X), (int)(transform.M22 * box.Height / clientToBuffer.Y));
         }
         ulong pageId = ((ulong)page + 1) << 32;
         for (int i = 0; i < buttons.Count; i++)
@@ -99,7 +102,11 @@ internal sealed partial class DesktopGame : Game
 
     public DesktopGame()
     {
-        graphics = new(this) { PreferredBackBufferWidth = Width, PreferredBackBufferHeight = Height };
+        var display = GraphicsAdapter.DefaultAdapter.CurrentDisplayMode;
+        graphics = new(this) {
+            PreferredBackBufferWidth = Math.Max(1, (int)(display.Width * .86f)),
+            PreferredBackBufferHeight = Math.Max(1, (int)(display.Height * .82f))
+        };
         Window.AllowUserResizing = true;
         Window.Title = "Kinbrava Mesh";
         IsMouseVisible = true;
@@ -117,9 +124,10 @@ internal sealed partial class DesktopGame : Game
     {
         boss = new(Path.Combine(assets, "monster_362.json"));
         batch = new(GraphicsDevice);
-        fonts = new();
+        var fontSettings = new FontSystemSettings { FontResolutionFactor = 2 };
+        fonts = new(fontSettings);
         fonts.AddFont(File.ReadAllBytes(Path.Combine(assets, "PixelifySans-Regular.ttf")));
-        boldFonts = new();
+        boldFonts = new(fontSettings);
         boldFonts.AddFont(File.ReadAllBytes(Path.Combine(assets, "PixelifySans-Bold.ttf")));
         menuScrim = new(GraphicsDevice, 1, 256);
         menuScrim.SetData(Enumerable.Range(0, 256)
@@ -129,7 +137,8 @@ internal sealed partial class DesktopGame : Game
         catalog = new(Path.Combine(assets, "balance.json"));
         stages = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(Path.Combine(assets, "arenas.json")))!["items"]!.AsArray()
             .Select(a => (string)a!["id"]!).ToArray();
-        accessible = new(Window.Handle);
+        if (OperatingSystem.IsWindows()) windowsHandle = DesktopDisplay.WindowsHandle(Window.Handle);
+        accessible = new(windowsHandle);
         fx = new();
         RefreshEffects();
         if (profile.RecoveryNotice != null) Notify(profile.RecoveryNotice);
@@ -222,7 +231,7 @@ internal sealed partial class DesktopGame : Game
         var next = Mouse.GetState();
         SetViewportTransform();
         float scale = transform.M11;
-        pointer = Vector2.Transform(new Vector2(next.X, next.Y), Matrix.Invert(transform)).ToPoint();
+        pointer = Vector2.Transform(new Vector2(next.X, next.Y) * clientToBuffer, Matrix.Invert(transform)).ToPoint();
         ScrollPlayerPage((mouse.ScrollWheelValue - next.ScrollWheelValue) / 120f * 64);
         bool Key(Keys k) => keys.IsKeyDown(k) && keyboard.IsKeyUp(k);
         var nextPad = GamePad.GetState(PlayerIndex.One);
@@ -260,7 +269,7 @@ internal sealed partial class DesktopGame : Game
         if (page == Page.Mesh)
         {
             meshZoom = Math.Clamp(meshZoom * MathF.Pow(1.12f, (next.ScrollWheelValue - mouse.ScrollWheelValue) / 120f), .3f, 3f);
-            if (next.RightButton == ButtonState.Pressed && mouse.RightButton == ButtonState.Pressed) meshPan += new Vector2(next.X - mouse.X, next.Y - mouse.Y) / scale;
+            if (next.RightButton == ButtonState.Pressed && mouse.RightButton == ButtonState.Pressed) meshPan += new Vector2(next.X - mouse.X, next.Y - mouse.Y) * clientToBuffer / scale;
         }
         if (clock >= nextAim && (selected != 0 || aiming) && (session != null || events != null))
         {

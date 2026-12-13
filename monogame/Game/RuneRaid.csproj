@@ -29,4 +29,5 @@
     <DesktopNativeLibrary Include="accesskit" Condition="$(RuntimeIdentifier.StartsWith('osx-')) != 'true'" />
     <Content Include="@(DesktopNativeLibrary->'$(RepoRoot)build/desktop-native/$(RuntimeIdentifier)/$(DesktopLibraryPrefix)%(Identity)$(DesktopLibraryExtension)')" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
+  <Import Project="DittoConfiguration.targets" />
 </Project>

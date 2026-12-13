@@ -34,6 +34,7 @@ internal sealed partial class DesktopGame
             Press("RAID W/HOST");
             game.field = "BOOK";
             Press("CREATE YOUR HERO");
+            game.CheckSpellbookSizes();
             game.field = "Mira";
             Press("Mage");
             Press("SAVE");
@@ -70,5 +71,51 @@ internal sealed partial class DesktopGame
             Console.WriteLine("Raid menu, empty and saved hero shelves, class selection, save and cancel passed.");
         }
         finally { folder.Delete(true); }
+    }
+    void CheckSpellbookSizes()
+    {
+        var initial = Window.ClientBounds;
+        float dpi = windowsHandle == 0 ? 1 : DesktopDisplay.DpiScale(windowsHandle);
+        void Size(int width, int height)
+        {
+            graphics.PreferredBackBufferWidth = width;
+            graphics.PreferredBackBufferHeight = height;
+            graphics.ApplyChanges();
+            Draw(new Microsoft.Xna.Framework.GameTime());
+        }
+        try
+        {
+            field = "Mira";
+            var draft = bookDraft;
+            foreach (var (width, height) in new[] { (420, 660), (1024, 640), (1440, 900), (2880, 1800) })
+            {
+                Size((int)(width * dpi), (int)(height * dpi));
+                var face = buttons.Single(b => b.Name == faceNames.Values.First()).Box;
+                var calling = buttons.Single(b => b.Name == "Mage").Box;
+                var save = buttons.Single(b => b.Name == "SAVE").Box;
+                if (faceNames.Values.Any(name => buttons.Count(b => b.Name == name) != 1) ||
+                    buttons.Any(b => b.Box.Left < 0 || b.Box.Right > menuWidth || b.Box.Width <= 0))
+                    throw new InvalidDataException($"Missing or clipped spellbook controls at {width}×{height}");
+                if (width >= 1024)
+                {
+                    if (face.Left < calling.Right || save.Bottom > menuHeight || menuScrollLimit > 0 ||
+                        face.Width * transform.M11 < 0.05f * GraphicsDevice.Viewport.Width)
+                        throw new InvalidDataException($"Laptop layout did not fit its portraits and actions at {width}×{height}");
+                }
+                else
+                {
+                    if (face.Top < calling.Bottom || menuScrollLimit == 0)
+                        throw new InvalidDataException("Compact spellbook did not stack and scroll");
+                    RevealMenuButton(buttons.FindIndex(b => b.Name == "CLOSE THE BOOK"));
+                    Draw(new Microsoft.Xna.Framework.GameTime());
+                    if (buttons.Single(b => b.Name == "CLOSE THE BOOK").Box.Bottom > menuHeight)
+                        throw new InvalidDataException("Compact spellbook could not reach the last action");
+                }
+                if (field != "Mira" || bookDraft != draft)
+                    throw new InvalidDataException("Resizing the spellbook changed the hero draft");
+            }
+            Console.WriteLine("Spellbook layout passed at 420×660, 1024×640, 1440×900 and 2880×1800.");
+        }
+        finally { Size(initial.Width, initial.Height); }
     }
 }

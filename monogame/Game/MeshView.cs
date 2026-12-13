@@ -56,6 +56,26 @@ internal sealed partial class DesktopGame
     string peerKey = "", settingField = "";
     bool focusPeer;
 
+    internal static void CheckPresence()
+    {
+        var folder = Directory.CreateTempSubdirectory("kinbrava-presence-");
+        Environment.SetEnvironmentVariable("RR_DESKTOP_DATA", folder.FullName);
+        try
+        {
+            using var game = new DesktopGame();
+            game.RunOneFrame();
+            game.buttons.Single(b => b.Name == "PRESENCE VIEWER").Press();
+            var mesh = (MeshViewer)game.session!;
+            if (!SpinWait.SpinUntil(() => mesh.Snapshot != null, TimeSpan.FromSeconds(20)))
+                throw new InvalidOperationException("Presence Viewer could not read the local peer. " + mesh.Status);
+            game.Draw(new Microsoft.Xna.Framework.GameTime());
+            if (mesh.Snapshot!.Peers.Length == 0 || string.IsNullOrEmpty(mesh.Snapshot.Peers[0].PeerKey))
+                throw new InvalidDataException("Presence Viewer has no local peer.");
+            Console.WriteLine("Presence Viewer opened the database and rendered the local peer.");
+        }
+        finally { folder.Delete(true); }
+    }
+
     void DrawSettings()
     {
         Header("System configuration");

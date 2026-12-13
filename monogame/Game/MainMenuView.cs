@@ -15,10 +15,15 @@ internal sealed partial class DesktopGame
     void SetViewportTransform()
     {
         var view = GraphicsDevice.Viewport;
+        var bounds = Window.ClientBounds;
+        clientToBuffer = new((float)Math.Max(1, view.Width) / Math.Max(1, bounds.Width),
+            (float)Math.Max(1, view.Height) / Math.Max(1, bounds.Height));
         if (PlayerMenuPage)
         {
-            var bounds = Window.ClientBounds;
-            float density = Math.Max(1f, (float)view.Width / Math.Max(1, bounds.Width));
+            float systemScale = windowsHandle == 0 ? 1f : DesktopDisplay.DpiScale(windowsHandle);
+            // Leave room for the full branded menu when scaling up on a large display.
+            float windowScale = Math.Min(bounds.Width / 1180f, bounds.Height / 820f);
+            float density = clientToBuffer.X * Math.Max(systemScale, windowScale);
             density = Math.Min(density, Math.Max(0.01f, Math.Min(view.Width / 300f, view.Height / 220f)));
             menuWidth = (int)MathF.Round(view.Width / density);
             menuHeight = (int)MathF.Round(view.Height / density);
