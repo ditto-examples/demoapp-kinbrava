@@ -17,6 +17,14 @@ Numbers identify individual reviewers. Each row counts reviewers who confirmed t
 | macOS exposed no game-control accessibility tree. | 3, 4, 5 | Connect the existing control tree to AppKit through AccessKit. |
 | A pull request could pass all build checks with a broken C# client. | 1, 2, 3, 4, 5 | Compile and exercise the desktop client on hosted Windows and Linux and in the Mac aggregate check. CI uses the public package for the exact pinned Ditto API. Release packaging builds the SDK from source. |
 
+## Verification after the fixes
+
+- On macOS, all five new regression checks passed. They exercise the splash and its first input, 1v1 and 2v2 tap/drag/flick targets, timed and expired healing catches, room and final results, and navigation while the old store is deliberately held open.
+- A separate macOS process used AppKit accessibility APIs to locate Settings, hit-test its Retina bounds, set focus, activate it, and return to Home. Manual spoken VoiceOver output remains unverified.
+- The graphical audit captured 36 MonoGame states at 420 × 660, 1440 × 900 and 3840 × 2160. Swift iPad simulator references were available for 17 screens and states. Later bracket, results and prize screens use seeded data where a matching live Swift session was unavailable.
+- A wallet peer observed redemptions written by another peer, and an idle leaderboard retained its projection until a filter or the underlying records changed. The final Raid prize card exposed a redeemable code after the matching host record arrived. Peer Arena and both tournament formats completed local network checks. One 1v1 run with other peers visible timed out linking the fighter and spectator. An isolated TCP rerun of 1v1 and 2v2 passed. The cause of the first timeout remains open.
+- The Windows x64 job compiled and exercised the native rules and headless managed client. The Linux x64 job also exercised the renderer under Xvfb. These jobs ran on GitHub-hosted runners. [Windows job](https://github.com/ditto-examples/demoapp-kinbrava/actions/runs/49155313251/job/151211363278) · [Linux job](https://github.com/ditto-examples/demoapp-kinbrava/actions/runs/49155313251/job/151211363281)
+
 ## Release evidence still needed
 
 - Launch the release depot through Steam on a physical Windows system and native Linux GPU, including display scaling and controller input.
