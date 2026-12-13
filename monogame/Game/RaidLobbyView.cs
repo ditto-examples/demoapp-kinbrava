@@ -21,10 +21,9 @@ internal sealed partial class DesktopGame
         int rosterY = 153 + extra + (office ? 82 : 0);
         SetScrollExtent(rosterY + (wide ? 346 : 619));
         int scroll = (int)menuScroll, y = 16 - scroll;
-        Art("emblem", new(16, y + 2, 30, 36));
-        Art("wordmark-stacked", new(50, y + 2, 100, 36));
-        MenuText("RAID · WITH A HOST", new(158, y, menuWidth - 256, 40), 16, MenuGold, true);
-        PixelAction("LEAVE", new(menuWidth - 91, y, 75, 40), LeaveRaidLobby);
+        var leave = new Rectangle(menuWidth - 91, y, 75, 40);
+        DrawRaidHeader(y, logoLeft: 16, rightInset: menuWidth - leave.Left + 8);
+        PixelAction("LEAVE", leave, LeaveRaidLobby);
         MenuText("LOBBY · TABLE " + profile.Code, new(16, y + 52, width, 30), 22, MenuGold, true);
         if (extra > 0) MenuText(player.EventLabel, new(16, y + 84, width, 24), 16, LobbyText, true);
         MenuText("Waiting for the host to start" + new string('.', (int)(clock * 2) % 4), new(16, y + 84 + extra, width, 23), 16, MenuMuted);

@@ -71,6 +71,24 @@ internal sealed partial class DesktopGame
         }
     }
 
+    void DrawRaidHeader(int y, int logoLeft, int rightInset)
+    {
+        const string title = "RAID · WITH A HOST";
+        const int titleSize = 16;
+        int titleWidth = (int)MathF.Ceiling(boldFonts.GetFont(titleSize * 1.2f).MeasureString(title).X);
+        int wordmarkLeft = logoLeft + 34;
+        int wordmarkWidth = Math.Min(100, (menuWidth - titleWidth) / 2 - 8 - wordmarkLeft);
+        Art("emblem", new(logoLeft, y + 2, 30, 36));
+        int brandRight = logoLeft + 30;
+        if (wordmarkWidth >= 60)
+        {
+            Art("wordmark-stacked", new(wordmarkLeft, y + 2, wordmarkWidth, 36));
+            brandRight = wordmarkLeft + wordmarkWidth;
+        }
+        int inset = Math.Max(brandRight + 8, rightInset);
+        MenuText(title, new(inset, y, menuWidth - 2 * inset, 40), titleSize, MenuGold, bold: true, align: 0);
+    }
+
     void DrawJoin()
     {
         Fill(new(0, 0, menuWidth, menuHeight), LobbyBackground);
@@ -80,7 +98,7 @@ internal sealed partial class DesktopGame
         string error = joinError.Length > 0 ? joinError : menuMesh?.Error ?? "";
         if (pending == null && !MeshSession.HasConfiguration) error = "Configure Ditto to join a host.";
         int cardHeight = error.Length > 0 ? 144 : 116;
-        int shelfTop = split ? pad : pad + 52 + cardHeight + 12;
+        int shelfTop = pad + 52 + (split ? 0 : cardHeight + 12);
         SetScrollExtent(Math.Max(pad + 52 + cardHeight, shelfTop + (profile.Heroes.Count == 0 ? 102 : 249)) + pad);
         int y = pad - (int)menuScroll;
         var back = new Rectangle(16, y, 40, 40);
@@ -91,9 +109,7 @@ internal sealed partial class DesktopGame
             Fill(new(back.X + 15 + i, y + 19 + i, 3, 3), MenuGold);
         }
         buttons.Add((back, Home, "Back to the main screen"));
-        Art("emblem", new(64, y + 2, 30, 36));
-        Art("wordmark-stacked", new(98, y + 2, 100, 36));
-        MenuText("RAID · WITH A HOST", new(206, y, Math.Max(68, w - 190), 40), 16, MenuGold, true);
+        DrawRaidHeader(y, logoLeft: back.Right + 8, rightInset: 16);
         int top = y + 52;
         var panel = new Rectangle(16, top, w, cardHeight);
         RoundedPanel(panel, 10, new(92, 80, 105));
