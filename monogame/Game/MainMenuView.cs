@@ -1,0 +1,127 @@
+using Microsoft.Xna.Framework;
+using Microsoft.Xna.Framework.Graphics;
+
+namespace RuneRaid;
+
+internal sealed partial class DesktopGame
+{
+    // Layout and art match MainMenuView (Swift) and the MENU route in PlayerPage (Cocos).
+    static readonly Color MenuGold = new(255, 214, 94), MenuMuted = new(186, 173, 209);
+    // FontStash sizes the full ascent + descent. Pixelify Sans has 1200 vertical units per 1000-unit em.
+    const float MenuTitleSize = 18 * 1.2f, DeviceCodeSize = 16 * 1.2f, CreditSize = 12 * 1.2f;
+    int menuWidth, menuHeight;
+    float menuScroll, menuScrollLimit;
+
+    void SetViewportTransform()
+    {
+        var view = GraphicsDevice.Viewport;
+        if (page == Page.Home)
+        {
+            var bounds = Window.ClientBounds;
+            float density = Math.Max(1f, (float)view.Width / Math.Max(1, bounds.Width));
+            density = Math.Min(density, Math.Max(0.01f, Math.Min(view.Width / 300f, view.Height / 220f)));
+            menuWidth = (int)MathF.Round(view.Width / density);
+            menuHeight = (int)MathF.Round(view.Height / density);
+            transform = Matrix.CreateScale(density);
+            return;
+        }
+        float scale = Math.Max(.01f, Math.Min((float)view.Width / Width, (float)view.Height / Height));
+        transform = Matrix.CreateScale(scale) * Matrix.CreateTranslation((view.Width - Width * scale) / 2, (view.Height - Height * scale) / 2, 0);
+    }
+
+    void RevealMenuButton(int index)
+    {
+        var box = buttons[index].Box;
+        int adjustment = Math.Min(0, box.Top - 8) + Math.Max(0, box.Bottom - menuHeight + 8);
+        menuScroll = Math.Clamp(menuScroll + adjustment, 0, menuScrollLimit);
+    }
+
+    void DrawHome()
+    {
+        var window = new Rectangle(0, 0, menuWidth, menuHeight);
+        Art("background_menu", window, crop: true);
+        batch.Draw(menuScrim, window, Color.White);
+
+        bool wide = menuWidth >= 600 && menuWidth >= menuHeight * .85f;
+        bool tight = menuHeight < (wide ? 520 : 720);
+        bool split = wide && tight;
+        bool large = Math.Min(menuWidth, menuHeight) >= 600;
+        int wordWidth = large ? 230 : 190;
+        int wordHeight = (int)Math.Round(wordWidth * 197.0 / 525);
+        int emblem = split ? Math.Min(150, (int)((menuHeight - 16) * .45)) : large ? 210 : tight ? 120 : 160;
+        int trim = (int)Math.Round(emblem * .07);
+        int brandHeight = wordHeight + emblem - 2 * trim;
+        const int rowsHeight = 7 * 56 + 6 * 8, footerHeight = 46;
+        int padding = split ? 8 : 16;
+        int contentHeight = split ? rowsHeight + 8 : brandHeight + rowsHeight + footerHeight + 28;
+        int available = menuHeight - 2 * padding;
+        menuScrollLimit = Math.Max(0, contentHeight - available);
+        menuScroll = Math.Clamp(menuScroll, 0, menuScrollLimit);
+        int top = padding + Math.Max(0, (available - contentHeight) / 2) - (int)menuScroll;
+        int columnWidth = split ? (menuWidth - 56) / 2 : menuWidth - 32;
+        int brandX = split ? 16 + columnWidth / 2 : menuWidth / 2;
+        int menuX = split ? menuWidth - brandX : brandX;
+        int brandTop = split ? (menuHeight - brandHeight - 10 - footerHeight) / 2 : top;
+        Art("wordmark-stacked", new(brandX - wordWidth / 2, brandTop, wordWidth, wordHeight));
+        Art("emblem", new(brandX - emblem / 2, brandTop + wordHeight - trim, emblem, emblem));
+        if (collectLabels)
+            labels.Add(("Kinbrava Mesh", new(brandX - wordWidth / 2, brandTop, wordWidth, brandHeight)));
+        int y = split ? top + 4 : top + brandHeight + 14;
+        int buttonWidth = Math.Min(340, columnWidth);
+
+        void Row(string title, string icon, Action? action)
+        {
+            var box = new Rectangle(menuX - buttonWidth / 2, y, buttonWidth, 56);
+            DrawMenuFrame(box);
+            Art(icon, new(box.X + 22, y + 9, 38, 38));
+            Label(title, box.X + 72, y + (56 - boldFonts.GetFont(MenuTitleSize).MeasureString(title).Y) / 2, MenuTitleSize, MenuGold, bold: true);
+            if (action != null) buttons.Add((box, action, title));
+            y += 64;
+        }
+        Row("DEMO", "menu_demo", null);
+        Row("RAID W/HOST", "mode_raid", () => { field = profile.Code; editing = true; focus = -1; page = Page.Join; });
+        Row("ARENA PVP", "mode_arena", () => Start(Page.Arena, () => new ArenaSession(profile)));
+        Row("TOURNAMENT", "menu_tournament", () => EventPage(Page.Tournament, "tournament"));
+        Row("LEADERBOARDS", "menu_leaderboards", () => EventPage(Page.Leaderboard, "leaderboard"));
+        Row("SETTINGS", "cog", () => { settingField = ""; focus = -1; page = Page.Settings; });
+        Row("PRESENCE VIEWER", "presence", OpenPresence);
+
+        int footerY = split ? brandTop + brandHeight + 10 : y - 8 + 14;
+        string device = $"DEVICE CODE · #{profile.DeviceId[..4].ToUpperInvariant()}";
+        Label(device, brandX - boldFonts.GetFont(DeviceCodeSize).MeasureString(device).X / 2, footerY, DeviceCodeSize, MenuMuted, bold: true);
+        const string credit = "Build with";
+        int width = (int)fonts.GetFont(CreditSize).MeasureString(credit).X;
+        int start = brandX - (width + 8 + 66) / 2;
+        Label(credit, start, footerY + 28, CreditSize);
+        var logo = new Rectangle(start + width + 8, footerY + 28, 66, 18);
+        Art("ditto-white", logo);
+        if (collectLabels) labels.Add(("Ditto", logo));
+    }
+
+    void DrawMenuFrame(Rectangle box)
+    {
+        // The shared 305 x 125 frame has 28 px horizontal and 24 px vertical caps at 0.4 scale.
+        if (Texture("button_frame") is not { } frame) return;
+        ReadOnlySpan<int> srcX = [0, 28, frame.Width - 28, frame.Width];
+        ReadOnlySpan<int> srcY = [0, 24, frame.Height - 24, frame.Height];
+        ReadOnlySpan<int> dstX = [box.Left, box.Left + 11, box.Right - 11, box.Right];
+        ReadOnlySpan<int> dstY = [box.Top, box.Top + 10, box.Bottom - 10, box.Bottom];
+        for (int row = 0; row < 3; row++)
+            for (int col = 0; col < 3; col++)
+                batch.Draw(frame,
+                    new Rectangle(dstX[col], dstY[row], dstX[col + 1] - dstX[col], dstY[row + 1] - dstY[row]),
+                    new Rectangle(srcX[col], srcY[row], srcX[col + 1] - srcX[col], srcY[row + 1] - srcY[row]), Color.White);
+    }
+
+    void OpenHero()
+    {
+        editingHero = new(profile.HeroId, profile.Name, profile.Class, profile.Portrait);
+        field = profile.Name; editing = true; focus = -1; page = Page.Hero;
+    }
+
+    void OpenPresence()
+    {
+        Start(Page.Mesh, () => new MeshViewer(profile));
+        field = ""; editing = true; meshPan = Vector2.Zero; meshZoom = 1; peerKey = ""; focusPeer = false;
+    }
+}

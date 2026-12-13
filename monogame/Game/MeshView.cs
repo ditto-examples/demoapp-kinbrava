@@ -65,15 +65,21 @@ internal sealed partial class DesktopGame
         { Button(new(x, 142, 222, 45), name, () => { profile.Transport = mode; profile.Save(); StopMenuMesh(); }, mode == profile.Transport); x += 237; }
         Button(new(35, 218, 458, 48), $"Effects   ·   {profile.EffectsChoice}   ({(reducedFx ? "reduced" : "full")})",
             () => { profile.Effects = profile.EffectsChoice switch { "auto" => "full", "full" => "reduced", _ => "auto" }; RefreshEffects(); profile.Save(); });
-        Button(new(505, 218, 458, 48), "Mesh graph", () =>
-        {
-            Start(Page.Mesh, () => new MeshViewer(profile)); field = ""; editing = true; meshPan = Vector2.Zero; meshZoom = 1; peerKey = ""; focusPeer = false;
-        });
+        Button(new(505, 218, 458, 48), "Presence Viewer", OpenPresence);
         Button(new(35, 292, 458, 45), "Event   ·   " + profile.EventName, () => { settingField = "event"; field = profile.EventName; editing = true; });
         Button(new(505, 292, 458, 45), "Table   ·   " + profile.TableLabel, () => { settingField = "table"; field = profile.TableLabel; editing = true; });
         Button(new(35, 525, 458, 45), "Clear players from device", () => clearPrompt = true);
         Button(new(505, 525, 458, 45), profile.BotMode ? "Player   ·   Bot" : "Player   ·   Human",
             () => { profile.BotMode = !profile.BotMode; profile.Save(); });
+        if (settingField == "")
+        {
+            Button(new(35, 362, 294, 45), "Host a Raid table", () => Start(Page.Raid, () => new RaidTable(profile)));
+            Button(new(345, 362, 294, 45), "Host tournament", () => { Start(Page.Booth, () => new TournamentBooth(profile)); staffAsk = null; correction = ""; });
+            Button(new(655, 362, 308, 45), "Prize claims", () => EventPage(Page.Claims, "claims"));
+            Button(new(35, 429, 294, 45), "Raid with bots", () => Local(true, 4));
+            Button(new(345, 429, 294, 45), "1v1 duel", () => Local(false, 2));
+            Button(new(655, 429, 308, 45), "2v2 duel", () => Local(false, 4));
+        }
         if (settingField != "")
         {
             Label(field + "_", 36, 370, 25, Gold);

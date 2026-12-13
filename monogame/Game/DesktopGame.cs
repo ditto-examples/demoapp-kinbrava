@@ -20,7 +20,8 @@ internal sealed partial class DesktopGame : Game
     readonly string assets = Path.Combine(AppContext.BaseDirectory, "Assets");
     SpriteBatch batch = null!;
     Texture2D pixel = null!;
-    FontSystem fonts = null!;
+    FontSystem fonts = null!, boldFonts = null!;
+    Texture2D menuScrim = null!;
     Catalog catalog = null!;
     DuelEffects fx = null!;
     Page page;
@@ -119,6 +120,11 @@ internal sealed partial class DesktopGame : Game
         batch = new(GraphicsDevice);
         fonts = new();
         fonts.AddFont(File.ReadAllBytes(Path.Combine(assets, "PixelifySans-Regular.ttf")));
+        boldFonts = new();
+        boldFonts.AddFont(File.ReadAllBytes(Path.Combine(assets, "PixelifySans-Bold.ttf")));
+        menuScrim = new(GraphicsDevice, 1, 256);
+        menuScrim.SetData(Enumerable.Range(0, 256)
+            .Select(i => Color.Black * (0.5f + 0.3f * i / 255f)).ToArray());
         pixel = new(GraphicsDevice, 1, 1);
         pixel.SetData(new[] { Color.White });
         catalog = new(Path.Combine(assets, "balance.json"));
@@ -141,6 +147,8 @@ internal sealed partial class DesktopGame : Game
         session?.Dispose();
         fx.Dispose();
         foreach (var t in textures.Values) t.Dispose();
+        menuScrim.Dispose();
+        boldFonts.Dispose();
         fonts.Dispose();
         pixel.Dispose();
         batch.Dispose();
@@ -164,6 +172,7 @@ internal sealed partial class DesktopGame : Game
         outcome = notice = "";
         editing = false; slot = selected = 0;
         fx.Reset();
+        menuScroll = 0;
         page = Page.Home;
     }
 
@@ -216,13 +225,15 @@ internal sealed partial class DesktopGame : Game
             int button = accessible.FindButton(act.Id);
             if (button < 0 || button >= buttons.Count || act.Id >> 32 != (uint)page + 1) continue;
             focus = button;
+            if (page == Page.Home) RevealMenuButton(button);
             if (act.Click) buttons[button].Press();
         }
         var keys = Keyboard.GetState();
         var next = Mouse.GetState();
-        var view = GraphicsDevice.Viewport;
-        float scale = Math.Min((float)view.Width / Width, (float)view.Height / Height);
-        transform = Matrix.CreateScale(scale) * Matrix.CreateTranslation((view.Width - Width * scale) / 2, (view.Height - Height * scale) / 2, 0);
+        SetViewportTransform();
+        float scale = transform.M11;
+        if (page == Page.Home)
+            menuScroll = Math.Clamp(menuScroll + (mouse.ScrollWheelValue - next.ScrollWheelValue) / 120f * 64, 0, menuScrollLimit);
         pointer = Vector2.Transform(new Vector2(next.X, next.Y), Matrix.Invert(transform)).ToPoint();
         bool Key(Keys k) => keys.IsKeyDown(k) && keyboard.IsKeyUp(k);
         var nextPad = GamePad.GetState(PlayerIndex.One);
@@ -231,6 +242,7 @@ internal sealed partial class DesktopGame : Game
         {
             int direction = Key(Keys.Up) || Pad(Buttons.DPadUp) || Pad(Buttons.DPadLeft) || keys.IsKeyDown(Keys.LeftShift) ? -1 : 1;
             focus = (focus + direction + buttons.Count) % buttons.Count;
+            if (page == Page.Home) RevealMenuButton(focus);
         }
         else if (focus >= 0 && focus < buttons.Count && (Key(Keys.Enter) || Pad(Buttons.A))) buttons[focus].Press();
         else if (Key(Keys.Escape) || Pad(Buttons.B)) { if (page == Page.Home) Exit(); else if (clearingPlayers == null && !FighterLocked) Home(); }
@@ -347,6 +359,7 @@ internal sealed partial class DesktopGame : Game
     {
         GraphicsDevice.Clear(Ink); buttons.Clear(); targets.Clear(); labels.Clear();
         collectLabels = accessible != null && clock >= nextAccess;
+        SetViewportTransform();
         batch.Begin(samplerState: SamplerState.PointClamp, transformMatrix: transform);
         switch (page)
         {
@@ -380,9 +393,9 @@ internal sealed partial class DesktopGame : Game
     }
 
     void Fill(Rectangle box, Color color) => batch.Draw(pixel, box, color);
-    void Label(string text, float x, float y, int size = 22, Color? color = null)
+    void Label(string text, float x, float y, float size = 22, Color? color = null, bool bold = false)
     {
-        var font = fonts.GetFont(size);
+        var font = (bold ? boldFonts : fonts).GetFont(size);
         batch.DrawString(font, text, new Vector2(x, y), color ?? Color.White);
         if (collectLabels && !string.IsNullOrWhiteSpace(text))
         {
@@ -390,16 +403,22 @@ internal sealed partial class DesktopGame : Game
             labels.Add((text, new((int)x, (int)y, (int)dimensions.X, (int)dimensions.Y)));
         }
     }
-    void Art(string id, Rectangle box, bool crop = false, Rectangle? source = null)
+    Texture2D? Texture(string id)
     {
         if (!textures.TryGetValue(id, out var texture))
         {
             var file = Path.Combine(assets, id + ".png");
-            if (!File.Exists(file)) return;
+            if (!File.Exists(file)) return null;
             using var stream = File.OpenRead(file);
             texture = Texture2D.FromStream(GraphicsDevice, stream);
             textures[id] = texture;
         }
+        return texture;
+    }
+
+    void Art(string id, Rectangle box, bool crop = false, Rectangle? source = null)
+    {
+        if (Texture(id) is not { } texture) return;
         if (source != null) { batch.Draw(texture, box, source, Color.White); return; }
         if (crop)
         {
@@ -427,29 +446,6 @@ internal sealed partial class DesktopGame : Game
         Fill(new(0, 0, Width, 72), Ink * .94f);
         Label(title, 30, 16, 32);
         if (!FighterLocked) Button(new(892, 14, 104, 42), "Back", Home);
-    }
-
-    void DrawHome()
-    {
-        Art("background_menu", new(0, 0, Width, Height), true);
-        Fill(new(0, 0, 490, Height), Ink * .94f);
-        Art("wordmark", new(32, 28, 400, 94));
-        Label(profile.Name, 42, 140, 32, Gold);
-        Label(profile.Class.ToString(), 42, 178, 22, Muted);
-        Button(new(42, 231, 390, 49), "Join a Raid table", () => { field = profile.Code; editing = true; page = Page.Join; }, true);
-        Button(new(42, 290, 390, 49), "Raid with bots", () => Local(true, 4));
-        Button(new(42, 349, 190, 49), "1v1 duel", () => Local(false, 2));
-        Button(new(242, 349, 190, 49), "2v2 duel", () => Local(false, 4));
-        Button(new(42, 408, 390, 49), "Hero", () => { editingHero = new(profile.HeroId, profile.Name, profile.Class, profile.Portrait); field = profile.Name; editing = true; page = Page.Hero; });
-        Button(new(42, 467, 390, 49), "System configuration", () => { settingField = ""; page = Page.Settings; });
-        Button(new(42, 526, 390, 49), "Host a Raid table", () => Start(Page.Raid, () => new RaidTable(profile)));
-        Art($"portrait_{profile.Portrait:00}", new(590, 94, 350, 350));
-        Button(new(543, 418, 435, 48), "Find an Arena opponent", () => Start(Page.Arena, () => new ArenaSession(profile)));
-        Button(new(543, 477, 211, 48), "Tournament", () => EventPage(Page.Tournament, "tournament"));
-        Button(new(767, 477, 211, 48), "Host tournament", () => { Start(Page.Booth, () => new TournamentBooth(profile)); staffAsk = null; correction = ""; });
-        Button(new(543, 537, 211, 48), "Leaderboard", () => EventPage(Page.Leaderboard, "leaderboard"));
-        Button(new(767, 537, 211, 48), "Prize claims", () => EventPage(Page.Claims, "claims"));
-        Button(new(543, 593, 435, 36), "My prize codes", () => { shownCode = ""; qr = null; EventPage(Page.Prizes, "prizes"); });
     }
 
     void DrawHero()
@@ -482,5 +478,7 @@ internal sealed partial class DesktopGame : Game
         Fill(new(302, 174, 420, 272), Ink * .96f);
         Label("Table code", 336, 209, 26, Muted); Label(field.PadRight(4, '_'), 336, 253, 48, Gold);
         Button(new(336, 356, 352, 54), "Join table", Join, true);
+        Button(new(336, 466, 352, 48), "Hero", OpenHero);
+        Button(new(336, 526, 352, 48), "My prize codes", () => { shownCode = ""; qr = null; EventPage(Page.Prizes, "prizes"); });
     }
 }
