@@ -48,6 +48,18 @@ internal static partial class MacDesktop
     internal static ViewSize BackingSize(nint view, int width, int height) =>
         ConvertSize(view, BackingSelector.Value, new(width, height));
 
+    internal static void SetApplicationIcon()
+    {
+        nint app = Send(Class("NSApplication"), Sel("sharedApplication"));
+        string path = Path.Combine(AppContext.BaseDirectory, "KinbravaMesh.icns");
+        // Finder, the CLI launcher and dotnet run use the same Retina representations.
+        nint filename = SendString(Class("NSString"), Sel("stringWithUTF8String:"), path);
+        nint image = SendOne(Send(Class("NSImage"), Sel("alloc")), Sel("initWithContentsOfFile:"), filename);
+        if (image == 0) return;
+        SendOne(app, Sel("setApplicationIconImage:"), image);
+        Send(image, Sel("release"));
+    }
+
     static nint ProcessInfo => Send(Class("NSProcessInfo"), Sel("processInfo"));
     internal static bool ReduceMotion => Bool(Send(Class("NSWorkspace"), Sel("sharedWorkspace")), Sel("accessibilityDisplayShouldReduceMotion")) != 0;
     internal static bool LowPower => Bool(ProcessInfo, Sel("isLowPowerModeEnabled")) != 0;

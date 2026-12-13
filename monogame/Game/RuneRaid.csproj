@@ -9,12 +9,16 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <RepoRoot>$(MSBuildThisFileDirectory)../../</RepoRoot>
+    <ApplicationIcon Condition="$(RuntimeIdentifier.StartsWith('win-'))">$(RepoRoot)art/branding/kinbrava/desktop/KinbravaMesh.ico</ApplicationIcon>
     <DesktopLibraryPrefix Condition="$(RuntimeIdentifier.StartsWith('win-')) != 'true'">lib</DesktopLibraryPrefix>
     <DesktopLibraryExtension Condition="$(RuntimeIdentifier.StartsWith('win-'))">.dll</DesktopLibraryExtension>
     <DesktopLibraryExtension Condition="$(RuntimeIdentifier.StartsWith('linux-'))">.so</DesktopLibraryExtension>
     <DesktopLibraryExtension Condition="$(RuntimeIdentifier.StartsWith('osx-'))">.dylib</DesktopLibraryExtension>
   </PropertyGroup>
   <ItemGroup>
+    <!-- DesktopGL reads Icon.bmp from the entry assembly when it creates the native window. -->
+    <EmbeddedResource Include="$(RepoRoot)art/branding/kinbrava/desktop/Icon.bmp" LogicalName="Icon.bmp" />
+    <Content Include="$(RepoRoot)art/branding/kinbrava/apple/KinbravaMesh.icns" Link="KinbravaMesh.icns" Condition="$(RuntimeIdentifier.StartsWith('osx-'))" CopyToOutputDirectory="PreserveNewest" />
     <ProjectReference Include="../Sdk/Ditto.Desktop.csproj" />
     <PackageReference Include="MonoGame.Framework.DesktopGL" Version="3.8.6.1" />
     <PackageReference Include="FontStashSharp.MonoGame" Version="1.6.2" />

@@ -146,7 +146,11 @@ internal sealed partial class DesktopGame : Game
         stages = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(Path.Combine(assets, "arenas.json")))!["items"]!.AsArray()
             .Select(a => (string)a!["id"]!).ToArray();
         if (OperatingSystem.IsWindows()) windowsHandle = DesktopDisplay.WindowsHandle(Window.Handle);
-        if (OperatingSystem.IsMacOS()) retinaView = MacDesktop.EnableRetina();
+        if (OperatingSystem.IsMacOS())
+        {
+            retinaView = MacDesktop.EnableRetina();
+            MacDesktop.SetApplicationIcon();
+        }
         accessible = new(windowsHandle);
         fx = new();
         RefreshEffects();

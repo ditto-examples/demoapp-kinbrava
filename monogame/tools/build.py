@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 import platform
+import plistlib
 import shutil
 import subprocess
 import tarfile
@@ -182,6 +183,52 @@ def notices(dest, ditto, access):
                 break
 
 
+MAC_BUNDLE = Path("Kinbrava Mesh.app/Contents")
+
+
+def mac_bundle(depot):
+    contents = depot / MAC_BUNDLE
+    executable_dir = contents / "MacOS"
+    payload = list(depot.iterdir())
+    executable_dir.mkdir(parents=True)
+    resources = contents / "Resources"
+    resources.mkdir()
+    frameworks = contents / "Frameworks"
+    frameworks.mkdir()
+    for file in payload:
+        if file.suffix == ".dylib":
+            file.rename(frameworks / file.name)
+            (resources / file.name).symlink_to(Path("../Frameworks") / file.name)
+        elif file.name == "RuneRaid":
+            file.rename(executable_dir / file.name)
+        else:
+            file.rename(resources / file.name)
+    # The apphost resolves the managed entry point to Resources, beside its runtime and assets.
+    (executable_dir / "RuneRaid.dll").symlink_to("../Resources/RuneRaid.dll")
+    with (contents / "Info.plist").open("wb") as output:
+        plistlib.dump({
+            "CFBundleName": "Kinbrava Mesh",
+            "CFBundleDisplayName": "Kinbrava Mesh",
+            "CFBundleIdentifier": "com.ditto.runeraid.monogame",
+            "CFBundleExecutable": "RuneRaid",
+            "CFBundleIconFile": "KinbravaMesh.icns",
+            "CFBundlePackageType": "APPL",
+            "CFBundleInfoDictionaryVersion": "6.0",
+            "CFBundleShortVersionString": "1.0",
+            "CFBundleVersion": "1",
+            "NSHighResolutionCapable": True,
+            "NSBluetoothAlwaysUsageDescription": "Kinbrava Mesh uses Bluetooth to play with nearby players without the internet.",
+            "NSLocalNetworkUsageDescription": "Kinbrava Mesh uses your local network to play with nearby players.",
+            "NSBonjourServices": ["_http-alt._tcp.", "_http-alt._udp."],
+            "NSCameraUsageDescription": "Kinbrava Mesh scans prize QR codes to look up a run and mark its prize claimed.",
+        }, output)
+    if platform.system() == "Darwin":
+        run("codesign", "--force", "--deep", "--sign", "-", contents.parent)
+        run("codesign", "--verify", "--deep", "--strict", contents.parent)
+    # Existing CLI and Steam launch paths still start the bundled executable.
+    (depot / "RuneRaid").symlink_to(MAC_BUNDLE / "MacOS/RuneRaid")
+
+
 def archive_game(game):
     folder = BUILD / "desktop-downloads"
     folder.mkdir(exist_ok=True)
@@ -201,7 +248,8 @@ def archive_game(game):
             with tarfile.open(staged, "w:gz", compresslevel=5) as bundle:
                 bundle.add(game, arcname=game.name)
             with tarfile.open(staged) as bundle:
-                if not bundle.getmember(f"{game.name}/RuneRaid").mode & 0o111:
+                binary = MAC_BUNDLE / "MacOS/RuneRaid" if game.name.startswith("osx-") else Path("RuneRaid")
+                if not bundle.getmember(f"{game.name}/{binary.as_posix()}").mode & 0o111:
                     raise RuntimeError("Archive lost executable permissions")
         staged.replace(archive)
     return archive
@@ -248,6 +296,8 @@ def main():
         if args.rid == "win-x64":
             windows_runtime(stage)
         notices(stage, source, access)
+        if args.rid.startswith("osx-"):
+            mac_bundle(stage)
         if args.rid == host_rid():
             binary = stage / ("RuneRaid.exe" if os.name == "nt" else "RuneRaid")
             run(binary, "--check-fixtures", ROOT / "proto/fixtures")
