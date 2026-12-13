@@ -31,6 +31,20 @@ internal sealed partial class DesktopGame
                 if (hit.Press == null) throw new InvalidDataException($"Missing {label} on {game.page}");
                 hit.Press();
             }
+            var launchBounds = game.Window.ClientBounds;
+            foreach (var (w, h) in new[] { (1024, 640), (1240, 740), (1440, 900) })
+            {
+                float dpi = game.windowsHandle == 0 ? 1 : DesktopDisplay.DpiScale(game.windowsHandle);
+                game.graphics.PreferredBackBufferWidth = (int)(w * dpi);
+                game.graphics.PreferredBackBufferHeight = (int)(h * dpi);
+                game.graphics.ApplyChanges();
+                Frame();
+                if (game.menuScrollLimit > 0 || game.buttons.Any(b => b.Box.Top < 0 || b.Box.Bottom > game.menuHeight))
+                    throw new InvalidDataException($"Main menu actions did not fit at {w}×{h}");
+            }
+            game.graphics.PreferredBackBufferWidth = launchBounds.Width;
+            game.graphics.PreferredBackBufferHeight = launchBounds.Height;
+            game.graphics.ApplyChanges();
             Press("RAID W/HOST");
             game.field = "BOOK";
             Press("CREATE YOUR HERO");

@@ -49,14 +49,23 @@ internal sealed partial class DesktopGame
 
         bool wide = menuWidth >= 600 && menuWidth >= menuHeight * .85f;
         bool tight = menuHeight < (wide ? 520 : 720);
-        bool split = wide && tight;
+        const int rowsHeight = 7 * 56 + 6 * 8, footerHeight = 46;
+        // Keep the mobile stack when the branding, actions and footer fit together.
+        int brandRoom = menuHeight - 32 - rowsHeight - footerHeight - 28;
+        bool split = wide && (tight || (menuWidth >= 820 && brandRoom < 152));
         bool large = Math.Min(menuWidth, menuHeight) >= 600;
         int wordWidth = large ? 230 : 190;
         int wordHeight = (int)Math.Round(wordWidth * 197.0 / 525);
         int emblem = split ? Math.Min(150, (int)((menuHeight - 16) * .45)) : large ? 210 : tight ? 120 : 160;
+        if (wide && !split && brandRoom >= 152)
+        {
+            float fit = Math.Min(1f, brandRoom / (wordHeight + emblem * .86f + 2));
+            wordWidth = (int)(wordWidth * fit);
+            wordHeight = (int)(wordHeight * fit);
+            emblem = (int)(emblem * fit);
+        }
         int trim = (int)Math.Round(emblem * .07);
         int brandHeight = wordHeight + emblem - 2 * trim;
-        const int rowsHeight = 7 * 56 + 6 * 8, footerHeight = 46;
         int padding = split ? 8 : 16;
         int contentHeight = split ? rowsHeight + 8 : brandHeight + rowsHeight + footerHeight + 28;
         int available = menuHeight - 2 * padding;
