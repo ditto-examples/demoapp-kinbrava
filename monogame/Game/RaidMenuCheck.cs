@@ -32,13 +32,16 @@ internal sealed partial class DesktopGame
                 hit.Press();
             }
             var launchBounds = game.Window.ClientBounds;
-            foreach (var (w, h) in new[] { (1024, 640), (1240, 740), (1440, 900) })
+            foreach (var (w, h) in new[] { (800, 360), (1024, 640), (1240, 740), (1440, 900), (2000, 1264), (600, 900), (420, 900) })
             {
                 float dpi = game.windowsHandle == 0 ? 1 : DesktopDisplay.DpiScale(game.windowsHandle);
                 game.graphics.PreferredBackBufferWidth = (int)(w * dpi);
                 game.graphics.PreferredBackBufferHeight = (int)(h * dpi);
                 game.graphics.ApplyChanges();
                 Frame();
+                bool rightColumn = game.buttons.All(b => b.Box.Left >= game.menuWidth / 2);
+                if (rightColumn != (w > h))
+                    throw new InvalidDataException($"Main menu chose the wrong columns at {w}×{h}");
                 if (game.menuScrollLimit > 0 || game.buttons.Any(b => b.Box.Top < 0 || b.Box.Bottom > game.menuHeight))
                     throw new InvalidDataException($"Main menu actions did not fit at {w}×{h}");
             }
