@@ -53,7 +53,7 @@ internal sealed partial class DesktopGame
 {
     float meshZoom = 1;
     Vector2 meshPan;
-    string peerKey = "", settingField = "";
+    string peerKey = "";
     bool focusPeer;
 
     internal static void CheckPresence()
@@ -74,51 +74,6 @@ internal sealed partial class DesktopGame
             Console.WriteLine("Presence Viewer opened the database and rendered the local peer.");
         }
         finally { folder.Delete(true); }
-    }
-
-    void DrawSettings()
-    {
-        Header("System configuration");
-        Label("Network", 35, 99, 24, Muted);
-        int x = 35;
-        foreach (var (mode, name) in new[] { ("all", "All"), ("lan", "Local network"), ("ble", "Bluetooth"), ("p2p", "Peer Wi-Fi") })
-        { Button(new(x, 142, 222, 45), name, () => { profile.Transport = mode; profile.SavePreferences(); StopMenuMesh(); }, mode == profile.Transport); x += 237; }
-        Button(new(35, 218, 458, 48), $"Effects   ·   {profile.EffectsChoice}   ({(reducedFx ? "reduced" : "full")})",
-            () => { profile.Effects = profile.EffectsChoice switch { "auto" => "full", "full" => "reduced", _ => "auto" }; RefreshEffects(); profile.SavePreferences(); });
-        Button(new(505, 218, 218, 48), "Presence Viewer", OpenPresence);
-        Button(new(731, 218, 232, 48), "My prize codes", () => { shownCode = ""; qr = null; EventPage(Page.Prizes, "prizes"); });
-        Button(new(35, 292, 458, 45), "Event   ·   " + profile.EventName, () => { settingField = "event"; field = profile.EventName; editing = true; });
-        Button(new(505, 292, 458, 45), "Table   ·   " + profile.TableLabel, () => { settingField = "table"; field = profile.TableLabel; editing = true; });
-        Button(new(35, 525, 458, 45), "Clear players from device", () => clearPrompt = true);
-        Button(new(505, 525, 458, 45), profile.BotMode ? "Player   ·   Bot" : "Player   ·   Human",
-            () => { profile.BotMode = !profile.BotMode; profile.SavePreferences(); });
-        if (settingField == "")
-        {
-            Button(new(35, 362, 294, 45), "Host a Raid table", () => Start(Page.Raid, () => new RaidTable(profile)));
-            Button(new(345, 362, 294, 45), "Host tournament", () => { Start(Page.Booth, () => new TournamentBooth(profile)); staffAsk = null; correction = ""; });
-            Button(new(655, 362, 308, 45), "Prize claims", () => EventPage(Page.Claims, "claims"));
-            Button(new(35, 429, 294, 45), "Raid with bots", () => Local(true, 4));
-            Button(new(345, 429, 294, 45), "1v1 duel", () => Local(false, 2));
-            Button(new(655, 429, 308, 45), "2v2 duel", () => Local(false, 4));
-        }
-        if (settingField != "")
-        {
-            Label(field + "_", 36, 370, 25, Gold);
-            Button(new(35, 421, 458, 45), "Save label", () => { if (settingField == "event") profile.EventName = field.Trim(); else profile.TableLabel = field.Trim(); profile.SavePreferences(); settingField = ""; editing = false; });
-        }
-        if (clearPrompt || clearingPlayers != null)
-        {
-            buttons.Clear(); Fill(new(106, 185, 812, 225), Ink);
-            Label(clearingPlayers != null ? "Clearing players…" : "Remove this device’s heroes and prize codes?", 129, 213, 26);
-            if (clearingPlayers == null)
-            {
-                Button(new(135, 315, 288, 47), "Keep", () => clearPrompt = false);
-                Button(new(445, 315, 431, 47), "Clear players", () =>
-                {
-                    clearPrompt = false; StopMenuMesh(); clearingPlayers = Task.Run(() => EventRelay.WithdrawEntries(profile));
-                });
-            }
-        }
     }
 
     void DrawMesh()

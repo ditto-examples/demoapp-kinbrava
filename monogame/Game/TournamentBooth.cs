@@ -85,7 +85,7 @@ internal sealed class TournamentBooth : Session
             using var ditto = MeshSession.Open(storage);
             using var relay = new EventRelay(ditto, "tournaments", "tournamentEntries");
             DesktopMesh.Configure(ditto, profile, listen: port, loopback: true);
-            ditto.Presence.SetPeerMetadataJsonString(JsonSerializer.Serialize(new { role = "host", code = profile.DeviceId[..4].ToUpperInvariant(), table = profile.TableLabel }));
+            ditto.Presence.SetPeerMetadataJsonString(JsonSerializer.Serialize(new { role = "host", code = profile.DeviceId[..4].ToUpperInvariant(), table = profile.SharedTableLabel }));
             using var streams = new BoothStreams(ditto); hub = streams;
             var rules = EventRpc.Shared;
             using var ts = ditto.Sync.RegisterSubscription("SELECT * FROM tournaments WHERE _id.eventId = 'dev'", new Dictionary<string, object>());
@@ -109,7 +109,7 @@ internal sealed class TournamentBooth : Session
                 Tick(now);
                 if (now - lastRead >= 300 || !cancellations.IsEmpty || (pending == null && !actions.IsEmpty) || (pending != null && now >= retryAt))
                 {
-                    var q = new JsonObject { ["action"] = "booth/view", ["hero"] = new JsonObject { ["peerKey"] = ditto.Presence.Graph.LocalPeer.PeerKey, ["name"] = profile.Name, ["eventName"] = profile.EventName, ["tableLabel"] = profile.TableLabel } };
+                    var q = new JsonObject { ["action"] = "booth/view", ["hero"] = new JsonObject { ["peerKey"] = ditto.Presence.Graph.LocalPeer.PeerKey, ["name"] = profile.Name, ["eventName"] = profile.SharedEventName, ["tableLabel"] = profile.SharedTableLabel } };
                     foreach (var (collection, field) in new[] { ("tournaments", "tournaments"), ("tournamentEntries", "entries") })
                     {
                         using var rows = await ditto.Store.ExecuteAsync($"SELECT * FROM {collection}");

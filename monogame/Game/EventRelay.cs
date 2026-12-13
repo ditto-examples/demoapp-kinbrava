@@ -50,6 +50,7 @@ internal sealed class MenuMesh : IDisposable
 {
     readonly CancellationTokenSource stop = new();
     readonly Task worker;
+    public volatile Radios AvailableRadios = Radios.All;
     public volatile bool Ready;
     public volatile string Error = "";
     public MenuMesh(Profile profile, string? storage = null, string? connect = null)
@@ -61,6 +62,10 @@ internal sealed class MenuMesh : IDisposable
             {
                 using var ditto = MeshSession.Open(storage ?? Path.Combine(Profile.Folder, "mesh"));
                 using var relay = new EventRelay(ditto);
+                var defaults = ditto.TransportConfig.PeerToPeer;
+                AvailableRadios = (defaults.Lan.Enabled ? Radios.Wifi : 0) |
+                    (defaults.Awdl.Enabled || defaults.WifiAware.Enabled ? Radios.PeerWifi : 0) |
+                    (defaults.BluetoothLE.Enabled ? Radios.Bluetooth : 0);
                 DesktopMesh.Configure(ditto, profile, connect ?? Environment.GetEnvironmentVariable("RR_TCP_CONNECT"));
                 DesktopMesh.Player(ditto, profile, "menu");
                 ditto.Sync.Start();

@@ -66,7 +66,7 @@ internal sealed class EventSession : IDisposable
                 {
                     var request = new JsonObject
                     {
-                        ["event"] = profile.EventName,
+                        ["event"] = profile.SharedEventName,
                         ["player"] = PlayerId(profile),
                         ["hostCode"] = profile.DeviceId[..4].ToUpperInvariant(),
                         ["peers"] = JsonSerializer.SerializeToNode(ditto.Presence.Graph.RemotePeers.Select(p => p.PeerKey)),

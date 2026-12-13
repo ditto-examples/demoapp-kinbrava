@@ -90,12 +90,20 @@ internal sealed partial class DesktopGame : Game
     string[] stages = [];
     MonsterAnimation boss = null!;
 
-    bool reducedFx;
+    bool reducedFx, hotDevice;
+    string effectsReason = "";
     double nextEffectsCheck;
     void RefreshEffects()
     {
         string mode = Environment.GetEnvironmentVariable("RR_EFFECTS") ?? profile.EffectsChoice;
-        reducedFx = mode == "reduced" || DesktopPower.ReduceMotion() || (mode == "auto" && DesktopPower.Saving());
+        if (OperatingSystem.IsMacOS())
+        {
+            int thermal = MacDesktop.ThermalState;
+            if (thermal != 1) hotDevice = thermal >= 2;
+        }
+        effectsReason = DesktopPower.ReduceMotion() ? "Reduce Motion is on" :
+            mode != "auto" ? "" : DesktopPower.Saving() ? "Low Power Mode" : hotDevice ? "the device is hot" : "";
+        reducedFx = mode == "reduced" || effectsReason.Length > 0;
         fx.Configure(reducedFx);
         nextEffectsCheck = clock + 5;
     }
@@ -116,7 +124,8 @@ internal sealed partial class DesktopGame : Game
             if (page == Page.Join && field.Length < 4 && char.IsAsciiLetterOrDigit(e.Character))
                 field += char.ToUpperInvariant(e.Character);
             else if (page == Page.Hero) field = Profile.CleanName(field + e.Character);
-            else if ((page is Page.Tournament or Page.Claims or Page.Mesh or Page.Settings) && field.Length < 32) field += e.Character;
+            else if (page == Page.Settings) TypeSetting(e.Character);
+            else if ((page is Page.Tournament or Page.Claims or Page.Mesh) && field.Length < 32) field += e.Character;
         };
     }
 
@@ -214,7 +223,7 @@ internal sealed partial class DesktopGame : Game
         if (clearingPlayers is { IsCompleted: true } cleared)
         {
             clearingPlayers = null;
-            try { cleared.GetAwaiter().GetResult(); profile.ClearPlayers(); Notify("Players cleared"); }
+            try { cleared.GetAwaiter().GetResult(); profile.ClearPlayers(); if (page == Page.Settings) Home(); Notify("Players cleared"); }
             catch (Exception ex) { Notify(ex.GetBaseException().Message); }
         }
         if (clock >= nextEffectsCheck) RefreshEffects();
@@ -247,6 +256,7 @@ internal sealed partial class DesktopGame : Game
         {
             if (page == Page.Home) Exit();
             else if (page == Page.Hero) CloseBook();
+            else if (page == Page.Settings) { if (clearPrompt) clearPrompt = false; else if (clearingPlayers == null) CloseSettings(); }
             else if (SeatedLobby) LeaveRaidLobby();
             else if (clearingPlayers == null && !FighterLocked) Home();
         }
@@ -257,7 +267,8 @@ internal sealed partial class DesktopGame : Game
         else if (next.LeftButton == ButtonState.Pressed && mouse.LeftButton == ButtonState.Released)
         {
             focus = -1;
-            for (int i = buttons.Count - 1; i >= 0; i--)
+            if (page == Page.Settings && !settingsViewport.Contains(pointer) && !clearPrompt && clearingPlayers == null) CloseSettings();
+            else for (int i = buttons.Count - 1; i >= 0; i--)
                 if (buttons[i].Box.Contains(pointer)) { buttons[i].Press(); break; }
         }
         if (draggedCard != 0 && next.LeftButton == ButtonState.Released && mouse.LeftButton == ButtonState.Pressed)
@@ -351,7 +362,7 @@ internal sealed partial class DesktopGame : Game
         }
         if (profile.AutoPlay && (session is MeshSession or ArenaSession || (events != null && !spectating && currentMatch.Length > 0)))
         {
-            playerBot ??= session is MeshSession ? RulesSession.Create("raid-bot", [profile.ClassId]) : new ArenaPlayerBot(tournament: session is not ArenaSession);
+            playerBot ??= session is MeshSession ? new RaidPlayerBot(profile.ClassId, skill: profile.BotSkill) : new ArenaPlayerBot(tournament: session is not ArenaSession);
             var observed = e.Clone();
             observed.Slot = slot;
             playerBot.Send(observed);
@@ -388,8 +399,13 @@ internal sealed partial class DesktopGame : Game
         }
         if (focus >= 0 && focus < buttons.Count)
         {
-            var r = buttons[focus].Box; Fill(new(r.Left, r.Top, r.Width, 3), Jade); Fill(new(r.Left, r.Bottom - 3, r.Width, 3), Jade);
-            Fill(new(r.Left, r.Top, 3, r.Height), Jade); Fill(new(r.Right - 3, r.Top, 3, r.Height), Jade);
+            var r = buttons[focus].Box;
+            if (page == Page.Settings) r = Rectangle.Intersect(r, settingsViewport);
+            if (r.Width > 0 && r.Height > 0)
+            {
+                Fill(new(r.Left, r.Top, r.Width, 3), Jade); Fill(new(r.Left, r.Bottom - 3, r.Width, 3), Jade);
+                Fill(new(r.Left, r.Top, 3, r.Height), Jade); Fill(new(r.Right - 3, r.Top, 3, r.Height), Jade);
+            }
         }
         if (collectLabels) { PublishAccessibility(); nextAccess = clock + .15; }
         batch.End();

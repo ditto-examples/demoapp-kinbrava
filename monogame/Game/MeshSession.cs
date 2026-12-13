@@ -22,16 +22,18 @@ internal sealed class MeshSession : Session
     long sampleTime = Environment.TickCount64;
     internal volatile int MessagesPerSecond;
     internal volatile int[] PingSamples = [];
+    internal volatile string TableCode = "";
     internal volatile string HostRoute = "", EventLabel = "";
     internal bool ControlOpen { get { lock (gate) return links.ContainsKey("rr_ctrl"); } }
     readonly System.Collections.Concurrent.ConcurrentQueue<PhaseChange> phases = new();
     readonly Dictionary<string, DittoDataStream> links = [];
     readonly Dictionary<string, uint> sequences = [];
+    volatile bool findAnotherHost;
 
-    public MeshSession(Profile profile)
+    public MeshSession(Profile profile, bool nearest = false)
     {
-        status = "Looking for table " + profile.Code;
-        worker = Task.Run(() => Run(profile, stop.Token));
+        status = nearest ? "Looking for a nearby table" : "Looking for table " + profile.Code;
+        worker = Task.Run(() => Run(profile, stop.Token, nearest));
     }
 
     // A tournament entrant keeps the same peer identity that registered its entry.
@@ -99,7 +101,7 @@ internal sealed class MeshSession : Session
         catch { ditto.Dispose(); throw; }
     }
 
-    async Task Run(Profile profile, CancellationToken token)
+    async Task Run(Profile profile, CancellationToken token, bool nearest)
     {
         try
         {
@@ -111,31 +113,45 @@ internal sealed class MeshSession : Session
             DesktopMesh.Configure(ditto, profile, Environment.GetEnvironmentVariable("RR_TCP_CONNECT"));
             ditto.Sync.Start();
             var hello = profile.Hello;
-            const string query = "SELECT * FROM tables WHERE _id.eventId = :eventId AND joinCode = :code AND status = 'open'";
-            Dictionary<string, object> args = new() { ["eventId"] = "dev", ["code"] = profile.Code };
+            string query = "SELECT * FROM tables WHERE _id.eventId = :eventId AND status = 'open'";
+            Dictionary<string, object> args = new() { ["eventId"] = "dev" };
+            if (!nearest) { query += " AND joinCode = :code"; args["code"] = profile.Code; }
             using var sub = ditto.Sync.RegisterSubscription(query, args);
+            var retryAt = new Dictionary<string, long>();
             while (!token.IsCancellationRequested)
             {
                 using var result = await ditto.Store.ExecuteAsync(query, args);
-                var peers = ditto.Presence.Graph.RemotePeers.Select(p => p.PeerKey).ToHashSet();
+                var graph = ditto.Presence.Graph;
+                var peers = graph.RemotePeers.Select(p => p.PeerKey).ToHashSet();
+                var local = graph.LocalPeer;
+                var direct = local.Connections.Select(c => c.PeerKey1 == local.PeerKey ? c.PeerKey2 : c.PeerKey1).ToHashSet();
                 var table = result.Items.Select(r => JsonNode.Parse(r.JsonString()))
                     .Where(doc => peers.Contains((string?)doc?["hostPeerKey"] ?? ""))
-                    .OrderByDescending(doc => (string?)doc?["updatedAt"], StringComparer.Ordinal)
+                    .Where(doc => !nearest || retryAt.GetValueOrDefault((string)doc!["hostPeerKey"]!) <= Environment.TickCount64)
+                    .OrderByDescending(doc => nearest && direct.Contains((string)doc!["hostPeerKey"]!))
+                    .ThenByDescending(doc => (string?)doc?["updatedAt"], StringComparer.Ordinal)
                     .FirstOrDefault();
                 var peer = (string?)table?["hostPeerKey"];
                 if (peer != null)
                 {
+                    TableCode = (string?)table?["joinCode"] ?? profile.Code;
                     EventLabel = string.Join(" · ", new[] { (string?)table?["tableLabel"], (string?)table?["eventName"] }.Where(s => !string.IsNullOrWhiteSpace(s)));
                     // Both topics serve the same match. A failure on one reconnects just that topic.
                     using var session = CancellationTokenSource.CreateLinkedTokenSource(token);
                     try
                     {
+                        findAnotherHost = false;
                         var ctrl = Link(ditto, peer, "rr_ctrl", hello, session.Token, profile);
                         var live = Link(ditto, peer, "rr_live", hello, session.Token, profile);
                         try
                         {
                             while (!token.IsCancellationRequested && ditto.Presence.Graph.RemotePeers.Any(p => p.PeerKey == peer))
                             {
+                                if (nearest && findAnotherHost)
+                                {
+                                    retryAt[peer] = Environment.TickCount64 + 30_000;
+                                    break;
+                                }
                                 while (transportChanges.TryDequeue(out var mode)) DesktopMesh.Configure(ditto, profile, Environment.GetEnvironmentVariable("RR_TCP_CONNECT"), overrideMode: mode switch { TransportMode.Bluetooth => "ble", TransportMode.P2PWifi => "p2p", TransportMode.Wifi => "lan", _ => "all" });
                                 while (phases.TryDequeue(out var phase))
                                 {
@@ -222,6 +238,7 @@ internal sealed class MeshSession : Session
                             }
                             return;
                         }
+                        if (!live && profile != null && e.JoinRefused != null) findAnotherHost = true;
                         if (!live && profile != null && e.SetTransports != null) transportChanges.Enqueue(e.SetTransports.Mode);
                         if (live && lastSequence is uint previous && unchecked((int)(e.Seq - previous)) <= 0) return;
                         lastSequence = e.Seq;

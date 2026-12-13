@@ -9,7 +9,7 @@ internal sealed partial class DesktopGame
     static readonly Color LobbyBackground = new(20, 15, 28), LobbyPanel = new(33, 26, 46),
         LobbyText = new(242, 235, 217), LobbyWarn = new(255, 122, 69);
     bool SeatedLobby => page == Page.Raid && session is MeshSession && (phase == null || phase.Phase == Phase.Lobby);
-    bool PlayerMenuPage => page is Page.Home or Page.Join or Page.Hero || SeatedLobby;
+    bool PlayerMenuPage => page is Page.Home or Page.Join or Page.Hero or Page.Settings || SeatedLobby;
     bool CanJoinRaid => this.field.Length == 4 && profile.Heroes.Any(h => h.Id == profile.HeroId)
         && (menuMesh?.Ready == true || session is MeshSession mesh && (mesh.Stopped.IsCompleted || joinError.Length > 0));
     string returnCode = "", joinError = "";
@@ -25,7 +25,7 @@ internal sealed partial class DesktopGame
 
     void ScrollPlayerPage(float delta)
     {
-        if (!PlayerMenuPage || delta == 0) return;
+        if (!PlayerMenuPage || delta == 0 || (page == Page.Settings && (clearPrompt || clearingPlayers != null || !settingsViewport.Contains(pointer)))) return;
         if (page == Page.Join && shelfLimit > 0 && shelfViewport.Contains(pointer))
             shelfOffset = Math.Clamp(shelfOffset + (int)delta, 0, shelfLimit);
         else menuScroll = Math.Clamp(menuScroll + delta, 0, menuScrollLimit);

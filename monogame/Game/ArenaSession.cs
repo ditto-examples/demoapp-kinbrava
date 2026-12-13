@@ -167,7 +167,7 @@ internal sealed class ArenaSession : Session
                 {
                     ["_id"] = new JsonObject { ["matchId"] = MatchId, ["heroId"] = me.heroId },
                     ["v"] = 1, ["playedAtMs"] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
-                    ["eventName"] = profile.EventName, ["deviceCode"] = me.deviceCode,
+                    ["eventName"] = profile.SharedEventName, ["deviceCode"] = me.deviceCode,
                     ["characterName"] = me.characterName, ["classId"] = me.classId, ["portraitId"] = me.portraitId,
                     ["opponent"] = System.Text.Json.JsonSerializer.SerializeToNode(them),
                     ["outcome"] = outcome, ["hpLeft"] = hp, ["damageDealt"] = dealt,

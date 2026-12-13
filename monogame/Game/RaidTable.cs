@@ -105,8 +105,8 @@ internal sealed class RaidTable : Session
                     ["joinCode"] = Code,
                     ["status"] = state,
                     ["updatedAt"] = DateTime.UtcNow.ToString("O"),
-                    ["eventName"] = profile.EventName,
-                    ["tableLabel"] = profile.TableLabel
+                    ["eventName"] = profile.SharedEventName,
+                    ["tableLabel"] = profile.SharedTableLabel
                 };
                 using var result = await ditto.Store.ExecuteAsync(query, new() { ["doc"] = doc });
             }
@@ -331,8 +331,8 @@ internal sealed class RaidTable : Session
             botSlots = seats.Select((s, i) => (s, i)).Where(x => x.s.LocalBot).Select(x => x.i),
             votes = seats.Select(s => s.Vote?.ToString() ?? ""),
             hostCode = Code,
-            eventName = profile.EventName,
-            tableLabel = profile.TableLabel,
+            eventName = profile.SharedEventName,
+            tableLabel = profile.SharedTableLabel,
             directory = records,
             difficulty = Difficulty,
             office = Office,

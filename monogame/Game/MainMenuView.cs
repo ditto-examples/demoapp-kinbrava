@@ -37,7 +37,8 @@ internal sealed partial class DesktopGame
     void RevealMenuButton(int index)
     {
         var box = buttons[index].Box;
-        int adjustment = Math.Min(0, box.Top - 8) + Math.Max(0, box.Bottom - menuHeight + 8);
+        var area = page == Page.Settings ? settingsViewport : new Rectangle(0, 0, menuWidth, menuHeight);
+        int adjustment = Math.Min(0, box.Top - area.Top - 8) + Math.Max(0, box.Bottom - area.Bottom + 8);
         menuScroll = Math.Clamp(menuScroll + adjustment, 0, menuScrollLimit);
     }
 
@@ -96,7 +97,7 @@ internal sealed partial class DesktopGame
         Row("ARENA PVP", "mode_arena", () => Start(Page.Arena, () => new ArenaSession(profile)));
         Row("TOURNAMENT", "menu_tournament", () => EventPage(Page.Tournament, "tournament"));
         Row("LEADERBOARDS", "menu_leaderboards", () => EventPage(Page.Leaderboard, "leaderboard"));
-        Row("SETTINGS", "cog", () => { settingField = ""; focus = -1; page = Page.Settings; });
+        Row("SETTINGS", "cog", OpenSettings);
         Row("PRESENCE VIEWER", "presence", OpenPresence);
 
         int footerY = split ? brandTop + brandHeight + 10 : y - rowGap + 14;

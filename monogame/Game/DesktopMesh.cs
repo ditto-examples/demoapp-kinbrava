@@ -4,8 +4,23 @@ using DittoSDK.Transport;
 
 namespace RuneRaid;
 
+[Flags]
+internal enum Radios { None = 0, Wifi = 1, PeerWifi = 2, Bluetooth = 4, All = 7 }
+
 internal static class DesktopMesh
 {
+    internal static Radios RadiosFor(string mode)
+    {
+        if (mode == "all") return Radios.All;
+        Radios result = Radios.None;
+        foreach (string radio in mode.Split('+'))
+            result |= radio switch { "lan" => Radios.Wifi, "p2p" => Radios.PeerWifi, "ble" => Radios.Bluetooth, _ => Radios.None };
+        return result;
+    }
+
+    internal static string TransportModeFor(Radios radios) => radios == Radios.All ? "all" :
+        string.Join("+", new[] { "lan", "p2p", "ble" }.Where(key => (radios & RadiosFor(key)) != 0));
+
     internal static void Configure(Ditto ditto, Profile profile, string? connect = null, int listen = 0, bool loopback = false, string? overrideMode = null)
     {
         var mode = overrideMode ?? Environment.GetEnvironmentVariable("RR_TRANSPORTS") ?? profile.Transport;
@@ -13,10 +28,11 @@ internal static class DesktopMesh
         if (mode == "all" && overrideMode != null) b = new DittoTransportConfigBuilder(ditto.TransportConfig.EnableAllPeerToPeer());
         if (mode != "all")
         {
-            b.PeerToPeer.Lan.Enabled = mode == "lan";
-            b.PeerToPeer.BluetoothLE.Enabled = mode == "ble";
-            b.PeerToPeer.Awdl.Enabled = mode == "p2p";
-            b.PeerToPeer.WifiAware.Enabled = mode == "p2p";
+            var radios = RadiosFor(mode);
+            b.PeerToPeer.Lan.Enabled = radios.HasFlag(Radios.Wifi);
+            b.PeerToPeer.BluetoothLE.Enabled = radios.HasFlag(Radios.Bluetooth);
+            b.PeerToPeer.Awdl.Enabled = radios.HasFlag(Radios.PeerWifi) && OperatingSystem.IsMacOS();
+            b.PeerToPeer.WifiAware.Enabled = radios.HasFlag(Radios.PeerWifi) && !OperatingSystem.IsMacOS();
         }
         if (listen > 0)
         {

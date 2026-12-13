@@ -25,6 +25,9 @@ internal sealed class Profile
     public string CurrentRun { get; set; } = "";
     public string NextHash { get; set; } = "";
     public bool ReducedEffects { get; set; } // Read profiles written before the Auto option.
+    public string BotSkill { get; set; } = "good";
+    public HeroClass BotClass { get; set; } = HeroClass.Mage;
+    public string BotCode { get; set; } = "";
     public bool BotMode { get; set; }
     internal bool AutoPlay => Environment.GetEnvironmentVariable("RR_AUTOPLAY") switch { "1" => true, "0" => false, _ => BotMode };
     public string? Effects { get; set; }
@@ -32,6 +35,10 @@ internal sealed class Profile
     public string Code { get; set; } = "";
     public string Transport { get; set; } = "all";
     public string EventName { get; set; } = "";
+    public bool? EventEnabled { get; set; }
+    internal bool UsesEvent => EventEnabled ?? (EventName.Length > 0 || TableLabel.Length > 0);
+    internal string SharedEventName => UsesEvent ? EventName : "";
+    internal string SharedTableLabel => UsesEvent ? TableLabel : "";
     public string TableLabel { get; set; } = "";
     internal string ClassId => Class.ToString().ToLowerInvariant();
     internal Envelope Hello => new()

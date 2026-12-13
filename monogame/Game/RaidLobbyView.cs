@@ -24,7 +24,7 @@ internal sealed partial class DesktopGame
         var leave = new Rectangle(menuWidth - 91, y, 75, 40);
         DrawRaidHeader(y, logoLeft: 16, rightInset: menuWidth - leave.Left + 8);
         PixelAction("LEAVE", leave, LeaveRaidLobby);
-        MenuText("LOBBY · TABLE " + profile.Code, new(16, y + 52, width, 30), 22, MenuGold, true);
+        MenuText("LOBBY · TABLE " + player.TableCode, new(16, y + 52, width, 30), 22, MenuGold, true);
         if (extra > 0) MenuText(player.EventLabel, new(16, y + 84, width, 24), 16, LobbyText, true);
         MenuText("Waiting for the host to start" + new string('.', (int)(clock * 2) % 4), new(16, y + 84 + extra, width, 23), 16, MenuMuted);
         if (office)
