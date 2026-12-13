@@ -23,6 +23,31 @@ internal static partial class MacDesktop
     [LibraryImport(ObjC, EntryPoint = "objc_msgSend")]
     private static partial byte Bool(nint receiver, nint selector);
 
+    [StructLayout(LayoutKind.Sequential)]
+    internal readonly record struct ViewSize(double Width, double Height);
+    [LibraryImport(ObjC, EntryPoint = "objc_msgSend")]
+    private static partial void SetBool(nint receiver, nint selector, byte value);
+    [LibraryImport(ObjC, EntryPoint = "objc_msgSend")]
+    private static partial ViewSize ConvertSize(nint receiver, nint selector, ViewSize size);
+
+    // DesktopGL creates an SDL2 OpenGL window in points. Ask AppKit to allocate the
+    // underlying drawable at the screen's backing resolution, including after a display move.
+    internal static nint EnableRetina()
+    {
+        nint context = Send(Class("NSOpenGLContext"), Sel("currentContext"));
+        nint view = Send(context, Sel("view"));
+        if (view != 0)
+        {
+            SetBool(view, Sel("setWantsBestResolutionOpenGLSurface:"), 1);
+            Send(context, Sel("update"));
+        }
+        return view;
+    }
+
+    private static readonly Lazy<nint> BackingSelector = new(() => Sel("convertSizeToBacking:"));
+    internal static ViewSize BackingSize(nint view, int width, int height) =>
+        ConvertSize(view, BackingSelector.Value, new(width, height));
+
     static nint ProcessInfo => Send(Class("NSProcessInfo"), Sel("processInfo"));
     internal static bool ReduceMotion => Bool(Send(Class("NSWorkspace"), Sel("sharedWorkspace")), Sel("accessibilityDisplayShouldReduceMotion")) != 0;
     internal static bool LowPower => Bool(ProcessInfo, Sel("isLowPowerModeEnabled")) != 0;

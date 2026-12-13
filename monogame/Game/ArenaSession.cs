@@ -83,7 +83,7 @@ internal sealed class ArenaSession : Session
                     using var query = await ditto.Store.ExecuteAsync(select, args);
                     var docs = query.Items.Select(row => JsonNode.Parse(row.JsonString())!).ToList();
                     string Id(JsonNode doc) => (string)doc["_id"]!["matchId"]!;
-                    Listings = docs.Where(d => (string?)d["status"] == "lobby" && (int?)d["rules"] == version &&
+                    Listings = docs.Where(d => (string?)d["status"] == "lobby" && ((string?)d["format"] is null or "1v1") && (int?)d["rules"] == version &&
                         d["players"] is JsonObject p && p.Count == 1 && !p.ContainsKey(player) && (int?)p.First().Value?["protocol"] == 13 &&
                         ditto.Presence.Graph.RemotePeers.Any(peer => peer.PeerKey == (string?)p.First().Value?["peerKey"]))
                         .Select(d => new ArenaListing(Id(d), (string?)d["players"]!.AsObject().First().Value?["name"] ?? "Hero")).ToArray();

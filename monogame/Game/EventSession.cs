@@ -20,6 +20,7 @@ internal sealed class EventSession : IDisposable
     JsonNode? view;
     JsonObject lookup = new() { ["method"] = "name", ["query"] = "" };
     volatile bool watch;
+    internal volatile bool AllTime;
     MeshSession? link;
     public ConcurrentQueue<Envelope> Packets { get; } = new();
     public void Watch() => watch = true;
@@ -66,7 +67,7 @@ internal sealed class EventSession : IDisposable
                 {
                     var request = new JsonObject
                     {
-                        ["event"] = profile.SharedEventName,
+                        ["event"] = mode == "leaderboard" && AllTime ? "" : profile.SharedEventName,
                         ["player"] = PlayerId(profile),
                         ["hostCode"] = profile.DeviceId[..4].ToUpperInvariant(),
                         ["peers"] = JsonSerializer.SerializeToNode(ditto.Presence.Graph.RemotePeers.Select(p => p.PeerKey)),

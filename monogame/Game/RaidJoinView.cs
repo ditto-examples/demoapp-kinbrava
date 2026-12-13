@@ -25,8 +25,8 @@ internal sealed partial class DesktopGame
 
     void ScrollPlayerPage(float delta)
     {
-        if (!PlayerMenuPage || delta == 0 || (page == Page.Settings && (clearPrompt || clearingPlayers != null || !settingsViewport.Contains(pointer)))) return;
-        if (page == Page.Join && shelfLimit > 0 && shelfViewport.Contains(pointer))
+        if (!Scrolls || ModalOpen || delta == 0 || (page == Page.Settings && (clearPrompt || clearingPlayers != null || !settingsViewport.Contains(pointer)))) return;
+        if ((page is Page.Join or Page.Arena or Page.Tournament) && shelfLimit > 0 && shelfViewport.Contains(pointer))
             shelfOffset = Math.Clamp(shelfOffset + (int)delta, 0, shelfLimit);
         else menuScroll = Math.Clamp(menuScroll + delta, 0, menuScrollLimit);
     }
@@ -42,9 +42,11 @@ internal sealed partial class DesktopGame
         var fontsToUse = bold ? boldFonts : fonts;
         float size = points * 1.2f;
         var measured = fontsToUse.GetFont(size).MeasureString(value);
-        if (measured.X > box.Width && box.Width > 0)
+        if (box.Width <= 0 || box.Height <= 0 || value.Length == 0) return;
+        float fit = Math.Min(box.Width / Math.Max(1, measured.X), box.Height / Math.Max(1, measured.Y));
+        if (fit < 1)
         {
-            size *= box.Width / measured.X;
+            size = Math.Max(1, size * fit);
             measured = fontsToUse.GetFont(size).MeasureString(value);
         }
         float x = align == 0 ? box.Center.X - measured.X / 2 : align == 1 ? box.Right - measured.X : box.Left;
@@ -71,9 +73,8 @@ internal sealed partial class DesktopGame
         }
     }
 
-    void DrawRaidHeader(int y, int logoLeft, int rightInset)
+    void DrawRaidHeader(int y, int logoLeft, int rightInset, string title = "RAID · WITH A HOST")
     {
-        const string title = "RAID · WITH A HOST";
         const int titleSize = 16;
         int titleWidth = (int)MathF.Ceiling(boldFonts.GetFont(titleSize * 1.2f).MeasureString(title).X);
         int wordmarkLeft = logoLeft + 34;
@@ -167,9 +168,10 @@ internal sealed partial class DesktopGame
                 buttons.Add((Rectangle.Intersect(tile, shelfViewport), () =>
                 {
                     if (profile.HeroId == hero.Id) return;
+                    var origin = page;
                     string code = field;
-                    if (session != null) { Home(); OpenRaidJoin(code); }
                     profile.SelectHero(hero); profile.SavePreferences(); StopMenuMesh();
+                    ReturnToShelf(origin, code);
                 },
                     hero.Name + ", " + hero.Class + (selectedHero ? ", playing" : "")));
             }

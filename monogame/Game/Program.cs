@@ -12,6 +12,7 @@ internal static class Program
         using var eventRules = EventRpc.Shared;
         if (args is ["--check-peer-rules"]) { PeerArenaCheck.Run(); return; }
         if (args is ["--check-event-rpc"]) { EventRpcCheck.Run().GetAwaiter().GetResult(); return; }
+        if (args is ["--check-screen-layout"]) { DesktopGame.CheckScreenLayout(); return; }
         if (args is ["--check-settings"]) { DesktopGame.CheckSettings(); return; }
         if (args is ["--check-presence"]) { DesktopGame.CheckPresence(); return; }
         if (args is ["--check-raid-menu"]) { DesktopGame.CheckRaidMenu(); return; }

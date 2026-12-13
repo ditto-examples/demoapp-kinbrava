@@ -39,6 +39,8 @@ For subsequent managed-only changes, `--staged-native` reuses the libraries in `
 
 Two independent three-reviewer panels assessed the desktop release. Their reports record the approved fixes, regression tests and outstanding Steam release gates. [First review](../docs/monogame-production-review.md) · [Second review](../docs/monogame-production-review-2.md)
 
+The graphical matching and hit-target check, `--check-screen-layout`, renders the 2v2 duel at 420 × 660, 1440 × 900 and 3840 × 2160. On a Retina Mac it also compares the live OpenGL viewport with the backing surface.
+
 Run the following from a published Linux directory. Use `RuneRaid.exe` on Windows. Pass an absolute fixture directory. The networking checks use independent temporary stores and the test database credentials described above.
 
 ```sh

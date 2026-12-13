@@ -10,7 +10,6 @@ namespace RuneRaid;
 internal sealed partial class DesktopGame : Game
 {
     enum Page { Home, Hero, Join, Raid, Arena, Duel, Tournament, Booth, Mesh, Settings, Leaderboard, Claims, Prizes }
-    const int Width = 1024, Height = 640;
     static readonly Color Ink = new(17, 19, 29), Panel = new(33, 37, 51), Gold = new(244, 198, 106),
         Muted = new(187, 194, 202), Jade = new(93, 208, 174);
     readonly GraphicsDeviceManager graphics;
@@ -53,7 +52,7 @@ internal sealed partial class DesktopGame : Game
     readonly List<Rectangle> heroTiles = [];
     Matrix transform;
     Vector2 clientToBuffer = Vector2.One;
-    nint windowsHandle;
+    nint windowsHandle, retinaView;
     AccessibleWindow? accessible;
     readonly List<(string Text, Rectangle Box)> labels = [];
     double nextAccess;
@@ -120,7 +119,7 @@ internal sealed partial class DesktopGame : Game
         IsMouseVisible = true;
         Window.TextInput += (_, e) =>
         {
-            if (!editing || char.IsControl(e.Character)) return;
+            if (!editing || ModalOpen || char.IsControl(e.Character)) return;
             if (page == Page.Join && field.Length < 4 && char.IsAsciiLetterOrDigit(e.Character))
                 field += char.ToUpperInvariant(e.Character);
             else if (page == Page.Hero) field = Profile.CleanName(field + e.Character);
@@ -147,6 +146,7 @@ internal sealed partial class DesktopGame : Game
         stages = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(Path.Combine(assets, "arenas.json")))!["items"]!.AsArray()
             .Select(a => (string)a!["id"]!).ToArray();
         if (OperatingSystem.IsWindows()) windowsHandle = DesktopDisplay.WindowsHandle(Window.Handle);
+        if (OperatingSystem.IsMacOS()) retinaView = MacDesktop.EnableRetina();
         accessible = new(windowsHandle);
         fx = new();
         RefreshEffects();
@@ -178,7 +178,8 @@ internal sealed partial class DesktopGame : Game
         StopMenuMesh();
 
         clearPrompt = false; incomingCard = 0; aiming = false; tournamentPhase = TourneyPhase.Unspecified;
-        focus = -1; draggedCard = 0; listOffset = 0; stageId = stages.Length == 0 ? "colosseum" : stages[Random.Shared.Next(stages.Length)];
+        claim = null; shownCode = correction = ""; staffAsk = null; bracketRound = 0; showCompletedBracket = false; raidActionPage = 0;
+        focus = -1; draggedCard = 0; stageId = stages.Length == 0 ? "colosseum" : stages[Random.Shared.Next(stages.Length)];
         CloseScanner();
         events?.Dispose(); events = null;
         session?.Dispose();
@@ -233,7 +234,7 @@ internal sealed partial class DesktopGame : Game
             int button = accessible.FindButton(act.Id);
             if (button < 0 || button >= buttons.Count || act.Id >> 32 != (uint)page + 1) continue;
             focus = button;
-            if (PlayerMenuPage) RevealMenuButton(button);
+            if (Scrolls) RevealMenuButton(button);
             if (act.Click) buttons[button].Press();
         }
         var keys = Keyboard.GetState();
@@ -249,12 +250,16 @@ internal sealed partial class DesktopGame : Game
         {
             int direction = Key(Keys.Up) || Pad(Buttons.DPadUp) || Pad(Buttons.DPadLeft) || keys.IsKeyDown(Keys.LeftShift) ? -1 : 1;
             focus = (focus + direction + buttons.Count) % buttons.Count;
-            if (PlayerMenuPage) RevealMenuButton(focus);
+            if (Scrolls) RevealMenuButton(focus);
         }
         else if (focus >= 0 && focus < buttons.Count && (Key(Keys.Enter) || Pad(Buttons.A))) buttons[focus].Press();
         else if (Key(Keys.Escape) || Pad(Buttons.B))
         {
-            if (page == Page.Home) Exit();
+            if (claim != null) claim = null;
+            else if (shownCode != "") { shownCode = ""; qr = null; }
+            else if (staffAsk != null) staffAsk = null;
+            else if (correction != "") correction = "";
+            else if (page == Page.Home) Exit();
             else if (page == Page.Hero) CloseBook();
             else if (page == Page.Settings) { if (clearPrompt) clearPrompt = false; else if (clearingPlayers == null) CloseSettings(); }
             else if (SeatedLobby) LeaveRaidLobby();
@@ -268,12 +273,12 @@ internal sealed partial class DesktopGame : Game
         {
             focus = -1;
             if (page == Page.Settings && !settingsViewport.Contains(pointer) && !clearPrompt && clearingPlayers == null) CloseSettings();
-            else for (int i = buttons.Count - 1; i >= 0; i--)
+            else for (int i = buttons.Count - 1; i >= (pointer.Y < 56 ? Math.Max(0, headerButtonStart) : 0); i--)
                 if (buttons[i].Box.Contains(pointer)) { buttons[i].Press(); break; }
         }
         if (draggedCard != 0 && next.LeftButton == ButtonState.Released && mouse.LeftButton == ButtonState.Pressed)
         {
-            if (pointer.Y < 440) foreach (var target in targets) if (target.Box.Contains(pointer)) { selected = draggedCard; CastAt(target.Slot, target.Hero); break; }
+            foreach (var target in targets) if (target.Box.Contains(pointer)) { selected = draggedCard; CastAt(target.Slot, target.Hero); break; }
             draggedCard = 0;
         }
         pad = nextPad;
@@ -282,16 +287,16 @@ internal sealed partial class DesktopGame : Game
             meshZoom = Math.Clamp(meshZoom * MathF.Pow(1.12f, (next.ScrollWheelValue - mouse.ScrollWheelValue) / 120f), .3f, 3f);
             if (next.RightButton == ButtonState.Pressed && mouse.RightButton == ButtonState.Pressed) meshPan += new Vector2(next.X - mouse.X, next.Y - mouse.Y) * clientToBuffer / scale;
         }
-        if (clock >= nextAim && (selected != 0 || aiming) && (session != null || events != null))
+        if (!ModalOpen && clock >= nextAim && (selected != 0 || aiming) && (session != null || events != null))
         {
             nextAim = clock + .067; aiming = selected != 0;
             if (page == Page.Arena) session?.Send(new() { ArenaAim = new() { CardId = selected, Progress = aiming ? 100u : 0 } });
             else if (page == Page.Tournament && !spectating)
             {
                 var target = targets.FindIndex(t => t.Box.Contains(pointer));
-                events?.Send(new() { TourneyAim = new() { CardId = target < 0 ? 0 : selected, TargetSlot = (uint)Math.Max(0, target), Progress = 100 } });
+                events?.Send(new() { TourneyAim = new() { CardId = target < 0 ? 0 : selected, TargetSlot = target < 0 ? 0 : (uint)targets[target].Slot, Progress = 100 } });
             }
-            else if (page == Page.Raid && session is MeshSession) session.Send(new() { Aim = new() { CardId = selected, X = Math.Clamp(pointer.X / (float)Width, 0, 1), Y = Math.Clamp(pointer.Y / (float)Height, 0, 1) } });
+            else if (page == Page.Raid && session is MeshSession) session.Send(new() { Aim = new() { CardId = selected, X = Math.Clamp((pointer.X - raidStage.X) / (float)Math.Max(1, raidStage.Width), 0, 1), Y = Math.Clamp((pointer.Y - raidStage.Y) / (float)Math.Max(1, raidStage.Height), 0, 1) } });
         }
         ReadScanner();
         if (events != null)
@@ -300,8 +305,7 @@ internal sealed partial class DesktopGame : Game
             if (page == Page.Tournament && IsActive && events.View?["ladder"]?["up"]?["matchId"] is { } called)
                 callAlert.Play(events.SelectedId, called.ToString());
             ApplyTournamentVerdict(events.View);
-            if (next.ScrollWheelValue != mouse.ScrollWheelValue)
-                listOffset = Math.Max(0, listOffset + Math.Sign(mouse.ScrollWheelValue - next.ScrollWheelValue));
+
         }
         if (session != null)
         {
@@ -370,9 +374,29 @@ internal sealed partial class DesktopGame : Game
         fx.Push(e, catalog);
     }
 
+    protected override bool BeginDraw()
+    {
+        if (!base.BeginDraw()) return false;
+        var bounds = Window.ClientBounds;
+        if (retinaView != 0 && bounds.Width > 0 && bounds.Height > 0)
+        {
+            var backing = MacDesktop.BackingSize(retinaView, bounds.Width, bounds.Height);
+            int width = (int)Math.Round(backing.Width), height = (int)Math.Round(backing.Height);
+            if (width > 0 && height > 0 && (GraphicsDevice.Viewport.Width != width || GraphicsDevice.Viewport.Height != height))
+            {
+                var presentation = GraphicsDevice.PresentationParameters;
+                presentation.BackBufferWidth = width;
+                presentation.BackBufferHeight = height;
+                GraphicsDevice.Viewport = new(0, 0, width, height);
+                GraphicsDevice.ScissorRectangle = GraphicsDevice.Viewport.Bounds;
+            }
+        }
+        return true;
+    }
+
     protected override void Draw(GameTime time)
     {
-        GraphicsDevice.Clear(Ink); buttons.Clear(); targets.Clear(); labels.Clear();
+        GraphicsDevice.Clear(LobbyBackground); headerButtonStart = -1; buttons.Clear(); targets.Clear(); labels.Clear();
         collectLabels = accessible != null && clock >= nextAccess;
         SetViewportTransform();
         batch.Begin(samplerState: SamplerState.PointClamp, transformMatrix: transform);
@@ -392,10 +416,11 @@ internal sealed partial class DesktopGame : Game
             case Page.Claims: DrawClaims(); break;
             case Page.Prizes: DrawPrizes(); break;
         }
-        if (clock < noticeUntil)
+        if (clock < noticeUntil && notice.Length > 0)
         {
-            Fill(new(16, 594, 992, 38), Ink);
-            Label(notice, 28, 598, 20, Gold);
+            var toast = new Rectangle(12, menuHeight - 48, menuWidth - 24, 40);
+            RoundedPanel(toast, 8, Ink);
+            MenuText(notice, toast, 16, Gold, true, 0);
         }
         if (focus >= 0 && focus < buttons.Count)
         {
@@ -455,17 +480,17 @@ internal sealed partial class DesktopGame : Game
     }
     void Button(Rectangle box, string text, Action click, bool accent = false)
     {
-        Fill(box, accent || box.Contains(pointer) ? Gold : Muted * .75f);
-        Fill(new(box.X + 2, box.Y + 2, box.Width - 4, box.Height - 4), box.Contains(pointer) ? new Color(57, 57, 70) : Panel);
-        Label(text, box.X + 14, box.Y + (box.Height - 26) / 2, 22, accent ? Gold : Color.White);
+        DrawFrame("button_frame", box, 28, 28, 24, 24, .36f, Color.White);
+        if (accent || box.Contains(pointer))
+            RoundedPanel(new(box.X + 7, box.Y + 5, box.Width - 14, box.Height - 10), 4, MenuGold * .20f);
+        MenuText(text.ToUpperInvariant(), new(box.X + 10, box.Y, box.Width - 20, box.Height), 15, MenuGold, true, 0);
         buttons.Add((box, click, text));
     }
 
     void Header(string title)
     {
-        Fill(new(0, 0, Width, 72), Ink * .94f);
-        Label(title, 30, 16, 32);
-        if (!FighterLocked) Button(new(892, 14, 104, 42), "Back", Home);
+        Fill(new(0, 0, menuWidth, 56), LobbyBackground);
+        DrawRaidHeader(8, 12, 81, title.ToUpperInvariant());
+        if (!FighterLocked) Button(new(menuWidth - 78, 9, 68, 38), "Back", Home);
     }
-
 }

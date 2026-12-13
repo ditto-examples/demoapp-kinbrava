@@ -211,6 +211,11 @@ internal sealed class Profile
 internal sealed class Catalog
 {
     readonly Dictionary<uint, JsonNode> items = [];
+    readonly Dictionary<uint, string> summaries = [];
+    readonly Dictionary<string, string> powerNames = [];
+    internal int MaxPower { get; }
+    internal string Summary(uint id) => summaries.GetValueOrDefault(id, "");
+    internal string PowerName(string cls) => powerNames.GetValueOrDefault(cls, "Power");
     readonly HashSet<uint> attacks = [];
     public uint Interrupt { get; }
     public Dictionary<Difficulty, int> ReviveSeconds { get; } = [];
@@ -218,16 +223,24 @@ internal sealed class Catalog
     public Catalog(string file)
     {
         var balance = JsonNode.Parse(File.ReadAllText(file))!;
+        MaxPower = (int)balance["power"]!["max"]!;
         foreach (var (id, ms) in balance["raid"]!["reviveWindowMs"]!.AsObject())
             ReviveSeconds[Enum.Parse<Difficulty>(id, true)] = (int)ms! / 1000;
         foreach (var cls in balance["classes"]!.AsArray())
+        {
+            powerNames[(string)cls!["id"]!] = (string)cls["powerName"]!;
             Classes.Add((Enum.Parse<HeroClass>((string)cls!["id"]!, true), (string)cls["name"]!, (string)cls["role"]!));
+        }
         foreach (var group in new[] { "cards", "loot", "monsters", "abilities" })
             foreach (var item in balance[group]!.AsArray())
             {
                 uint id = (uint)item!["wireId"]!;
                 items[id] = item;
-                if (group == "cards" && (bool)GameRules.Call(new { op = "cardFacts", card = item })["isAttack"]!) attacks.Add(id);
+                if (group == "cards")
+                {
+                    if ((bool)GameRules.Call(new { op = "cardFacts", card = item })["isAttack"]!) attacks.Add(id);
+                    summaries[id] = GameRules.Call(new { op = "cardSummary", card = item, heal = balance["heal"] }).GetValue<string>();
+                }
             }
         Interrupt = (uint)balance["raid"]!["interruptWireId"]!;
         items[Interrupt] = new JsonObject { ["name"] = "Interrupt", ["id"] = "interrupt" };

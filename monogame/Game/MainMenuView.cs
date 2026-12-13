@@ -18,27 +18,24 @@ internal sealed partial class DesktopGame
         var bounds = Window.ClientBounds;
         clientToBuffer = new((float)Math.Max(1, view.Width) / Math.Max(1, bounds.Width),
             (float)Math.Max(1, view.Height) / Math.Max(1, bounds.Height));
-        if (PlayerMenuPage)
-        {
-            float systemScale = windowsHandle == 0 ? 1f : DesktopDisplay.DpiScale(windowsHandle);
-            // Leave room for the full branded menu when scaling up on a large display.
-            float windowScale = Math.Min(bounds.Width / 1180f, bounds.Height / 820f);
-            float density = clientToBuffer.X * Math.Max(systemScale, windowScale);
-            density = Math.Min(density, Math.Max(0.01f, Math.Min(view.Width / 300f, view.Height / 220f)));
-            menuWidth = (int)MathF.Round(view.Width / density);
-            menuHeight = (int)MathF.Round(view.Height / density);
-            transform = Matrix.CreateScale(density);
-            return;
-        }
-        float scale = Math.Max(.01f, Math.Min((float)view.Width / Width, (float)view.Height / Height));
-        transform = Matrix.CreateScale(scale) * Matrix.CreateTranslation((view.Width - Width * scale) / 2, (view.Height - Height * scale) / 2, 0);
+        float systemScale = windowsHandle != 0 ? DesktopDisplay.DpiScale(windowsHandle) :
+            OperatingSystem.IsLinux() && clientToBuffer.X < 1.1f ? DesktopDisplay.LinuxScale(Window.Handle) : 1f;
+        float windowScale = Math.Min(bounds.Width / 1180f, bounds.Height / 820f);
+        float density = clientToBuffer.X * Math.Max(systemScale, windowScale);
+        float minimumHeight = PlayerMenuPage ? 220 : 520;
+        density = Math.Clamp(density, .01f, Math.Max(.01f, Math.Min(view.Width / 320f, view.Height / minimumHeight)));
+        menuWidth = Math.Max(1, (int)MathF.Round(view.Width / density));
+        menuHeight = Math.Max(1, (int)MathF.Round(view.Height / density));
+        transform = Matrix.CreateScale(density);
     }
 
     void RevealMenuButton(int index)
     {
         var box = buttons[index].Box;
         var area = page == Page.Settings ? settingsViewport : new Rectangle(0, 0, menuWidth, menuHeight);
-        int adjustment = Math.Min(0, box.Top - area.Top - 8) + Math.Max(0, box.Bottom - area.Bottom + 8);
+        if (headerButtonStart >= 0 && index >= headerButtonStart) return;
+        int top = headerButtonStart >= 0 ? 56 : area.Top;
+        int adjustment = Math.Min(0, box.Top - top - 8) + Math.Max(0, box.Bottom - area.Bottom + 8);
         menuScroll = Math.Clamp(menuScroll + adjustment, 0, menuScrollLimit);
     }
 

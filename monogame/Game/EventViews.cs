@@ -7,8 +7,8 @@ namespace RuneRaid;
 internal sealed partial class DesktopGame
 {
     EventSession? events;
-    int listOffset;
-    string ranking = "damage", lookupMethod = "name";
+    string lookupMethod = "code";
+    string lastLookup = "", lastLookupHash = "";
     JsonNode? claim;
     bool spectating;
     PrizeScanner? scanner;
@@ -16,7 +16,11 @@ internal sealed partial class DesktopGame
     string shownCode = "";
     ZXing.Common.BitMatrix? qr;
     int window;
-    void CloseScanner() { scanner?.Dispose(); scanner = null; }
+    void CloseScanner()
+    {
+        scanner?.Dispose();
+        scanner = null;
+    }
     void ReadScanner()
     {
         if (scanner == null || clock - lastScan < .2) return;
@@ -24,14 +28,24 @@ internal sealed partial class DesktopGame
         try
         {
             if (scanner.Read() is not { } value) return;
-            field = value; lookupMethod = "code"; CloseScanner();
-            events?.Queue("lookup", new() { ["method"] = "code", ["query"] = value });
+            field = value;
+            lookupMethod = "code";
+            CloseScanner();
+            SubmitLookup(0);
         }
-        catch (Exception ex) { CloseScanner(); Notify(ex.Message); }
+        catch (Exception ex)
+        {
+            CloseScanner();
+            Notify(ex.Message);
+        }
     }
     void CodeImage(string code, int x, int y, int size)
     {
-        if (shownCode != code || qr == null) { qr = PrizeQr.Encode(code); shownCode = code; }
+        if (shownCode != code || qr == null)
+        {
+            qr = PrizeQr.Encode(code);
+            shownCode = code;
+        }
         int k = Math.Max(1, size / qr.Width);
         Fill(new(x, y, qr.Width * k, qr.Height * k), Color.White);
         for (int r = 0; r < qr.Height; r++) for (int c = 0; c < qr.Width; c++) if (qr[c, r]) Fill(new(x + c * k, y + r * k, k, k), Color.Black);
@@ -78,19 +92,20 @@ internal sealed partial class DesktopGame
     {
         Home();
         events = new(profile, mode);
-        listOffset = 0; page = target; field = ""; editing = target is Page.Claims or Page.Tournament;
-        claim = null; currentMatch = ""; tournamentResultDismissed = false; spectating = false;
+        page = target;
+        field = "";
+        editing = target is Page.Claims or Page.Tournament;
+        lastLookup = lastLookupHash = "";
+        lookupMethod = "code";
+        window = 2;
+        claim = null;
+        currentMatch = "";
+        tournamentResultDismissed = false;
+        spectating = false;
     }
 
     static string Text(JsonNode? n, string key) => n?[key]?.ToString() ?? "";
     static IEnumerable<JsonNode> Rows(JsonNode? n) => n is JsonArray a ? a.OfType<JsonNode>() : [];
-    void PageList(int count, int limit)
-    {
-        listOffset = Math.Clamp(listOffset, 0, Math.Max(0, count - limit));
-        if (listOffset > 0) Button(new(768, 565, 104, 40), "Prev", () => listOffset = Math.Max(0, listOffset - limit));
-        if (listOffset + limit < count) Button(new(880, 565, 110, 40), "Next", () => listOffset += limit);
-    }
-
     void ClearTournamentDuel()
     {
         StopPlayerBot();
@@ -112,7 +127,8 @@ internal sealed partial class DesktopGame
         if (packet.TourneyWelcome is { } w)
         {
             if (w.Role is not (TourneyRole.Fighter or TourneyRole.Spectator)) return;
-            slot = w.Slot; spectating = w.Role == TourneyRole.Spectator;
+            slot = w.Slot;
+            spectating = w.Role == TourneyRole.Spectator;
             if (currentMatch != w.MatchId)
             {
                 currentMatch = w.MatchId;
@@ -168,166 +184,311 @@ internal sealed partial class DesktopGame
 
     void EventHeader(string title)
     {
-        Header(title);
-        if (events?.Message is { Length: > 0 } error) Label(error, 28, 604, 18, Gold);
+        ScrollHeader(title);
+        if (events?.Message is { Length: > 0 } error)
+            MessagePanel(new(ContentLeft, menuHeight - 54, ContentWidth, 48), error);
     }
 
     void DrawPrizes()
     {
-        EventHeader("My prize codes");
-        var statuses = events?.View;
+        int w = Math.Min(720, ContentWidth), x = (menuWidth - w) / 2, y = ContentTop;
         var codes = profile.PrizesForHero();
-        PageList(codes.Count, 7);
-        if (codes.Count == 0) Label("Play a Raid at a table to earn a prize code.", 32, 120);
-        int y = 105;
-        foreach (var code in codes.Skip(listOffset).Take(7))
+        if (codes.Count == 0) MessagePanel(new(x, y, w, 80), "No codes yet", "Finish a run at a table to earn a prize code.");
+        foreach (var code in codes)
         {
-            var status = statuses?[code.RunId]?[code.Hash];
+            var status = events?.View?[code.RunId]?[code.Hash];
             if ((bool?)status?["registered"] == true)
             {
-                Label(code.Code, 34, y, 26, Gold);
-                string state = (string?)status["claim"]?["state"] ?? "";
-                string detail = state switch { "CLAIMED" => "Claimed", "CLAIMED_TWICE" => "Claimed more than once", _ => code.RunId };
-                Label(detail, 350, y + 3, 17, Muted);
-                Button(new(861, y - 1, 106, 38), "QR", () => { shownCode = code.Code; qr = null; });
+                string state = Text(status["claim"], "state") switch { "CLAIMED" => "Claimed", "CLAIMED_TWICE" => "Claimed more than once", _ => code.RunId };
+                RecordRow(new(x, y, w - 82, 62), code.Code, state);
+                Button(new(x + w - 76, y + 7, 76, 48), "QR", () =>
+                {
+                    shownCode = code.Code;
+                    qr = null;
+                });
             }
-            else Label("Saving your prize code…", 34, y, 22, Muted);
-            y += 64;
+            else RecordRow(new(x, y, w, 62), "Saving your prize code…");
+            y += 70;
         }
-        if (shownCode != "" && !codes.Any(p => p.Code == shownCode && (bool?)statuses?[p.RunId]?[p.Hash]?["registered"] == true))
+        FinishContent(y);
+        StatsHeader("MY CODES", x, w);
+        if (shownCode == "") return;
+        if (!codes.Any(p => p.Code == shownCode && (bool?)events?.View?[p.RunId]?[p.Hash]?["registered"] == true))
         {
-            shownCode = ""; qr = null;
+            shownCode = "";
+            qr = null;
+            return;
         }
-        if (shownCode != "")
+        var box = Dialog(420, 424);
+        int size = Math.Min(box.Width - 50, box.Height - 140);
+        var matrix = qr ??= PrizeQr.Encode(shownCode);
+        int actual = matrix.Width * Math.Max(1, size / matrix.Width);
+        CodeImage(shownCode, box.Center.X - actual / 2, box.Y + 25, size);
+        MenuText(shownCode, new(box.X + 12, box.Y + 30 + actual, box.Width - 24, 45), 22, MenuGold, true, 0);
+        Button(new(box.X + 20, box.Bottom - 62, box.Width - 40, 44), "Close", () =>
         {
-            buttons.Clear(); Fill(new(278, 118, 468, 430), Ink); CodeImage(shownCode, 404, 153, 227);
-            Label(shownCode, 357, 399, 30, Gold); Button(new(321, 469, 381, 44), "Close", () => { shownCode = ""; qr = null; });
-        }
+            shownCode = "";
+            qr = null;
+        });
     }
 
+    void StatsHeader(string title, int x, int w)
+    {
+        headerButtonStart = buttons.Count;
+        Fill(new(0, 0, menuWidth, 58), LobbyBackground);
+        MenuText(title, new(x, 10, w - 92, 38), 22, MenuGold, true);
+        PixelAction("CLOSE", new(x + w - 80, 10, 80, 38), Home);
+        if (events?.Message is { Length: > 0 } error)
+            MessagePanel(new(x, menuHeight - 54, w, 48), error);
+    }
 
     void DrawLeaderboard()
     {
-        EventHeader("Leaderboard");
-        int x = 28;
-        foreach (var (key, title) in new[] { ("teams", "Teams"), ("damage", "Damage"), ("healing", "Healing"), ("arena", "Arena wins") })
+        int w = Math.Min(720, ContentWidth), x = (menuWidth - w) / 2, y = ContentTop;
+        string eventName = profile.SharedEventName;
+        if (eventName.Length > 0 && events != null)
         {
-            Button(new(x, 94, 213, 45), title, () => { ranking = key; listOffset = 0; }, ranking == key); x += 226;
+            int half = (w - 8) / 2;
+            Button(new(x, y, half, 42), eventName, () => events.AllTime = false, !events.AllTime);
+            Button(new(x + half + 8, y, half, 42), "All time", () => events.AllTime = true, events.AllTime);
+            y += 50;
         }
-        if (events?.View == null) { Label("Loading records…", 30, 174); return; }
-        var lines = new List<string>();
-        foreach (var row in Rows(events.View[ranking]))
+        else
         {
-            if (ranking == "teams")
-                foreach (var team in Rows(row["teams"])) lines.Add($"{Text(row, "difficulty")}    {Text(team, "rank")}.  {string.Join(" & ", Rows(team["names"]))}    {Text(team, "score")}");
-            else lines.Add($"{Text(row, "rank")}.   {Text(row, "name")}      {Text(row, ranking == "arena" ? "wins" : "value")}");
+            MenuText("ALL TIME · no event set (System Configuration → Event)", new(x, y, w, 24), 14, MenuMuted, true);
+            y += 30;
         }
-        PageList(lines.Count, 8);
-        if (lines.Count == 0) Label("No results yet", 30, 178);
-        int y = 173;
-        foreach (var line in lines.Skip(listOffset).Take(8)) { Label(line, 35, y, 24); y += 45; }
+        MenuText("Bot runs and matches are never ranked. Updates as records sync in.", new(x, y, w, 24), 13, MenuMuted);
+        y += 36;
+        int first = y;
+        var board = events?.View;
+        void Section(string title)
+        {
+            MenuText(title, new(x, y, w, 28), 16, MenuGold, true);
+            y += 34;
+        }
+        void Rank(JsonNode row, string name, string value, string detail)
+        {
+            RoundedPanel(new(x, y, w, 54), 8, LobbyPanel);
+            MenuText(Text(row, "rank"), new(x + 6, y, 36, 54), 17, MenuGold, true, 0);
+            int left = x + 49;
+            if ((int?)row["portraitId"] is > 0 and var portrait)
+            {
+                Face(portrait, new(left, y + 9, 36, 36));
+                left += 44;
+            }
+            int labelWidth = x + w - 84 - left;
+            MenuText(name, new(left, y + 3, labelWidth, detail == "" ? 47 : 26), 16, LobbyText, true);
+            MenuText(detail, new(left, y + 28, labelWidth, 23), 12, MenuMuted);
+            MenuText(value, new(x + w - 80, y, 70, 54), 17, MenuGold, true, 1);
+            y += 60;
+        }
+        foreach (var group in Rows(board?["teams"]))
+        {
+            var teams = Rows(group["teams"]).Take(10).ToArray();
+            if (teams.Length == 0) continue;
+            Section("TOP TEAMS · " + Text(group, "difficulty").ToUpperInvariant());
+            foreach (var team in teams)
+                Rank(team, string.Join(" & ", Rows(team["names"])), Text(team, "score"), Text(team, "tableLabel"));
+        }
+        foreach (var (key, title) in new[] { ("damage", "TOP DAMAGE"), ("healing", "TOP HEALING"), ("arena", "ARENA · MOST WINS") })
+        {
+            var players = Rows(board?[key]).Take(10).ToArray();
+            if (players.Length == 0) continue;
+            Section(title);
+            foreach (var row in players)
+                Rank(row, Text(row, "name"), key == "arena" ? Text(row, "wins") + " W" : Text(row, "value"),
+                    key == "arena" ? $"{Text(row, "matches")} matches · {Text(row, "winPercent")}% wins" :
+                        string.Join(" · ", new[] { Text(row, "tableLabel"), Text(row, "difficulty") }.Where(t => t.Length > 0)));
+        }
+        if (y == first)
+            MenuText(board == null ? "Loading records…" : "No ranked runs or matches yet.", new(x, y, w, 40), 16, MenuMuted);
+        FinishContent(y + 42);
+        StatsHeader("LEADERBOARD", x, w);
+    }
+
+    void SubmitLookup(long from)
+    {
+        lastLookup = field;
+        lastLookupHash = "";
+        if (lookupMethod == "code")
+        {
+            try
+            {
+                lastLookupHash = ClaimCodes.Hash(field.Trim());
+            }
+            catch (InvalidOperationException)
+            {
+                Notify("Check the prize code against the player's screen.");
+                return;
+            }
+        }
+        events?.Queue("lookup", new() { ["method"] = lookupMethod, ["query"] = field, ["from"] = from });
     }
 
     void DrawClaims()
     {
-        EventHeader("Prize claims");
-        Button(new(24, 90, 154, 44), "Name", () => { lookupMethod = "name"; field = ""; }, lookupMethod == "name");
-        Button(new(190, 90, 154, 44), "Code", () => { lookupMethod = "code"; field = ""; }, lookupMethod == "code");
-        Button(new(357, 90, 146, 44), scanner == null ? "Scan QR" : "Stop scan", () =>
+        int w = Math.Min(860, ContentWidth), x = (menuWidth - w) / 2, y = ContentTop;
+        int third = (w + 6) / 3;
+        Button(new(x, y, third - 6, 42), "Scan QR", () =>
         {
-            if (scanner != null) { CloseScanner(); return; }
-            try { scanner = new(); Notify("Point the camera at the prize code"); } catch (Exception ex) { Notify(ex.Message); }
-        });
-        var windows = new[] { "All time", "Last hour", "Today", "Last 7 days" };
-        Button(new(522, 90, 224, 44), windows[window], () => window = (window + 1) % windows.Length);
-        long from = window switch { 1 => DateTimeOffset.Now.AddHours(-1).ToUnixTimeMilliseconds(), 2 => new DateTimeOffset(DateTime.Today).ToUnixTimeMilliseconds(), 3 => DateTimeOffset.Now.AddDays(-7).ToUnixTimeMilliseconds(), _ => 0 };
-        Fill(new(24, 147, 688, 49), Panel); Label(field + "_", 38, 157);
-        Button(new(728, 147, 246, 49), "Search", () => { events?.Queue("lookup", new() { ["method"] = lookupMethod, ["query"] = field, ["from"] = from }); listOffset = 0; });
-        var hits = Rows(events?.View).ToList();
-        PageList(hits.Count, 6);
-        int y = 224;
-        foreach (var hit in hits.Skip(listOffset).Take(6))
-        {
-            Label($"{Text(hit, "name")}   ·   {Text(hit, "kind")}   ·   {Text(hit, "state")}", 34, y + 6, 21);
-            if (Text(hit, "state") == "UNCLAIMED") Button(new(763, y, 210, 38), "Mark claimed", () => claim = hit);
-            y += 51;
-        }
-        if (claim != null)
-        {
-            buttons.Clear(); Fill(new(177, 205, 670, 183), Ink); Label($"Mark the prize for {Text(claim, "name")} as claimed?", 207, 242);
-            Button(new(208, 308, 252, 46), "Keep", () => claim = null);
-            Button(new(476, 308, 334, 46), "Mark claimed", () =>
+            if (scanner != null)
             {
-                events?.Queue("claim", new()
-                {
-                    ["record"] = Text(claim, "record"),
-                    ["hash"] = Text(claim, "hash"),
-                    ["method"] = lookupMethod,
-                    ["query"] = field
-                }); claim = null;
-            }, true);
+                CloseScanner();
+                return;
+            }
+            try
+            {
+                scanner = new();
+                Notify("Point the camera at the prize code");
+            }
+            catch (Exception ex)
+            {
+                Notify(ex.Message);
+            }
+        }, scanner != null);
+        Button(new(x + third, y, third - 6, 42), "Enter code", () =>
+        {
+            CloseScanner();
+            lookupMethod = "code";
+            field = lastLookupHash = lastLookup = "";
+        }, lookupMethod == "code" && scanner == null);
+        Button(new(x + 2 * third, y, third - 6, 42), "Search", () =>
+        {
+            CloseScanner();
+            lookupMethod = "name";
+            field = lastLookupHash = lastLookup = "";
+        }, lookupMethod == "name");
+        y += 54;
+        var windows = new[] { "All time", "Last hour", "Today", "Last 7 days" };
+        MenuText(lookupMethod == "name" ? "HERO NAME" : "PRIZE CODE", new(x, y, w / 2, 40), 14, MenuGold, true);
+        if (lookupMethod == "name") Button(new(x + w - 132, y, 132, 38), windows[window], () =>
+        {
+            window = (window + 1) % windows.Length;
+            lastLookup = "";
+        });
+        y += 46;
+        long from = window switch { 1 => DateTimeOffset.Now.AddHours(-1).ToUnixTimeMilliseconds(), 2 => new DateTimeOffset(DateTime.Today).ToUnixTimeMilliseconds(), 3 => DateTimeOffset.Now.AddDays(-7).ToUnixTimeMilliseconds(), _ => 0 };
+        RoundedPanel(new(x, y, w - 106, 48), 8, LobbyPanel);
+        MenuText(field.Length == 0 && lookupMethod == "code" ? "RR-XXXX-XXXX-XXX" : field + "_", new(x + 10, y, w - 126, 48), 18, LobbyText);
+        Button(new(x + w - 100, y, 100, 48), "Look up", () => SubmitLookup(from));
+        y += 62;
+        foreach (var hit in Rows(events?.View).Where(hit => field.Length > 0 && field == lastLookup && (lookupMethod != "code" || lastLookupHash.Length > 0 && Text(hit, "hash") == lastLookupHash)))
+        {
+            bool open = lookupMethod == "code" && Text(hit, "state") == "UNCLAIMED";
+            RecordRow(new(x, y, w - (open ? 138 : 0), 58), Text(hit, "name"), Text(hit, "kind") + " · " + Text(hit, "state"));
+            if (open) Button(new(x + w - 132, y + 6, 132, 46), "Mark claimed", () => claim = hit);
+            y += 66;
         }
+        FinishContent(y);
+        StatsHeader("CLAIM A PRIZE", x, w);
+        if (claim == null) return;
+        var box = Dialog(490, 190);
+        MenuText($"Mark the prize for {Text(claim, "name")} as claimed?", new(box.X + 18, box.Y + 20, box.Width - 36, 66), 18, LobbyText, true, 0);
+        DialogActions(box, "Keep", () => claim = null, "Mark claimed", () =>
+        {
+            events?.Queue("claim", new() { ["record"] = Text(claim, "record"), ["hash"] = Text(claim, "hash"), ["method"] = lookupMethod, ["query"] = field });
+            claim = null;
+        });
     }
 
     void DrawTournament()
     {
         var v = events?.View;
+        int x = ContentLeft, w = ContentWidth, y = ContentTop;
         if (currentMatch.Length > 0 && !tournamentResultDismissed)
         {
-            if (duel != null) { DrawDuel(); return; }
+            if (duel != null)
+            {
+                DrawDuel();
+                return;
+            }
             if (tournamentPhase is TourneyPhase.Countdown or TourneyPhase.Live)
             {
-                EventHeader("Tournament match");
-                var seconds = Math.Max(0, (countdownEndsAt - Environment.TickCount64 + 999) / 1000);
-                Label(tournamentPhase == TourneyPhase.Countdown ? $"Starting in {seconds}" : "Waiting for match state…", 35, 130);
+                Art("background_arena_" + stageId, new(x, 68, w, menuHeight - 84), true);
+                long seconds = Math.Max(0, (countdownEndsAt - Environment.TickCount64 + 999) / 1000);
+                MessagePanel(new(x + 10, menuHeight / 2 - 45, w - 20, 90), "TOURNAMENT MATCH", tournamentPhase == TourneyPhase.Countdown ? $"Starting in {seconds}" : "Waiting for match state…");
+                Header("Tournament match");
                 return;
             }
         }
-        EventHeader("Tournament");
-        if (events == null || v == null) { Label("Looking for tournaments…", 36, 113); return; }
-        if (v["board"] == null)
+        if (v?["board"] == null)
         {
-            var items = Rows(v["lobby"]).ToList(); PageList(items.Count, 6);
-            if (items.Count == 0) Label("No tournaments nearby", 35, 126);
-            int row = 112;
-            foreach (var item in items.Skip(listOffset).Take(6))
+            DrawHeroShelf(x, y, w);
+            y += profile.Heroes.Count == 0 ? 112 : shelfLimit > 0 ? 250 : 220;
+            var items = Rows(v?["lobby"]).ToArray();
+            MessagePanel(new(x, y, w, 66), "TOURNAMENTS", v == null ? "Looking for tournaments…" : items.Length == 0 ? "No tournaments open right now. Ask at the booth." : $"{items.Length} nearby");
+            y += 76;
+            foreach (var item in items)
             {
-                Button(new(34, row, 950, 54), $"{Text(item, "title")}   ·   {Text(item, "place")}   ·   {Text(item, "line")}", () =>
+                var box = new Rectangle(x, y, w, 58);
+                RecordRow(box, Text(item, "title"), Text(item, "place") + " · " + Text(item, "line"));
+                buttons.Add((box, () =>
                 {
-                    events.Select(Text(item, "tournamentId")); listOffset = 0; field = "";
-                });
-                row += 65;
+                    events?.Select(Text(item, "tournamentId"));
+                    menuScroll = 0;
+                    field = "";
+                }, Text(item, "title")));
+                y += 66;
             }
-            return;
-        }
-        var mine = v["mine"]; var board = v["board"]; var ladder = v["ladder"];
-        Label(Text(board, "title"), 32, 91, 30, Gold); Label(Text(board, "countLine"), 34, 137);
-        if (ladder != null)
-        {
-            Label(Text(ladder, "line"), 34, 177, 24, Jade);
-            Label(Text(ladder, "nextLine") + Text(ladder, "championLine"), 34, 212);
-            if (ladder["up"] is { } up) Label($"You’re up   ·   {Text(up, "matchId")}", 535, 177, 24, Gold);
-            if ((bool?)ladder["canWatch"] == true) Button(new(734, 174, 242, 42), "Watch", () => events.Watch());
-            var matches = Rows(ladder["rounds"]).SelectMany(r => Rows(r["matches"]).Select(m => $"{Text(r, "title")}   {Text(m, "a")}  vs  {Text(m, "b")}   {Text(m, "tag")}")).ToList();
-            PageList(matches.Count, 7); int row = 260;
-            foreach (var line in matches.Skip(listOffset).Take(7)) { Label(line, 34, row, 20); row += 40; }
         }
         else
         {
-            Label(Text(mine, "line") + "   " + Text(mine, "teamLine"), 32, 192, 22, Jade);
-            int y = 251;
-            foreach (var (flag, action, title) in new[]{("canRegister","register","Register"),("canCreateTeam","create","Create a team"),
-                ("canPlaySolo","solo","Play solo"),("canLeaveTeam","solo","Leave team"),("canWithdraw","withdraw","Withdraw")})
+            var mine = v["mine"];
+            var ladder = v["ladder"];
+            MessagePanel(new(x, y, w, 72), Text(v["board"], "title"), Text(v["board"], "countLine"));
+            y += 82;
+            if (ladder != null)
             {
-                if ((bool?)mine?[flag] != true || (action == "register" && Text(v, "format") != "1v1")) continue;
-                Button(new(32, y, 278, 43), title, () => events.Queue(action)); y += 51;
+                MessagePanel(new(x, y, w, 70), Text(ladder, "line"), Text(ladder, "nextLine") + Text(ladder, "championLine"));
+                y += 80;
+                if (ladder["up"] is { } up)
+                {
+                    RecordRow(new(x, y, w, 46), "You're up · " + Text(up, "matchId"));
+                    y += 52;
+                }
+                if ((bool?)ladder["canWatch"] == true)
+                {
+                    Button(new(x, y, w, 44), "Watch", () => events?.Watch());
+                    y += 50;
+                }
+                foreach (var round in Rows(ladder["rounds"]))
+                {
+                    MenuText(Text(round, "title"), new(x, y, w, 28), 15, MenuGold, true);
+                    y += 32;
+                    foreach (var match in Rows(round["matches"]))
+                    {
+                        RecordRow(new(x, y, w, 54), Text(match, "a") + "  vs  " + Text(match, "b"), Text(match, "tag"));
+                        y += 60;
+                    }
+                }
             }
-            if ((bool?)mine?["canPickTeam"] == true)
+            else
             {
-                Label($"Team code   {field}_", 374, 259);
-                Button(new(374, 313, 257, 44), "Join team", () => events.Queue("join", new() { ["team"] = field }));
+                RecordRow(new(x, y, w, 52), Text(mine, "line"), Text(mine, "teamLine"));
+                y += 60;
+                foreach (var (flag, action, title) in new[] { ("canRegister", "register", "Register"), ("canCreateTeam", "create", "Create a team"), ("canPlaySolo", "solo", "Play solo"), ("canLeaveTeam", "solo", "Leave team"), ("canWithdraw", "withdraw", "Withdraw") })
+                {
+                    if ((bool?)mine?[flag] != true || action == "register" && Text(v, "format") != "1v1") continue;
+                    Button(new(x, y, w, 44), title, () => events?.Queue(action));
+                    y += 52;
+                }
+                if ((bool?)mine?["canPickTeam"] == true)
+                {
+                    RecordRow(new(x, y, w - 142, 48), "Team code   " + field + "_");
+                    Button(new(x + w - 136, y, 136, 48), "Join team", () => events?.Queue("join", new() { ["team"] = field }));
+                    y += 56;
+                }
             }
+            Button(new(x, y, w, 44), "Tournaments", () =>
+            {
+                events?.Select("");
+                menuScroll = 0;
+                field = "";
+            });
+            y += 52;
         }
-        Button(new(32, 552, 247, 45), "Tournaments", () => { events.Select(""); listOffset = 0; });
+        FinishContent(y);
+        EventHeader("Tournament · At the booth");
     }
 }

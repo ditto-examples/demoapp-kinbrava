@@ -8,14 +8,16 @@ internal sealed partial class DesktopGame
 {
     HeroProfile bookDraft = null!;
     bool newBook;
+    Page bookOrigin;
     string bookProblem = "";
     readonly Dictionary<int, string> faceNames = [];
     static readonly Color BookInk = new(59, 38, 23), BookFaded = new(107, 79, 51), BookBrass = new(184, 133, 31);
 
     void OpenBook(HeroProfile? hero)
     {
+        bookOrigin = page;
         returnCode = field;
-        if (session != null) Home();
+        Home();
         newBook = hero == null;
         bookDraft = hero ?? new(Guid.NewGuid().ToString(), "", HeroClass.Warrior, Random.Shared.Next(1, 25));
         field = bookDraft.Name; editing = true; page = Page.Hero;
@@ -24,7 +26,14 @@ internal sealed partial class DesktopGame
 
     void CloseBook()
     {
-        OpenRaidJoin(returnCode);
+        ReturnToShelf(bookOrigin, returnCode);
+    }
+
+    void ReturnToShelf(Page origin, string code)
+    {
+        if (origin == Page.Arena) Start(Page.Arena, () => new ArenaSession(profile));
+        else if (origin == Page.Tournament) EventPage(Page.Tournament, "tournament");
+        else { Home(); OpenRaidJoin(code); }
     }
 
     void SaveHero()

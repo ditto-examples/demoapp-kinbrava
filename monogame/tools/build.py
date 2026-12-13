@@ -123,6 +123,7 @@ def vm_native(source, rid, stage, access):
     script = ROOT / "monogame/tools/vm-native.sh"
     run("docker", "run", "--rm", "--platform", "linux/arm64",
         "-v", f"{source}:/code:ro", "-v", f"{ROOT / 'cpp'}:/cpp:ro",
+        "-v", f"{ROOT / 'balance'}:/balance:ro",
         "-v", f"{access}:/access:ro", "-v", f"{script}:/compile.sh:ro",
         "-v", f"{stage}:/output", "-v", f"{cache}:/tool",
         "ubuntu:24.04", "bash", "/compile.sh", rid)

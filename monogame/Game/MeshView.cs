@@ -20,7 +20,8 @@ internal sealed class MeshViewer : Session
             {
                 using var ditto = MeshSession.Open(Path.Combine(Profile.Folder, "mesh"));
                 using var relay = new EventRelay(ditto);
-                DesktopMesh.Configure(ditto, profile, Environment.GetEnvironmentVariable("RR_TCP_CONNECT")); DesktopMesh.Player(ditto, profile, "menu");
+                DesktopMesh.Configure(ditto, profile, Environment.GetEnvironmentVariable("RR_TCP_CONNECT"));
+                DesktopMesh.Player(ditto, profile, "menu");
                 ditto.Sync.Start();
                 while (!stop.IsCancellationRequested)
                 {
@@ -36,17 +37,32 @@ internal sealed class MeshViewer : Session
                                 sync[key] = doc?["documents"]?["sync_session_status"]?.ToString() ?? "";
                         }
                     }
-                    catch (DittoSDK.Exceptions.DittoException e) { status = e.Message; }
+                    catch (DittoSDK.Exceptions.DittoException e)
+                    {
+                        status = e.Message;
+                    }
                     Snapshot = new([graph.LocalPeer, .. graph.RemotePeers.OrderBy(p => p.PeerKey)], graph.GetAllConnectionsByID().Values.ToArray(), sync);
                     await Task.Delay(800, stop.Token);
                 }
             }
-            catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
-            catch (Exception e) { status = e.Message; }
+            catch (OperationCanceledException) when (stop.IsCancellationRequested)
+            {
+            }
+            catch (Exception e)
+            {
+                status = e.Message;
+            }
         });
     }
-    public override void Send(Envelope e) { }
-    public override void Dispose() { stop.Cancel(); worker.GetAwaiter().GetResult(); stop.Dispose(); }
+    public override void Send(Envelope e)
+    {
+    }
+    public override void Dispose()
+    {
+        stop.Cancel();
+        worker.GetAwaiter().GetResult();
+        stop.Dispose();
+    }
 }
 
 internal sealed partial class DesktopGame
@@ -73,46 +89,120 @@ internal sealed partial class DesktopGame
                 throw new InvalidDataException("Presence Viewer has no local peer.");
             Console.WriteLine("Presence Viewer opened the database and rendered the local peer.");
         }
-        finally { folder.Delete(true); }
+        finally
+        {
+            folder.Delete(true);
+        }
     }
 
     void DrawMesh()
     {
-        Header("Mesh graph");
+        int x = ContentLeft, w = ContentWidth;
+        var canvas = new Rectangle(x, 118, w, menuHeight - 186);
+        Fill(canvas, new Color(22, 17, 34));
+        for (int dx = 9; dx < canvas.Width; dx += 41)
+            for (int dy = 7; dy < canvas.Height; dy += 39)
+            {
+                int jitter = (dx * 13 + dy * 7) % 19;
+                Fill(new(canvas.X + dx, canvas.Y + dy + jitter % Math.Max(1, canvas.Height - dy), 2, 2), MenuMuted * .22f);
+            }
+        Header("Presence viewer");
+        RoundedPanel(new(x, 66, w, 44), 8, LobbyPanel);
+        MenuText("Search   " + field + "_", new(x + 12, 66, w - 24, 44), 16, LobbyText);
         if (session is not MeshViewer mesh) return;
-        if (mesh.Snapshot is not { } graph) { Label(mesh.Status, 35, 128); return; }
-        var points = new Dictionary<string, Vector2>(); var center = new Vector2(477, 340) + meshPan;
+        if (mesh.Snapshot is not { } graph)
+        {
+            MessagePanel(new(x, 124, w, 60), mesh.Status);
+            return;
+        }
+        var points = new Dictionary<string, Vector2>();
+        var center = canvas.Center.ToVector2() + meshPan;
         var peers = graph.Peers;
         for (int i = 0; i < peers.Length; i++)
         {
             float angle = (i - 1) * MathF.Tau / Math.Max(1, peers.Length - 1);
-            points[peers[i].PeerKey] = i == 0 ? center : center + new Vector2(MathF.Cos(angle) * 325, MathF.Sin(angle) * 164) * meshZoom;
+            points[peers[i].PeerKey] = i == 0 ? center : center + new Vector2(MathF.Cos(angle) * Math.Max(64, w / 2 - 78), MathF.Sin(angle) * canvas.Height * .32f) * meshZoom;
         }
+        batch.End();
+        var previousClip = GraphicsDevice.ScissorRectangle;
+        float scale = transform.M11;
+        GraphicsDevice.ScissorRectangle = new((int)(canvas.X * scale), (int)(canvas.Y * scale), (int)(canvas.Width * scale), (int)(canvas.Height * scale));
+        batch.Begin(samplerState: Microsoft.Xna.Framework.Graphics.SamplerState.PointClamp, rasterizerState: clipRasterizer, transformMatrix: transform);
         foreach (var edge in graph.Links)
         {
             if (!points.TryGetValue(edge.PeerKey1, out var a) || !points.TryGetValue(edge.PeerKey2, out var b)) continue;
             if (focusPeer && peerKey != "" && peerKey != edge.PeerKey1 && peerKey != edge.PeerKey2) continue;
             var delta = b - a;
-            batch.Draw(pixel, a, null, edge.ConnectionType.ToString().Contains("Bluetooth") ? Gold : Jade, MathF.Atan2(delta.Y, delta.X), Vector2.Zero, new Vector2(delta.Length(), 2), Microsoft.Xna.Framework.Graphics.SpriteEffects.None, 0);
+            batch.Draw(pixel, a, null, TransportColor(edge.ConnectionType), MathF.Atan2(delta.Y, delta.X), Vector2.Zero, new Vector2(delta.Length(), 2), Microsoft.Xna.Framework.Graphics.SpriteEffects.None, 0);
         }
         foreach (var p in peers)
         {
             string Meta(string k) => p.PeerMetadata.GetValueOrDefault(k)?.ToString() ?? "";
-            var point = points[p.PeerKey]; var box = new Rectangle((int)point.X - 78, (int)point.Y - 22, 156, 50);
-            string code = Meta("code"), name = Meta("name"); string title = Meta("role") == "host" ? "Host " + Meta("table") : Meta("at") != "menu" && name != "" ? name : code != "" ? "#" + code : p.DeviceName;
+            var point = points[p.PeerKey];
+            var box = new Rectangle((int)point.X - 78, (int)point.Y - 22, 156, 50);
+            string code = Meta("code"), name = Meta("name");
+            string title = Meta("role") == "host" ? "Host " + Meta("table") : Meta("at") != "menu" && name != "" ? name : code != "" ? "#" + code : p.DeviceName;
             if (focusPeer && peerKey != "" && p.PeerKey != peerKey && !graph.Links.Any(l => (l.PeerKey1 == p.PeerKey && l.PeerKey2 == peerKey) || (l.PeerKey2 == p.PeerKey && l.PeerKey1 == peerKey))) continue;
             bool found = field != "" && new[] { title, code, p.DeviceName, p.PeerKey }.Any(x => x.Contains(field, StringComparison.OrdinalIgnoreCase));
-            Button(box, title, () => peerKey = p.PeerKey, found || peerKey == p.PeerKey);
+            bool local = p.PeerKey == peers[0].PeerKey;
+            Color ink = Meta("role") == "host" ? MenuGold : local ? new Color(10, 132, 255) : new Color(51, 158, 89);
+            if (found || peerKey == p.PeerKey)
+            {
+                var outline = box;
+                outline.Inflate(3, 3);
+                RoundedPanel(outline, 14, MenuGold);
+            }
+            RoundedPanel(box, 14, ink);
+            MenuText(title, new(box.X + 8, box.Y, box.Width - 16, box.Height), 16, LobbyText, true, 0);
+            var hit = Rectangle.Intersect(canvas, box);
+            if (hit.Width > 0 && hit.Height > 0) buttons.Add((hit, () => peerKey = p.PeerKey, title));
             if (Meta("at") != "menu" && name != "" && int.TryParse(Meta("portrait"), out int n)) Art($"portrait_{n:00}", new(box.Center.X - 18, box.Top - 38, 36, 36));
         }
-        Fill(new(0, 73, Width, 57), Ink); Label($"Search   {field}_", 32, 83, 22);
-        Button(new(636, 82, 165, 38), "Reset view", () => { meshPan = Vector2.Zero; meshZoom = 1; focusPeer = false; peerKey = ""; field = ""; });
-        Button(new(817, 82, 175, 38), focusPeer ? "Full mesh" : "Focus peer", () => focusPeer = !focusPeer);
-        if (peers.FirstOrDefault(p => p.PeerKey == peerKey) is { PeerKey: not null } selectedPeer)
+        batch.End();
+        GraphicsDevice.ScissorRectangle = previousClip;
+        batch.Begin(samplerState: Microsoft.Xna.Framework.Graphics.SamplerState.PointClamp, transformMatrix: transform);
+        var selectedPeer = peers.FirstOrDefault(p => p.PeerKey == peerKey);
+        int legendY = canvas.Bottom - 103;
+        if (selectedPeer.PeerKey != null)
         {
-            Fill(new(14, 534, 994, 90), Panel);
-            Label($"{selectedPeer.DeviceName}   ·   {selectedPeer.Os}   ·   Ditto {selectedPeer.DittoSDKVersion}", 34, 541, 22, Gold);
-            Label(peerKey + "   " + graph.Sync.GetValueOrDefault(peerKey), 34, 583, 16);
+            var detail = new Rectangle(x + 8, canvas.Y + 8, w - 16, 58);
+            RecordRow(detail, selectedPeer.DeviceName + " · " + selectedPeer.Os + " · Ditto " + selectedPeer.DittoSDKVersion,
+                peerKey + "   " + graph.Sync.GetValueOrDefault(peerKey));
+            buttons.RemoveAll(b => detail.Intersects(b.Box));
         }
+        var legend = new Rectangle(x + 8, legendY, 124, 96);
+        buttons.RemoveAll(b => legend.Intersects(b.Box));
+        RoundedPanel(legend, 8, LobbyPanel);
+        int row = legend.Y + 4;
+        foreach (var type in Enum.GetValues<DittoConnectionType>())
+        {
+            Fill(new(legend.X + 9, row + 7, 18, 3), TransportColor(type));
+            string name = type switch { DittoConnectionType.AccessPoint => "LAN", DittoConnectionType.P2PWiFi => "P2P Wi-Fi", _ => type.ToString() };
+            MenuText(name, new(legend.X + 32, row, 84, 17), 12, LobbyText);
+            row += 17;
+        }
+        int y = menuHeight - 56, toolbarWidth = Math.Min(430, w), cw = (toolbarWidth - 18) / 4;
+        x += w - toolbarWidth;
+        Button(new(x, y, cw, 42), "−", () => meshZoom = Math.Max(.3f, meshZoom / 1.2f));
+        Button(new(x + cw + 6, y, cw, 42), "+", () => meshZoom = Math.Min(3f, meshZoom * 1.2f));
+        Button(new(x + 2 * (cw + 6), y, cw, 42), "Reset view", () =>
+        {
+            meshPan = Vector2.Zero;
+            meshZoom = 1;
+            focusPeer = false;
+            peerKey = "";
+            field = "";
+        });
+        Button(new(x + 3 * (cw + 6), y, cw, 42), focusPeer ? "Full mesh" : "Focus peer", () => focusPeer = !focusPeer);
     }
+
+    static Color TransportColor(DittoConnectionType type) => type switch
+    {
+        DittoConnectionType.Bluetooth => new(10, 132, 255),
+        DittoConnectionType.AccessPoint => new(51, 199, 89),
+        DittoConnectionType.P2PWiFi => new(199, 26, 56),
+        DittoConnectionType.WebSocket => new(255, 148, 0),
+        DittoConnectionType.Multicast => new(255, 214, 10),
+        _ => Color.Gray
+    };
 }

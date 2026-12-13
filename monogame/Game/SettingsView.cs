@@ -93,6 +93,7 @@ internal sealed partial class DesktopGame
             else line = next;
         }
         lines.Add(line);
+        if (wrappedSettings.Count >= 1024) wrappedSettings.Clear();
         return wrappedSettings[key] = string.Join('\n', lines);
     }
 
