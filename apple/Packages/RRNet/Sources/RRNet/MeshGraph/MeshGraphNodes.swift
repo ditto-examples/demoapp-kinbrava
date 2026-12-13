@@ -20,16 +20,19 @@ enum MeshColors {
         }
     }
 
-    /// Dash pattern per transport (accessibility: every type is distinguishable without color).
+    /// Dash pattern per transport, drawn with round caps 2 wide. Accessibility: every type has its
+    /// own shape, so the graph reads without color: solid, dotted, dashed, dash-dot, dash-dot-dot,
+    /// long dash (+ circles for the cloud) and short dash. A 0 is a round dot; round caps eat 2 of
+    /// every gap. The Cocos player draws the same (android/core `ConnectionStyles.kt`).
     static func dash(_ type: MeshLinkType) -> [CGFloat] {
         switch type {
-        case .bluetooth: return [3, 2]
-        case .lan: return [16, 3]
-        case .p2pWiFi: return [6, 3]
-        case .webSocket: return [10, 3, 2, 3]
-        case .multicast: return [2, 3]
-        case .cloud: return [8, 4]
-        case .other: return [6, 3]
+        case .lan: return []
+        case .bluetooth: return [0, 6]
+        case .p2pWiFi: return [10, 7]
+        case .webSocket: return [12, 6, 0, 6]
+        case .multicast: return [12, 6, 0, 5, 0, 6]
+        case .cloud: return [20, 8]
+        case .other: return [4, 6]
         }
     }
 
@@ -243,7 +246,8 @@ final class MeshLine: SKNode {
         }
         path.move(to: from)
         path.addQuadCurve(to: to, control: control)
-        return path.copy(dashingWithPhase: 0, lengths: MeshColors.dash(type))
+        let dash = MeshColors.dash(type)
+        return dash.isEmpty ? path : path.copy(dashingWithPhase: 0, lengths: dash)
     }
 
     private func sample(from a: CGPoint, to b: CGPoint, t: CGFloat) -> CGPoint {

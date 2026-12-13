@@ -41,11 +41,12 @@ data class LayoutResult(
     val ringRadii: Map<Int, Float>,
 )
 
-// iOS-parity constants — sourced from NetworkLayoutEngine.swift.
-const val BASE_RADIUS_DP: Float = 123.75f
-const val RADIUS_INCREMENT_DP: Float = 101.25f
-private const val PEER_DIAMETER_DP: Float = 60f
-private const val PEER_RING_PADDING_DP: Float = 20f
+// The game's Apple viewer (RRNet MeshLayoutEngine): rings start wider than Edge Studio's,
+// because hero nodes are bigger than its pills.
+const val BASE_RADIUS_DP: Float = 150f
+const val RADIUS_INCREMENT_DP: Float = 120f
+private const val PEER_DIAMETER_DP: Float = 80f
+private const val PEER_RING_PADDING_DP: Float = 24f
 
 /**
  * Ring spread multiplier for full-mesh (Direct OFF) mode — the VS Code
@@ -58,7 +59,7 @@ const val EXPANDED_RADIUS_SCALE: Float = 1.75f
  * mode packs a BFS layer across multiple visual rings. Pills have variable
  * widths, so this intentionally errs on the side of fewer peers per ring.
  */
-private const val EXPANDED_NODE_FOOTPRINT_DP: Float = 200f
+private const val EXPANDED_NODE_FOOTPRINT_DP: Float = 130f
 
 /**
  * Hard ceiling on visual rings. Ring capacity grows with radius, so ~11 rings already

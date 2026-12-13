@@ -359,8 +359,9 @@ struct MeshLegend: View {
         var body: some View {
             Canvas { ctx, size in
                 var p = Path()
-                p.move(to: CGPoint(x: 0, y: size.height / 2))
-                p.addLine(to: CGPoint(x: size.width, y: size.height / 2))
+                // Inset by the round cap so the first dot isn't clipped.
+                p.move(to: CGPoint(x: 1.5, y: size.height / 2))
+                p.addLine(to: CGPoint(x: size.width - 1.5, y: size.height / 2))
                 ctx.stroke(p, with: .color(MeshColors.line(type)),
                            style: StrokeStyle(lineWidth: 2.5, lineCap: .round, dash: MeshColors.dash(type)))
                 if type == .cloud {

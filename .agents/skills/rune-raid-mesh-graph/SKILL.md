@@ -18,8 +18,8 @@ Android `ui/mainstudio/presence`). It always shows the **full mesh** — don't a
 
 | | Apple (`apple/Packages/RRNet/Sources/RRNet/`) | Android |
 | --- | --- | --- |
-| Model, edges, search, layout | `MeshGraph/MeshGraphModel.swift` | `android/net/.../MeshPresence.kt`, `android/app/.../presence/PresenceGraphState.kt`, `PresenceGraphLayout.kt` (verbatim from Edge Studio), `PresencePeerSearch.kt` |
-| Drawing | `MeshGraph/MeshGraphScene.swift`, `MeshGraphNodes.swift` (SpriteKit) | `presence/PresenceGraphView.kt`, `PresenceGraphRenderer.kt`, `ConnectionStyles.kt` |
+| Model, edges, search, layout | `MeshGraph/MeshGraphModel.swift` | `android/net/.../MeshPresence.kt`, `android/core/.../net/PresenceGraphState.kt`, `PresenceGraphLayout.kt` (Edge Studio's BFS rings with the Apple numbers), `PresencePeerSearch.kt` |
+| Drawing | `MeshGraph/MeshGraphScene.swift`, `MeshGraphNodes.swift` (SpriteKit) | Cocos: `CocosMeshScreen.kt` (page JSON, `parallelOffset`), `android-cocos/.../cpp/MeshPage.cpp`, `SmoothInk.h` (anti-aliased shapes); `ConnectionStyles.kt` (= Apple `MeshColors`). Keep sizes, strokes and colours equal to the Apple nodes and lines |
 | State | `MeshGraph/MeshGraphViewModel.swift` | `presence/PresenceScreen.kt` |
 | Chrome | `MeshGraph/MeshGraphView.swift` | `presence/PresenceUi.kt`, `PeerDetailCard.kt` |
 | Entry | `MeshGraphButton` in `PlayerView.header` and the host's main view (`HostMainView`) | `PresenceButton` in `NetworkSheet.kt`, wired in `MainActivity.kt` |

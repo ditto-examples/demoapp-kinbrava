@@ -114,6 +114,7 @@ internal class CocosMeshScreen {
             vertices.put(JSONObject().put("key", node.peerId).put("label", label).put("local", node.isLocal)
                 .put("kind", when (look) { is NodeLook.Hero -> "hero"; is NodeLook.Host -> "host"; NodeLook.Cloud -> "cloud"; else -> "device" })
                 .put("art", if (look is NodeLook.Hero) CocosArenaAssets.portrait(look.portraitId) else "")
+                .put("frame", if (look is NodeLook.Hero) CocosArenaAssets.portraitColor(look.portraitId) else "")
                 .put("x", at.x.toDouble()).put("y", at.y.toDouble())
                 .put("active", chosen == null || node.peerId in neighbours)
                 .put("alpha", if (lit == null || node.peerId in lit) 1.0 else PresenceFocusPlanner.dimmedPeerAlpha(chosen).toDouble()))
@@ -122,7 +123,7 @@ internal class CocosMeshScreen {
         for (group in edges.groupBy { it.pairKey }.values) for ((i, edge) in group.sortedBy { it.type }.withIndex()) {
             val litLine = anchors == null || edge.fromPeerId in anchors || edge.toPeerId in anchors
             links.put(JSONObject().put("id", edge.edgeId).put("from", minOf(edge.fromPeerId, edge.toPeerId)).put("to", maxOf(edge.fromPeerId, edge.toPeerId))
-                .put("bend", (i - (group.size - 1) / 2.0) * 23).put("arc", edge.arcOutward)
+                .put("offset", parallelOffset(i, group.size)).put("arc", edge.arcOutward).put("cloud", edge.isCloud)
                 .put("color", connectionColorArgb(edge.type, edge.isCloud)).put("dash", JSONArray(dashIntervalsDp(edge.type, edge.isCloud).toList()))
                 .put("alpha", if (litLine) 1.0 else PresenceFocusPlanner.dimmedEdgeAlpha(chosen).toDouble()))
         }
@@ -137,6 +138,15 @@ internal class CocosMeshScreen {
             .put("reduced", reduced).put("reset", reset).apply {
                 model.nodes.find { it.peerId == detail }?.let { put("detail", card(it)) }
             }.toString()
+    }
+
+    companion object {
+        /** Sideways shift of both ends of the i-th of `count` links between one pair (Swift `updateLines`). */
+        fun parallelOffset(i: Int, count: Int): Double = when {
+            count == 2 -> if (i == 0) 10.0 else -10.0
+            count > 2 -> 10.0 - 20.0 / (count - 1) * i
+            else -> 0.0
+        }
     }
 
     private fun card(node: PeerNode): JSONObject {
