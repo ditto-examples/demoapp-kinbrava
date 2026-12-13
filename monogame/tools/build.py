@@ -15,7 +15,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 BUILD = ROOT / "build"
-SDK_REVISION = "0012ab6e9d8950a356a3b05a9c0bffc7310c1b02"
+# Ditto 5.4.0-preview.1: the commit the Ditto 5.4.0-preview.1 NuGet package names as its source
+# (branch releases/release-5.4.0-preview.1). Keep equal to DittoSwiftPackage in apple/.
+SDK_REVISION = "09b4c4869dc354a147081a5664524f43d2d0c82e"
 
 
 def run(*args, cwd=ROOT, **kwargs):
@@ -30,12 +32,20 @@ def host_rid():
 
 def sdk_checkout(local_source):
     path = BUILD / "ditto-sdk"
+    check = subprocess.run(["git", "-C", local_source, "cat-file", "-e", f"{SDK_REVISION}^{{commit}}"], capture_output=True)
+    if check.returncode:
+        # Release commits live on release branches, not main: fetch the commit itself.
+        run("git", "-C", local_source, "fetch", "origin", SDK_REVISION)
     if not path.exists():
-        check = subprocess.run(["git", "-C", local_source, "cat-file", "-e", SDK_REVISION], capture_output=True)
-        if check.returncode:
-            run("git", "-C", local_source, "fetch", "origin", "main")
-        run("git", "-C", local_source, "worktree", "add", "--detach", path, SDK_REVISION)
+        # The Ditto tree has paths beyond Windows' 260-character limit.
+        run("git", "-c", "core.longpaths=true", "-C", local_source, "worktree", "add", "--detach", path, SDK_REVISION)
     revision = subprocess.check_output(["git", "-C", path, "rev-parse", "HEAD"], text=True).strip()
+    if revision != SDK_REVISION:
+        # A worktree from an earlier pin: move it, unless it holds local changes.
+        if subprocess.check_output(["git", "-C", path, "status", "--porcelain"], text=True).strip():
+            raise SystemExit(f"{path} has local changes at {revision}; clean it to move to Ditto {SDK_REVISION}")
+        run("git", "-c", "core.longpaths=true", "-C", path, "checkout", "--detach", SDK_REVISION)
+        revision = subprocess.check_output(["git", "-C", path, "rev-parse", "HEAD"], text=True).strip()
     if revision != SDK_REVISION:
         raise SystemExit(f"Expected Ditto {SDK_REVISION} in {path}, found {revision}")
     return path

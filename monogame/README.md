@@ -20,7 +20,7 @@ Install the .NET 11.0.101 SDK or a later stable .NET 11 feature band, Python 3, 
 python3 monogame/tools/build.py --ditto-repo ~/Developer/ditto
 ```
 
-The wrapper creates a detached Ditto worktree at revision `0012ab6e9d8950a356a3b05a9c0bffc7310c1b02` from the 5.4.0 development line. It compiles the managed SDK from that tree and builds its native FFI and the game's C++ library. On a native build it also runs C++ and protobuf fixture checks. Output is the complete directory under `build/desktop/<rid>/`. Add `--archive` to create a ZIP for Windows or a tar.gz for Linux under `build/desktop-downloads/`.
+The wrapper creates a detached Ditto worktree at revision `09b4c4869dc354a147081a5664524f43d2d0c82e`, the Ditto 5.4.0-preview.1 release (branch `releases/release-5.4.0-preview.1`, the same release the Apple apps use). An existing worktree from an earlier pin moves to it when clean. It compiles the managed SDK from that tree and builds its native FFI and the game's C++ library. On a native build it also runs C++ and protobuf fixture checks. Output is the complete directory under `build/desktop/<rid>/`. Add `--archive` to create a ZIP for Windows or a tar.gz for Linux under `build/desktop-downloads/`.
 
 On an Apple Silicon Mac, start an ARM64 Linux Docker VM. The development machine uses Colima's `vz` backend. Use `--vm-native` to build Ditto, rrfx and rrrules from source in disposable Ubuntu 24.04 containers. Windows uses MinGW-w64, Linux x64 uses the GNU cross-compiler, and Linux ARM64 builds natively. The Windows and Linux x64 packages use the pinned AccessKit release. Linux ARM64 also builds AccessKit from source.
 

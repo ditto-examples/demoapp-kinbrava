@@ -6,7 +6,7 @@
     <RootNamespace>DittoSDK</RootNamespace>
     <DittoSource Condition="'$(DittoSource)' == ''">$(MSBuildThisFileDirectory)../../build/ditto-sdk</DittoSource>
     <DittoBindings>$(DittoSource)/sdks/dotnet/Ditto</DittoBindings>
-    <Version>5.4.0-dev</Version>
+    <Version>5.4.0-preview.1</Version>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
   </PropertyGroup>
@@ -15,6 +15,6 @@
     <PackageReference Include="PeterO.Cbor" Version="4.5.2" />
   </ItemGroup>
   <Target Name="CheckStreamsSource" BeforeTargets="CoreCompile">
-    <Error Condition="!Exists('$(DittoBindings)/DataStreams/DittoDataStreamsEndpoint.cs')" Text="Build from the Ditto 5.4 Data Streams checkout. Set DittoSource to its absolute path." />
+    <Error Condition="!Exists('$(DittoBindings)/DataStreams/DittoDataStreamsEndpoint.cs')" Text="Build from the Ditto 5.4.0-preview.1 checkout (monogame/tools/build.py SDK_REVISION). Set DittoSource to its absolute path." />
   </Target>
 </Project>

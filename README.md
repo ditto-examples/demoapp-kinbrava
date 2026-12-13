@@ -28,7 +28,7 @@ Status: playable prototype (Raid with an iPad/Mac host, Arena 1v1, heroes, lobby
 
 | | Version |
 | --- | --- |
-| Ditto SDK | 5.2.0 (Kotlin `com.ditto:ditto-kotlin`, Swift `DittoSwiftPackage`) |
+| Ditto SDK | 5.4.0-preview.1 (Swift `DittoSwiftPackage`, desktop .NET from the release source); 5.2.0 (Kotlin `com.ditto:ditto-kotlin`) |
 | Kotlin / AGP / Gradle | 2.4.21 / 9.5.1 / 9.8.2 (wrapper) |
 | Android | minSdk 29, compileSdk/targetSdk 37/36 |
 | Apple | Xcode 27 (builds verified on 27.2), iOS/iPadOS 17, macOS 14 |

@@ -34,7 +34,7 @@ How the repo is laid out and how to build and install every app, as of 2026-11-1
 
 | Tool | Version | Where it's set |
 | --- | --- | --- |
-| Ditto SDK | 5.2.0 on both platforms | `gradle/libs.versions.toml` (`ditto`), `apple/Packages/RRNet/Package.swift` (`exact: "5.2.0"`), `apple/project.yml` |
+| Ditto SDK | Swift and desktop .NET 5.4.0-preview.1; Android 5.2.0 | Swift: `apple/Packages/RRNet/Package.swift` (`exact: "5.4.0-preview.1"`), the Xcode project's package reference and `Package.resolved`, `apple/project.yml`. .NET: `monogame/tools/build.py` (`SDK_REVISION`, the release commit). Android: `gradle/libs.versions.toml` (`ditto`) |
 | Xcode / Swift | Xcode 27.2 (27B52), Swift 6.4.2 on this Mac | `xcodebuild -version`, `swift --version` |
 | Swift language mode | 5 (`swiftLanguageModes: [.v5]`, `SWIFT_VERSION = 5.0`) | `RRNet/Package.swift`, `project.pbxproj` |
 | Apple deployment targets | iOS 17.0, macOS 14.0 for the project and the packages; the two app targets say 26.6 (a known gap, not changed: guide 09) | `project.pbxproj`, both `Package.swift` files |
@@ -148,7 +148,7 @@ The emulator can't discover peers over mDNS, but it reaches the Mac at `10.0.2.2
 - `apple/RuneRaid.xcodeproj` is checked in and is the source of truth. Add files and targets to it (Xcode or the Xcode agent skills).
 - `apple/project.yml` records the first XcodeGen 2.47.0 generation. Don't regenerate over the project: since then it gained `DEVELOPMENT_TEAM`, the sandbox `ENABLE_*` settings and `LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]` (header of `project.yml`).
 - Targets: `RuneRaidHost` (iPad landscape + native macOS, device family 2), `RuneRaidPlayer` (iPhone portrait + iPad + native macOS, device family 1,2). No Mac Catalyst.
-- Packages: `DittoSwiftPackage` 5.2.0 (exact) and local `Packages/RRNet`; RRNet pulls in `RRProto` and swift-protobuf.
+- Packages: `DittoSwiftPackage` 5.4.0-preview.1 (exact) and local `Packages/RRNet`; RRNet pulls in `RRProto` and swift-protobuf.
 - Mac sandbox: `ENABLE_APP_SANDBOX`, incoming/outgoing network and Bluetooth are on; keep them in step with `*-macOS.entitlements`. Xcode may add them back as off after opening the project; check if Mac sync fails.
 - `NSBonjourServices` lists `_http-alt._tcp.` and `_http-alt._udp.` (SF-010).
 - `ENABLE_USER_SCRIPT_SANDBOXING = NO`, because the Gradle phase writes outside the sandbox.

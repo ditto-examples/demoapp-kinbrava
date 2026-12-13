@@ -31,10 +31,11 @@ settings:
     ARCHS: arm64
 
 packages:
-  # Latest stable DittoSwiftPackage tag at Phase 0 (2026-11-16). Keep equal to gradle/libs.versions.toml "ditto".
+  # DittoSwiftPackage 5.4.0-preview.1 (2026-12-13), the same release as the desktop .NET build.
+  # Android (gradle/libs.versions.toml "ditto") stays on 5.2.0 for now.
   DittoSwiftPackage:
     url: https://github.com/getditto/DittoSwiftPackage
-    exactVersion: 5.2.0
+    exactVersion: 5.4.0-preview.1
   RRNet:
     path: Packages/RRNet
 
