@@ -366,12 +366,6 @@ internal sealed partial class DesktopGame
         Fill(new(box.X + 1, box.Y + 1, (int)((box.Width - 2) * Math.Clamp(hp / (float)Math.Max(1u, max), 0, 1)), box.Height - 2), tint);
     }
 
-    void Outline(Rectangle r, int width, Color color)
-    {
-        Fill(new(r.Left, r.Top, r.Width, width), color); Fill(new(r.Left, r.Bottom - width, r.Width, width), color);
-        Fill(new(r.Left, r.Top, width, r.Height), color); Fill(new(r.Right - width, r.Top, width, r.Height), color);
-    }
-
     // The hero a charge is winding up on (its party card or the You card gets a TARGET! tag).
     int ChargeTarget()
     {
