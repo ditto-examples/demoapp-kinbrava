@@ -100,10 +100,11 @@ Json utility(const string &op, const Json &q) {
   }
   if (op == "raidResultText")
     return Json{{"heal", "Heal from {0}"}, {"victory", "VICTORY · WHOLE RUN"},
-                {"cleared", "ROOM {0}/{1} CLEARED"}, {"points", "+{0:N0} POINTS · SCORE {1:N0}"},
-                {"finalScore", "+{0:N0} BOSS ROOM · FINAL SCORE {1:N0}"}, {"hero", "HERO"},
+                {"cleared", "ROOM {0}/{1} CLEARED"}, {"points", "+{0} POINTS · SCORE {1}"},
+                {"finalScore", "+{0} BOSS ROOM · FINAL SCORE {1}"}, {"hero", "HERO"},
                 {"damage", "DAMAGE"}, {"healing", "HEALING"}, {"saves", "SAVES"},
-                {"summary", "{0}:{1:00} · {2:N0} COMBOS"}, {"ready", "READY"},
+                {"roomSummary", "ROOM TIME {0} · COMBOS {1}"},
+                {"runSummary", "RUN TIME {0} · COMBOS {1}"}, {"ready", "READY"},
                 {"away", "AWAY"}, {"waiting", "WAITING"}, {"clock", "{0}/{1} READY · {2} s"},
                 {"waitForOthers", "WAITING FOR OTHERS…"}, {"next", "Continue"},
                 {"moveAll", "Moves everyone on"}, {"save", "SAVE THIS CODE TO CLAIM A PRIZE"},
@@ -164,6 +165,12 @@ Json utility(const string &op, const Json &q) {
       result.push_back(digits[i]);
     }
     return result;
+  }
+  if (op == "clock") {
+    // "1:05", rounded up so it reads 0:01 until the clock runs out (Swift TelegraphText.clock).
+    auto seconds = (std::max<int64_t>(0, duration(q, "ms")) + 999) / 1000;
+    auto rest = std::to_string(seconds % 60);
+    return std::to_string(seconds / 60) + ":" + (rest.size() < 2 ? "0" : "") + rest;
   }
   if (op == "hpPercent") {
     auto hp = duration(q, "hp"), max = duration(q, "maxHp");

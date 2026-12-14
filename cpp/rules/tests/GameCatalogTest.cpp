@@ -35,6 +35,15 @@ int main(int argc, char **argv) {
     check(query({{"op", "grouped"}, {"value", INT64_MIN}}).at("value") ==
               "-9,223,372,036,854,775,808",
           "Signed score formatting");
+    check(query({{"op", "clock"}, {"ms", 65000}}).at("value") == "1:05" &&
+              query({{"op", "clock"}, {"ms", 1}}).at("value") == "0:01" &&
+              query({{"op", "clock"}, {"ms", -5}}).at("value") == "0:00",
+          "Room clock text rounds up like Swift TelegraphText.clock");
+    auto words = query({{"op", "raidResultText"}}).at("value");
+    check(words.at("points") == "+{0} POINTS · SCORE {1}" &&
+              words.at("roomSummary") == "ROOM TIME {0} · COMBOS {1}" &&
+              words.at("runSummary") == "RUN TIME {0} · COMBOS {1}",
+          "Raid results take pre-grouped numbers in the Swift wording");
     check(
         query({{"op", "cleanName"}, {"raw", "  Zoë🔥  O'Neil"}}).at("value") ==
             "Zoë O'Neil",
