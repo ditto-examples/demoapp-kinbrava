@@ -218,6 +218,7 @@ internal sealed class Catalog
     internal string PowerName(string cls) => powerNames.GetValueOrDefault(cls, "Power");
     readonly HashSet<uint> attacks = [];
     public uint Interrupt { get; }
+    public int BeltSlots { get; }
     public Dictionary<Difficulty, int> ReviveSeconds { get; } = [];
     public List<(HeroClass Id, string Name, string Role)> Classes { get; } = [];
     public Catalog(string file)
@@ -243,6 +244,7 @@ internal sealed class Catalog
                 }
             }
         Interrupt = (uint)balance["raid"]!["interruptWireId"]!;
+        BeltSlots = (int?)balance["raid"]!["beltSlots"] ?? 2;
         items[Interrupt] = new JsonObject { ["name"] = "Interrupt", ["id"] = "interrupt" };
     }
     public string Name(uint id) => items.GetValueOrDefault(id)?["name"]?.ToString() ?? id.ToString();
@@ -250,4 +252,6 @@ internal sealed class Catalog
     public string Art(uint id) => items.GetValueOrDefault(id)?["id"]?.ToString() ?? "";
     public int Cost(uint id) => (int?)items.GetValueOrDefault(id)?["cost"] ?? 0;
     public string Element(uint id) => items.GetValueOrDefault(id)?["element"]?.ToString() ?? "";
+    // The balance entry of a card, loot item, monster or ability (the Raid fight's warnings and hints).
+    public JsonNode? Item(uint id) => items.GetValueOrDefault(id);
 }

@@ -43,6 +43,8 @@ internal sealed partial class DesktopGame
         {
             MessagePanel(new(x, y, w, 88), "ARENA · " + arena.MatchId, arena.Status);
             y += 98;
+            // Back is off while the match waits (MatchLocked); Cancel gives it up and returns to the Arena lobby.
+            if (arena.Opponent == null) { PixelAction("CANCEL", new(x, y, w, 48), () => Start(Page.Arena, () => new ArenaSession(profile))); y += 56; }
         }
         FinishContent(y);
         ScrollHeader("Arena PvP · No host");

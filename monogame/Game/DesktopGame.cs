@@ -66,7 +66,7 @@ internal sealed partial class DesktopGame : Game
     bool aiming;
     uint incomingCard;
     TourneyPhase tournamentPhase;
-    bool FighterLocked => page == Page.Tournament && !spectating && tournamentPhase is TourneyPhase.Countdown or TourneyPhase.Live && outcome.Length == 0;
+    bool FighterLocked => MatchLocked || page == Page.Tournament && !spectating && tournamentPhase is TourneyPhase.Countdown or TourneyPhase.Live && outcome.Length == 0;
     string[] classes = [];
     readonly List<Rectangle> heroTiles = [];
     Matrix transform;
@@ -393,10 +393,7 @@ internal sealed partial class DesktopGame : Game
     {
         if (e.ArenaAim is { } aim) incomingCard = aim.CardId;
         if (e.TourneyMatch is { } matchPhase) tournamentPhase = matchPhase.Phase;
-        if (e.Hurt is { } hurt) Notify(hurt.Blocked ? "Blocked" : hurt.Dodged ? "Dodged" : $"Hit for {hurt.Damage}");
-        if (e.Healed is { } heal) Notify($"Healed for {heal.Amount}");
-        if (e.Targeted is { } target) Notify($"Incoming attack   ·   {target.Damage} damage");
-        if (e.ItemAwarded is { } item) Notify(catalog.Name(item.ItemType) + " claimed");
+        ReceiveRaidFeedback(e);
         if (e.Welcome != null) { slot = e.Welcome.Slot; if (page == Page.Join && session is MeshSession) { page = Page.Raid; focus = -1; } }
         if (e.JoinRefused != null) { joinError = e.JoinRefused.Reason.ToString(); Notify(joinError); }
         if (e.State is { } state)
@@ -435,7 +432,6 @@ internal sealed partial class DesktopGame : Game
             prompt = offered;
             catchStart = Environment.TickCount64;
         }
-        if (e.CastResult != null && e.CastResult.Outcome != CastOutcome.Ok) Notify(e.CastResult.Outcome.ToString());
         if (e.TourneyState != null) duel = e.TourneyState;
         if (e.TourneyCastResult is { } cast && (int)cast.Status != 1) Notify(cast.Status.ToString().Replace("TourneyCast", ""));
         if (session is ArenaSession && e.TourneyMatch is { Phase: TourneyPhase.Finished, Outcome: null })

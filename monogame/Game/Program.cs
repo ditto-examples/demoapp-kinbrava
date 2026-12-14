@@ -20,6 +20,7 @@ internal static class Program
         if (args is ["--check-presence"]) { DesktopGame.CheckPresence(); return; }
         if (args is ["--check-mesh-lines"]) { MeshLinesCheck.Run(); return; }
         if (args is ["--check-raid-results"]) { DesktopGame.CheckRaidResults(); return; }
+        if (args is ["--check-raid-fight"]) { DesktopGame.CheckRaidFight(); return; }
         if (args is ["--check-raid-menu"]) { DesktopGame.CheckRaidMenu(); return; }
         if (args is ["--check-tournament-ui"]) { DesktopGame.CheckTournamentInput(); return; }
         if (args is ["--check-tournament", var format] && format is "1v1" or "2v2") { BoothCheck.Run(format == "1v1" ? 2 : 4).GetAwaiter().GetResult(); return; }

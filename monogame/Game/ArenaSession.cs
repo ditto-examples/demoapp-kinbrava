@@ -40,6 +40,8 @@ internal sealed class ArenaSession : Session
     }
 
     public void Choose(string id) => choices.Enqueue(id);
+    // Waiting for an opponent, counting down or live: Cancel or the result are the ways out (Swift canGoBack).
+    internal override bool HoldsSeat => MatchId.Length > 0 && !worker.IsCompleted;
     public override void Send(Envelope e) => inputs.Enqueue(e);
     public override void Dispose() => DisposeAsync().AsTask().GetAwaiter().GetResult();
     public override ValueTask DisposeAsync() => SessionShutdown.StopAsync(stop, worker);
