@@ -13,7 +13,7 @@ Full detail: [repo and build](../../../docs/guide/01-repo-and-build.md) · [tool
 
 Then, for finished work: `./gradlew :android:core:simulate` (balance gates), `./gradlew :android:core:simulateArena` (Arena 1v1 and 2v2), `tools/rrnet-view-tests.sh` (Apple scenes, headless), install the final build on the **physical** lab devices (iPad host, iPhone 14, Galaxy Z Fold5, Pixel 10a) and play a run on them. Simulators and the emulator are fine (and fastest) for UI work while building, but they can't test Bluetooth, P2P Wi-Fi/AWDL, radio range or real touch, so the last pass is always on hardware. Report what ran where and list anything seen only on a simulator as "not verified on hardware". Leave the iPad host on plain `RR_HOST_CODE=LABX` and no test state (bot mode, test heroes, switches) on any device. Policy: `AGENTS.md` §How we test.
 
-The default Android player uses Cocos2d-x and shared Kotlin game rules. For offline UI parity work, use
+The default Android player uses Cocos2d-x and the shared C++ game rules (`cpp/rules`, through JNI from `android/core`). For offline UI parity work, use
 `python3 android-cocos/tools/bootstrap.py --kotlin-only --android-x86-64`, then
 `./gradlew :android-cocos:app:assembleKotlinDittoDebug :android-cocos:app:testKotlinDittoDebugUnitTest`.
 During the Cocos UI port, compare the PR #6 SwiftUI simulator build with the Android phone
@@ -41,7 +41,7 @@ Ids: host `com.ditto.runeraid.host`, player `com.ditto.runeraid.player`, Android
 
 Test runs and the results screen: after every cleared room all phones show CONTINUE (bots tap it after a reading time, `RR_AUTOPLAY=1` / `RR_HOST_BOTS`); a human who never taps just waits out the 10 s timeout, or the host taps its own CONTINUE. Protocol is 13 (the booth ping; 12 was PvP Tournament 2v2, 9 the Arena's agreed start): every device at a table, in an Arena match or in a tournament needs the same build generation.
 
-After editing `messages.proto`: add the fixture in `tools/fixturegen/Sources/fixturegen/Fixtures.swift`, regenerate, rerun both message tests. After editing `balance/balance.json`: rebuild (it's embedded by `:shared:generateBalance`).
+After editing `messages.proto`: add the fixture in `tools/fixturegen/Sources/fixturegen/Fixtures.swift`, regenerate, rerun both message tests. After editing `balance/balance.json`: rebuild (Android embeds it with `:android:core:generateBalance`; Apple bundles `RRNet/Resources/balance.json`, a symlink to it).
 
 ## Test switches
 

@@ -17,6 +17,8 @@ The prototype answers one question first: **do Data Streams feel fast enough bet
 
 ## Monorepo layout
 
+> **The rules are C++ now.** The Kotlin Multiplatform `shared/` module, its `:shared:*` Gradle tasks and the `RRShared` framework are gone. The rules live in `cpp/rules` and `cpp/claims` (SwiftPM `RRRules` / `RRClaims`, JNI through `android/core`). Tests: `./gradlew :android:core:test`; simulators: `:android:core:simulate`, `:android:core:simulateArena`. The layout and phases below are the original plan. Today's map: [guide 01](guide/01-repo-and-build.md).
+
 ```
 demoapp-dungeon-crawler/
 ├── README.md                      # what this is, how to build each app

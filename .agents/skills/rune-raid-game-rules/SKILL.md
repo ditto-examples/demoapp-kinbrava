@@ -1,6 +1,6 @@
 ---
 name: rune-raid-game-rules
-description: Use when changing Rune Raid's game numbers (balance/balance.json), cards, monsters, wings, loot, classes, or the Raid and Arena rules (RaidRoom, Combat, ArenaHero, ArenaRules, PlayerNames, CardText in the shared Kotlin Multiplatform module), or the host and player screens that show them (RaidScene, PlayerView battle, ArenaView, Android MainActivity Battle/ArenaScreen, hero spellbook). Covers where each rule lives, how Swift reaches the Kotlin rules through the RaidRules/ArenaRulesProvider adapters and RaidCatalog, step-by-step recipes for every platform, the invariants, and the tests to run.
+description: Use when changing Rune Raid's game numbers (balance/balance.json), cards, monsters, wings, loot, classes, or the Raid and Arena rules (RaidRoom, Combat, ArenaHero, ArenaRules, PlayerNames, CardText in the shared C++ rules, cpp/rules), or the host and player screens that show them (RaidScene, PlayerView battle, ArenaView, Android MainActivity Battle/ArenaScreen, hero spellbook). Covers where each rule lives, how Swift (RRRules), Android (JNI in android/core) and MonoGame reach the C++ rules, step-by-step recipes for every platform, the invariants, and the tests to run.
 ---
 
 # Rune Raid — game rules
@@ -30,10 +30,11 @@ Find native Raid combat and state in `cpp/rules/src/raid`, Arena hero and room s
 - **Ordinary attacks** go around a charge's hero while it winds up (unless nobody else is standing). Party scaling: HP × (0.1 + 0.65 × players); brackets set monsters (1 / 2 / 2 / 2), attack intervals and `abilityEveryPct`. Between rooms the **results phase** runs: per-hero damage / healing / saves are counted for the room and the run; the next room starts when every seated non-away player has continued, after `resultsTimeoutMs` (10 s), or when the host continues; all actions are refused meanwhile, power and revive windows stand still, and the next room adds `betweenRoomPower` (6) (`docs/guide/05-game-rules.md`, "Results phase").
 - **Scoring**: boss 1,000 − 10/s from the boss room's start (floor 200); full clear +500 = won with no hero dead. `RaidEvent.RaidWon` / `Enraged` / `AbilityTelegraph` / `AbilityLanded` / `AbilityInterrupted`; `RoomView.won`, `roomMsLeft`, `enraged`, `roomCount`; `MonsterView.boss`, `telegraph`; `PlayerView.interruptReady`. `RaidRoom.abilityDamage` is the host's `Targeted.damage`.
 
-Demo bots (`cpp/rules/src/bot/`): `BotBrain` (decisions by priority, skill levels from the `bots` block of balance.json), `BotPlayer` (envelope bytes in/out + gestures; used by phones, host bots and the simulator). `BotBrain.counter` answers telegraphs from the same State fields phones get: a charge on me → own block/dodge, else Interrupt (signature or knockout), else freeze; on a teammate → Guard Ally, ally Divine Shield, Taunt (never into a knockout of the bot itself: the hit as it lands on the taunter, so never a Hard lethal signature), else Interrupt (knockout), else freeze; a slam → block/dodge, else Interrupt a signature, else freeze. Good and Expert `Wait` to save power for a counter they can afford in time (Casual doesn't; Masher never counters), Guard the same low ally at most once per 12 s, and a Cleric opens with Holy Nova after a slam. Messages come from `:shared:proto` (Wire, `implementation` so they stay out of the RRShared header). `jvmMain/…/bot/SimHost` + `Simulate.kt` = `./gradlew :android:core:simulate` → `docs/balance-sim.md` (whole runs, gate table: Easy ≤ 180 s, Good ≥ 90 %, Masher ≤ 50 %; Normal 240–360 s, Good ≥ 85 %, Masher ≤ 25 %; Hard 420–480 s, Expert ≥ 80 %, Good ≥ 60 %, Masher ≤ 5 %; parties 2–4). Tests: `bot/BotBrainTest`, `bot/BotPlayerTest`, `jvmTest/…/SimHostTest`, `jvmTest/…/BalanceGatesTest` (the gates on an independent 60-run sample; a balance change that breaks a gate fails `:android:core:test`). Change a bot number in balance.json; change bot behaviour in `BotBrain`/`BotPlayer` only (both platforms get it).
+Demo bots (`cpp/rules/src/bot/`): `BotBrain` (decisions by priority, skill levels from the `bots` block of balance.json), `BotPlayer` (envelope bytes in/out + gestures; used by phones, host bots and the simulator). `BotBrain.counter` answers telegraphs from the same State fields phones get: a charge on me → own block/dodge, else Interrupt (signature or knockout), else freeze; on a teammate → Guard Ally, ally Divine Shield, Taunt (never into a knockout of the bot itself: the hit as it lands on the taunter, so never a Hard lethal signature), else Interrupt (knockout), else freeze; a slam → block/dodge, else Interrupt a signature, else freeze. Good and Expert `Wait` to save power for a counter they can afford in time (Casual doesn't; Masher never counters), Guard the same low ally at most once per 12 s, and a Cleric opens with Holy Nova after a slam. Messages come from `:android:proto` (Wire). `android/core/src/test/…/bot/SimHost` + `Simulate.kt` = `./gradlew :android:core:simulate` → `docs/balance-sim.md` (whole runs, gate table: Easy ≤ 180 s, Good ≥ 90 %, Masher ≤ 50 %; Normal 240–360 s, Good ≥ 85 %, Masher ≤ 25 %; Hard 420–480 s, Expert ≥ 80 %, Good ≥ 60 %, Masher ≤ 5 %; parties 2–4). Tests: `bot/BotBrainTest`, `bot/BotPlayerTest`, `bot/SimHostTest`, `bot/BalanceGatesTest` (the gates on an independent 60-run sample; a balance change that breaks a gate fails `:android:core:test`). Change a bot number in balance.json; change bot behaviour in `BotBrain`/`BotPlayer` only (both platforms get it).
 
-`balance.json` is embedded at build time by `generateBalance` in `shared/build.gradle.kts`
-(→ `shared/build/generated/balance/.../EmbeddedBalance.kt`, never edit it). Unknown keys fail to
+On Android, `balance.json` is embedded at build time by `generateBalance` in `android/core/build.gradle.kts`
+(→ `android/core/build/generated/balance/kotlin/.../EmbeddedBalance.kt`, never edit it). Apple bundles
+`RRNet/Resources/balance.json`, a symlink to the file. The C++ rules validate it (`cpp/rules/src/catalog/Validation.cpp`). Unknown keys fail to
 parse; `Balance.validate()` rejects bad ids and ranges. **Rebuild after editing balance.json.**
 
 ## Who runs what
@@ -52,18 +53,17 @@ parse; `Balance.validate()` rejects bad ids and ranges. **Rebuild after editing 
 
 1. No rules in app code. Swift adapters translate; Android screens display. Damage, combos,
    power, results, name checks and card text all come from `cpp/rules`.
-2. No Ditto, UI or platform APIs in `shared/` (only `kotlinx-serialization-json`).
+2. No Ditto, UI or platform APIs in `cpp/rules` or `cpp/claims` (C++17 and the bundled `nlohmann/json` only).
 3. No game numbers in code. Exceptions to keep in sync by hand: `CardText` fixed strings
    (`take their hit at half`, `×2 from behind`) and the heal catch's 0.6 sweet spot (`HealCatchGrade`
    in RRFormat `FightMessage.swift` and android/net `FightMessage.kt`, same test vectors). The heal numbers are read from `balance.heal`:
    `CardText.summary(card, heal)` and `CardText.healCatch(heal)` (the overlay label; Swift via
    `RaidCatalog.healCatchText`), locked by `BalanceTest.theHealTextComesFromTheBalance`.
    Numbers players see (scores, HP, damage, heals) go through `NumberText.grouped` ("8,202", any
-   locale): shared Kotlin `NumberText` on Android, RRNet's Swift twin (`Sources/RRFormat`) on Apple.
+   locale): `NumberText` in `android/core` (over the C++ rule) on Android, RRNet's Swift twin (`Sources/RRFormat`) on Apple.
 4. Wire ids (`wireId` on cards, monsters, loot) are protocol: unique, positive, never reused.
-5. Never name a Kotlin member Swift sees `self`, `description`, `hash` or `class` (Kotlin/Native
-   export crashes the Apple apps; see `CardTarget.CASTER`).
-6. Use `SeededRng`, never `kotlin.random`, in rules.
+5. Keep the C ABI (`cpp/rules/include/`) the only door into the rules: Swift, JNI and C# all call it.
+6. Use the rules' seeded SplitMix64 `Random` (`raid::Random`; Kotlin `SeededRng` wraps it), never `rand()` or `<random>`, in rules.
 7. Raid time is host ms in arrival order; Arena hero time is each phone's own clock, and Arena stamps (`Hlc`) ride the shared match clock.
 8. Swift and Kotlin screens change together (parity).
 
@@ -165,9 +165,9 @@ parse; `Balance.validate()` rejects bad ids and ranges. **Rebuild after editing 
 
 ## Tests
 
-- `./gradlew :android:core:test`: 653 tests (BalanceGatesTest and ArenaSimTest included, about 36 s), JVM only, none failing (2026-11-27, after the phase 2 final-review fixes); `:shared:macosArm64Test` 636. Run after any rules or balance change. `ArenaSimTest` holds the three reaction-model gates (seed offset 1.5e10, 500 per pair: phone-to-phone 0–30 ms apart and host-run, every class 0.40–0.60; the engines within 0.05) and the engine-agreement input check `theAgreementComparisonPlaysTheSameNumbersOnBothEnginesWhateverTheSectionHolds` and the exact-duel check `aZeroStartGapPhoneDuelIsTheSameDuelAsTheHostRunRoomExceptTimeOutTies` (instant bots, 0 ms gap, the same duel on both engines).
-- Then `tools/build-all.sh` (Android + both Apple apps) to catch Swift adapter breaks; Kotlin API
-  changes surface as Swift compile errors in the two `*App.swift` files.
+- `./gradlew :android:core:test`: 653 tests (BalanceGatesTest and ArenaSimTest included, about 36 s), the C++ rules through JNI on the JVM, none failing (2026-11-27, after the phase 2 final-review fixes). The rules' own C++ tests: `cmake -S cpp/rules -B build/cpp-rules && cmake --build build/cpp-rules && ctest --test-dir build/cpp-rules`. Run after any rules or balance change. `ArenaSimTest` holds the three reaction-model gates (seed offset 1.5e10, 500 per pair: phone-to-phone 0–30 ms apart and host-run, every class 0.40–0.60; the engines within 0.05) and the engine-agreement input check `theAgreementComparisonPlaysTheSameNumbersOnBothEnginesWhateverTheSectionHolds` and the exact-duel check `aZeroStartGapPhoneDuelIsTheSameDuelAsTheHostRunRoomExceptTimeOutTies` (instant bots, 0 ms gap, the same duel on both engines).
+- Then `tools/build-all.sh` (Android, MonoGame and both Apple apps) to catch adapter breaks; C ABI
+  changes surface as compile errors in RRNet's `Native*.swift` files, the JNI glue and the MonoGame `Native*.cs` files.
 - Play check: `RR_AUTOPLAY=1` / `--ez autoPlay true` (bot mode) or host bots; balance check: `./gradlew :android:core:simulate` (see `rune-raid-build-and-test`).
 
 ## Known gaps (don't "fix" silently; they're open work)

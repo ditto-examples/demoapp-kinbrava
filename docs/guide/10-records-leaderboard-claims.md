@@ -6,18 +6,20 @@ Every Raid run and every Arena match is saved as a record that syncs over the me
 
 ## Files
 
-| What | Kotlin (`shared/src/commonMain/kotlin/com/ditto/runeraid/stats/`) | Swift (`apple/Packages/RRNet/Sources/`) |
+The rules are C++ (`cpp/rules/src/Records.cpp` for records and rankings, `cpp/claims/` for the code format and hash input). Each app reaches them through its own binding: Android through JNI from `android/core/src/main/kotlin/com/ditto/runeraid/stats/` (written `android/core/.../stats/` below), Apple through the SwiftPM targets `RRRules` and `RRClaims` in RRNet, MonoGame through the C ABI.
+
+| What | Kotlin (`android/core/.../stats/`) | Swift (`apple/Packages/RRNet/Sources/`) |
 | --- | --- | --- |
-| Codes, check character, hash, typing | `ClaimCode.kt`, `Sha256.kt`, `SecureRandom.kt` | `RRFormat/ClaimCode.swift`, `RRFormat/ClaimTyping.swift` (`Stats.ClaimCode`) |
+| Codes, check character, hash, typing | `ClaimCode.kt`, `NativeClaimCodes.kt`, `SecureRandom.android.kt` | `RRFormat/ClaimCode.swift`, `RRFormat/ClaimTyping.swift` (`Stats.ClaimCode`) |
 | Record types and document shapes | `Records.kt`, `RecordDocs.kt` | `RRFormat/StatsRecords.swift` (`Stats.RunRecord` and friends) |
 | Run record from a finished room | `RunRecords.kt` (`RunRecords.fromRoom`) | `RRNet/TableHost.swift`, via the host app's `RaidRules.runRecord` adapter |
 | A phone's own codes | `LocalClaims.kt` | `RRFormat/DeviceSettings.swift` (`ClaimBook`) |
-| Rankings, claim state, lookup, when a phone may show a code | `Leaderboard.kt`, `Claims.kt`, `PhoneCodes.kt` | none: Apple reaches them through `SharedStatsRules` in `RuneRaidHostApp.swift` and `RuneRaidPlayerApp.swift` |
+| Rankings, claim state, lookup, when a phone may show a code | `Leaderboard.kt`, `Claims.kt`, `PhoneCodes.kt`, `RecordRules.kt` (over `NativeRecords`) | `SharedStatsRules` in `RRNet/NativeStats.swift`, over `RRRules` |
 | Sync (subscriptions, writes, mark claimed) | `android/net/.../StatsSync.kt` | `RRNet/StatsSync.swift` |
-| Screen data | `android/net/.../StatsModels.kt` | `RRNet/StatsModel.swift` |
-| Screens | `android/app/.../StatsScreens.kt` | `RRNet/StatsViews.swift`, `RRNet/ClaimViews.swift` |
+| Screen data | `android/core/.../net/StatsModels.kt` | `RRNet/StatsModel.swift` |
+| Screens | Cocos `CocosPrizeHistory.kt`, `PlayerPage.cpp` | `RRNet/StatsViews.swift`, `RRNet/ClaimViews.swift` |
 
-`Stats.` in Swift means the Swift twin of a Kotlin type with the same name. The Kotlin types keep their plain names in RRShared.
+`Stats.` in Swift means the Swift twin of a Kotlin type with the same name. The prefix keeps the Swift names apart from the plain Kotlin ones.
 
 ## Claim codes
 
@@ -75,7 +77,7 @@ Any run or Arena match with a bot in it is left out of every leaderboard. The re
 
 System Configuration → PRIZES → **REMOVE BOT-ONLY RECORDS** (host only; phones have no such row). The row shows what the rule finds ("5 raids and 2 Arena matches played only by bots", "No bot-only records" when there is nothing, "Not ready yet" until Ditto and the stats rules run). A tap re-runs the rule and asks "Remove bot-only records?" with the counts and the limits below; REMOVE deletes exactly the ids of the counts the dialog showed (a record that syncs in meanwhile is not removed unseen), CANCEL drops them. Afterwards the row says "Removed 5 raids and 2 Arena matches." (with "Some records could not be removed. Run it again." if a delete failed, and "about N" Arena matches only when Ditto removed Arena documents whose ids could not be read, `rawArenaResults != arenaResults.count`; unreadable raid ids alone do not make the Arena number "about").
 
-- **What it removes** (`BotOnlyRules`, shared Kotlin, `shared/.../stats/BotOnlyRecords.kt`): a `runs` document where every player row is a bot (`isBot`); and the two `arenaResults` documents of an Arena match when both are present and both carry `selfBot == true`. One DQL `DELETE FROM <collection> WHERE _id IN :ids` per collection (the mesh-wide delete, not a local evict), in `StatsSync.removeRecords`, called only from the host's `BotRecordsCleanup`.
+- **What it removes** (`BotOnlyRules`, `android/core/.../stats/BotOnlyRecords.kt`, over the C++ record rules): a `runs` document where every player row is a bot (`isBot`); and the two `arenaResults` documents of an Arena match when both are present and both carry `selfBot == true`. One DQL `DELETE FROM <collection> WHERE _id IN :ids` per collection (the mesh-wide delete, not a local evict), in `StatsSync.removeRecords`, called only from the host's `BotRecordsCleanup`.
 - **What it never removes:** a raid with any person in it; an Arena match with a human, with only one record synced so far, or from a build before `selfBot` existed (no explicit mark: it cannot be proven bot-only); any record that carries a prize code; `claims` documents (a bot has no code, so a bot-only record has no claim).
 - **7-day limit:** devices that are offline get the removal when they next sync. A device that was offline for more than 7 days can bring a removed record back; run the action again.
 - **Not live:** the count is computed when the sheet opens and again on a tap (the dialog shows that fresh one), not continuously. The last result is kept by the host, so reopening the sheet shows it and the row stays disabled while a removal is still running.
@@ -83,11 +85,11 @@ System Configuration → PRIZES → **REMOVE BOT-ONLY RECORDS** (host only; phon
 
 ## Rankings (`Leaderboard.kt`)
 
-Rankings are rules, so they live in `shared/` only. Apple calls them through `SharedStatsRules`.
+Rankings are rules, so they live in `cpp/rules/src/Records.cpp` only. Android calls them through `Leaderboard.kt` (JNI), Apple through `SharedStatsRules` (`RRNet/NativeStats.swift`).
 
 - **Event filter:** an event name that is empty means all time. Otherwise the record's label must match, ignoring case and surrounding spaces. Under an event filter one phone's Arena record in that event is enough to credit both heroes.
 - **Never ranked:** records with bots. Runs are de-duplicated by (hostCode, runId); Arena records by (matchId, hero). One bot record in a match excludes the whole match.
-- **TOP TEAMS:** one board per difficulty (Easy, Normal, Hard), then DITTO OFFICE for hidden-level runs (record `difficulty` `ditto_office`; labels come from `RunLabel` in shared/…/stats, Swift twin `Stats.RunLabel`: "DITTO OFFICE" in titles, "Ditto Office" in detail lines). A team is the set of heroes in a run (2 to 4, by hero id), so the same group playing again is the same team; there is no typed team name. Each team appears once with its best won run: higher score first, earlier end time breaks ties. It shows the heroes' latest names.
+- **TOP TEAMS:** one board per difficulty (Easy, Normal, Hard), then DITTO OFFICE for hidden-level runs (record `difficulty` `ditto_office`; labels come from `RunLabel` in `android/core/.../stats`, Swift twin `Stats.RunLabel`: "DITTO OFFICE" in titles, "Ditto Office" in detail lines). A team is the set of heroes in a run (2 to 4, by hero id), so the same group playing again is the same team; there is no typed team name. Each team appears once with its best won run: higher score first, earlier end time breaks ties. It shows the heroes' latest names.
 - **TOP DAMAGE and TOP HEALING:** each hero (hero id plus device code) appears once with their best single run, any outcome. Ties go to the earlier run. A value of 0 is left off.
 - **ARENA, MOST WINS:** most wins first, then fewer matches played, then earliest to reach that many wins. Each match counts once per hero; one phone's record is enough for both. Heroes with 0 wins are left off. It shows wins, matches and win percent.
 - **Names:** the newest record wins (runs by end time, Arena by play time).

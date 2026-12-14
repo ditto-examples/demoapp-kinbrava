@@ -15,7 +15,7 @@ Start with [00-architecture.md](00-architecture.md).
 | [02-tools-testing-and-art.md](02-tools-testing-and-art.md) | Test switches, multi-device testing, screenshots, art pipeline, fonts, palette, the Ditto skills-testing process |
 | [03-networking.md](03-networking.md) | Ditto setup, presence metadata, StreamHub, `tables`, Arena matches, transports, RTT logs |
 | [04-messages.md](04-messages.md) | The protobuf schema, codegen, fixtures |
-| [05-game-rules.md](05-game-rules.md) | The shared Kotlin rules engine and `balance.json` |
+| [05-game-rules.md](05-game-rules.md) | The shared C++ rules engine (`cpp/rules`) and `balance.json` |
 | [06-game-flow-and-screens.md](06-game-flow-and-screens.md) | Every screen and phase on host and player, Apple and Android |
 | [07-platform-map.md](07-platform-map.md) | Which Swift file matches which Kotlin file; parity checklist |
 | [08-mesh-graph.md](08-mesh-graph.md) | The presence/mesh graph screen |
