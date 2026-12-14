@@ -10,23 +10,23 @@ internal sealed class RegistrationHero(Profile profile)
     readonly string device = profile.DeviceId[..4].ToUpperInvariant();
     readonly HeroProfile hero = new(profile.HeroId, profile.Name, profile.Class, profile.Portrait);
 
-    bool Different(JsonNode? row) =>
-        row != null && (string?)row["_id"]?["playerId"] == player && (bool?)row["withdrawn"] != true &&
-        ((string?)row["heroId"] != hero.Id || (string?)row["name"] != hero.Name ||
-         (string?)row["heroClass"] != hero.Class.ToString().ToLowerInvariant() || (int?)row["portraitId"] != hero.Portrait);
+    internal bool Different(JsonNode? row) =>
+        row != null && SafeJson.String(SafeJson.Object(row, "_id"), "playerId") == player && SafeJson.Bool(row, "withdrawn") != true &&
+        (SafeJson.String(row, "heroId") != hero.Id || SafeJson.String(row, "name") != hero.Name ||
+         SafeJson.String(row, "heroClass") != hero.Class.ToString().ToLowerInvariant() || SafeJson.Int(row, "portraitId") != hero.Portrait);
 
     public async Task FollowFromMenu(Ditto ditto, EventRpc rules, CancellationToken token)
     {
         using var own = await ditto.Store.ExecuteAsync("SELECT * FROM tournamentEntries WHERE _id.playerId = :player",
             new() { ["player"] = player });
-        var entries = new JsonArray(own.Items.Select(row => JsonNode.Parse(row.JsonString())).ToArray());
+        var entries = new JsonArray(own.Items.Select(row => SafeJson.Parse(row.JsonString())).ToArray());
         if (!entries.Any(Different)) return;
         using var open = await ditto.Store.ExecuteAsync("SELECT * FROM tournaments WHERE status = 'registration'");
         if (open.Items.Count == 0) return;
         var request = new JsonObject
         {
             ["entries"] = entries,
-            ["tournaments"] = new JsonArray(open.Items.Select(row => JsonNode.Parse(row.JsonString())).ToArray())
+            ["tournaments"] = new JsonArray(open.Items.Select(row => SafeJson.Parse(row.JsonString())).ToArray())
         };
         await Reconcile(ditto, rules, request, token);
     }

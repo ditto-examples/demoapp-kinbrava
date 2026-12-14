@@ -82,12 +82,9 @@ internal sealed class ArenaSession : Session
                 while (!stop.IsCancellationRequested)
                 {
                     using var query = await ditto.Store.ExecuteAsync(select, args);
-                    var docs = query.Items.Select(row => JsonNode.Parse(row.JsonString())!).ToList();
-                    string Id(JsonNode doc) => (string)doc["_id"]!["matchId"]!;
-                    Listings = docs.Where(d => (string?)d["status"] == "lobby" && ((string?)d["format"] is null or "1v1") && (int?)d["rules"] == version &&
-                        d["players"] is JsonObject p && p.Count == 1 && !p.ContainsKey(player) && (int?)p.First().Value?["protocol"] == 13 &&
-                        ditto.Presence.Graph.RemotePeers.Any(peer => peer.PeerKey == (string?)p.First().Value?["peerKey"]))
-                        .Select(d => new ArenaListing(Id(d), (string?)d["players"]!.AsObject().First().Value?["name"] ?? "Hero")).ToArray();
+                    var docs = query.Items.Select(row => SafeJson.Parse(row.JsonString())).ToList();
+                    var reachable = ditto.Presence.Graph.RemotePeers.Select(peer => peer.PeerKey).ToHashSet();
+                    Listings = ParseListings(docs, version, player, reachable);
                     if (MatchId == "" && choices.TryDequeue(out var choice))
                     {
                         created = choice == "";
@@ -106,17 +103,14 @@ internal sealed class ArenaSession : Session
                         }
                         else if (Listings.Any(l => l.Id == choice)) { MatchId = choice; await Write(new() { ["players"] = entry }); }
                     }
-                    var doc = docs.FirstOrDefault(d => Id(d) == MatchId);
-                    if (doc?["players"] is JsonObject players && players.Count >= 2)
+                    var doc = MatchId == "" ? null : docs.FirstOrDefault(d => MatchIdOf(d) == MatchId);
+                    if (Rival(doc, player) is { } rival)
                     {
-                        Seed = (int?)doc["seed"] ?? 0;
-                        var rival = players.OrderBy(k => k.Key, StringComparer.Ordinal).First(k => k.Key != player);
-                        var other = rival.Value!;
-                        if ((int?)other["protocol"] != 13 || (int?)doc["rules"] != version) { status = "Different game version"; return; }
+                        Seed = SafeJson.Int(doc, "seed") ?? 0;
+                        if (rival.Protocol != 13 || SafeJson.Int(doc, "rules") != version) { status = "Different game version"; return; }
                         if (created) await Write(new() { ["status"] = "live" });
-                        var peer = (string)other["peerKey"]!;
-                        Opponent = new((string)other["name"]!, (string)other["heroClass"]!, (int?)other["portraitId"] ?? 1);
-                        await Fight(ditto, peer, (bool)GameRules.Call(new { op = "iConnect", myPeerKey = key, theirPeerKey = peer }), Write, player, rival.Key);
+                        Opponent = rival.Fighter;
+                        await Fight(ditto, rival.Peer, (bool)GameRules.Call(new { op = "iConnect", myPeerKey = key, theirPeerKey = rival.Peer }), Write, player, rival.Id);
                         return;
                     }
                     status = MatchId == "" ? "Choose an opponent" : $"Waiting for an opponent   ·   {MatchId}";
@@ -127,6 +121,45 @@ internal sealed class ArenaSession : Session
         }
         catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
         catch (Exception e) { status = e.Message; }
+    }
+
+    internal sealed record ArenaRival(string Id, string Peer, ArenaFighter Fighter, int? Protocol);
+
+    static string? MatchIdOf(JsonNode? doc) => SafeJson.String(SafeJson.Object(doc, "_id"), "matchId");
+
+    // Open 1v1 lobbies with one reachable player of this protocol and rules version. Rows of the wrong shape are skipped.
+    internal static ArenaListing[] ParseListings(IEnumerable<JsonNode?> docs, int version, string player, IReadOnlySet<string> reachable) =>
+        docs.Where(d => MatchIdOf(d) != null && SafeJson.String(d, "status") == "lobby" && (SafeJson.String(d, "format") is null or "1v1") &&
+                SafeJson.Int(d, "rules") == version &&
+                SafeJson.Object(d, "players") is { Count: 1 } p && !p.ContainsKey(player) && p.First().Value is JsonObject host &&
+                SafeJson.Int(host, "protocol") == 13 && SafeJson.String(host, "peerKey") is { } peer && reachable.Contains(peer))
+            .Select(d => new ArenaListing(MatchIdOf(d)!, SafeJson.String(SafeJson.Object(d, "players")!.First().Value, "name") ?? "Hero")).ToArray();
+
+    // ArenaClient.swift: the first other player (by id) with a string peer key; Swift's defaults for the rest.
+    internal static ArenaRival? Rival(JsonNode? doc, string player) =>
+        SafeJson.Object(doc, "players") is { Count: >= 2 } players
+            ? players.OrderBy(k => k.Key, StringComparer.Ordinal)
+                .Where(k => k.Key != player && k.Value is JsonObject && SafeJson.String(k.Value, "peerKey") != null)
+                .Select(k => new ArenaRival(k.Key, SafeJson.String(k.Value, "peerKey")!,
+                    new(SafeJson.String(k.Value, "name") ?? "?", SafeJson.String(k.Value, "heroClass") ?? "warrior", SafeJson.Int(k.Value, "portraitId") ?? 1),
+                    SafeJson.Int(k.Value, "protocol")))
+                .FirstOrDefault()
+            : null;
+
+    // The opponent's end from the match document (`ends.<playerId>`), with ArenaClient.swift's defaults and clamps.
+    internal static ArenaKo? EndOf(JsonNode? doc, string opponentId)
+    {
+        if (SafeJson.Object(SafeJson.Object(doc, "ends"), opponentId) is not { } end) return null;
+        bool dead = SafeJson.Bool(end, "dead") ?? false;
+        static uint Clamp(long? value, long max = uint.MaxValue) => (uint)Math.Clamp(value ?? 0, 0, max);
+        return new()
+        {
+            Standing = !dead,
+            Hlc = dead ? new() { Ms = (ulong)Math.Max(0, SafeJson.Long(end, "ms") ?? 0), Counter = Clamp(SafeJson.Long(end, "counter")) } : null,
+            HpPerMille = dead ? 0 : Clamp(SafeJson.Long(end, "hp"), 1000),
+            AtMs = Clamp(SafeJson.Long(end, "at")),
+            LogSeq = Clamp(SafeJson.Long(end, "seq"))
+        };
     }
 
     async Task Fight(Ditto ditto, string peer, bool owner, Func<Dictionary<string, object>, Task> write, string player, string opponentId)
@@ -202,20 +235,9 @@ internal sealed class ArenaSession : Session
                     {
                         using var rows = await ditto.Store.ExecuteAsync("SELECT * FROM arenaMatches WHERE _id.eventId = 'dev' AND _id.matchId = :id", new() { ["id"] = MatchId });
                         var doc = rows.Items.FirstOrDefault();
-                        if (doc != null && JsonNode.Parse(doc.JsonString())?["ends"]?[opponentId] is { } end)
+                        if (doc != null && EndOf(SafeJson.Parse(doc.JsonString()), opponentId) is { } end)
                         {
-                            bool dead = (bool)end["dead"]!;
-                            rules.Send(new()
-                            {
-                                ArenaKo = new()
-                                {
-                                    Standing = !dead,
-                                    Hlc = dead ? new() { Ms = (ulong)end["ms"]!, Counter = (uint)end["counter"]! } : null,
-                                    HpPerMille = (uint)end["hp"]!,
-                                    AtMs = (uint)end["at"]!,
-                                    LogSeq = (uint)end["seq"]!
-                                }
-                            });
+                            rules.Send(new() { ArenaKo = end });
                             readEnd = true;
                         }
                     }
