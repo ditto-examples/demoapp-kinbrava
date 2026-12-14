@@ -11,6 +11,8 @@ internal abstract class Session : IDisposable, IAsyncDisposable
     protected string status = "";
     public abstract void Send(Envelope message);
     public abstract void Dispose();
+    // A seat in a live Raid table or a peer Arena match: Back must not leave it (Swift MainMenu.canGoBack).
+    internal virtual bool HoldsSeat => false;
 
     // Synchronous native rooms can drain their outstanding tick away from the render thread.
     public virtual ValueTask DisposeAsync() => new(Task.Run(Dispose));

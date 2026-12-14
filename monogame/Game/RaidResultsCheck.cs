@@ -18,6 +18,9 @@ internal sealed partial class DesktopGame
         Environment.SetEnvironmentVariable("RR_DESKTOP_DATA", directory.FullName);
         Environment.SetEnvironmentVariable("RR_TRANSPORTS", "none");
         Environment.SetEnvironmentVariable("RR_SPLASH", "0");
+        // A German Mac groups with "." under the current culture; the shared rule always reads 8,202.
+        var culture = System.Globalization.CultureInfo.CurrentCulture;
+        System.Globalization.CultureInfo.CurrentCulture = new("de-DE");
         try
         {
             using var game = new DesktopGame();
@@ -45,14 +48,17 @@ internal sealed partial class DesktopGame
                 new HeroState { Slot = 0, Name = "Mira", HeroClass = HeroClass.Cleric },
                 new HeroState { Slot = 1, Name = "Vex", HeroClass = HeroClass.Mage } } } });
             var board = new RoomResults { RoomIndex = 0, RoomCount = 3, Ready = 0, Needed = 1, MsLeft = 30000,
-                Heroes = { new HeroResult { Slot = 0, Room = new() { Damage = 17 }, Run = new() { Damage = 99 } },
+                RoomPoints = 1200, Score = 8202, RoomMs = 65000, Combos = 3,
+                Heroes = { new HeroResult { Slot = 0, Room = new() { Damage = 8202 }, Run = new() { Damage = 99 } },
                     new HeroResult { Slot = 1, Away = true, Room = new(), Run = new() } } };
             game.Receive(new() { CatchPrompt = new() { CatchId = 7, FromSlot = 0, WindowMs = 1000 } });
             Frame();
             Require(game.buttons.Any(b => b.Name == "Heal from Mira"), "Missing combat catch");
             game.Receive(new() { RoomResults = board });
             Frame();
-            Require(game.buttons.Any(b => b.Name == "Heal from Mira") && HasLabel("AWAY") && HasLabel("17"), "Missing result catch, away or room damage");
+            Require(game.buttons.Any(b => b.Name == "Heal from Mira") && HasLabel("AWAY") && HasLabel("8,202"), "Missing result catch, away or room damage");
+            Require(HasLabel("+1,200 POINTS · SCORE 8,202") && HasLabel("ROOM TIME 1:05 · COMBOS 3"),
+                "Room results must use the shared grouped numbers and the Swift wording");
             game.AnswerCatch(7, game.catchStart + 600);
             game.AnswerCatch(7, game.catchStart + 1100);
             Require(answers.Sent.Count == 1 && answers.Sent[0].CatchResult is { Success: true, Accuracy: 1 }, "Perfect catch must land once at 60%");
@@ -70,7 +76,7 @@ internal sealed partial class DesktopGame
             game.Receive(new() { RoomResults = board });
             game.Receive(new() { Phase = new() { Phase = Phase.Results, Outcome = RaidOutcome.Victory, RunId = "test-run", Score = 250 } });
             Frame();
-            Require(HasLabel("VICTORY · WHOLE RUN") && HasLabel("99") && !HasLabel("17") && game.buttons.Any(b => b.Name == "Leave"),
+            Require(HasLabel("VICTORY · WHOLE RUN") && HasLabel("99") && !HasLabel("8,202") && HasLabel("RUN TIME 0:00 · COMBOS 0") && game.buttons.Any(b => b.Name == "Leave"),
                 "Final results must preserve whole-run totals after VICTORY");
             using var room = new RaidRoom(1234);
             room.Call(new { op = "addPlayer", id = "p1", classId = "cleric", nowMs = 0 });
@@ -81,6 +87,6 @@ internal sealed partial class DesktopGame
                     (bool?)room.Call(new { op = "tick", nowMs = 11 }) == true, "Host must advance only the displayed room");
             Console.WriteLine("Raid result render, room/run totals, readiness, timed catches, expiry, final board retention and staff force-continue passed.");
         }
-        finally { directory.Delete(true); }
+        finally { System.Globalization.CultureInfo.CurrentCulture = culture; directory.Delete(true); }
     }
 }

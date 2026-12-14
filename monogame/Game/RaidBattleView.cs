@@ -1,3 +1,4 @@
+using System.Globalization;
 using Microsoft.Xna.Framework;
 using Runeraid.V1;
 
@@ -13,7 +14,8 @@ internal sealed partial class DesktopGame
     static readonly Lazy<System.Text.Json.Nodes.JsonNode> RaidText = new(() => GameRules.Call(new { op = "raidResultText" }));
     static readonly Lazy<double> CatchSweet = new(() => (double)GameRules.Call(new { op = "catchSweet" }));
     static string RaidLabel(string key) => (string)RaidText.Value[key]!;
-    static string RaidLabel(string key, params object[] args) => string.Format(RaidLabel(key), args);
+    // Numbers arrive grouped by the shared rule ("8,202" on every locale, Swift NumberText.grouped).
+    static string RaidLabel(string key, params object[] args) => string.Format(CultureInfo.InvariantCulture, RaidLabel(key), args);
 
 
     void DrawRaid()
@@ -29,19 +31,28 @@ internal sealed partial class DesktopGame
         if (host != null && !host.Playing)
         {
             DrawTableLobby(host, backdrop);
+            DrawRaidConfirm();
             return;
         }
-        Header(phase?.RoomCount > 0 ? $"Raid · Room {phase.RoomIndex + 1} of {phase.RoomCount}" : "Raid table");
         if (results != null || phase?.Phase == Phase.Results)
         {
+            Header(phase?.RoomCount > 0 ? $"Raid · Room {phase.RoomIndex + 1} of {phase.RoomCount}" : "Raid table");
             DrawRoomResults(results, raid);
+            DrawRaidConfirm();
             return;
         }
         if (raid == null)
         {
+            Header("Raid table");
             MessagePanel(new(ContentLeft, 72, ContentWidth, 68), WaitText());
             return;
         }
+        if (host == null)
+        {
+            DrawRaidFight(backdrop);
+            return;
+        }
+        Header(phase?.RoomCount > 0 ? $"Raid · Room {phase.RoomIndex + 1} of {phase.RoomCount}" : "Raid table");
         int x = ContentLeft, w = ContentWidth;
         bool sidebar = host != null && w >= 740;
         int sideWidth = sidebar ? Math.Clamp(w / 4, 208, 306) : 0;
@@ -140,7 +151,8 @@ internal sealed partial class DesktopGame
                     y += 48;
                 }
             }
-            Button(new(x, menuHeight - 56, sidebar ? sideWidth : w, 44), "End Raid", host.EndMatch);
+            Button(new(x, menuHeight - 56, sidebar ? sideWidth : w, 44), "End Raid", () => AskRaid("end"));
+            DrawHostRoomLine(raidStage);
         }
         if (phase?.Phase == Phase.Doors)
             for (int i = 0; i < phase.Doors.Count; i++)
@@ -156,6 +168,7 @@ internal sealed partial class DesktopGame
                 $"More · {raidActionPage + 1}/{pages}", () => raidActionPage = (raidActionPage + 1) % pages);
         }
         if (outcome.Length > 0) Result(outcome);
+        DrawRaidConfirm();
     }
 
     void ClaimDrop(uint id) => session?.Send(new() { Slot = slot, ItemClaim = new() { ItemId = id, TapTimeMs = Environment.TickCount64 } });
@@ -170,21 +183,26 @@ internal sealed partial class DesktopGame
         if (!wide) y = stage.Bottom + 10;
         MessagePanel(new(x, y, panel, 84), "JOIN CODE · " + table.Code, table.Status);
         y += 92;
+        Button(new(x, y, panel, 42), "New code", () => AskRaid("code"));
+        y += 50;
         Button(new(x, y, panel, 42), "Difficulty · " + table.Difficulty, () => table.Difficulty = table.Difficulty switch { "easy" => "normal", "normal" => "hard", "hard" => "vote", _ => "easy" });
         y += 50;
         Button(new(x, y, panel, 42), table.Office ? "Ditto Office" : "Standard dungeon", () => table.Office = !table.Office);
         y += 54;
-        foreach (string name in table.Players)
+        var skills = table.BotSkills;
+        for (int seat = 0; seat < table.Players.Count; seat++)
         {
-            RecordRow(new(x, y, panel, 40), name);
+            RecordRow(new(x, y, panel, 40), table.Players[seat], seat < skills.Count && skills[seat].Length > 0 ? skills[seat].ToUpperInvariant() : "");
             y += 46;
         }
         if (table.Players.Count < 4)
         {
+            Button(new(x, y, panel, 42), "Bot skill · " + raidBotSkill, () => raidBotSkill = raidBotSkill switch { "casual" => "good", "good" => "expert", _ => "casual" });
+            y += 50;
             int i = 0, half = (panel - 6) / 2;
             foreach (var cls in Enum.GetValues<HeroClass>().Where(c => c != HeroClass.Unspecified))
             {
-                Button(new(x + i % 2 * (half + 6), y + i / 2 * 45, half, 40), "+ " + cls, () => table.AddBot(cls));
+                Button(new(x + i % 2 * (half + 6), y + i / 2 * 45, half, 40), "+ " + cls, () => table.AddBot(cls, raidBotSkill));
                 i++;
             }
             y += ((i + 1) / 2) * 45;
@@ -249,7 +267,7 @@ internal sealed partial class DesktopGame
         if (board != null)
         {
             MessagePanel(new(x, y, tableWidth, 76), board.LastRoom ? RaidLabel("victory") : RaidLabel("cleared", board.RoomIndex + 1, board.RoomCount),
-                RaidLabel(board.LastRoom ? "finalScore" : "points", board.RoomPoints, board.Score));
+                RaidLabel(board.LastRoom ? "finalScore" : "points", Grouped(board.RoomPoints), Grouped(board.Score)));
             y += 82;
             int readyWidth = board.LastRoom ? 0 : Math.Min(90, tableWidth / 6);
             int statWidth = (tableWidth - readyWidth) / 6, nameWidth = tableWidth - 3 * statWidth - readyWidth;
@@ -274,12 +292,12 @@ internal sealed partial class DesktopGame
                 var stats = (board.LastRoom ? hero.Run : hero.Room) ?? new HeroStats();
                 var player = state?.Heroes.FirstOrDefault(h => h.Slot == hero.Slot);
                 string name = string.IsNullOrWhiteSpace(player?.Name) ? player?.HeroClass.ToString() ?? "Hero" : player.Name;
-                Row(name, stats.Damage.ToString("N0"), stats.Healing.ToString("N0"), stats.Saves.ToString("N0"),
+                Row(name, Grouped(stats.Damage), Grouped(stats.Healing), Grouped(stats.Saves),
                     board.LastRoom ? "" : RaidLabel(hero.Away ? "away" : hero.Continued ? "ready" : "waiting"), false);
             }
             if (!split) actionY = y + 6;
-            int seconds = (int)((board.LastRoom ? board.RunMs : board.RoomMs) / 1000);
-            RecordRow(new(right, actionY, actionsWidth, 44), RaidLabel("summary", seconds / 60, seconds % 60, board.LastRoom ? board.RunCombos : board.Combos));
+            RecordRow(new(right, actionY, actionsWidth, 44), RaidLabel(board.LastRoom ? "runSummary" : "roomSummary",
+                Clock(board.LastRoom ? board.RunMs : board.RoomMs), Grouped(board.LastRoom ? board.RunCombos : board.Combos)));
             actionY += 52;
             if (board.RoomKind == RoomKind.Treasure && !board.LastRoom && state != null)
                 foreach (var drop in state.Loot)
@@ -330,7 +348,7 @@ internal sealed partial class DesktopGame
                     MenuText(RaidLabel("waitForHost"), new(right, actionY, actionsWidth, 32), 14, MenuMuted, false, 0);
                     actionY += 40;
                 }
-                Button(new(right, actionY, actionsWidth, 48), RaidLabel("leave"), Home);
+                Button(new(right, actionY, actionsWidth, 48), RaidLabel("leave"), LeaveRaid);
             }
             actionY += 56;
         }

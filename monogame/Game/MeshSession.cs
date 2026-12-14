@@ -14,6 +14,7 @@ internal sealed class MeshSession : Session
     readonly object gate = new();
     readonly Task worker;
     internal Task Stopped => worker;
+    internal override bool HoldsSeat => !worker.IsCompleted;
     int disposed;
     readonly LatencyLog latency = new("player");
     readonly System.Collections.Concurrent.ConcurrentQueue<TransportMode> transportChanges = new();
