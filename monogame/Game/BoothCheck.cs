@@ -81,7 +81,7 @@ internal static class BoothCheck
                         else if ((count == 2 || i >= 2) && (bool?)mine?[count == 2 ? "canRegister" : "canPlaySolo"] == true)
                         { phone.Queue(count == 2 ? "register" : "solo"); register[i] = true; }
                     }
-                    while (phone.Packets.TryDequeue(out var e))
+                    while (phone.TryReceive(out var e))
                     {
                         if (i == 0 && e.TourneyWelcome is { Role: TourneyRole.Fighter } seat) mySlot = seat.Slot;
                         if (e.TourneyState is { Hand.Count: > 0 } state)

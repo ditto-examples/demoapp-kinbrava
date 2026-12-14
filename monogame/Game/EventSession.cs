@@ -36,8 +36,13 @@ internal sealed class EventSession : IDisposable, IAsyncDisposable
         }
     }
     MeshSession? link;
-    public ConcurrentQueue<Envelope> Packets { get; } = new();
-    public void Watch() => watch = true;
+    // Match packets go to the screen as the link receives them; the documents refresh on their own cadence.
+    internal readonly LinkInbox Inbox = new();
+    public bool TryReceive(out Envelope packet) => Inbox.TryReceive(out packet);
+    public bool Watching => watch;
+    public void Watch() { watch = true; changes.Writer.TryWrite(true); }
+    // Swift's TournamentClient.stopWatching: say hello as an idle entrant again, so the spectator link is dropped.
+    public void StopWatching() { watch = false; changes.Writer.TryWrite(true); }
     public void Send(Envelope e) => Volatile.Read(ref link)?.Send(e);
     public JsonNode? View => Volatile.Read(ref view);
     public string Message => Volatile.Read(ref message);
@@ -85,7 +90,9 @@ internal sealed class EventSession : IDisposable, IAsyncDisposable
 
             string linkKey = "";
             Envelope? greeting = null;
-            long retryHello = 0;
+            // Swift's TourneyCorrectionNotice: the booth's change to my last result, kept until my next match is up.
+            JsonNode? before = null;
+            string beforeId = "", notice = "";
             try
             {
                 foreach (var name in collections)
@@ -174,11 +181,21 @@ internal sealed class EventSession : IDisposable, IAsyncDisposable
                     request["action"] = mode == "tournament" ? "view" : mode == "leaderboard" ? "rank" : mode == "prizes" ? "prizeStatuses" : "lookup";
                     if (prizeIds != null) request["codes"] = prizeIds.DeepClone();
                     request["id"] = SelectedId;
+                    if (mode == "tournament" && beforeId == SelectedId) request["before"] = before?.DeepClone();
                     if (mode == "claims")
                         foreach (var pair in lookup) if (pair.Key != "action") request[pair.Key] = pair.Value?.DeepClone();
                     try
                     {
                         var next = await rules.Call(request, token);
+                        if (mode == "tournament" && next is JsonObject shown)
+                        {
+                            string selected = (string?)request["id"] ?? "";
+                            if (selected != beforeId || shown["ladder"] == null || shown["ladder"]?["up"] != null) notice = "";
+                            if ((string?)shown["correction"] is { Length: > 0 } line) notice = line;
+                            shown["correctionNotice"] = notice.Length > 0 ? notice : null;
+                            before = shown["bracket"]?.DeepClone();
+                            beforeId = selected;
+                        }
                         Volatile.Write(ref view, next);
                         if (mode == "tournament")
                         {
@@ -190,9 +207,9 @@ internal sealed class EventSession : IDisposable, IAsyncDisposable
                             string key = host != "" && (entrant || up != null || watching) ? $"{SelectedId}/{host}/{up}/{watching}/{idle}" : "";
                             if (linkKey != key)
                             {
+                                Inbox.Attach(null, called: false, watching: false);
                                 if (link != null) { link.Dispose(); await link.Stopped; }
                                 link = null;
-                                retryHello = 0;
                                 linkKey = key;
                                 greeting = new()
                                 {
@@ -206,17 +223,10 @@ internal sealed class EventSession : IDisposable, IAsyncDisposable
                                     }
                                 };
                                 if (key.Length > 0) link = new(ditto, host, greeting, idle, fighterMatch: up);
+                                Inbox.Attach(link, called: up != null, watching);
                             }
-                            while (link != null && link.Messages.TryDequeue(out var e))
-                            {
-                                if (up == null && e.TourneyWelcome is { } welcome) retryHello = welcome.Role == TourneyRole.None ? Environment.TickCount64 + (watching ? 15_000 : 30_000) : 0;
-                                Packets.Enqueue(e);
-                            }
-                            if (link != null && greeting != null && retryHello > 0 && Environment.TickCount64 >= retryHello)
-                            {
-                                retryHello = Environment.TickCount64 + (watching ? 15_000 : 30_000);
+                            if (link != null && greeting != null && Inbox.RetryDue(Environment.TickCount64))
                                 link.Send(greeting.Clone());
-                            }
                         }
                     }
                     catch (InvalidOperationException e) { message = e.Message; Volatile.Write(ref view, null); }
@@ -226,6 +236,7 @@ internal sealed class EventSession : IDisposable, IAsyncDisposable
             finally
             {
                 foreach (var observer in observers) { observer.Cancel(); observer.Dispose(); }
+                Inbox.Attach(null, called: false, watching: false);
                 if (link != null) { link.Dispose(); await link.Stopped; }
                 foreach (var sub in subs) sub.Dispose();
             }
@@ -238,4 +249,42 @@ internal sealed class EventSession : IDisposable, IAsyncDisposable
 
     public ValueTask DisposeAsync() => Interlocked.Exchange(ref disposed, 1) == 0
         ? SessionShutdown.StopAsync(stop, worker) : ValueTask.CompletedTask;
+}
+
+// The tournament link's messages, read by the screen every frame. A refused hello (role NONE) is said again after
+// 15 s while watching and 30 s otherwise, as Swift's TourneyMatchClient; a called fighter never retries.
+internal sealed class LinkInbox
+{
+    readonly Lock gate = new();
+    Session? link;
+    bool called, watching;
+    long retryAt;
+
+    internal void Attach(Session? next, bool called, bool watching)
+    {
+        lock (gate) { link = next; this.called = called; this.watching = watching; retryAt = 0; }
+    }
+
+    internal bool TryReceive(out Envelope packet)
+    {
+        lock (gate)
+        {
+            packet = null!;
+            if (link == null || !link.Messages.TryDequeue(out var e)) return false;
+            if (!called && e.TourneyWelcome is { } welcome)
+                retryAt = welcome.Role == TourneyRole.None ? Environment.TickCount64 + (watching ? 15_000 : 30_000) : 0;
+            packet = e;
+            return true;
+        }
+    }
+
+    internal bool RetryDue(long now)
+    {
+        lock (gate)
+        {
+            if (retryAt <= 0 || now < retryAt) return false;
+            retryAt = now + (watching ? 15_000 : 30_000);
+            return true;
+        }
+    }
 }
