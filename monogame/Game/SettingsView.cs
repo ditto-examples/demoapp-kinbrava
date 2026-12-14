@@ -107,7 +107,6 @@ internal sealed partial class DesktopGame
         int sheetWidth = Math.Min(600, menuWidth), sheetHeight = menuHeight < 500 ? menuHeight : Math.Min(740, menuHeight - 48);
         var sheet = new Rectangle((menuWidth - sheetWidth) / 2, (menuHeight - sheetHeight) / 2, sheetWidth, sheetHeight);
         RoundedPanel(sheet, 18, LobbyBackground);
-        RoundedPanel(new(sheet.Center.X - 22, sheet.Top + 6, 44, 4), 2, MenuMuted * .5f);
         settingsViewport = new(sheet.X, sheet.Y + 14, sheet.Width, sheet.Height - 24);
 
         batch.End();

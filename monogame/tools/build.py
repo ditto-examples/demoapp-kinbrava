@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 import platform
+import re
 import plistlib
 import shutil
 import subprocess
@@ -57,12 +58,13 @@ def game_libraries(rid, stage, fx, rules):
     suffix = {"win": ".dll", "linux": ".so", "osx": ".dylib"}[system]
     prefix = "" if system == "win" else "lib"
     stage.mkdir(parents=True, exist_ok=True)
-    run("cmake", "-S", ROOT / "cpp/fx", "-B", fx, "-DRRFX_SHARED=ON", "-DCMAKE_BUILD_TYPE=Release")
+    macos = [f"-DCMAKE_OSX_DEPLOYMENT_TARGET={MAC_MINIMUM}"] if system == "osx" else []
+    run("cmake", "-S", ROOT / "cpp/fx", "-B", fx, "-DRRFX_SHARED=ON", "-DCMAKE_BUILD_TYPE=Release", *macos)
     run("cmake", "--build", fx, "--config", "Release", "--parallel")
     run("ctest", "--test-dir", fx, "-C", "Release", "--output-on-failure")
     shutil.copy2(next(fx.rglob(f"{prefix}rrfx{suffix}")), stage)
     run("cmake", "-S", ROOT / "cpp/rules", "-B", rules, "-DBUILD_SHARED_LIBS=ON",
-        "-DRR_RULES_JNI=OFF", "-DCMAKE_BUILD_TYPE=Release")
+        "-DRR_RULES_JNI=OFF", "-DCMAKE_BUILD_TYPE=Release", *macos)
     run("cmake", "--build", rules, "--config", "Release", "--parallel")
     run("ctest", "--test-dir", rules, "-C", "Release", "--output-on-failure")
     shutil.copy2(next(rules.rglob(f"{prefix}rrrules{suffix}")), stage)
@@ -188,6 +190,18 @@ def notices(dest, ditto, access):
 
 
 MAC_BUNDLE = Path("Kinbrava Mesh.app/Contents")
+# The oldest macOS the bundle runs on: the .NET 10 runtime's floor. The game's own C++ libraries are built for it too.
+MAC_MINIMUM = "14.0"
+
+
+def app_version():
+    """CFBundleShortVersionString and CFBundleVersion, from the one source in RuneRaid.csproj."""
+    project = (ROOT / "monogame/Game/RuneRaid.csproj").read_text()
+    version = re.search(r"<Version>([^<]+)</Version>", project)
+    build = re.search(r"<KinbravaBuildNumber>([^<]+)</KinbravaBuildNumber>", project)
+    if not version or not build:
+        raise SystemExit("RuneRaid.csproj has no <Version> or <KinbravaBuildNumber>")
+    return version.group(1).strip(), build.group(1).strip()
 
 
 def mac_bundle(depot):
@@ -209,6 +223,7 @@ def mac_bundle(depot):
             file.rename(resources / file.name)
     # The apphost resolves the managed entry point to Resources, beside its runtime and assets.
     (executable_dir / "RuneRaid.dll").symlink_to("../Resources/RuneRaid.dll")
+    short_version, build_number = app_version()
     with (contents / "Info.plist").open("wb") as output:
         plistlib.dump({
             "CFBundleName": "Kinbrava Mesh",
@@ -218,8 +233,10 @@ def mac_bundle(depot):
             "CFBundleIconFile": "KinbravaMesh.icns",
             "CFBundlePackageType": "APPL",
             "CFBundleInfoDictionaryVersion": "6.0",
-            "CFBundleShortVersionString": "1.0",
-            "CFBundleVersion": "1",
+            "CFBundleShortVersionString": short_version,
+            "CFBundleVersion": build_number,
+            "LSMinimumSystemVersion": MAC_MINIMUM,
+            "LSApplicationCategoryType": "public.app-category.role-playing-games",
             "NSHighResolutionCapable": True,
             "NSBluetoothAlwaysUsageDescription": "Kinbrava Mesh uses Bluetooth to play with nearby players without the internet.",
             "NSLocalNetworkUsageDescription": "Kinbrava Mesh uses your local network to play with nearby players.",

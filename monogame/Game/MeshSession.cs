@@ -17,6 +17,7 @@ internal sealed class MeshSession : Session
     int disposed;
     readonly LatencyLog latency = new("player");
     readonly System.Collections.Concurrent.ConcurrentQueue<TransportMode> transportChanges = new();
+    readonly HostTransports hostTransports = new();
     public volatile int LastRtt;
     int received;
     long sampleTime = Environment.TickCount64;
@@ -129,17 +130,12 @@ internal sealed class MeshSession : Session
                 var peers = graph.RemotePeers.Select(p => p.PeerKey).ToHashSet();
                 var local = graph.LocalPeer;
                 var direct = local.Connections.Select(c => c.PeerKey1 == local.PeerKey ? c.PeerKey2 : c.PeerKey1).ToHashSet();
-                var table = result.Items.Select(r => JsonNode.Parse(r.JsonString()))
-                    .Where(doc => peers.Contains((string?)doc?["hostPeerKey"] ?? ""))
-                    .Where(doc => !nearest || retryAt.GetValueOrDefault((string)doc!["hostPeerKey"]!) <= Environment.TickCount64)
-                    .OrderByDescending(doc => nearest && direct.Contains((string)doc!["hostPeerKey"]!))
-                    .ThenByDescending(doc => (string?)doc?["updatedAt"], StringComparer.Ordinal)
-                    .FirstOrDefault();
-                var peer = (string?)table?["hostPeerKey"];
-                if (peer != null)
+                var table = PickTable(result.Items.Select(r => r.JsonString()), peers, direct, retryAt, nearest, Environment.TickCount64);
+                var peer = table?.Host;
+                if (table != null && peer != null)
                 {
-                    TableCode = (string?)table?["joinCode"] ?? profile.Code;
-                    EventLabel = string.Join(" · ", new[] { (string?)table?["tableLabel"], (string?)table?["eventName"] }.Where(s => !string.IsNullOrWhiteSpace(s)));
+                    TableCode = table.Code;
+                    EventLabel = table.Label;
                     // Both topics serve the same match. A failure on one reconnects just that topic.
                     using var session = CancellationTokenSource.CreateLinkedTokenSource(token);
                     try
@@ -156,7 +152,8 @@ internal sealed class MeshSession : Session
                                     retryAt[peer] = Environment.TickCount64 + 30_000;
                                     break;
                                 }
-                                while (transportChanges.TryDequeue(out var mode)) DesktopMesh.Configure(ditto, profile, Environment.GetEnvironmentVariable("RR_TCP_CONNECT"), overrideMode: mode switch { TransportMode.Bluetooth => "ble", TransportMode.P2PWifi => "p2p", TransportMode.Wifi => "lan", _ => "all" });
+                                while (transportChanges.TryDequeue(out var mode)) DesktopMesh.Configure(ditto, profile, Environment.GetEnvironmentVariable("RR_TCP_CONNECT"), overrideMode: hostTransports.Apply(mode));
+                                RevertTransportsWithoutHost(ditto, profile);
                                 while (phases.TryDequeue(out var phase))
                                 {
                                     var previous = profile.NextHash;
@@ -173,12 +170,39 @@ internal sealed class MeshSession : Session
                     }
                     finally { session.Cancel(); }
                 }
+                RevertTransportsWithoutHost(ditto, profile);
                 await Task.Delay(500, token);
             }
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception error) { status = error.Message; }
     }
+
+    // TableClient.swift `checkHostReachable`: after a table-wide switch, 8 s without the host's rr_ctrl puts this
+    // player's own transports back, so a mode it can't use doesn't strand it.
+    void RevertTransportsWithoutHost(Ditto ditto, Profile profile)
+    {
+        if (!hostTransports.ShouldRevert(ControlOpen, Environment.TickCount64)) return;
+        Console.Error.WriteLine($"Host unreachable for {HostTransports.RevertAfterMs / 1000} s after a table switch; transports back to this player's own setting");
+        DesktopMesh.Configure(ditto, profile, Environment.GetEnvironmentVariable("RR_TCP_CONNECT"),
+            overrideMode: Environment.GetEnvironmentVariable("RR_TRANSPORTS") ?? profile.Transport);
+    }
+
+    internal sealed record TableListing(string Host, string Code, string Updated, string Label);
+
+    // TableClient.swift `repickTable`: a row without a string host and a four-letter code, or from a host out of reach, is
+    // skipped. Nearest: hosts that turned us away recently last, then direct links; then the newest.
+    internal static TableListing? PickTable(IEnumerable<string> rows, IReadOnlySet<string> peers, IReadOnlySet<string> direct,
+        IReadOnlyDictionary<string, long> retryAt, bool nearest, long now) =>
+        rows.Select(SafeJson.Parse)
+            .Select(doc => (doc, host: SafeJson.String(doc, "hostPeerKey"), code: SafeJson.String(doc, "joinCode")))
+            .Where(t => t.host != null && t.code?.Length == 4 && peers.Contains(t.host))
+            .Where(t => !nearest || retryAt.GetValueOrDefault(t.host!) <= now)
+            .Select(t => new TableListing(t.host!, t.code!, SafeJson.String(t.doc, "updatedAt") ?? "",
+                string.Join(" · ", new[] { SafeJson.String(t.doc, "tableLabel"), SafeJson.String(t.doc, "eventName") }.Where(s => !string.IsNullOrWhiteSpace(s)))))
+            .OrderByDescending(t => nearest && direct.Contains(t.Host))
+            .ThenByDescending(t => t.Updated, StringComparer.Ordinal)
+            .FirstOrDefault();
 
     async Task Link(Ditto ditto, string peer, string topic, Envelope hello, CancellationToken token, Profile? profile = null, string? fighterMatch = null)
     {

@@ -8,7 +8,13 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!-- The one source of the desktop app's version: the assembly and the Mac bundle (build.py) read these. -->
+    <Version>1.1</Version>
+    <KinbravaBuildNumber>6</KinbravaBuildNumber>
+    <!-- Symbols stay in the build output, not the shipped depot, and carry no build machine path. -->
+    <CopyOutputSymbolsToPublishDirectory>false</CopyOutputSymbolsToPublishDirectory>
     <RepoRoot>$(MSBuildThisFileDirectory)../../</RepoRoot>
+    <PathMap>$([System.IO.Path]::GetFullPath('$(RepoRoot)'))=/_/</PathMap>
     <DesktopNativeDir Condition="'$(DesktopCheckNativeDir)' == ''">$(RepoRoot)build/desktop-native/$(RuntimeIdentifier)</DesktopNativeDir>
     <DesktopNativeDir Condition="'$(DesktopCheckNativeDir)' != ''">$(DesktopCheckNativeDir)</DesktopNativeDir>
     <ApplicationIcon Condition="$(RuntimeIdentifier.StartsWith('win-'))">$(RepoRoot)art/branding/kinbrava/desktop/KinbravaMesh.ico</ApplicationIcon>

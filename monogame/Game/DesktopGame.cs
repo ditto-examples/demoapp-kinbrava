@@ -128,6 +128,8 @@ internal sealed partial class DesktopGame : Game
         nextEffectsCheck = clock + 5;
     }
 
+    internal const int MinWindowWidth = 360, MinWindowHeight = 640;
+
     public DesktopGame(bool showSplash = false)
     {
         splashVisible = showSplash && Environment.GetEnvironmentVariable("RR_SPLASH") != "0";
@@ -174,6 +176,9 @@ internal sealed partial class DesktopGame : Game
             MacDesktop.SetApplicationIcon();
         }
         accessible = new(OperatingSystem.IsMacOS() ? MacDesktop.WindowForView(retinaView) : windowsHandle);
+        // The Swift player's Mac window: minWidth 360, minHeight 640 (RuneRaidPlayerApp.swift).
+        DesktopDisplay.SetMinimumWindowSize(Window.Handle, MinWindowWidth, MinWindowHeight,
+            windowsHandle != 0 ? DesktopDisplay.DpiScale(windowsHandle) : OperatingSystem.IsLinux() ? DesktopDisplay.LinuxScale(Window.Handle) : 1);
         fx = new();
         RefreshEffects();
         if (profile.RecoveryNotice != null) Notify(profile.RecoveryNotice);
@@ -316,7 +321,7 @@ internal sealed partial class DesktopGame : Game
             else if (shownCode != "") { shownCode = ""; qr = null; }
             else if (staffAsk != null) staffAsk = null;
             else if (correction != "") correction = "";
-            else if (page == Page.Home) Exit();
+            else if (page == Page.Home) { } // Like Swift (MainMenu.canGoBack(.menu) is false), Back never quits.
             else if (page == Page.Hero) CloseBook();
             else if (page == Page.Settings) { if (clearPrompt) clearPrompt = false; else if (clearingPlayers == null) CloseSettings(); }
             else if (SeatedLobby) LeaveRaidLobby();
@@ -398,7 +403,7 @@ internal sealed partial class DesktopGame : Game
         if (e.Targeted is { } target) Notify($"Incoming attack   ·   {target.Damage} damage");
         if (e.ItemAwarded is { } item) Notify(catalog.Name(item.ItemType) + " claimed");
         if (e.Welcome != null) { slot = e.Welcome.Slot; if (page == Page.Join && session is MeshSession) { page = Page.Raid; focus = -1; } }
-        if (e.JoinRefused != null) { joinError = e.JoinRefused.Reason.ToString(); Notify(joinError); }
+        if (e.JoinRefused != null) { joinError = PlayerText.JoinRefused(e.JoinRefused.Reason); Notify(joinError); }
         if (e.State is { } state)
         {
             raid = state;
@@ -419,7 +424,7 @@ internal sealed partial class DesktopGame : Game
             }
             if (phase.Phase == Phase.Results)
             {
-                outcome = $"{phase.Outcome}   ·   {phase.Score} points";
+                outcome = PlayerText.RaidResult(phase);
                 prompt = null;
                 menuScroll = 0;
             }
@@ -435,9 +440,9 @@ internal sealed partial class DesktopGame : Game
             prompt = offered;
             catchStart = Environment.TickCount64;
         }
-        if (e.CastResult != null && e.CastResult.Outcome != CastOutcome.Ok) Notify(e.CastResult.Outcome.ToString());
+        if (e.CastResult != null && e.CastResult.Outcome != CastOutcome.Ok) Notify(CastRefusedText(e.CastResult));
         if (e.TourneyState != null) duel = e.TourneyState;
-        if (e.TourneyCastResult is { } cast && (int)cast.Status != 1) Notify(cast.Status.ToString().Replace("TourneyCast", ""));
+        if (e.TourneyCastResult is { } cast && (int)cast.Status != 1) Notify(TourneyCastRefusedText(cast));
         if (session is ArenaSession && e.TourneyMatch is { Phase: TourneyPhase.Finished, Outcome: null })
             outcome = "No result · Connection lost";
         if (e.TourneyMatch?.Outcome is { } end)
@@ -527,7 +532,7 @@ internal sealed partial class DesktopGame : Game
     void Fill(Rectangle box, Color color) => batch.Draw(pixel, box, color);
     void Label(string text, float x, float y, float size = 22, Color? color = null, bool bold = false)
     {
-        var font = (bold ? boldFonts : fonts).GetFont(size);
+        var font = (bold ? boldFonts : fonts).GetFont(FontSizes.Snap(size));
         batch.DrawString(font, text, new Vector2(x, y), color ?? Color.White);
         if (collectLabels && !string.IsNullOrWhiteSpace(text))
         {
