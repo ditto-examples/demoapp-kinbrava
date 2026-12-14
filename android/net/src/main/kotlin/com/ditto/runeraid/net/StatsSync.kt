@@ -20,7 +20,7 @@ import org.json.JSONObject
 /**
  * Event stats records over Ditto (docs/superpowers/specs/2026-11-20-settings-events-stats-design.md, project 2):
  * `runs` (the Raid host, at each run's end), `arenaResults` (each phone, per Arena match) and `claims` (hosts).
- * Shapes and ids: the shared Kotlin [RecordDocs]. Twin of RRNet's `StatsSync.swift`.
+ * Shapes and ids: [RecordDocs] (android/core, over the shared C++ rules). Twin of RRNet's `StatsSync.swift`.
  *
  * Subscriptions (sync-subscriptions skill): every device registers the same three whole-collection `SELECT *` queries
  * at start and keeps them, so any peer can relay any record (same subscription shape on every peer) and the leaderboard

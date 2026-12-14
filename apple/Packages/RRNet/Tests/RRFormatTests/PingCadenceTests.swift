@@ -1,7 +1,7 @@
 import Testing
 import RRFormat
 
-/// How often a hub Pings one stream. Kotlin twin: `PingCadenceTest` (shared), same vectors.
+/// How often a hub Pings one stream. Kotlin twin: `PingCadenceTest` (android/core), same vectors.
 struct PingCadenceTests {
     private func due(_ role: PingRole, _ topic: PingTopic, now: Int64, opened: Int64, last: Int64) -> Bool {
         pingDue(role: role, topic: topic, nowMs: now, streamOpenedAtMs: opened, lastPingMs: last)

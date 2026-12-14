@@ -2,7 +2,7 @@ import Testing
 import RRFormat
 
 /// Scores and other big numbers read the same on every platform: commas every three digits, whatever the locale
-/// (the Kotlin twin is `NumberText` in shared/…/rules, tested by `NumberTextTest`).
+/// (the Kotlin twin is `NumberText` in android/core/…/rules, tested by `NumberTextTest`).
 struct NumberTextTests {
     @Test func smallNumbersAreUnchanged() {
         #expect(NumberText.grouped(0) == "0")

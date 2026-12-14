@@ -176,7 +176,7 @@ The host judges combo timing by message arrival order, not phone clocks.
   | Rogue | Backstab, Poison Dagger, Exploit, Venom Cloud | Shadowstep, Bandage | 250 | fire, ice |
   | Mage | Firebolt, Frost Lance, Scorch, Siphon | Mana Shield | 300 | poison, ice |
 
-  Balance is checked by bot-vs-bot matches (`./gradlew :shared:simulateArena`, `docs/arena-sim.md`): win rates Warrior .50, Mage .50, Cleric .55, Rogue .45. Every class has a weakness that another class can hit.
+  Balance is checked by bot-vs-bot matches (`./gradlew :android:core:simulateArena`, `docs/arena-sim.md`): win rates Warrior .50, Mage .50, Cleric .55, Rogue .45. Every class has a weakness that another class can hit.
 
 ### Interrupt
 

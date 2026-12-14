@@ -4,7 +4,7 @@ import Observation
 /// Whether the host's Raid table is in use (a room started, or a phone or bot seated), as observable state: the PVP
 /// TOURNAMENT switch, OPEN REGISTRATION and the relaunch hold read it (`TournamentHost.raidTableInUse`).
 ///
-/// Call (fix4): the room's `started` lives in the shared Kotlin `RaidRoom` behind `RaidRules`, which Observation can't
+/// Call (fix4): the room's `started` lives in the shared C++ `RaidRoom` behind `RaidRules`, which Observation can't
 /// see. Read straight from the rules, a SwiftUI view that last drew during a raid tracked nothing of the table (the
 /// `started || …` short-circuited before `players`), so BACK TO LOBBY never redrew it and the switch stayed locked
 /// until a relaunch. `TableHost` mirrors the rules into this object at every change it makes (START ROOM, BACK TO

@@ -1,7 +1,7 @@
 import Testing
 import RRFormat
 
-/// The Arena's kill order. Kotlin twin: `HlcTest` (shared), same vectors.
+/// The Arena's kill order. Kotlin twin: `HlcTest` (android/core), same vectors.
 struct HlcTests {
     @Test func tickFollowsTheClockAndCountsInsideOneMillisecond() {
         var c = HlcClock()

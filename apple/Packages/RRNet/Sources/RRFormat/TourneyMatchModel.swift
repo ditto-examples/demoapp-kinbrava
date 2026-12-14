@@ -1,10 +1,10 @@
 import Foundation
 
-// A host-run PvP Tournament match (phase 4, 1v1) as the Apple host sees it: plain twins of the shared Kotlin `Match`
-// outputs (shared/…/tournament/Match.kt) and of `MatchRun` / `ArenaRoom` (MatchRun.kt, rules/ArenaRoom.kt), which
-// Swift packages can't link. They live in RRFormat (re-exported by RRNet) so the match engine's core
-// (`TourneyMatchCore`) is tested without Ditto. The host app adapts `Match` (`SharedTourneyHostRules`) and `MatchRun`
-// (`SharedTourneyMatchRules`) in RuneRaidHostApp.swift; the adapters only translate, every rule is in Kotlin.
+// A host-run PvP Tournament match (phase 4, 1v1) as the Apple host sees it: plain Swift values for the shared C++
+// `Match` outputs (cpp/rules/src/tournament/Match.cpp) and the `ArenaRoom` (cpp/rules/src/ArenaRoom.cpp). They live
+// in RRFormat (re-exported by RRNet) so the match engine's core (`TourneyMatchCore`) is tested without Ditto. RRNet
+// adapts `Match` (`SharedTourneyHostRules`, NativeTournament.swift) and the room (`SharedTourneyMatchRules`,
+// NativeArena.swift); the adapters only translate, every rule is in C++.
 
 // MARK: - Shared `Match`
 

@@ -3,7 +3,7 @@ import SwiftUI
 // The host's booth view of a PvP Tournament match (phase 5, plan Decision 8): the booth's main display shows the match
 // big while it counts down, plays, and shows its result until NEXT MATCH (the final's until NEW TOURNAMENT). Plan
 // 2026-12-04 Task 11: drawn by the SpriteKit `BoothDuelScene` with the shared module's hit effects. Presentation only: the match comes from `TourneyMatchCore.feed` (through
-// `TournamentHost.booth`), every word from the shared Kotlin (`HostText.startingIn` / `boothWins` / `winsByForfeit` / `replayLine`, the
+// `TournamentHost.booth`), every word from the shared C++ rules (`HostText.startingIn` / `boothWins` / `winsByForfeit` / `replayLine`, the
 // hit lines from `Watch.hitLine` through `TournamentHost.watchLine`), heroes named by hero name. The art and look are the
 // Arena's (`ArenaArtView`, portraits, `Palette`, the `.px` fonts, the Arena's status words).
 

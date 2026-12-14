@@ -150,7 +150,7 @@ public struct StatsCodeStatus: Equatable, Sendable {
     public static let unknown = StatsCodeStatus(registered: false, ranked: false, claim: .unclaimed, hit: nil)
 }
 
-/// The shared Kotlin stats rules, adapted by each app (host: `SharedStatsRules` in RuneRaidHostApp.swift; player: the
+/// The shared C++ stats rules, adapted by each app (host: `SharedStatsRules` in RuneRaidHostApp.swift; player: the
 /// same in RuneRaidPlayerApp.swift). Only translation lives in the adapters.
 public protocol StatsRules: AnyObject {
     /// Parses `data` ahead of use. `StatsSync` calls it on its private queue (off the main thread) before it publishes

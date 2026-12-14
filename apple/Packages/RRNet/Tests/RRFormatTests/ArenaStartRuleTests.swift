@@ -1,7 +1,7 @@
 import Testing
 import RRFormat
 
-/// The Arena's agreed start. Kotlin twin: `ArenaStartRuleTest` (shared), same vectors.
+/// The Arena's agreed start. Kotlin twin: `ArenaStartRuleTest` (android/core), same vectors.
 struct ArenaStartRuleTests {
     private func decide(_ start: Int64, _ offset: Int64?, _ now: Int64, owner: Bool, waited: Int64 = 0) -> ArenaStartDecision {
         arenaStartDecision(startMatchMs: start, offsetMs: offset, localNowMs: now, isClockOwner: owner, waitedMs: waited)

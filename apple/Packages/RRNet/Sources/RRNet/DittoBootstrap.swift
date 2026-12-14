@@ -35,7 +35,7 @@ public final class DittoStatus {
     public var statsCounts: [String: Int] = [:]
     /// Every event stats document on this device, as JSON, live (`StatsSync`): the leaderboard, claims and MY CODES.
     public var statsData = StatsData()
-    /// The shared Kotlin stats rules, set by the app at launch (`StatsRules`); nil until then.
+    /// The shared C++ stats rules, set by the app at launch (`StatsRules`); nil until then.
     public var statsRules: StatsRules? // observed: a screen opened before the app set it redraws once it is set
     /// A locked mirror of `statsRules` that `StatsSync` reads off the main thread to parse each change before it is
     /// published. Set both with `installStatsRules`.
