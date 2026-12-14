@@ -854,7 +854,18 @@ ui::Layout* buildSettingsContent(const rapidjson::Document& data, float width, f
                     content->addChild(ink);
                     const Rect rect(left + 1, top - height + 1, cellW - 2, height - 2);
                     const Color4F outline(1,.84f,.37f,selected ? .9f : .4f);
-                    roundedPanel(ink, rect, 10, picks && selected ? Color4F(bright) : Color4F(.13f,.10f,.18f,1), outline);
+                    if (picks) {
+                        // The pixel choice tiles (art/ui pick_frame; pick_frame_on is the same tile in gold), as Swift ConfigPick.
+                        auto tile = ui::Scale9Sprite::create(Rect(24, 21, 335, 98), selected ? "ui/pick_frame_on.png" : "ui/pick_frame.png");
+                        if (tile) {
+                            tile->setScale(.35f);
+                            tile->setContentSize(Size(rect.size.width / .35f, rect.size.height / .35f));
+                            tile->setPosition(Vec2(rect.getMidX(), rect.getMidY()));
+                            tile->getSprite()->getTexture()->setAliasTexParameters();
+                            if (!enabled) tile->setOpacity(110);
+                            content->addChild(tile);
+                        } else roundedPanel(ink, rect, 10, selected ? Color4F(bright) : Color4F(.13f,.10f,.18f,1), outline);
+                    } else roundedPanel(ink, rect, 10, Color4F(.13f,.10f,.18f,1), outline);
                     const auto color = !enabled ? muted : (picks && selected ? dark : paper);
                     if (radio) {
                         if (selected) {
