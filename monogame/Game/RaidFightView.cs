@@ -228,12 +228,8 @@ internal sealed partial class DesktopGame
     void DrawFightHeader(int height)
     {
         Fill(new(0, 0, menuWidth, height), LobbyBackground);
-        int right = menuWidth - 12;
-        if (!FighterLocked)
-        {
-            Button(new(menuWidth - 78, (height - 38) / 2, 68, 38), "Back", Home);
-            right = menuWidth - 86;
-        }
+        int right = menuWidth - 12, left = 16;
+        if (!FighterLocked) left = BackChevron(16, (height - 40) / 2, Home).Right + 8;
         void Right(string text, Color color, float size, bool bold)
         {
             var font = (bold ? boldFonts : fonts).GetFont(size * 1.2f);
@@ -245,7 +241,7 @@ internal sealed partial class DesktopGame
         if (raid != null) Right("SCORE " + Grouped(raid.Score), FightHoly, 14, true);
         if (RoomClockText() is { } clockText) Right(clockText.Text, clockText.Color, 14, true);
         var kind = phase?.RoomKind ?? RoomKind.Unspecified;
-        MenuText(RoomTitle(), new(16, 0, Math.Max(40, right - 16), height), 14,
+        MenuText(RoomTitle(), new(left, 0, Math.Max(40, right - left), height), 14,
             kind == RoomKind.Boss ? FightHoly : kind == RoomKind.Elite ? FightWarn : FightMuted, true);
     }
 

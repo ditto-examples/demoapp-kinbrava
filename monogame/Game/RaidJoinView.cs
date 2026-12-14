@@ -73,6 +73,22 @@ internal sealed partial class DesktopGame
         }
     }
 
+    // Swift PlayerView's accessibility label for the header chevron.
+    const string BackName = "Back to the main screen";
+
+    // The one way back on a top-level screen, as Swift PlayerView's header: a gold chevron in a 40×40 box, top left.
+    Rectangle BackChevron(int x, int y, Action go, string name = BackName)
+    {
+        var back = new Rectangle(x, y, 40, 40);
+        for (int i = 0; i < 10; i++)
+        {
+            Fill(new(back.X + 15 + i, y + 19 - i, 3, 3), MenuGold);
+            Fill(new(back.X + 15 + i, y + 19 + i, 3, 3), MenuGold);
+        }
+        buttons.Add((back, go, name));
+        return back;
+    }
+
     void DrawRaidHeader(int y, int logoLeft, int rightInset, string title = "RAID · WITH A HOST")
     {
         const int titleSize = 16;
@@ -102,15 +118,10 @@ internal sealed partial class DesktopGame
         int shelfTop = pad + 52 + (split ? 0 : cardHeight + 12);
         SetScrollExtent(Math.Max(pad + 52 + cardHeight, shelfTop + (profile.Heroes.Count == 0 ? 102 : 249)) + pad);
         int y = pad - (int)menuScroll;
-        var back = new Rectangle(16, y, 40, 40);
-        // Match the two strokes of the mobile back chevron.
-        for (int i = 0; i < 10; i++)
-        {
-            Fill(new(back.X + 15 + i, y + 19 - i, 3, 3), MenuGold);
-            Fill(new(back.X + 15 + i, y + 19 + i, 3, 3), MenuGold);
-        }
-        buttons.Add((back, Home, "Back to the main screen"));
-        DrawRaidHeader(y, logoLeft: back.Right + 8, rightInset: 16);
+        // The header sits where every screen's does (Header: 8 from the top), whatever the page padding.
+        int headerY = 8 - (int)menuScroll;
+        var back = BackChevron(16, headerY, Home);
+        DrawRaidHeader(headerY, logoLeft: back.Right + 8, rightInset: 16);
         int top = y + 52;
         var panel = new Rectangle(16, top, w, cardHeight);
         RoundedPanel(panel, 10, new(92, 80, 105));

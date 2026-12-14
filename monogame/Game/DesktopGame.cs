@@ -578,7 +578,9 @@ internal sealed partial class DesktopGame : Game
     void Header(string title)
     {
         Fill(new(0, 0, menuWidth, 56), LobbyBackground);
-        DrawRaidHeader(8, 12, 81, title.ToUpperInvariant());
-        if (!FighterLocked) Button(new(menuWidth - 78, 9, 68, 38), "Back", WatchingTournament ? StopWatching : Home);
+        int logo = 16;
+        if (!FighterLocked)
+            logo = BackChevron(16, 8, WatchingTournament ? StopWatching : Home, WatchingTournament ? Word("stopWatchingLabel") : BackName).Right + 8;
+        DrawRaidHeader(8, logo, 16, title.ToUpperInvariant());
     }
 }

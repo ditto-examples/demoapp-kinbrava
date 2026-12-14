@@ -82,7 +82,7 @@ internal sealed partial class DesktopGame
                 Require(game.buttons.Any(b => b.Name.StartsWith("Vex,")) && game.buttons.Any(b => b.Name.StartsWith("You,"))
                     && !game.buttons.Any(b => b.Name.StartsWith("Mira,")), $"The party must show only the others and a You card at {w}×{h}");
                 Require(game.buttons.Any(b => b.Name == "Health Potion"), $"Missing the belt potion at {w}×{h}");
-                Require(game.buttons.All(b => b.Name != "Back") && game.FighterLocked, $"Back must not leave a seated Raid fight at {w}×{h}");
+                Require(game.buttons.All(b => b.Name != BackName) && game.FighterLocked, $"Back must not leave a seated Raid fight at {w}×{h}");
                 var interrupt = game.buttons.Single(b => b.Name == "INTERRUPT").Box;
                 Require(wide == (game.raidStage.Right < interrupt.Left), $"Wrong fight layout at {w}×{h}");
                 Require(game.buttons.All(b => b.Box.Bottom <= game.menuHeight && b.Box.Top >= 0), $"A fight control is off screen at {w}×{h}");

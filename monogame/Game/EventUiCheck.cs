@@ -120,7 +120,7 @@ internal sealed partial class DesktopGame
             game.ReceiveEvent(new() { TourneyWelcome = new() { MatchId = "r1m1", Role = TourneyRole.Spectator } }, roster);
             Render(game.DrawTournament);
             if (game.buttons.All(b => b.Name != "STOP WATCHING")) Fail("The watch card has no STOP WATCHING");
-            game.buttons.Single(b => b.Name == "Back").Press();
+            game.buttons.Single(b => b.Name == Word("stopWatchingLabel")).Press();
             if (game.spectating || game.page != Page.Tournament) Fail("Back while watching left the tournament page");
             game.checkView = null;
 

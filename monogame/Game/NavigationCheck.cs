@@ -19,6 +19,19 @@ internal sealed partial class DesktopGame
         }
     }
 
+    // The one Back control a top-level screen draws: Swift's chevron, top left, no BACK button on the right.
+    Rectangle StandardBack(string screen)
+    {
+        var backs = buttons.Where(b => b.Name == BackName).ToArray();
+        if (backs.Length != 1) throw new InvalidDataException($"{screen} drew {backs.Length} Back controls");
+        var box = backs[0].Box;
+        if (box.X > 20 || box.Y > 20 || box.Width != 40 || box.Height != 40)
+            throw new InvalidDataException($"{screen}'s Back is not the 40×40 chevron at the top left: {box}");
+        if (buttons.Any(b => b.Name is "Back" or "BACK"))
+            throw new InvalidDataException($"{screen} still draws a BACK button");
+        return box;
+    }
+
     internal static void CheckNavigation()
     {
         var folder = Directory.CreateTempSubdirectory("kinbrava-navigation-");
@@ -37,9 +50,10 @@ internal sealed partial class DesktopGame
                 game.session = previous;
                 game.Start(Page.Arena, () => { obsoleteOpened = true; return replacement; });
                 game.Draw(new GameTime());
-                if (!previous.Closing || obsoleteOpened || game.buttons.All(b => b.Name != "Back"))
+                if (!previous.Closing || obsoleteOpened || game.buttons.All(b => b.Name != BackName))
                     throw new InvalidDataException("Leaving a store did not draw a cancellable transition");
-                game.buttons.Single(b => b.Name == "Back").Press();
+                var arenaBack = game.StandardBack("Arena");
+                game.buttons.Single(b => b.Name == BackName).Press();
                 game.Start(Page.Mesh, () => replacement);
                 game.CompleteNavigation();
                 if (game.session != null) throw new InvalidDataException("Two screens opened the same store");
@@ -49,6 +63,11 @@ internal sealed partial class DesktopGame
                 game.CompleteNavigation();
                 if (obsoleteOpened || game.session != replacement || game.page != Page.Mesh)
                     throw new InvalidDataException("A superseded page reopened after a delayed shutdown");
+                // Raid w/Host and Arena share one way back, as Swift's PlayerView header: the gold chevron, top left.
+                game.page = Page.Join; game.session = null;
+                game.Draw(new GameTime());
+                var raidBack = game.StandardBack("Raid w/Host");
+                if (raidBack != arenaBack) throw new InvalidDataException($"Back sits at {raidBack} on Raid w/Host but {arenaBack} on Arena");
             }
             finally
             {
