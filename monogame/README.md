@@ -57,6 +57,8 @@ Run the following from a published Linux directory. Use `RuneRaid.exe` on Window
 ./RuneRaid --check-tournament 2v2
 ./RuneRaid --check-settings       # graphical; settings controls, persistence, and compact layout
 ./RuneRaid --check-presence       # graphical; opens Presence Viewer using the packaged configuration
+./RuneRaid --check-mesh-graph     # Presence viewer rings, names, edges, search and focus (Apple MeshGraphModel)
+./RuneRaid --check-mesh-view      # graphical; Presence viewer chrome, focus, peer card, search, drag, pan, zoom (RR_CHECK_PNG=<dir> saves frames)
 ./RuneRaid --check-raid-menu       # graphical; with credentials also joins an isolated loopback host
 ./RuneRaid --check-tournament-ui  # requires a graphical session
 ```
