@@ -42,6 +42,7 @@ internal sealed partial class DesktopGame
         duelPress = null;
         lastOpponent = lastAimTarget = -1;
         nextDuelAim = 0;
+        ResetDuelFeedback();
     }
 
     int DuelTarget(uint card, int? drop = null)

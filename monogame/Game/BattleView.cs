@@ -12,7 +12,7 @@ internal sealed partial class DesktopGame
         if (selected == 0 || (session == null && events == null) || outcome.Length > 0) return;
         var e = new Envelope { Slot = slot };
         if (page is Page.Duel or Page.Arena or Page.Tournament)
-            e.TourneyCast = new() { CardId = selected, CastId = ++castId, TargetSlot = (uint)index };
+            NoteDuelCast(e.TourneyCast = new() { CardId = selected, CastId = ++castId, TargetSlot = (uint)index });
         else
             e.Cast = new()
             {

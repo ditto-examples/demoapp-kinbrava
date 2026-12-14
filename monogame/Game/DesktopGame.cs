@@ -437,7 +437,6 @@ internal sealed partial class DesktopGame : Game
         }
         if (e.CastResult != null && e.CastResult.Outcome != CastOutcome.Ok) Notify(e.CastResult.Outcome.ToString());
         if (e.TourneyState != null) duel = e.TourneyState;
-        if (e.TourneyCastResult is { } cast && (int)cast.Status != 1) Notify(cast.Status.ToString().Replace("TourneyCast", ""));
         if (session is ArenaSession && e.TourneyMatch is { Phase: TourneyPhase.Finished, Outcome: null })
             outcome = "No result · Connection lost";
         if (e.TourneyMatch?.Outcome is { } end)
@@ -452,6 +451,7 @@ internal sealed partial class DesktopGame : Game
             observed.Slot = slot;
             playerBot.Send(observed);
         }
+        NoteDuelFeedback(e);
         fx.Push(e, catalog);
     }
 

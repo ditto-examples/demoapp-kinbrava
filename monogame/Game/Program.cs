@@ -14,6 +14,7 @@ internal static class Program
         if (args is ["--check-event-rpc"]) { EventRpcCheck.Run().GetAwaiter().GetResult(); return; }
         if (args is ["--check-navigation"]) { DesktopGame.CheckNavigation(); return; }
         if (args is ["--check-duel-input"]) { DesktopGame.CheckDuelInput(); return; }
+        if (args is ["--check-duel-look"]) { DesktopGame.CheckDuelLook(); return; }
         if (args is ["--check-splash"]) { DesktopGame.CheckSplash(); return; }
         if (args is ["--check-screen-layout"]) { DesktopGame.CheckScreenLayout(); return; }
         if (args is ["--check-settings"]) { DesktopGame.CheckSettings(); return; }

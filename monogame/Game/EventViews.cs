@@ -402,10 +402,8 @@ internal sealed partial class DesktopGame
             }
             if (tournamentPhase is TourneyPhase.Countdown or TourneyPhase.Live)
             {
-                Art("background_arena_" + stageId, new(x, 68, w, menuHeight - 84), true);
-                long seconds = Math.Max(0, (countdownEndsAt - Environment.TickCount64 + 999) / 1000);
-                MessagePanel(new(x + 10, menuHeight / 2 - 45, w - 20, 90), "TOURNAMENT MATCH", tournamentPhase == TourneyPhase.Countdown ? $"Starting in {seconds}" : "Waiting for match state…");
-                Header("Tournament match");
+                // The duel's column during the countdown, as Swift: the arena's name and "Starting in 3" in the Message card.
+                DrawDuel();
                 return;
             }
         }

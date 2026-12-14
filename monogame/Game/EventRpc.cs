@@ -51,7 +51,7 @@ internal sealed partial class EventRpc : IDisposable
         };
     });
 
-    static unsafe JsonNode Tournament(JsonObject original)
+    internal static unsafe JsonNode Tournament(JsonObject original)
     {
         var request = original.DeepClone().AsObject();
         request["now"] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
