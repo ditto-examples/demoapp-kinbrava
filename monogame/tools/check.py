@@ -23,7 +23,7 @@ def main():
     for check in ["profile", "peer-rules", "event-rpc", "practice", "mesh-lines"]:
         run(binary, f"--check-{check}")
     if options.graphics:
-        for check in ["screen-layout", "duel-input", "raid-results", "navigation", "splash"]:
+        for check in ["screen-layout", "duel-input", "raid-results", "navigation", "splash", "tournament-ui", "event-ui"]:
             run(binary, f"--check-{check}")
 
 

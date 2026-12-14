@@ -25,7 +25,6 @@ internal sealed partial class DesktopGame
         string latest = samples.Length > 0 && now - samples[^1].Time < 3000 ? $"{samples[^1].Milliseconds} ms" : "No ping";
         Label(latest, box.Left, box.Y - 17, 15);
     }
-    int bracketRound;
     bool showCompletedBracket;
 
     void DrawBooth()
@@ -46,7 +45,7 @@ internal sealed partial class DesktopGame
         void Open(string format)
         {
             booth.Action("open", new() { ["format"] = format });
-            bracketRound = 0;
+            bracketScrollX = 0;
             showCompletedBracket = false;
             menuScroll = 0;
         }
@@ -235,56 +234,4 @@ internal sealed partial class DesktopGame
     }
 
     static int PortraitNumber(JsonNode r) => int.TryParse(Text(r, "portraitId").Replace("portrait_", ""), out int n) && n > 0 ? n : 1;
-
-    int DrawBracket(JsonNode v, int x, int y, int w)
-    {
-        var rounds = Rows(v["ladder"]?["rounds"]).ToArray();
-        if (rounds.Length == 0) return y;
-        int cols = Math.Min(rounds.Length, Math.Max(1, (w + 18) / 190));
-        bracketRound = Math.Clamp(bracketRound, 0, rounds.Length - cols);
-        if (cols < rounds.Length)
-        {
-            int half = (w - 8) / 2;
-            if (bracketRound > 0) Button(new(x, y, half, 38), "Previous round", () => bracketRound--);
-            if (bracketRound + cols < rounds.Length) Button(new(x + half + 8, y, half, 38), "Next round", () => bracketRound++);
-            y += 46;
-        }
-        int gap = 22, cell = (w + gap) / cols, cardW = cell - gap;
-        int firstCount = Rows(rounds[bracketRound]["matches"]).Count(), height = Math.Max(1, firstCount) * 68;
-        for (int c = 0; c < cols; c++)
-        {
-            var round = rounds[bracketRound + c];
-            var matches = Rows(round["matches"]).ToArray();
-            int left = x + c * cell;
-            MessagePanel(new(left, y, cardW, 38), Text(round, "title"));
-            for (int i = 0; i < matches.Length; i++)
-            {
-                var m = matches[i];
-                int cy = y + 44 + (2 * i + 1) * height / (2 * matches.Length);
-                var tile = new Rectangle(left, cy - 26, cardW, 52);
-                if (c + 1 < cols)
-                {
-                    int nextCount = Rows(rounds[bracketRound + c + 1]["matches"]).Count();
-                    if (nextCount > 0)
-                    {
-                        int nextY = y + 44 + (2 * (i / 2) + 1) * height / (2 * nextCount);
-                        Color ink = Text(m, "winner") == "" ? MenuMuted : MenuGold;
-                        Fill(new(tile.Right, cy, gap / 2, 2), ink);
-                        Fill(new(tile.Right + gap / 2, Math.Min(cy, nextY), 2, Math.Abs(cy - nextY) + 2), ink);
-                        Fill(new(tile.Right + gap / 2, nextY, gap - gap / 2, 2), ink);
-                    }
-                }
-                RoundedPanel(tile, 6, LobbyPanel);
-                MenuText(Text(m, "a"), new(left + 9, cy - 24, cardW - 18, 24), 15, Text(m, "winner") == "A" ? MenuGold : LobbyText, true);
-                MenuText(Text(m, "b"), new(left + 9, cy, cardW - 18, 24), 15, Text(m, "winner") == "B" ? MenuGold : LobbyText, true);
-                string id = Text(m, "id");
-                if (v["corrections"]?[id] != null)
-                {
-                    MenuText("✎", new(tile.Right - 25, tile.Y + 2, 20, 20), 13, MenuGold, true, 0);
-                    buttons.Add((tile, () => correction = id, "Change result · " + Text(m, "a") + " vs " + Text(m, "b")));
-                }
-            }
-        }
-        return y + height + 52;
-    }
 }
