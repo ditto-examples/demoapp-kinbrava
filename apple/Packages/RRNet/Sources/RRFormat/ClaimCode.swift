@@ -12,7 +12,7 @@ extension Stats {
     /// Check character: with v₁…v₁₁ the alphabet positions of the eleven body characters, Σ i·vᵢ ≡ 0 (mod 31), so every
     /// single wrong character and every swap of two neighbouring characters fails the check.
     ///
-    /// The Kotlin twin is `ClaimCode` in shared/…/stats (Android, and the rules the apps share); both are tested
+    /// The Kotlin twin is `ClaimCode` in android/core/…/stats; both wrap cpp/claims (`RRClaims`) and are tested
     /// against the same vectors (`ClaimCodeTest.kt`, `ClaimCodeTests.swift`). Change both together.
     public enum ClaimCode {
         public static let alphabet = String(cString: rr_claim_alphabet())

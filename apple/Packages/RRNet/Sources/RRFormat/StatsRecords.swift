@@ -2,12 +2,11 @@ import Foundation
 import RRRules
 
 // Event stats records (runs, Arena results, claims) as plain data and their Ditto document shapes, namespaced
-// under `Stats` (`Stats.RunRecord`, …) so app files that also import RRShared, whose Kotlin twins have the plain
-// names, need no module qualifiers.
-// The Kotlin twin is shared/…/stats (`Records.kt`, `RecordDocs.kt`); both are tested against the same JSON
-// vectors (`RecordDocsTest.kt`, `StatsRecordsTests.swift`). Change both together. RRNet can't link RRShared,
-// so the hosts and phones write these documents from here; the rankings stay in Kotlin (`Leaderboard`), reached
-// through the apps' RRShared adapters.
+// under `Stats` (`Stats.RunRecord`, …) so they never clash with other types of the same name.
+// The Kotlin twin is android/core/…/stats (`Records.kt`, `RecordDocs.kt`); both are tested against the same JSON
+// vectors (`RecordDocsTest.kt`, `StatsRecordsTests.swift`). Change both together. The hosts and phones write these
+// documents from here; the rankings are the shared C++ rules (cpp/rules `Records.cpp`), reached through
+// `SharedStatsRules` (RRNet `NativeStats.swift`, over `RRRules`).
 //
 // Shapes (data-modeling skill: one document per run / match / claim, scope in a composite `_id`, keyed maps
 // for per-entity entries, no shared counters):
@@ -22,8 +21,8 @@ import RRRules
 /// An Arena match's outcome from one phone's side.
 public enum ArenaOutcome: String, Sendable, Codable { case win, lose, draw }
 
-/// Namespace for the Swift twins of shared/…/stats: `Stats.ClaimCode`, `Stats.RunRecord`, `Stats.ArenaRecord`, …
-/// (the Kotlin types in RRShared keep the plain names).
+/// Namespace for the Swift twins of android/core/…/stats: `Stats.ClaimCode`, `Stats.RunRecord`, `Stats.ArenaRecord`, …
+/// (the Kotlin types keep the plain names).
 public enum Stats {}
 
 extension Stats {
@@ -275,7 +274,7 @@ enum Doc {
 extension Stats {
     /// How a run record's difficulty reads on the boards and in lookups: "HARD" or "DITTO OFFICE" (`title`), "Hard"
     /// or "Ditto Office" (`word`). A hidden run's id ("ditto_office") reads as words. Kotlin twin: `RunLabel` in
-    /// shared/…/stats/Records.kt (same vectors).
+    /// android/core/…/stats/Records.kt (same vectors).
     public enum RunLabel {
         public static func title(_ difficulty: String) -> String {
             NativeRecordDocument.label("title", difficulty.uppercased())!

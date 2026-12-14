@@ -15,7 +15,7 @@ public struct TourneyData: Equatable, Sendable {
 }
 
 /// The PvP Tournament's two collections over Ditto, on every device from start: `tournaments` (the host writes) and
-/// `tournamentEntries` (each phone writes its own). Shapes: RRFormat `Tourney.*` (twins of the shared Kotlin
+/// `tournamentEntries` (each phone writes its own). Shapes: RRFormat `Tourney.*` (twins of the shared C++
 /// `TourneyDocs`); statements: `Tourney.Queries`, where the reasoning behind each one is written down. Twin of
 /// android/net `TournamentSync.kt`; the two behave the same.
 ///

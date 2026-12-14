@@ -3,7 +3,7 @@ import Testing
 import RRFormat
 
 /// The `tournaments` and `tournamentEntries` write documents: the same JSON vectors as the Kotlin twin's
-/// `TourneyDocsTest` (shared/…/tournament). Change both together.
+/// `TourneyDocsTest` (android/core/…/tournament). Change both together.
 struct TourneyDocsTests {
     // same vectors as `TourneyDocsTest` / `TourneyDocsTests`
     static let vTournament = #"{"_id":{"eventId":"dev","tournamentId":"3f0c2a8e-6b1d-4c7e-9a52-0d4e8b7f1a90"},"createdAt":1700000000000,"eventName":"DevCon","format":"1v1","hostName":"Booth iPad","hostPeerKey":"pkHost01","protocol":9,"removed":{"p9":1700000000500},"rules":7,"seed":123456789,"status":"registration","tableLabel":"Table 4","updatedAt":1700000000500,"v":1}"#

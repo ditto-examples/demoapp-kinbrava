@@ -17,7 +17,7 @@ import Foundation
 ///
 /// Times: every `local…` value is `StreamHub.nowMs()` (absolute uptime, the base of `clockOffsetMs` and
 /// `matchNowMs`); never `ArenaClient.nowMs`. Convert the result once with `ArenaStartClock`. For the owner that
-/// clock is the match clock. Kotlin twin: `ArenaStartFlow` (shared/…/rules/ArenaStartFlow.kt), same vectors.
+/// clock is the match clock. Kotlin twin: `ArenaStartFlow` (android/core/…/rules/ArenaStartFlow.kt), same vectors.
 public struct ArenaStartFlow: Sendable {
     public let isClockOwner: Bool
     private var flow = rr_start_flow()

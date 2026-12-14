@@ -19,7 +19,7 @@ import Foundation
 // Every document has `v` = 1; times are epoch ms; `seed` is in 1…2³¹−1. A nil `rules` / `protocol` is written as null,
 // never left out: DO UPDATE keeps keys a document leaves out.
 
-/// Namespace for the tournament documents (Swift write twins of shared/…/tournament/TourneyDocs.kt).
+/// Namespace for the tournament documents (Swift write twins of android/core/…/tournament/TourneyDocs.kt).
 public enum Tourney {}
 
 extension Tourney {

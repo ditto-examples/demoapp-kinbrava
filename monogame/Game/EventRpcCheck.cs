@@ -20,7 +20,7 @@ internal static class EventRpcCheck
 
     static async Task CheckClaimQueries(CancellationToken token)
     {
-        // Public cross-platform vectors in shared ClaimCodeTest.
+        // Public cross-platform vectors in android/core ClaimCodeTest.
         const string code = "RR-7KQ4-2M9X-PA7", otherCode = "RR-ABCD-EFGH-JKS";
         const string hash = "043bbb05e5b249499cfb0c28e0a9e35ce0b34daec8756630f10159ffa7f5409c";
         const string otherHash = "0126de20736977b9320d925ccf8e901a3d70941058f865b73187d065433897f7";

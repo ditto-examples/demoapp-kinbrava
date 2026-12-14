@@ -1,6 +1,6 @@
 import Foundation
 
-/// The Arena lobby's join rule. Kotlin twin: `ArenaRules.joinable` (shared/…/rules/Arena.kt), same vectors in
+/// The Arena lobby's join rule. Kotlin twin: `ArenaRules.joinable` (android/core/…/rules/Arena.kt), same vectors in
 /// `ArenaTest.lobbyJoinsOnlyTheSameRulesVersion`.
 public enum ArenaLobbyRules {
     /// An open match can be joined only when its `arenaMatches` document's `rules` (the creator's balance version,

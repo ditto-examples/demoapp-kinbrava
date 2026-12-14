@@ -1,7 +1,7 @@
 import Testing
 import RRFormat
 
-/// Claim codes: the same vectors as the Kotlin twin's `ClaimCodeTest` (shared/…/stats). Change both together.
+/// Claim codes: the same vectors as the Kotlin twin's `ClaimCodeTest` (android/core/…/stats). Change both together.
 private typealias ClaimCode = Stats.ClaimCode
 
 struct ClaimCodeTests {

@@ -182,7 +182,7 @@ public final class TableHost {
 
     // Host bots (docs/superpowers/specs/2026-11-18-demo-bots-design.md): seats played by the shared bot
     // in memory. They get the envelopes a phone would get and their replies go through `handle`.
-    /// Makes a bot (the app adapts the shared Kotlin `BotPlayer`).
+    /// Makes a bot (over the shared C++ `BotPlayer`, NativeRaidBot.swift).
     public var botFactory: ((BotLevel, String) -> BotEngine)?
     /// Bot hero names ("Bot Mira"), from balance.json `bots.names`.
     public var botNames: [String] = ["Mira"]

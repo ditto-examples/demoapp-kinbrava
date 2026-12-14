@@ -717,7 +717,7 @@ public protocol RaidRules: AnyObject {
     @discardableResult func hostContinue(nowMs: Int64) -> Bool
     /// The room results screen (as of the clear), or nil while a room is fought, in the lobby, after a loss or End raid.
     func results(nowMs: Int64) -> RaidResultsSnapshot?
-    /// The run's `runs` record (shared Kotlin `RunRecords.fromRoom`): every seat in `seats` with its run totals, the
+    /// The run's `runs` record (shared C++ rules, Kotlin `RunRecords.fromRoom`): every seat in `seats` with its run totals, the
     /// outcome (won / lost / else ended), score, rooms cleared and difficulty. Nil before the run started.
     func runRecord(runID: String, startedAtMs: Int64, endedAtMs: Int64, hostCode: String, tableLabel: String,
                    eventName: String?, seats: [RunSeatInput], nowMs: Int64) -> Stats.RunRecord?
@@ -729,7 +729,7 @@ public protocol RaidRules: AnyObject {
     var specialRun: String? { get }
 }
 
-/// Hidden runs' ids (`PhaseChange.special_run`, the `runs` record's difficulty; shared Kotlin `RaidRoom.DITTO_OFFICE`).
+/// Hidden runs' ids (`PhaseChange.special_run`, the `runs` record's difficulty; shared C++ `RaidRoom`, Kotlin `RaidRoom.DITTO_OFFICE`).
 public enum RaidSpecialRun {
     /// Ditto Office: Adam Fish alone in the Office Cubes.
     public static let dittoOffice = "ditto_office"

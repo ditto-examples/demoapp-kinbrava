@@ -208,7 +208,7 @@ public struct SettingsStore<Value: Codable & Equatable> {
 /// it belongs to, and the player's own row as the phone saw it, so a player who left early can still show it.
 /// `kind`: "run" / "arena". `recordId`: the run id (PhaseChange.run_id; empty from an older host) or the Arena match id.
 /// `hostCode`: the Raid host's device code (empty for the Arena). Result fields stay nil until the phone sees the end.
-/// Twin of the shared Kotlin `LocalClaim` (same JSON keys).
+/// Twin of the Kotlin `LocalClaim` (android/core) (same JSON keys).
 public struct LocalClaim: Codable, Equatable, Sendable {
     public var code: String
     public var kind: String
@@ -290,7 +290,7 @@ public enum ClaimCodeHistory {
 
     /// The codes MY CODES shows: only those of the selected hero (`heroId`, `HeroCharacter.id`), in `list`'s order. No hero
     /// selected (nil or blank) shows none, so a shared booth phone never hands the previous player's codes to the next
-    /// one. CLEAR PLAYERS still removes them all. Twin of the shared Kotlin `LocalClaims.forHero`.
+    /// one. CLEAR PLAYERS still removes them all. Twin of the Kotlin `LocalClaims.forHero` (android/core).
     public static func forHero(_ list: [LocalClaim], _ heroId: String?) -> [LocalClaim] {
         apply("localForHero", list: list, heroId: heroId)
     }

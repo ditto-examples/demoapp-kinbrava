@@ -3,7 +3,7 @@ import Foundation
 
 /// A hybrid logical clock stamp: `ms` follows the match clock, `counter` orders events inside one millisecond and
 /// whenever a clock had to wait for a later stamp it heard. The Arena stamps every attack with one, so both phones
-/// agree which hero went down first (`ArenaEndRules`). Kotlin twin: `Hlc` (shared/…/rules/Hlc.kt, which explains
+/// agree which hero went down first (`ArenaEndRules`). Kotlin twin: `Hlc` (android/core/…/rules/Hlc.kt, which explains
 /// the guarantees), same vectors in `HlcTest`.
 public struct Hlc: Sendable, Equatable, Comparable {
     public let ms: Int64
@@ -107,7 +107,7 @@ public enum EndVerdict: Sendable, Equatable {
 }
 
 /// The Arena's result. A phone never decides alone: the result is `result` of both heroes' ends, so two phones that
-/// have a result always have the same one. Kotlin twin: `ArenaEndRules` (shared/…/rules/Hlc.kt).
+/// have a result always have the same one. Kotlin twin: `ArenaEndRules` (android/core/…/rules/Hlc.kt).
 public enum ArenaEndRules {
     public static let resendMs: Int64 = 300
     public static let giveUpMs: Int64 = 10_000
