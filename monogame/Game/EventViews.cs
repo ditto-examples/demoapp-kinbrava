@@ -59,6 +59,32 @@ internal sealed partial class DesktopGame
         return (Text(verdict, "status"), (int?)verdict?["winner"]);
     }
 
+    // Every phone word is the shared text (cpp/rules Words.cpp): the phone's, and the watch lines the booth shares.
+    static readonly Lazy<JsonNode> phoneWords = new(() => TournamentText("words")), watchWords = new(() => TournamentText("watchWords"));
+    static JsonNode TournamentText(string op) =>
+        EventRpc.Shared.Call(new JsonObject { ["op"] = op }, CancellationToken.None).GetAwaiter().GetResult();
+    static string Word(string key) => (string?)phoneWords.Value[key] ?? "";
+    static string WatchWord(string key) => (string?)watchWords.Value[key] ?? "";
+
+    // A side by its index: a 1v1 seat, or a 2v2 team ("Vex & Mara").
+    string SideName(int side) => classes.Length == 4
+        ? string.Join(" & ", names.Where((_, s) => s / 2 == side))
+        : side >= 0 && side < names.Length ? names[side] : "";
+
+    // Swift's TourneyMatchClient.resultLine (fighter) and watchLine (spectator).
+    string ResultLine(int winner, bool forfeit, Func<int, string> side)
+    {
+        if (winner < 0) return Word("replayed");
+        if (spectating)
+            return classes.Length == 4
+                ? WatchWord(forfeit ? "teamWinsByForfeit" : "teamWins").Replace("{team}", side(winner))
+                : (forfeit ? WatchWord("winsByForfeit") : Word("watchWins")).Replace("{name}", side(winner));
+        int mine = classes.Length == 4 ? (int)slot / 2 : (int)slot;
+        bool won = winner == mine;
+        if (!forfeit) return Word(won ? "youWon" : "youLost");
+        return Word(won ? "youWonForfeit" : "youLostForfeit").Replace("{name}", side(1 - mine));
+    }
+
     void ApplyTournamentVerdict(JsonNode? tournament)
     {
         if (tournament == null || currentMatch.Length == 0 || tournamentResultDismissed) return;
@@ -73,13 +99,15 @@ internal sealed partial class DesktopGame
         supersededVerdict = null;
         if (verdict.Winner is int winner)
         {
+            var row = tournament["verdicts"]?[currentMatch];
             tournamentPhase = TourneyPhase.Finished;
-            outcome = spectating ? "Match finished" : winner == (classes.Length == 4 ? slot / 2 : slot) ? "Victory" : "Defeat";
+            outcome = ResultLine(winner, Text(row, "how") == "FORFEIT",
+                side => row?["names"]?[side]?.ToString() is { Length: > 0 } name ? name : SideName(side));
         }
         else if (verdict.Status == "pending")
         {
             tournamentPhase = TourneyPhase.Replay;
-            outcome = "Replay";
+            outcome = Word("replayed");
         }
     }
     string[] names = [];
@@ -98,6 +126,7 @@ internal sealed partial class DesktopGame
         currentMatch = "";
         tournamentResultDismissed = false;
         spectating = false;
+        watchFull = false;
     }
 
     static string Text(JsonNode? n, string key) => n?[key]?.ToString() ?? "";
@@ -123,7 +152,12 @@ internal sealed partial class DesktopGame
     {
         if (packet.TourneyWelcome is { } w)
         {
+            // NONE + full: watching is full; the session says hello again every 15 s.
+            if (w.Role == TourneyRole.None) watchFull = w.Full && events?.Watching == true;
+            // A late welcome from a spectator link that STOP WATCHING already dropped.
+            if (w.Role == TourneyRole.Spectator && events is { Watching: false }) return;
             if (w.Role is not (TourneyRole.Fighter or TourneyRole.Spectator)) return;
+            watchFull = false;
             slot = w.Slot;
             spectating = w.Role == TourneyRole.Spectator;
             if (currentMatch != w.MatchId)
@@ -175,7 +209,7 @@ internal sealed partial class DesktopGame
         if (packet.TourneyMatch?.Outcome is { } final)
         {
             int winner = classes.Length == 4 ? final.WinnerTeam : final.WinnerSlot;
-            outcome = winner < 0 ? "Replay" : spectating ? "Match finished" : winner == (classes.Length == 4 ? slot / 2 : slot) ? "Victory" : "Defeat";
+            outcome = ResultLine(winner, final.End == TourneyEnd.Forfeit, SideName);
         }
     }
 
@@ -239,6 +273,18 @@ internal sealed partial class DesktopGame
             MessagePanel(new(x, menuHeight - 54, w, 48), error);
     }
 
+    // Shared number and run-label text (Swift's NumberText.grouped and Stats.RunLabel), cached per value.
+    readonly Dictionary<string, string> statsLabels = [];
+    string StatsLabel(string kind, string value) => statsLabels.TryGetValue(kind + "\n" + value, out var cached) ? cached
+        : statsLabels[kind + "\n" + value] = kind == "grouped"
+            ? GameRules.Call(new { op = "grouped", value }).ToString()
+            : new NativeRecords().Call(new JsonObject { ["action"] = "runLabel", ["style"] = kind, ["id"] = kind == "title" ? value.ToUpperInvariant() : value.ToLowerInvariant() })?.ToString() ?? value;
+    string Grouped(JsonNode? row, string key) => row?[key] is JsonValue n && n.TryGetValue<long>(out long v) ? StatsLabel("grouped", v.ToString()) : Text(row, key);
+    // Swift's StatsText.when: "MMM d HH:mm" in local time.
+    static string When(JsonNode? row, string key) => row?[key] is JsonValue n && n.TryGetValue<long>(out long ms) && ms > 0
+        ? DateTimeOffset.FromUnixTimeMilliseconds(ms).ToLocalTime().ToString("MMM d HH:mm", System.Globalization.CultureInfo.InvariantCulture) : "";
+    static string Joined(params string[] parts) => string.Join(" · ", parts.Where(p => p.Length > 0));
+
     void DrawLeaderboard()
     {
         int w = Math.Min(720, ContentWidth), x = (menuWidth - w) / 2, y = ContentTop;
@@ -252,52 +298,62 @@ internal sealed partial class DesktopGame
         }
         else
         {
-            MenuText("ALL TIME · no event set (System Configuration → Event)", new(x, y, w, 24), 14, MenuMuted, true);
+            MenuText("ALL TIME · no event set (System Configuration → EVENT)", new(x, y, w, 24), 14, MenuMuted, true);
             y += 30;
         }
         MenuText("Bot runs and matches are never ranked. Updates as records sync in.", new(x, y, w, 24), 13, MenuMuted);
         y += 36;
         int first = y;
-        var board = events?.View;
-        void Section(string title)
+        var board = EventView;
+        // Swift's ConfigSection: a framed panel with the title, then the rows (BoardRow).
+        void Section(string title, JsonNode[] rows, Action<JsonNode, Rectangle> row)
         {
-            MenuText(title, new(x, y, w, 28), 16, MenuGold, true);
-            y += 34;
-        }
-        void Rank(JsonNode row, string name, string value, string detail)
-        {
-            RoundedPanel(new(x, y, w, 54), 8, LobbyPanel);
-            MenuText(Text(row, "rank"), new(x + 6, y, 36, 54), 17, MenuGold, true, 0);
-            int left = x + 49;
-            if ((int?)row["portraitId"] is > 0 and var portrait)
+            var frame = new Rectangle(x, y, w, 14 + 34 + rows.Length * 60 + 8);
+            RoundedPanel(frame, 12, LobbyPanel * .55f);
+            Border(frame, MenuGold * .25f, 2);
+            MenuText(title, new(x + 14, y + 12, w - 28, 28), 20, MenuGold, true);
+            int top = y + 48;
+            foreach (var r in rows)
             {
-                Face(portrait, new(left, y + 9, 36, 36));
+                row(r, new(x + 14, top, w - 28, 54));
+                top += 60;
+            }
+            y = frame.Bottom + 14;
+        }
+        void Rank(Rectangle box, JsonNode row, string name, string value, string detail, bool portrait)
+        {
+            int rank = (int?)row["rank"] ?? 0;
+            MenuText(rank.ToString(), new(box.X, box.Y, 30, box.Height), 18, rank == 1 ? MenuGold : MenuMuted, true, 1);
+            int left = box.X + 40;
+            if (portrait && (int?)row["portraitId"] is > 0 and var face)
+            {
+                Face(face, new(left, box.Y + 9, 36, 36));
                 left += 44;
             }
-            int labelWidth = x + w - 84 - left;
-            MenuText(name, new(left, y + 3, labelWidth, detail == "" ? 47 : 26), 16, LobbyText, true);
-            MenuText(detail, new(left, y + 28, labelWidth, 23), 12, MenuMuted);
-            MenuText(value, new(x + w - 80, y, 70, 54), 17, MenuGold, true, 1);
-            y += 60;
+            int labelWidth = box.Right - 104 - left;
+            MenuText(name, new(left, box.Y + 3, labelWidth, detail == "" ? 47 : 26), 16, LobbyText, true);
+            MenuText(detail, new(left, box.Y + 28, labelWidth, 23), 12, MenuMuted);
+            MenuText(value, new(box.Right - 100, box.Y, 100, box.Height), 17, MenuGold, true, 1);
         }
         foreach (var group in Rows(board?["teams"]))
         {
             var teams = Rows(group["teams"]).Take(10).ToArray();
             if (teams.Length == 0) continue;
-            Section("TOP TEAMS · " + Text(group, "difficulty").ToUpperInvariant());
-            foreach (var team in teams)
-                Rank(team, string.Join(" & ", Rows(team["names"])), Text(team, "score"), Text(team, "tableLabel"));
+            Section("TOP TEAMS · " + StatsLabel("title", Text(group, "difficulty")), teams, (team, box) =>
+                Rank(box, team, string.Join(" · ", Rows(team["names"])), Grouped(team, "score"),
+                    Joined(When(team, "playedAtMs"), Text(team, "tableLabel")), false));
         }
-        foreach (var (key, title) in new[] { ("damage", "TOP DAMAGE"), ("healing", "TOP HEALING"), ("arena", "ARENA · MOST WINS") })
+        foreach (var (key, title) in new[] { ("damage", "TOP DAMAGE"), ("healing", "TOP HEALING") })
         {
             var players = Rows(board?[key]).Take(10).ToArray();
             if (players.Length == 0) continue;
-            Section(title);
-            foreach (var row in players)
-                Rank(row, Text(row, "name"), key == "arena" ? Text(row, "wins") + " W" : Text(row, "value"),
-                    key == "arena" ? $"{Text(row, "matches")} matches · {Text(row, "winPercent")}% wins" :
-                        string.Join(" · ", new[] { Text(row, "tableLabel"), Text(row, "difficulty") }.Where(t => t.Length > 0)));
+            Section(title, players, (row, box) => Rank(box, row, Text(row, "name"), Grouped(row, "value"),
+                Joined(When(row, "playedAtMs"), Text(row, "tableLabel"), Text(row, "difficulty") is { Length: > 0 } d ? StatsLabel("word", d) : ""), true));
         }
+        var arena = Rows(board?["arena"]).Take(10).ToArray();
+        if (arena.Length > 0)
+            Section("ARENA · MOST WINS", arena, (row, box) => Rank(box, row, Text(row, "name"), Grouped(row, "wins") + " W",
+                $"{Grouped(row, "matches")} {((int?)row["matches"] == 1 ? "match" : "matches")} · {Text(row, "winPercent")}% wins · last {When(row, "lastPlayedAtMs")}", true));
         if (y == first)
             MenuText(board == null ? "Loading records…" : "No ranked runs or matches yet.", new(x, y, w, 40), 16, MenuMuted);
         FinishContent(y + 42);
@@ -389,30 +445,88 @@ internal sealed partial class DesktopGame
         });
     }
 
+    bool watchFull;
+    const int StopBarHeight = 60;
+    bool WatchingTournament => page == Page.Tournament && (spectating || events?.Watching == true);
+
+    // Swift's TournamentClient.stopWatching: STOP WATCHING, Back, Escape or B while watching go back to the ladder.
+    void StopWatching()
+    {
+        events?.StopWatching();
+        watchFull = false;
+        menuScroll = 0;
+        if (!spectating) return;
+        ClearTournamentDuel();
+        spectating = false;
+        currentMatch = "";
+        tournamentPhase = TourneyPhase.Unspecified;
+        tournamentResultDismissed = false;
+    }
+
+    void StopWatchingButton(Rectangle box) => Button(box, Word("stopWatching"), StopWatching);
+    string WatchRow() => Word("watchingRow").Replace("{a}", SideName(0)).Replace("{b}", SideName(1));
+
+    void Border(Rectangle box, Color color, int width)
+    {
+        Fill(new(box.X, box.Y, box.Width, width), color);
+        Fill(new(box.X, box.Bottom - width, box.Width, width), color);
+        Fill(new(box.X, box.Y, width, box.Height), color);
+        Fill(new(box.Right - width, box.Y, width, box.Height), color);
+    }
+
+    // The page's document view; the graphical check supplies its own.
+    JsonNode? checkView;
+    JsonNode? EventView => checkView ?? events?.View;
+
     void DrawTournament()
     {
-        var v = events?.View;
+        var v = EventView;
         int x = ContentLeft, w = ContentWidth, y = ContentTop;
         if (currentMatch.Length > 0 && !tournamentResultDismissed)
         {
             if (duel != null)
             {
+                // STOP WATCHING sits under the watched duel (Swift's TourneyWatchScreen); the duel leaves it the bottom band.
+                bool stopBar = spectating && outcome.Length == 0;
+                if (stopBar) menuHeight -= StopBarHeight;
                 DrawDuel();
+                if (stopBar)
+                {
+                    menuHeight += StopBarHeight;
+                    StopWatchingButton(new(x, menuHeight - StopBarHeight + 4, w, 48));
+                }
                 return;
             }
             if (tournamentPhase is TourneyPhase.Countdown or TourneyPhase.Live)
             {
                 // The duel's column during the countdown, as Swift: the arena's name and "Starting in 3" in the Message card.
+                bool stopBar = spectating;
+                if (stopBar) menuHeight -= StopBarHeight;
                 DrawDuel();
+                if (stopBar)
+                {
+                    menuHeight += StopBarHeight;
+                    StopWatchingButton(new(x, menuHeight - StopBarHeight + 4, w, 48));
+                }
                 return;
             }
         }
-        if (v?["board"] == null)
+        if (WatchingTournament)
+        {
+            DrawWatchCard(v, x, y, w);
+            return;
+        }
+        var ladder = v?["ladder"];
+        // A started tournament's ladder takes the shelf's place: the hero is frozen into the bracket.
+        if (ladder == null)
         {
             DrawHeroShelf(x, y, w);
             y += profile.Heroes.Count == 0 ? 112 : shelfLimit > 0 ? 250 : 220;
+        }
+        if (v?["board"] == null)
+        {
             var items = Rows(v?["lobby"]).ToArray();
-            MessagePanel(new(x, y, w, 66), "TOURNAMENTS", v == null ? "Looking for tournaments…" : items.Length == 0 ? "No tournaments open right now. Ask at the booth." : $"{items.Length} nearby");
+            MessagePanel(new(x, y, w, 66), Word("heading"), v == null ? "Looking for tournaments…" : items.Length == 0 ? Word("empty") : $"{items.Length} nearby");
             y += 76;
             foreach (var item in items)
             {
@@ -430,21 +544,22 @@ internal sealed partial class DesktopGame
         else
         {
             var mine = v["mine"];
-            var ladder = v["ladder"];
             MessagePanel(new(x, y, w, 72), Text(v["board"], "title"), Text(v["board"], "countLine"));
             y += 82;
             if (ladder != null)
             {
                 MessagePanel(new(x, y, w, 70), Text(ladder, "line"), Text(ladder, "nextLine") + Text(ladder, "championLine"));
                 y += 80;
-                if (ladder["up"] is { } up)
+                // Phase 6: the booth changed my last result (shared correction line), kept until my next match is up.
+                if (Text(v, "correctionNotice") is { Length: > 0 } notice)
                 {
-                    RecordRow(new(x, y, w, 46), "You're up · " + Text(up, "matchId"));
-                    y += 52;
+                    MenuText(notice, new(x, y, w, 28), 15, LobbyWarn, true);
+                    y += 36;
                 }
+                if (ladder["up"] is { } up) y = DrawUpCard(up, x, y, w);
                 if ((bool?)ladder["canWatch"] == true)
                 {
-                    Button(new(x, y, w, 44), "Watch", () => events?.Watch());
+                    Button(new(x, y, w, 44), Word("watch"), () => events?.Watch());
                     y += 50;
                 }
                 foreach (var round in Rows(ladder["rounds"]))
@@ -462,20 +577,20 @@ internal sealed partial class DesktopGame
             {
                 RecordRow(new(x, y, w, 52), Text(mine, "line"), Text(mine, "teamLine"));
                 y += 60;
-                foreach (var (flag, action, title) in new[] { ("canRegister", "register", "Register"), ("canCreateTeam", "create", "Create a team"), ("canPlaySolo", "solo", "Play solo"), ("canLeaveTeam", "solo", "Leave team"), ("canWithdraw", "withdraw", "Withdraw") })
+                foreach (var (flag, action, title) in new[] { ("canRegister", "register", "registerTitle"), ("canCreateTeam", "create", "createTeamTitle"), ("canPlaySolo", "solo", "playSoloTitle"), ("canLeaveTeam", "solo", "leaveTeamTitle"), ("canWithdraw", "withdraw", "withdrawTitle") })
                 {
                     if ((bool?)mine?[flag] != true || action == "register" && Text(v, "format") != "1v1") continue;
-                    Button(new(x, y, w, 44), title, () => events?.Queue(action));
+                    Button(new(x, y, w, 44), Word(title), () => events?.Queue(action));
                     y += 52;
                 }
                 if ((bool?)mine?["canPickTeam"] == true)
                 {
-                    RecordRow(new(x, y, w - 142, 48), "Team code   " + field + "_");
-                    Button(new(x + w - 136, y, 136, 48), "Join team", () => events?.Queue("join", new() { ["team"] = field }));
+                    RecordRow(new(x, y, w - 142, 48), Word("codeLabel") + "   " + field + "_");
+                    Button(new(x + w - 136, y, 136, 48), Word("joinTeamTitle"), () => events?.Queue("join", new() { ["team"] = field }));
                     y += 56;
                 }
             }
-            Button(new(x, y, w, 44), "Tournaments", () =>
+            Button(new(x, y, w, 44), Word("heading"), () =>
             {
                 events?.Select("");
                 menuScroll = 0;
@@ -484,6 +599,40 @@ internal sealed partial class DesktopGame
             y += 52;
         }
         FinishContent(y);
+        EventHeader("Tournament · At the booth");
+    }
+
+    // Swift's TourneyMatchCard: YOU'RE UP, the shared up line, and where the connection stands.
+    int DrawUpCard(JsonNode up, int x, int y, int w)
+    {
+        bool ready = !spectating && currentMatch == Text(up, "matchId");
+        var card = new Rectangle(x, y, w, 120);
+        RoundedPanel(card, 10, LobbyPanel);
+        Border(card, MenuGold, 2);
+        Art("tourney_1v1", new(x + 14, y + 12, 32, 32));
+        MenuText(Word("youreUp"), new(x + 54, y + 8, w - 68, 40), 26, MenuGold, true);
+        MenuText(Text(up, "line"), new(x + 14, y + 52, w - 28, 28), 16, LobbyText, true);
+        MenuText(Word(ready ? "readyWait" : "connecting"), new(x + 14, y + 84, w - 28, 26), 15, ready ? ConfigOk : MenuMuted);
+        return card.Bottom + 10;
+    }
+
+    // Swift's TourneyWatchScreen card while no watched duel shows: connecting, full, the called match or waiting,
+    // the ladder's "Now playing" line, then STOP WATCHING.
+    void DrawWatchCard(JsonNode? v, int x, int y, int w)
+    {
+        var (line, color) = watchFull ? (Word("watchFull"), LobbyWarn)
+            : spectating && tournamentPhase == TourneyPhase.Called && names.Length >= 2 ? (WatchRow(), LobbyText)
+            : spectating ? (Word("watchWaiting"), LobbyText)
+            : (Word("connecting"), MenuMuted);
+        string now = Text(v?["ladder"], "nowLine");
+        var card = new Rectangle(x, y, w, now.Length > 0 ? 116 : 84);
+        RoundedPanel(card, 10, LobbyPanel);
+        MenuText(Word("watch"), new(x + 14, y + 10, w - 28, 24), 16, MenuGold, true);
+        MenuText(line, new(x + 14, y + 42, w - 28, 26), 16, color, true);
+        if (now.Length > 0) MenuText(now, new(x + 14, y + 76, w - 28, 26), 15, LobbyText);
+        y = card.Bottom + 12;
+        StopWatchingButton(new(x, y, w, 48));
+        FinishContent(y + 56);
         EventHeader("Tournament · At the booth");
     }
 }

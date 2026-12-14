@@ -86,6 +86,8 @@ J booth(const J &q, const J &ts, const J &es) {
                 {"seats", m.is_null() ? J(nullptr) : seats(b, str(m, "id"))},
                 {"stageSeed", m.is_null() ? J(nullptr) : J(stage_seed(b, str(m, "id")))},
                 {"entrants", ids},
+                // The frozen bracket's people by player id (name, class, portrait), for the bracket's portraits.
+                {"people", b.is_null() ? J(nullptr) : b.at("entrants")},
                 {"format", format(t)},
                 {"corrections", corrections}};
     }
@@ -204,11 +206,26 @@ J desktop(const J &request) {
          mine = phone_status(v, player, int(num(q, "rules")), int(num(q, "protocol")), balance);
     if (action == "view") {
         auto b = bracket_of(t), m = current(get(b, "matches"));
-        J verdicts = nullptr;
+        J verdicts = nullptr, correction = nullptr;
         if (!b.is_null()) {
             verdicts = object();
+            // Each side's team name and how the result came, for the phone's result and forfeit lines.
+            auto team_name = [&](const J &match, const char *key) {
+                auto id = get(match, key);
+                return id.is_string() ? get(get(b.at("teams"), id.get<string>()), "name") : J(nullptr);
+            };
             for (const auto &match : b.at("matches"))
-                verdicts[str(match, "id")] = {{"status", wire_status(match)}, {"winner", winner_team(match)}};
+                verdicts[str(match, "id")] = {{"status", wire_status(match)},
+                                              {"winner", winner_team(match)},
+                                              {"how", get(match, "how")},
+                                              {"names", {team_name(match, "teamA"), team_name(match, "teamB")}}};
+            // The booth changed my last result since the previous look (the caller passes that look's bracket).
+            if (!get(q, "before").is_null())
+                correction = ladder_extra({{"op", "correctionLine"},
+                                           {"before", q.at("before")},
+                                           {"b", b},
+                                           {"player", player},
+                                           {"text", words(false)}});
         }
         return {{"lobby", cards},
                 {"board", reg_board(v, balance)},
@@ -216,6 +233,8 @@ J desktop(const J &request) {
                 {"verdicts", verdicts},
                 {"ladder", ladder(t, player)},
                 {"seats", m.is_null() ? J(nullptr) : seats(b, str(m, "id"))},
+                {"bracket", b},
+                {"correction", correction},
                 {"host", t.at("hostPeerKey")},
                 {"status", wire_status(t)},
                 {"format", format(t)}};

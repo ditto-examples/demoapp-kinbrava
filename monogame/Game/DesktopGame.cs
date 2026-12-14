@@ -161,6 +161,7 @@ internal sealed partial class DesktopGame : Game
         fonts.AddFont(File.ReadAllBytes(Path.Combine(assets, "PixelifySans-Regular.ttf")));
         boldFonts = new(fontSettings);
         boldFonts.AddFont(File.ReadAllBytes(Path.Combine(assets, "PixelifySans-Bold.ttf")));
+        foreach (var fallback in FontFallback.Fonts) { fonts.AddFont(fallback); boldFonts.AddFont(fallback); }
         menuScrim = new(GraphicsDevice, 1, 256);
         menuScrim.SetData(Enumerable.Range(0, 256)
             .Select(i => Color.Black * (0.5f + 0.3f * i / 255f)).ToArray());
@@ -230,7 +231,7 @@ internal sealed partial class DesktopGame : Game
 
         ResetDuelInput();
         clearPrompt = false; incomingCard = 0; aiming = false; tournamentPhase = TourneyPhase.Unspecified;
-        claim = null; shownCode = correction = ""; staffAsk = null; bracketRound = 0; showCompletedBracket = false; raidActionPage = 0;
+        claim = null; shownCode = correction = ""; staffAsk = null; bracketScrollX = 0; showCompletedBracket = false; raidActionPage = 0;
         focus = -1; draggedCard = 0; stageId = stages.Length == 0 ? "colosseum" : stages[Random.Shared.Next(stages.Length)];
         CloseScanner();
         openWhenReady = null;
@@ -326,6 +327,7 @@ internal sealed partial class DesktopGame : Game
             else if (page == Page.Hero) CloseBook();
             else if (page == Page.Settings) { if (clearPrompt) clearPrompt = false; else if (clearingPlayers == null) CloseSettings(); }
             else if (SeatedLobby) LeaveRaidLobby();
+            else if (WatchingTournament) StopWatching();
             else if (clearingPlayers == null && !FighterLocked) Home();
         }
         else if (Key(Keys.Back) && editing && field.Length != 0) field = field[..^1];
@@ -355,7 +357,7 @@ internal sealed partial class DesktopGame : Game
         ReadScanner();
         if (events != null)
         {
-            while (events.Packets.TryDequeue(out var packet)) ReceiveEvent(packet, events.View);
+            while (events.TryReceive(out var packet)) ReceiveEvent(packet, events.View);
             if (page == Page.Tournament && IsActive && events.View?["ladder"]?["up"]?["matchId"] is { } called)
                 callAlert.Play(events.SelectedId, called.ToString());
             ApplyTournamentVerdict(events.View);
@@ -577,6 +579,6 @@ internal sealed partial class DesktopGame : Game
     {
         Fill(new(0, 0, menuWidth, 56), LobbyBackground);
         DrawRaidHeader(8, 12, 81, title.ToUpperInvariant());
-        if (!FighterLocked) Button(new(menuWidth - 78, 9, 68, 38), "Back", Home);
+        if (!FighterLocked) Button(new(menuWidth - 78, 9, 68, 38), "Back", WatchingTournament ? StopWatching : Home);
     }
 }

@@ -56,7 +56,7 @@ internal sealed partial class DesktopGame
             game.ApplyTournamentVerdict(roster);
             roster["verdicts"]![match] = new JsonObject { ["status"] = "done", ["winner"] = 0 };
             game.ApplyTournamentVerdict(roster);
-            if (game.outcome != "Victory") throw new InvalidDataException("A fresh document result was ignored");
+            if (game.outcome != "You won!") throw new InvalidDataException("A fresh document result was ignored");
         }
         Packet(new() { TourneyWelcome = new() { MatchId = match, Role = TourneyRole.Spectator } });
         game.selected = 0;
