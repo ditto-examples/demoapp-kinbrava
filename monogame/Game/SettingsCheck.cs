@@ -26,7 +26,7 @@ internal sealed partial class DesktopGame
                     game.RevealMenuButton(index);
                     Frame();
                     var box = game.buttons[index].Box;
-                    if (!game.settingsViewport.Contains(box.Center) || game.buttons[index].Name != name)
+                    if (!game.settingsSheet.Contains(box.Center) || game.buttons[index].Name != name)
                         throw new InvalidDataException("Could not reach " + name);
                 }
                 game.buttons[index].Press();
@@ -35,7 +35,17 @@ internal sealed partial class DesktopGame
             {
                 if (!condition) throw new InvalidDataException(message);
             }
+            // A Mac or PC window: the sheet uses the room, every section shows without scrolling and CLOSE is in the
+            // title bar, not under the last section.
+            game.graphics.PreferredBackBufferWidth = 1440;
+            game.graphics.PreferredBackBufferHeight = 900;
+            game.graphics.ApplyChanges();
             Press("SETTINGS");
+            Frame();
+            Expect(game.menuScrollLimit == 0, $"Settings needs {game.menuScrollLimit} points of scrolling on a {game.menuWidth}×{game.menuHeight} window");
+            Expect(game.settingsSheet.Width > 1000, $"The settings sheet is only {game.settingsSheet.Width} wide on a {game.menuWidth} window");
+            var topClose = game.buttons.Single(b => b.Name == "CLOSE").Box;
+            Expect(topClose.Top < game.settingsViewport.Top, $"CLOSE is not in the title bar: {topClose} under {game.settingsViewport}");
             // Exercise all radio combinations independently of the test machine’s available radios.
             game.StopMenuMesh();
             Press("Bluetooth, on"); Press("P2P Wi-Fi, on"); Press("Wi-Fi, on");
@@ -62,7 +72,11 @@ internal sealed partial class DesktopGame
             game.graphics.PreferredBackBufferWidth = 420;
             game.graphics.PreferredBackBufferHeight = 660;
             game.graphics.ApplyChanges();
-            Press("SETTINGS"); Press("DESKTOP OPTIONS"); Frame();
+            Press("SETTINGS"); Frame();
+            var compactClose = game.buttons.Single(b => b.Name == "CLOSE").Box;
+            Expect(compactClose.Bottom <= game.menuHeight && compactClose.Top < game.settingsViewport.Top,
+                $"CLOSE is not visible at the top of a compact window: {compactClose}");
+            Press("DESKTOP OPTIONS"); Frame();
             Expect(game.buttons.All(b => b.Box.Width > 0 && b.Box.Left >= game.settingsViewport.Left && b.Box.Right <= game.settingsViewport.Right),
                 "A compact settings control overflowed the sheet");
             Press("MY CODES");

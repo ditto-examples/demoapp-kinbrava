@@ -7,7 +7,7 @@ namespace RuneRaid;
 
 internal sealed partial class DesktopGame
 {
-    Rectangle settingsViewport;
+    Rectangle settingsViewport, settingsSheet;
     Radios settingRadios, openedRadios;
     string settingsMode = "";
     bool settingEvent, settingBot, nearestBot, desktopOptions;
@@ -104,10 +104,22 @@ internal sealed partial class DesktopGame
         menuScroll = 0; DrawHome(); menuScroll = scroll; menuScrollLimit = limit;
         buttons.Clear(); labels.Clear();
         Fill(new(0, 0, menuWidth, menuHeight), Color.Black * .48f);
-        int sheetWidth = Math.Min(600, menuWidth), sheetHeight = menuHeight < 500 ? menuHeight : Math.Min(740, menuHeight - 48);
+        // On a Mac or PC window the sheet takes the room it has and the sections flow into columns, so nothing hides
+        // below the fold; a phone-sized window keeps the single scrolling column. CLOSE stays in the title bar.
+        bool roomy = menuWidth >= 900 && menuHeight >= 500;
+        int sheetWidth = roomy ? Math.Min(menuWidth - 48, 1560) : Math.Min(600, menuWidth);
+        int sheetHeight = menuHeight < 500 ? menuHeight : roomy ? menuHeight - 48 : Math.Min(740, menuHeight - 48);
         var sheet = new Rectangle((menuWidth - sheetWidth) / 2, (menuHeight - sheetHeight) / 2, sheetWidth, sheetHeight);
         RoundedPanel(sheet, 18, LobbyBackground);
-        settingsViewport = new(sheet.X, sheet.Y + 14, sheet.Width, sheet.Height - 24);
+        settingsSheet = sheet;
+        int margin = Math.Min(20, sheet.Width / 24);
+        int fullLeft = sheet.X + margin, fullWidth = sheet.Width - 2 * margin, titleTop = sheet.Y + 14;
+        int closeWidth = Math.Min(150, fullWidth / 3);
+        var close = new Rectangle(fullLeft + fullWidth - closeWidth, titleTop - 4, closeWidth, 46);
+        MenuText("SYSTEM CONFIGURATION", new(fullLeft, titleTop, fullWidth - closeWidth - 140, 34), 22, MenuGold, true);
+        MenuText("Ditto " + sdkDisplayVersion, new(close.X - 136, titleTop, 126, 34), 12, MenuMuted, align: 1);
+        DrawSettingsAction(close, "CLOSE", "check", CloseSettings);
+        settingsViewport = new(sheet.X, close.Bottom + 8, sheet.Width, sheet.Bottom - 10 - (close.Bottom + 8));
 
         batch.End();
         var previousClip = GraphicsDevice.ScissorRectangle;
@@ -117,16 +129,17 @@ internal sealed partial class DesktopGame
             (int)(settingsViewport.Width * scale), (int)(settingsViewport.Height * scale)));
         batch.Begin(samplerState: SamplerState.PointClamp, rasterizerState: clipRasterizer, transformMatrix: transform);
 
-        int margin = Math.Min(20, sheet.Width / 24);
-        int x = sheet.X + margin, width = sheet.Width - 2 * margin;
+        int columns = fullWidth >= 1350 ? 3 : fullWidth >= 840 ? 2 : 1, gap = 16;
+        int width = (fullWidth - (columns - 1) * gap) / columns, x = fullLeft;
         if (width != settingsTextWidth) { wrappedSettings.Clear(); settingsTextWidth = width; }
-        int inner = x + 14, innerWidth = width - 28, y = settingsViewport.Top + 8 - (int)menuScroll;
-        MenuText("SYSTEM CONFIGURATION", new(x, y, width - 128, 30), 22, MenuGold, true);
-        MenuText("Ditto " + sdkDisplayVersion, new(x + width - 126, y, 126, 30), 12, MenuMuted, align: 1);
-        y += 41;
+        int inner = x + 14, innerWidth = width - 28, y = settingsViewport.Top + 4 - (int)menuScroll;
+        var columnY = Enumerable.Repeat(y, columns).ToArray();
         var draws = new List<Action>();
         void Section(string title, Action body)
         {
+            // Each section goes into the shortest column.
+            int column = Array.IndexOf(columnY, columnY.Min());
+            x = fullLeft + column * (width + gap); inner = x + 14; y = columnY[column];
             int top = y; y += 14;
             int heading = y;
             draws.Add(() => MenuText(title, new(inner, heading, innerWidth, 26), 20, MenuGold, true));
@@ -137,6 +150,7 @@ internal sealed partial class DesktopGame
             RoundedPanel(new(x + 1, top + 1, width - 2, h - 2), 11, ConfigPanel);
             foreach (var draw in draws) draw();
             draws.Clear(); y = top + h + 14;
+            columnY[column] = y;
         }
         void Note(string text, float points = 12, Color? color = null)
         {
@@ -300,9 +314,7 @@ internal sealed partial class DesktopGame
             Actions(("1V1 DUEL", "mode_arena", () => { ApplySettings(); Local(false, 2); }),
                 ("2V2 DUEL", "mode_arena", () => { ApplySettings(); Local(false, 4); }));
         });
-        var close = new Rectangle(x, y + 4, width, 58);
-        DrawSettingsAction(close, "CLOSE", "check", CloseSettings);
-        menuScrollLimit = Math.Max(0, close.Bottom + 16 + (int)menuScroll - settingsViewport.Bottom);
+        menuScrollLimit = Math.Max(0, columnY.Max() + (int)menuScroll - settingsViewport.Bottom);
         menuScroll = Math.Clamp(menuScroll, 0, menuScrollLimit);
         if (clearPrompt || clearingPlayers != null) DrawClearSettingsDialog();
         batch.End();
