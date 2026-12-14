@@ -120,6 +120,28 @@
     "top": 23,
     "bottom": 23
    }
+  },
+  {
+   "id": "pick_frame",
+   "width": 383,
+   "height": 137,
+   "nineSlice": {
+    "left": 24,
+    "right": 24,
+    "top": 21,
+    "bottom": 18
+   }
+  },
+  {
+   "id": "pick_frame_on",
+   "width": 383,
+   "height": 137,
+   "nineSlice": {
+    "left": 24,
+    "right": 24,
+    "top": 21,
+    "bottom": 18
+   }
   }
  ]
 }

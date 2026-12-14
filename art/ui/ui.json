@@ -211,6 +211,36 @@
       },
       "approved": true,
       "approvedOn": "2026-11-21"
+    },
+    {
+      "id": "pick_frame",
+      "name": "Choice tile",
+      "width": 383,
+      "height": 137,
+      "seed": 11,
+      "style_image": "art/ui/button_frame.png",
+      "color_palette": "deep purple, dark bronze, muted gold",
+      "subject": "fantasy RPG option tile for a row of choices, wide rounded rectangle with a slim dark bronze and muted gold metal rim, tiny rivets at the four corners, dark purple stone face, plain flat empty dark center for a label, unlit and quiet",
+      "ui_asset_id": "ec448a81-3a04-4bca-8a06-23c7ad5018ce",
+      "nineSlice": {
+        "left": 24,
+        "right": 24,
+        "top": 21,
+        "bottom": 18
+      }
+    },
+    {
+      "id": "pick_frame_on",
+      "name": "Choice tile (selected)",
+      "width": 383,
+      "height": 137,
+      "nineSlice": {
+        "left": 24,
+        "right": 24,
+        "top": 21,
+        "bottom": 18
+      },
+      "derived": "tools/art/make_pick_on.py from pick_frame.png"
     }
   ]
 }
