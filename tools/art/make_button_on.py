@@ -2,16 +2,16 @@
 # /// script
 # dependencies = ["pillow"]
 # ///
-"""Make the selected choice tile (art/ui/pick_frame_on.png) from the plain one (pick_frame.png) by recolouring,
-so both states have the same shape and 9-slice: the purple face turns warm gold (light, for a dark label) and
-the bronze rim keeps its tones, polished a little brighter. Run: uv run tools/art/make_pick_on.py
+"""Make the selected choice button (art/ui/button_frame_on.png) from the pixel button (button_frame.png) by
+recolouring, so a choice is the same button as MY CODES or MESH GRAPH and both states share one shape and 9-slice: the purple face turns warm gold (light, for a dark label) and
+the bronze rim keeps its tones, polished a little brighter. Run: uv run tools/art/make_button_on.py
 """
 import colorsys, json, os
 from PIL import Image
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 UI = os.path.join(ROOT, 'art', 'ui')
-src = Image.open(os.path.join(UI, 'pick_frame.png')).convert('RGBA')
+src = Image.open(os.path.join(UI, 'button_frame.png')).convert('RGBA')
 out = Image.new('RGBA', src.size)
 GOLD_HUE = 43 / 360
 for y in range(src.height):
@@ -30,13 +30,13 @@ for y in range(src.height):
             out.putpixel((x, y), (round(nr * 255), round(ng * 255), round(nb * 255), a)); continue
         nr, ng, nb = colorsys.hls_to_rgb(GOLD_HUE, l2, s2)
         out.putpixel((x, y), (round(nr * 255), round(ng * 255), round(nb * 255), a))
-out.save(os.path.join(UI, 'pick_frame_on.png'))
+out.save(os.path.join(UI, 'button_frame_on.png'))
 
 manifest = os.path.join(UI, 'ui.json')
 spec = json.load(open(manifest))
-plain = next(i for i in spec['items'] if i['id'] == 'pick_frame')
-spec['items'] = [i for i in spec['items'] if i['id'] != 'pick_frame_on'] + [{
-    'id': 'pick_frame_on', 'name': 'Choice tile (selected)', 'width': plain['width'], 'height': plain['height'],
-    'nineSlice': plain['nineSlice'], 'derived': 'tools/art/make_pick_on.py from pick_frame.png'}]
+plain = next(i for i in spec['items'] if i['id'] == 'button_frame')
+spec['items'] = [i for i in spec['items'] if i['id'] not in ('pick_frame', 'pick_frame_on', 'button_frame_on')] + [{
+    'id': 'button_frame_on', 'name': 'Pixel button (selected choice)', 'width': plain['width'], 'height': plain['height'],
+    'nineSlice': plain['nineSlice'], 'derived': 'tools/art/make_button_on.py from button_frame.png'}]
 json.dump(spec, open(manifest, 'w'), indent=2, ensure_ascii=False)
-print('pick_frame_on', src.size)
+print('button_frame_on', src.size)
