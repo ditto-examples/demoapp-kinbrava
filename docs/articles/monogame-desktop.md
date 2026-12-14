@@ -4,7 +4,7 @@ Tap a card in Kinbrava Mesh and a few things happen on different clocks. The pla
 
 We already had that interaction working in Swift and Kotlin with a C++ renderer on Android. Bringing it to a C# desktop game gave us a practical way to compare three frameworks. We could keep the card, the rules, the pixel art, and even the effect trajectory constant. The interesting variable was the code that puts the result on screen.
 
-![A four-hero desktop duel with the original portraits and card art, captured from MonoGame in the x64 Steam Linux Runtime.](monogame-duel.png)
+![A 2v2 desktop duel laid out like the Swift DuelScene: the Message card, the arena with its name and clock, both opponents with HP and weakness lines, the hand, and the party with the power gauge. Rendered by `--check-duel-look` on macOS.](monogame-duel.png)
 
 ## What each renderer owns
 
