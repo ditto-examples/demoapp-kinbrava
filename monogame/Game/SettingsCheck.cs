@@ -44,12 +44,12 @@ internal sealed partial class DesktopGame
             Frame();
             Expect(game.menuScrollLimit == 0, $"Settings needs {game.menuScrollLimit} points of scrolling on a {game.menuWidth}×{game.menuHeight} window");
             Expect(game.settingsSheet.Width > 1000, $"The settings sheet is only {game.settingsSheet.Width} wide on a {game.menuWidth} window");
-            // The choices are the pixel choice tiles: pick_frame, and pick_frame_on for the selected one.
+            // The choices are the pixel button: button_frame, and button_frame_on (gold face) for the selected one.
             game.framesDrawn = []; Frame();
             foreach (var (name, on) in new[] { ("AUTO", true), ("FULL", false), ("HUMAN", true), ("BOT", false), ("OFF", true), ("ON", false) })
             {
                 var box = game.buttons.First(b => b.Name == name).Box;
-                string want = on ? "pick_frame_on" : "pick_frame";
+                string want = on ? "button_frame_on" : "button_frame";
                 Expect(game.framesDrawn.Any(f => f.Id == want && f.Box == box), $"{name} is not drawn as {want}");
             }
             game.framesDrawn = null;
