@@ -9,7 +9,7 @@ namespace RuneRaid;
 
 internal sealed class RaidTable : Session
 {
-    sealed record Seat(string Id, string Peer, Hello Hero, bool LocalBot = false)
+    sealed record Seat(string Id, string Peer, Hello Hero, bool LocalBot = false, string Skill = "")
     {
         public Hello NextHero { get; set; } = Hero;
         public bool BotThisRun { get; set; }
@@ -26,12 +26,25 @@ internal sealed class RaidTable : Session
     public IReadOnlyDictionary<int, Reticle> Reticles => reticles;
     readonly HashSet<int> away = [];
     int botCount;
-    internal void AddBot(HeroClass cls)
+    internal void AddBot(HeroClass cls, string skill = "good")
     {
         if (game != null || seats.Count >= 4) return;
         string id = $"bot-{Code}-{++botCount}";
-        seats.Add(new(id, id, new() { HeroClass = cls, HeroId = id, BotMode = true }, true)
+        seats.Add(new(id, id, new() { HeroClass = cls, HeroId = id, BotMode = true }, true, skill)
             { Name = $"Bot {cls}", DeviceCode = Code });
+    }
+    // Each seat's bot skill ("" for a phone), in seat order.
+    internal IReadOnlyList<string> BotSkills => seats.Select(s => s.LocalBot ? s.Skill : "").ToArray();
+    volatile bool republish;
+    // NEW CODE: players already seated stay connected; a phone joining from now on needs the new code.
+    internal void NewCode()
+    {
+        const string alphabet = "ACDEFHJKMNPRTUVWXY";
+        string next;
+        do next = string.Concat(Enumerable.Range(0, 4).Select(_ => alphabet[Random.Shared.Next(alphabet.Length)]));
+        while (next == Code);
+        Code = next;
+        republish = true;
     }
     internal void RemoveBot()
     {
@@ -64,8 +77,9 @@ internal sealed class RaidTable : Session
         }
     }
     public bool Office { get; set; }
-    public string Code { get; }
+    public string Code { get; private set; }
     public bool Playing => game != null;
+    internal override bool HoldsSeat => Playing;
     internal Task Stopped => worker;
     public IReadOnlyList<string> Players => seats.Select(s => NameOf(s)).ToArray();
 
@@ -120,6 +134,12 @@ internal sealed class RaidTable : Session
                     visiblePeers = ditto.Presence.Graph.RemotePeers.ToDictionary(peer => peer.PeerKey,
                         peer => (peer.PeerMetadata.GetValueOrDefault("name")?.ToString() ?? "",
                             peer.PeerMetadata.GetValueOrDefault("code")?.ToString() ?? ""));
+                    if (republish)
+                    {
+                        republish = false;
+                        ditto.Presence.SetPeerMetadataJsonString(JsonSerializer.Serialize(new { role = "host", code = Code, table = Code }));
+                        advertisedAt = 0;
+                    }
                     if (advertisedAt == 0 || Environment.TickCount64 - advertisedAt > 60_000)
                     {
                         await Advertise("open");
@@ -335,6 +355,7 @@ internal sealed class RaidTable : Session
             runId = Guid.NewGuid().ToString(),
             botSlots = seats.Select((s, i) => (s, i)).Where(x => x.s.LocalBot).Select(x => x.i),
             votes = seats.Select(s => s.Vote?.ToString() ?? ""),
+            botSkills = seats.Select(s => s.LocalBot ? s.Skill : ""),
             hostCode = Code,
             eventName = profile.SharedEventName,
             tableLabel = profile.SharedTableLabel,

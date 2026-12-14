@@ -33,7 +33,9 @@ internal sealed class RaidSession : RulesSession
                 config["botSlots"]!.AsArray().Select(i => (int)i!).ToHashSet();
             for (int s = 0; s < classes.Length; ++s)
             {
-                if (botSeats.Contains(s)) bots[s] = new RaidPlayerBot(classes[s], seed ^ s, "good", automatic:false);
+                // The host picks each bot's skill when it adds the bot (Swift HostBotsSection's SKILL).
+                string skill = (string?)config?["botSkills"]?[s] is { Length: > 0 } chosen ? chosen : "good";
+                if (botSeats.Contains(s)) bots[s] = new RaidPlayerBot(classes[s], seed ^ s, skill, automatic:false);
                 if ((bool?)room.Call(new { op = "addPlayer", id = ids[s], classId = classes[s], nowMs = 0 }) != true)
                     throw new InvalidDataException("The Raid rules refused a configured seat");
                 Deliver(s, new() { Welcome = new() { Slot = (uint)s, PlayerCount = (uint)ids.Length } }, 0);
