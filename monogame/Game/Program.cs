@@ -19,6 +19,7 @@ internal static class Program
         if (args is ["--check-settings"]) { DesktopGame.CheckSettings(); return; }
         if (args is ["--check-presence"]) { DesktopGame.CheckPresence(); return; }
         if (args is ["--check-mesh-lines"]) { MeshLinesCheck.Run(); return; }
+        if (args is ["--check-mesh-graph"]) { MeshGraphCheck.Run(); return; }
         if (args is ["--check-raid-results"]) { DesktopGame.CheckRaidResults(); return; }
         if (args is ["--check-raid-menu"]) { DesktopGame.CheckRaidMenu(); return; }
         if (args is ["--check-tournament-ui"]) { DesktopGame.CheckTournamentInput(); return; }
