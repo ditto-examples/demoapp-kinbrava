@@ -44,6 +44,15 @@ internal sealed partial class DesktopGame
             Frame();
             Expect(game.menuScrollLimit == 0, $"Settings needs {game.menuScrollLimit} points of scrolling on a {game.menuWidth}×{game.menuHeight} window");
             Expect(game.settingsSheet.Width > 1000, $"The settings sheet is only {game.settingsSheet.Width} wide on a {game.menuWidth} window");
+            // The choices are the pixel choice tiles: pick_frame, and pick_frame_on for the selected one.
+            game.framesDrawn = []; Frame();
+            foreach (var (name, on) in new[] { ("AUTO", true), ("FULL", false), ("HUMAN", true), ("BOT", false), ("OFF", true), ("ON", false) })
+            {
+                var box = game.buttons.First(b => b.Name == name).Box;
+                string want = on ? "pick_frame_on" : "pick_frame";
+                Expect(game.framesDrawn.Any(f => f.Id == want && f.Box == box), $"{name} is not drawn as {want}");
+            }
+            game.framesDrawn = null;
             var topClose = game.buttons.Single(b => b.Name == "CLOSE").Box;
             Expect(topClose.Top < game.settingsViewport.Top, $"CLOSE is not in the title bar: {topClose} under {game.settingsViewport}");
             // Exercise all radio combinations independently of the test machine’s available radios.

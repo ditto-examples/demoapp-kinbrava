@@ -122,8 +122,12 @@ internal sealed partial class DesktopGame
         DrawFrame("button_frame", box, 28, 28, 24, 24, .4f, Color.White);
     }
 
+    /// Checks only: every 9-slice frame drawn while this is not null.
+    internal List<(string Id, Rectangle Box)>? framesDrawn;
+
     void DrawFrame(string id, Rectangle box, int left, int right, int top, int bottom, float scale, Color tint)
     {
+        framesDrawn?.Add((id, box));
         if (Texture(id) is not { } frame) return;
         int capX(int cap) => Math.Min(box.Width / 2, (int)MathF.Round(cap * scale));
         int capY(int cap) => Math.Min(box.Height / 2, (int)MathF.Round(cap * scale));

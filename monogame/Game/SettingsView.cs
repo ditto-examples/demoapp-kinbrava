@@ -171,8 +171,8 @@ internal sealed partial class DesktopGame
                 var box = new Rectangle(inner + left, top, right - left, 52);
                 draws.Add(() =>
                 {
-                    RoundedPanel(box, 10, c.selected ? MenuGold : new Color(117, 94, 57));
-                    RoundedPanel(new(box.X + 2, top + 2, box.Width - 4, 48), 8, c.selected ? MenuGold : LobbyPanel);
+                    // The pixel choice tiles (art/ui pick_frame; pick_frame_on is the same tile in gold), as Swift ConfigPick.
+                    DrawFrame(c.selected ? "pick_frame_on" : "pick_frame", box, 24, 24, 21, 18, .35f, Color.White);
                     var ink = c.selected ? LobbyBackground : LobbyText;
                     MenuText(c.title, new(box.X + 4, top + 8, box.Width - 8, 20), 13, ink, true, 0);
                     MenuText(c.hint, new(box.X + 3, top + 29, box.Width - 6, 13), 9, ink, align: 0);
