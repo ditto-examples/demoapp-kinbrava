@@ -133,6 +133,16 @@ internal sealed partial class DesktopGame
                  "arena":[{"rank":1,"name":"Kai","portraitId":5,"wins":1,"matches":1,"winPercent":100,"lastPlayedAtMs":1765000000000}]}
                 """);
             shown = Render(game.DrawLeaderboard);
+            game.StandardBack("Leaderboards");
+            // A wide window: the leaderboard spans the window, its sections side by side (Swift's two-column board).
+            {
+                var teamsTitle = game.labels.First(l => l.Text == "TOP TEAMS · NORMAL").Box;
+                var damageTitle = game.labels.First(l => l.Text == "TOP DAMAGE").Box;
+                if (game.menuWidth < 900) Fail($"The check window is too narrow for the wide leaderboard: {game.menuWidth}");
+                if (teamsTitle.X > 40) Fail($"The leaderboard does not use the window's width: first section at x {teamsTitle.X} of {game.menuWidth}");
+                if (damageTitle.Y != teamsTitle.Y || damageTitle.X < game.menuWidth / 2 - 40)
+                    Fail($"The wide leaderboard is not two columns: TOP TEAMS at {teamsTitle}, TOP DAMAGE at {damageTitle}");
+            }
             foreach (var expected in new[] { "1,980", "12,345", "TOP TEAMS · NORMAL", "Vex · Mara", "1 match · 100% wins · last ", "Ditto Office", "EVENT)" })
                 if (!Shows(shown, expected)) Fail($"Leaderboard is missing '{expected}': " + string.Join(" | ", shown));
             if (Shows(shown, "1 matches")) Fail("The leaderboard said '1 matches'");

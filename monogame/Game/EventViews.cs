@@ -265,10 +265,11 @@ internal sealed partial class DesktopGame
 
     void StatsHeader(string title, int x, int w)
     {
+        // The same header as every top-level screen: the chevron back, the brand and the title.
         headerButtonStart = buttons.Count;
         Fill(new(0, 0, menuWidth, 58), LobbyBackground);
-        MenuText(title, new(x, 10, w - 92, 38), 22, MenuGold, true);
-        PixelAction("CLOSE", new(x + w - 80, 10, 80, 38), Home);
+        var back = BackChevron(16, 8, Home);
+        DrawRaidHeader(8, back.Right + 8, 16, title);
         if (events?.Message is { Length: > 0 } error)
             MessagePanel(new(x, menuHeight - 54, w, 48), error);
     }
@@ -287,7 +288,8 @@ internal sealed partial class DesktopGame
 
     void DrawLeaderboard()
     {
-        int w = Math.Min(720, ContentWidth), x = (menuWidth - w) / 2, y = ContentTop;
+        // The whole window, like the other top-level screens; wide windows get two columns of boards (Swift's host board).
+        int w = menuWidth - 32, x = 16, y = ContentTop;
         string eventName = profile.SharedEventName;
         if (eventName.Length > 0 && events != null)
         {
@@ -305,20 +307,26 @@ internal sealed partial class DesktopGame
         y += 36;
         int first = y;
         var board = EventView;
+        int columns = w >= 900 ? 2 : 1, columnWidth = (w - (columns - 1) * 14) / columns;
+        int[] columnY = [y, y];
         // Swift's ConfigSection: a framed panel with the title, then the rows (BoardRow).
         void Section(string title, JsonNode[] rows, Action<JsonNode, Rectangle> row)
         {
-            var frame = new Rectangle(x, y, w, 14 + 34 + rows.Length * 60 + 8);
+            // Each board goes into the shorter column.
+            int column = columns == 2 && columnY[1] < columnY[0] ? 1 : 0;
+            int sx = x + column * (columnWidth + 14), sy = columnY[column];
+            var frame = new Rectangle(sx, sy, columnWidth, 14 + 34 + rows.Length * 60 + 8);
             RoundedPanel(frame, 12, LobbyPanel * .55f);
             Border(frame, MenuGold * .25f, 2);
-            MenuText(title, new(x + 14, y + 12, w - 28, 28), 20, MenuGold, true);
-            int top = y + 48;
+            MenuText(title, new(sx + 14, sy + 12, columnWidth - 28, 28), 20, MenuGold, true);
+            int top = sy + 48;
             foreach (var r in rows)
             {
-                row(r, new(x + 14, top, w - 28, 54));
+                row(r, new(sx + 14, top, columnWidth - 28, 54));
                 top += 60;
             }
-            y = frame.Bottom + 14;
+            columnY[column] = frame.Bottom + 14;
+            y = Math.Max(columnY[0], columns == 2 ? columnY[1] : 0);
         }
         void Rank(Rectangle box, JsonNode row, string name, string value, string detail, bool portrait)
         {
