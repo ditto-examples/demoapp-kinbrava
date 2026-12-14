@@ -20,7 +20,7 @@ internal sealed partial class DesktopGame
             (float)Math.Max(1, view.Height) / Math.Max(1, bounds.Height));
         float systemScale = windowsHandle != 0 ? DesktopDisplay.DpiScale(windowsHandle) :
             OperatingSystem.IsLinux() && clientToBuffer.X < 1.1f ? DesktopDisplay.LinuxScale(Window.Handle) : 1f;
-        float windowScale = Math.Min(bounds.Width / 1180f, bounds.Height / 820f);
+        float windowScale = WindowScale(bounds.Width, bounds.Height);
         float density = clientToBuffer.X * Math.Max(systemScale, windowScale);
         float minimumHeight = PlayerMenuPage ? 220 : 520;
         density = Math.Clamp(density, .01f, Math.Max(.01f, Math.Min(view.Width / 320f, view.Height / minimumHeight)));
@@ -28,6 +28,15 @@ internal sealed partial class DesktopGame
         menuHeight = Math.Max(1, (int)MathF.Round(view.Height / density));
         transform = Matrix.CreateScale(density);
     }
+
+    // A large window gets more room, not larger controls: like the Swift Mac window, never above one point per point.
+    internal static float WindowScale(int width, int height) => Math.Min(1f, Math.Min(width / 1180f, height / 820f));
+
+    // PlayerLayout (PlayerView.swift): wide is at least 600 wide and not much taller than wide; tight is short for that shape.
+    internal static bool WideLayout(int width, int height) => width >= 600 && width >= .85f * height;
+    internal static bool TightLayout(int width, int height) => height < (WideLayout(width, height) ? 520 : 720);
+    // MainMenuView.swift: the brand beside the menu only on a short window (a phone on its side); otherwise one centred column.
+    internal static bool HomeSplits(int width, int height) => WideLayout(width, height) && TightLayout(width, height);
 
     void RevealMenuButton(int index)
     {
@@ -49,10 +58,9 @@ internal sealed partial class DesktopGame
         bool large = Math.Min(menuWidth, menuHeight) >= 600;
         int wordWidth = large ? 230 : 190;
         int wordHeight = (int)Math.Round(wordWidth * 197.0 / 525);
-        int emblem = large ? 210 : menuHeight < 720 ? 120 : 160;
+        int emblem = large ? 210 : TightLayout(menuWidth, menuHeight) ? 120 : 160;
         int trim = (int)Math.Round(emblem * .07);
-        int stackedHeight = 32 + wordHeight + emblem - 2 * trim + rowCount * 56 + (rowCount - 1) * 8 + 28 + footerHeight;
-        bool split = menuWidth >= 600 && (menuWidth > menuHeight || menuHeight < stackedHeight);
+        bool split = HomeSplits(menuWidth, menuHeight);
         int rowGap = split ? Math.Clamp((menuHeight - 24 - rowCount * 48) / (rowCount - 1), 4, 8) : 8;
         int rowHeight = split ? Math.Clamp((menuHeight - 24 - (rowCount - 1) * rowGap) / rowCount, 40, 56) : 56;
         int rowsHeight = rowCount * rowHeight + (rowCount - 1) * rowGap;

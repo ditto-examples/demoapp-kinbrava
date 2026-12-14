@@ -250,4 +250,5 @@ internal sealed class Catalog
     public string Art(uint id) => items.GetValueOrDefault(id)?["id"]?.ToString() ?? "";
     public int Cost(uint id) => (int?)items.GetValueOrDefault(id)?["cost"] ?? 0;
     public string Element(uint id) => items.GetValueOrDefault(id)?["element"]?.ToString() ?? "";
+    public string Target(uint id) => items.GetValueOrDefault(id)?["target"]?.ToString() ?? "";
 }

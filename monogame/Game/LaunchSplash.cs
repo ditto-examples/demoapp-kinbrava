@@ -77,7 +77,7 @@ internal sealed partial class DesktopGame
         var title = Logo(word, large ? 230 : 190);
         var shield = Logo(emblem, large ? 250 : 230);
         var credit = Logo(ditto, large ? 120 : 100);
-        var font = fonts.GetFont((large ? 17 : 15) * 1.2f * fit);
+        var font = fonts.GetFont(FontSizes.Snap((large ? 17 : 15) * 1.2f * fit));
         var textSize = font.MeasureString("Powered by");
         int total = title.Height + shield.Height - 2 * trim + gap + (int)textSize.Y + (int)(gap * .35f) + credit.Height;
         title.Y = (menuHeight - total) / 2;

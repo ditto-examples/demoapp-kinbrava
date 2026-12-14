@@ -22,6 +22,7 @@ internal sealed partial class DesktopGame
                 ? new Target { HeroSlot = (uint)index } : new Target { MonsterIndex = (uint)index }
             };
         if (events != null) { if (!spectating) events.Send(e); } else session!.Send(e);
+        NoteCast(castId, selected);
         selected = 0;
     }
 

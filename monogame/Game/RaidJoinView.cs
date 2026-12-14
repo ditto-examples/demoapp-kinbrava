@@ -40,13 +40,13 @@ internal sealed partial class DesktopGame
     void MenuText(string value, Rectangle box, float points, Color color, bool bold = false, int align = -1)
     {
         var fontsToUse = bold ? boldFonts : fonts;
-        float size = points * 1.2f;
+        float size = FontSizes.Snap(points * 1.2f);
         var measured = fontsToUse.GetFont(size).MeasureString(value);
         if (box.Width <= 0 || box.Height <= 0 || value.Length == 0) return;
         float fit = Math.Min(box.Width / Math.Max(1, measured.X), box.Height / Math.Max(1, measured.Y));
         if (fit < 1)
         {
-            size = Math.Max(1, size * fit);
+            size = FontSizes.SnapDown(size * fit);
             measured = fontsToUse.GetFont(size).MeasureString(value);
         }
         float x = align == 0 ? box.Center.X - measured.X / 2 : align == 1 ? box.Right - measured.X : box.Left;
