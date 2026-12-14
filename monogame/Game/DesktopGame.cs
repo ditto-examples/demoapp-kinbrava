@@ -316,6 +316,7 @@ internal sealed partial class DesktopGame : Game
             else if (shownCode != "") { shownCode = ""; qr = null; }
             else if (staffAsk != null) staffAsk = null;
             else if (correction != "") correction = "";
+            else if (page == Page.Mesh && MeshEscape()) { }
             else if (page == Page.Home) Exit();
             else if (page == Page.Hero) CloseBook();
             else if (page == Page.Settings) { if (clearPrompt) clearPrompt = false; else if (clearingPlayers == null) CloseSettings(); }
@@ -324,9 +325,10 @@ internal sealed partial class DesktopGame : Game
         }
         else if (Key(Keys.Back) && editing && field.Length != 0) field = field[..^1];
         else if (Key(Keys.Enter) && page == Page.Join) Join();
+        else if (Key(Keys.Enter) && page == Page.Mesh) SubmitMeshSearch();
         else if (Key(Keys.Enter) && page == Page.Hero) SaveHero();
         else if (Key(Keys.F11)) graphics.ToggleFullScreen();
-        else if (!HandleDuelPointer(pointer, mouse.LeftButton, next.LeftButton, clock) && next.LeftButton == ButtonState.Pressed && mouse.LeftButton == ButtonState.Released)
+        else if (!HandleDuelPointer(pointer, mouse.LeftButton, next.LeftButton, clock) && !MeshPointerDown(next) && next.LeftButton == ButtonState.Pressed && mouse.LeftButton == ButtonState.Released)
         {
             focus = -1;
             if (page == Page.Settings && !settingsViewport.Contains(pointer) && !clearPrompt && clearingPlayers == null) CloseSettings();
@@ -339,11 +341,7 @@ internal sealed partial class DesktopGame : Game
             draggedCard = 0;
         }
         pad = nextPad;
-        if (page == Page.Mesh)
-        {
-            meshZoom = Math.Clamp(meshZoom * MathF.Pow(1.12f, (next.ScrollWheelValue - mouse.ScrollWheelValue) / 120f), .3f, 3f);
-            if (next.RightButton == ButtonState.Pressed && mouse.RightButton == ButtonState.Pressed) meshPan += new Vector2(next.X - mouse.X, next.Y - mouse.Y) * clientToBuffer / scale;
-        }
+        UpdateMeshPointer(next);
         if (!ModalOpen && page == Page.Raid && session is MeshSession && clock >= nextAim && (selected != 0 || aiming))
         {
             nextAim = clock + .067; aiming = selected != 0;

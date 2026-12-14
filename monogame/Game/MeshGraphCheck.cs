@@ -50,6 +50,7 @@ internal static class MeshGraphCheck
         Expect(menu.DisplayName(false) == "#M2B2" && !menu.ShowsHero, "a menu player is a #CODE pill");
         Expect(Peer("x", code: "ABCD").DisplayName(true) == "ME · #ABCD", "the local pill");
         Expect(Peer("abcdefghijk").DisplayName(false) == "Device-abcdefghijk", "a device name");
+        Expect(!Peer("x", name: "Vex", at: "booth").ShowsHero, "an unknown place reads as the menu");
         Expect(Peer("x", code: "ABCD").Portrait == null && Peer("x", portrait: 3).Portrait == 3, "portrait id");
 
         // Edges: deduplicated by pair and type; orphans aren't drawn.

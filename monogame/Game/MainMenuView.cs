@@ -133,6 +133,6 @@ internal sealed partial class DesktopGame
     void OpenPresence()
     {
         Start(Page.Mesh, () => new MeshViewer(profile));
-        field = ""; editing = true; meshPan = Vector2.Zero; meshZoom = 1; peerKey = ""; focusPeer = false;
+        field = ""; editing = true; ResetMesh();
     }
 }

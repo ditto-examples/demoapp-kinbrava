@@ -84,8 +84,10 @@ internal sealed record MeshPeer(string Key, string DeviceName, bool ConnectedToS
     {
         string? Text(string k) => metadata.TryGetValue(k, out var v) && Plain(v) is string s && s.Length > 0 ? s : null;
         int? portrait = metadata.TryGetValue("portrait", out var p) ? Number(p) : null;
+        // Swift `PresencePlace`: an unknown place reads as none (so as the menu).
+        string? place = Text("at") is "menu" or "lobby" or "raid" or "arena" ? Text("at") : null;
         return new(key, deviceName, connectedToServer, os, sdk, compatible, metadata.Count(kv => kv.Value != null), identityKeys,
-            Text("name"), Text("class"), portrait, Text("code"), Text("at"), Text("role") == "host", Text("table"));
+            Text("name"), Text("class"), portrait, Text("code"), place, Text("role") == "host", Text("table"));
     }
 
     public static MeshPeer From(DittoPeer peer)
