@@ -56,7 +56,7 @@ baseline remains representative of the production process.
 
 Arm B is the `kotlinDitto` product flavor (`com.ditto.runeraid.cocos.kotlin`, built with
 `./gradlew :android-cocos:app:assembleKotlinDittoDebug` or `assembleKotlinDittoRelease`). It links
-`:android:net` (Ditto Kotlin `5.2.0`) with `-DENABLE_DITTO_CPP=OFF` and contains no C++ Ditto
+`:android:net` (Ditto Kotlin `5.4.0-preview.1`) with `-DENABLE_DITTO_CPP=OFF` and contains no C++ Ditto
 libraries. Just like Arm A, launching `MainActivity` starts `DittoService` (`TableClient`,
 `ArenaClient`, whole-collection subscriptions, and mDNS presence) process-wide while Cocos drives
 rendering via `CocosReplayBridge`:

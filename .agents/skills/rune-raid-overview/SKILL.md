@@ -10,7 +10,7 @@ description: >
 
 # Rune Raid — orientation
 
-Rune Raid is a pixel-art co-op card battler built to show off **Ditto Data Streams** (Ditto 5.2.0).
+Rune Raid is a pixel-art co-op card battler built to show off **Ditto Data Streams** (Ditto 5.4.0-preview.1).
 Read `AGENTS.md` (rules), then `docs/STATUS.md` (what's done, what's next), then the guide:
 [docs/guide/00-architecture.md](../../../docs/guide/00-architecture.md).
 

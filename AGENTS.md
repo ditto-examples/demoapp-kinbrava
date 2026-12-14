@@ -59,7 +59,7 @@ Prepare the Android renderer with `python3 android-cocos/tools/bootstrap.py --ko
 - Game rules live in `cpp/rules`. Apple imports the C ABI through the RRNet Swift package, Android through JNI in `android/core`, and MonoGame through C# interop. Add a game decision in C++ and exercise it through the platform bindings.
 - Ditto setup and streams: `apple/Packages/RRNet` (Swift: `DittoBootstrap`, `StreamHub`, `TableHost`, `TableClient`, and the Phase 3 screens) and `android/net` (Kotlin: `DittoService`, `StreamHub`, `TableClient`, `ArenaClient`, `TransportMode`, `RttLog`, `Characters`, `MeshPresence`). The two `StreamHub`s behave the same; change both together (one exception: the Swift hub's host-only booth-ping hooks `onRtt` / `skipPing`, guide 03). Transport demo modes: `TransportMode` (Swift `Transports.swift`, Kotlin `TransportMode.kt`), switched table-wide by the `SetTransports` message.
 - Ditto runs in small-peers mode with the offline license, because Data Streams fail in server mode (SF-011). Note: if no offline license is configured, both apps fall back to server mode (`DittoSettings.fromInfoPlist`, `RuneRaidApp.kt`), so always set the license. Opt back in with `RR_USE_SERVER=1` (Apple, environment) or `dittoUseServer=true` (Android, `ditto.properties`). Every device at a table must use the same mode.
-- Versions: `gradle/libs.versions.toml` and `apple/project.yml`. Keep the Ditto version the same on both.
+- Versions: `gradle/libs.versions.toml`, `apple/project.yml` (and the Xcode project, `apple/Packages/RRNet/Package.swift`) and `monogame/tools/build.py`. Keep the Ditto version the same on all of them.
 - Never edit generated protobuf output or the generated files in `proto/fixtures`.
 - `apple/RuneRaid.xcodeproj` is checked in and is the Apple source of truth: add files and targets to it (in Xcode, or with the Xcode agent skills). `apple/project.yml` only records how it was first generated; don't regenerate over it.
 - Never commit secrets: `ditto.properties`, `apple/Config/Secrets.xcconfig`, `local.properties`.
@@ -76,7 +76,7 @@ Prepare the Android renderer with `python3 android-cocos/tools/bootstrap.py --ko
 Building this app is also a test of Ditto's agent skills. Process: `docs/08-agent-skills-testing.md`.
 
 1. **Use the skills first.** Before writing Ditto code, load the relevant skill (swift-sdk, kotlin-sdk, data-streams, native-app-config, ditto-mesh-networking, sync-subscriptions, write-dql, data-modeling) and follow it. Say so when you fill a gap from elsewhere.
-2. **Use the latest stable Ditto SDK** (currently 5.2.0). Only investigate a skill problem if it affects building on that version.
+2. **Use the Ditto SDK the repo pins** (currently 5.4.0-preview.1 on Apple, Android and the MonoGame desktop; a preview, chosen so every platform runs the same release as the desktop build). Only investigate a skill problem if it affects building on that version.
 3. **Never silently work around a skill.** When code written from a skill fails, or the skill contradicts the official docs or the shipped SDK:
    - add `docs/skill-findings/SF-###.md` from `_TEMPLATE.md` with the exact quote, file and line, SDK version and the real error text, and a row in `FINDINGS.md`;
    - mark the workaround in code: `// SKILL-FINDING SF-###: <one line>` (`# SKILL-FINDING …` in ProGuard/Gradle files);
@@ -84,7 +84,7 @@ Building this app is also a test of Ditto's agent skills. Process: `docs/08-agen
 4. **Gaps count too.** If a skill had nothing on something we needed, log a finding of type *Missing*.
 5. At the end of each phase, add a phase summary to `FINDINGS.md`, or write "none found".
 
-## Data Streams setup (Ditto 5.2.0)
+## Data Streams setup (Ditto 5.4.0-preview.1)
 
 - Enable with the system parameter `ngn_data_streams_enabled = true` at open. Leave `ngn_sync_enabled` at its default. No environment variables, no TCP listener (except the `RR_TCP_LISTEN` test switch).
 - Swift files: `@_spi(PreviewDataStreams) import DittoSwift`. Kotlin files: `@file:OptIn(com.ditto.kotlin.PreviewDataStreams::class)`.

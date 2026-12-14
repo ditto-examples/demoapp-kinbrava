@@ -32,7 +32,7 @@ settings:
 
 packages:
   # DittoSwiftPackage 5.4.0-preview.1 (2026-12-13), the same release as the desktop .NET build.
-  # Android (gradle/libs.versions.toml "ditto") stays on 5.2.0 for now.
+  # Android (gradle/libs.versions.toml "ditto") uses the same release.
   DittoSwiftPackage:
     url: https://github.com/getditto/DittoSwiftPackage
     exactVersion: 5.4.0-preview.1

@@ -1,9 +1,9 @@
 # One version catalog for every Kotlin module in the repo.
-# Ditto: latest stable on Maven Central when Phase 0 started (2026-11-16). Keep it in step
+# Ditto: 5.4.0-preview.1 on every platform (Apple, Android, MonoGame desktop). Keep it in step
 # with apple/project.yml (DittoSwiftPackage).
 
 [versions]
-ditto = "5.2.0"
+ditto = "5.4.0-preview.1"
 agp = "9.5.1"
 # Patched KGP selected through the root buildscript classpath (see build.gradle.kts).
 kotlin = "2.4.21"

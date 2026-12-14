@@ -12,7 +12,7 @@ let package = Package(
     ],
     dependencies: [
         // Keep equal to apple/project.yml, the Xcode project and monogame/tools/build.py (Ditto 5.4.0-preview.1).
-        // Android (gradle/libs.versions.toml) stays on 5.2.0 for now.
+        // Android (gradle/libs.versions.toml) uses the same release.
         .package(url: "https://github.com/getditto/DittoSwiftPackage", exact: "5.4.0-preview.1"),
         // Stream messages generated from proto/runeraid/v1/messages.proto.
         .package(path: "../RRProto"),
