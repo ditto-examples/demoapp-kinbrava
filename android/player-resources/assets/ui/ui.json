@@ -122,25 +122,14 @@
    }
   },
   {
-   "id": "pick_frame",
-   "width": 383,
-   "height": 137,
+   "id": "button_frame_on",
+   "width": 305,
+   "height": 125,
    "nineSlice": {
-    "left": 24,
-    "right": 24,
-    "top": 21,
-    "bottom": 18
-   }
-  },
-  {
-   "id": "pick_frame_on",
-   "width": 383,
-   "height": 137,
-   "nineSlice": {
-    "left": 24,
-    "right": 24,
-    "top": 21,
-    "bottom": 18
+    "left": 28,
+    "right": 28,
+    "top": 24,
+    "bottom": 24
    }
   }
  ]
