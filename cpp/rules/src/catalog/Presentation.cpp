@@ -111,6 +111,34 @@ Json utility(const string &op, const Json &q) {
                 {"unranked", "Bots played, so this one isn't on the leaderboard."},
                 {"claimed", "Claimed"}, {"claimedTwice", "Claimed more than once"},
                 {"waitForHost", "Waiting for the host to start the next raid…"}, {"leave", "Leave"}};
+  // The duel's words (Swift DuelText, ArenaMessage, ArenaChip and the Arena's feedback lines), as {0} templates.
+  if (op == "duelText")
+    return Json{{"lobbyTitle", "OPEN MATCHES NEARBY"},
+                {"lobbyNone", "None yet. Create one, or wait for someone nearby to."},
+                {"waitingMatch", "Match {0}"}, {"waiting", "Waiting for an opponent to join…"},
+                {"connecting", "Opponent: {0}"}, {"connectingLine", "Connecting peer to peer… (no host)"},
+                {"countdown", "{0} — {1}"}, {"dragOnto", "Drag a card onto {0}"},
+                {"yourOpponent", "your opponent"}, {"tapOpponent", "Now tap your opponent"},
+                {"won", "VICTORY"}, {"lost", "DEFEAT"}, {"draw", "DRAW"},
+                {"resultDetail", "You {0:N0}/{1:N0} HP · {2} {3:N0}/{4:N0} HP"},
+                {"noResult", "No result: lost the connection to {0}"},
+                {"hp", "{0:N0} / {1:N0} HP"}, {"hpSpoken", "{0:N0} of {1:N0} HP"},
+                {"weak", "WEAK: {0} ×3"}, {"noWeak", "no weakness showing"}, {"knockedOut", "KNOCKED OUT"},
+                {"shielded", "SHIELDED"}, {"separator", " · "},
+                {"incoming", "INCOMING! {0}"}, {"incomingElement", "INCOMING! {0} ({1})"},
+                {"you", "{0} (you)"}, {"opponentFallback", "Opponent"},
+                {"power", "{0} / {1}"}, {"powerFallback", "Power"},
+                {"chipWeak", "WEAK: {0}"}, {"chipShield", "SHIELD UP"}, {"chipTaunt", "TAUNT: reflecting"},
+                {"chipPoisoned", "POISONED"}, {"chipMarked", "MARKED"},
+                {"poisonTaken", "Poison: {0:N0}"}, {"blockedTheirs", "Blocked {0}'s {1}!"},
+                {"hitYou", "{0} hit you with {1}: {2:N0}"}, {"weaknessTaken", " · WEAKNESS"},
+                {"reflected", " · reflected"}, {"myBlocked", "{0}: blocked!"}, {"myHit", "{0} {1:N0}"},
+                {"weaknessDealt", " · WEAKNESS ×3"}, {"reflectedBack", " · reflected back"}, {"ko", " · KO!"},
+                {"selfCast", "{0}!"}, {"noPower", "{0}: not enough power"}, {"notNow", "{0}: not now"},
+                {"aCard", "a card"}, {"theirFallback", "Your opponent"},
+                {"prizeSaving", "SAVING YOUR PRIZE CODE…"},
+                {"prizeSavingArena", "It shows here once this match's record is saved."},
+                {"backToLobby", "Back to the lobby"}};
   if (op == "healCatch") {
     const auto &h = q.at("heal");
     return "TAP OR SWIPE UP · MISS " + h.at("missPct").dump() + "% · CATCH " +

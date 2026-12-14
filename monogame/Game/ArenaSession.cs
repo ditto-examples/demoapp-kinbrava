@@ -28,6 +28,9 @@ internal sealed class ArenaSession : Session
     public volatile ArenaFighter? Opponent;
     public volatile string MatchId = "";
     internal volatile bool ResultPublished;
+    // The result's prize code, shown once a synced Arena record holds its hash (Swift ClaimCodeCard).
+    volatile RaidPrizeView? resultPrize;
+    internal RaidPrizeView? ResultPrize { get => resultPrize; set => resultPrize = value; }
 
     public ArenaSession(Profile profile, string? storage = null, string? connect = null, int port = 0)
     {
@@ -216,8 +219,9 @@ internal sealed class ArenaSession : Session
                 };
                 var prize = code == null ? null : new PrizeCode(MatchId, (string)code["code"]!, (string)code["hash"]!, profile.HeroId);
                 ArenaOutbox.Stage(profile, MatchId, prize, doc, match, confirmed);
+                if (prize != null && resultPrize?.Prize != prize) resultPrize = new(prize, false, false, "");
             }
-            long nextPublish = 0, nextEndWrite = 0;
+            long nextPublish = 0, nextEndWrite = 0, nextPrizeCheck = 0;
             bool staged = false;
             while (!stop.IsCancellationRequested)
             {
@@ -292,6 +296,23 @@ internal sealed class ArenaSession : Session
                 {
                     ResultPublished = await ArenaOutbox.Publish(profile, ditto);
                     nextPublish = Environment.TickCount64 + 5000;
+                }
+                if (resultPrize is { } shown && Environment.TickCount64 >= nextPrizeCheck)
+                {
+                    nextPrizeCheck = Environment.TickCount64 + 1000;
+                    try
+                    {
+                        using var results = await ditto.Store.ExecuteAsync("SELECT * FROM arenaResults WHERE _id.matchId = :id", new() { ["id"] = MatchId });
+                        using var claims = await ditto.Store.ExecuteAsync("SELECT * FROM claims WHERE _id.codeHash = :hash", new() { ["hash"] = shown.Prize.Hash });
+                        var found = new NativeRecords().Call(new()
+                        {
+                            ["action"] = "codeStatus", ["record"] = shown.Prize.RunId, ["lookupHash"] = shown.Prize.Hash,
+                            ["arena"] = new JsonArray(results.Items.Select(row => JsonNode.Parse(row.JsonString())).ToArray()),
+                            ["claims"] = new JsonArray(claims.Items.Select(row => JsonNode.Parse(row.JsonString())).ToArray())
+                        });
+                        resultPrize = new(shown.Prize, (bool)found["registered"]!, (bool)found["ranked"]!, (string?)found["claim"]?["state"] ?? "");
+                    }
+                    catch (DittoSDK.Exceptions.DittoException error) { status = error.Message; }
                 }
                 await Task.Delay(12, stop.Token);
             }

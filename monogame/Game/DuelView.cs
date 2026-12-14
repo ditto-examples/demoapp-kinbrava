@@ -15,7 +15,8 @@ internal sealed partial class DesktopGame
             classes = [profile.ClassId, opponent.Class];
             names = [profile.Name, opponent.Name];
             portraits = [profile.Portrait, opponent.Portrait];
-            DrawDuel();
+            if (outcome.Length > 0) DrawArenaResult(arena, opponent);
+            else DrawDuel();
             return;
         }
         int x = ContentLeft, w = ContentWidth, y = ContentTop;
@@ -27,9 +28,9 @@ internal sealed partial class DesktopGame
             // The Swift peer lobby reserves this action for future peer-hosted 2v2. Tournaments support live 2v2.
             PixelAction("CREATE A 2V2 MATCH", new(x, y + 60, w, 52), null);
             var matches = arena.Listings;
-            string detail = matches.Length > 0 ? $"{matches.Length} open" : "None yet. Create one, or wait for someone nearby to.";
+            string detail = matches.Length > 0 ? $"{matches.Length} open" : DuelWord("lobbyNone");
             if (arena.Status.Length > 0 && arena.Status != "Choose an opponent") detail = arena.Status;
-            MessagePanel(new(x, y + 124, w, 62), "OPEN MATCHES NEARBY", detail);
+            MessagePanel(new(x, y + 124, w, 62), DuelWord("lobbyTitle"), detail);
             y += 196;
             foreach (var match in matches)
             {
@@ -48,8 +49,40 @@ internal sealed partial class DesktopGame
         ScrollHeader("Arena PvP · No host");
     }
 
+    // The Arena result (Swift ArenaView.result): the Message card with both HPs, the prize code, then Back to the lobby.
+    void DrawArenaResult(ArenaSession arena, ArenaFighter opponent)
+    {
+        int w = Math.Min(560, ContentWidth), x = (menuWidth - w) / 2, y = ContentTop + 16;
+        string first = outcome switch { "Victory" => DuelWord("won"), "Defeat" => DuelWord("lost"), "Draw" => DuelWord("draw"), _ => "" };
+        Color color = outcome switch { "Victory" => DuelGold, "Defeat" => DuelWarn, _ => DuelTextColor };
+        var mine = duel?.Heroes.FirstOrDefault(h => h.Slot == 0);
+        var theirs = duel?.Heroes.FirstOrDefault(h => h.Slot == 1);
+        string name = PlayerLabel(opponent.Name, ClassTitle(opponent.Class));
+        string second = mine != null && theirs != null ? DuelWord("resultDetail", mine.Hp, mine.MaxHp, name, theirs.Hp, theirs.MaxHp) : "";
+        if (first.Length == 0) { first = DuelWord("noResult", name); second = ""; color = DuelWarn; }
+        DuelMessageCard(new(x, y, w, ArenaDuelLayout.MessageCardHeight), [first, second], color, outcome == "Draw" ? DuelAmber : color);
+        y += ArenaDuelLayout.MessageCardHeight + 15;
+        if (!profile.AutoPlay && arena.ResultPrize is { } prize)
+        {
+            if (prize.Registered) y = DrawRaidPrize(prize, x, y, w) + 4;
+            else
+            {
+                RoundedPanel(new(x, y, w, 76), 12, DuelPanel);
+                MenuText(DuelWord("prizeSaving"), new(x + 12, y + 8, w - 24, 28), 15, DuelMuted, true, 0);
+                MenuText(DuelWord("prizeSavingArena"), new(x + 12, y + 40, w - 24, 26), 12, DuelMuted, false, 0);
+                y += 88;
+            }
+        }
+        Button(new(x + (w - Math.Min(w, 300)) / 2, y, Math.Min(w, 300), 48), DuelWord("backToLobby"),
+            () => Start(Page.Arena, () => new ArenaSession(profile)), true);
+        y += 58;
+        FinishContent(y);
+        ScrollHeader("Arena PvP · No host");
+    }
+
     int HandHeight => Math.Clamp(menuHeight / 3, 144, 254);
 
+    // The Raid hand: the caption and power bar over a row of cards.
     void DrawHand(IEnumerable<uint> hand, float power, int bottomInset = 0)
     {
         var cards = hand.ToArray();
@@ -70,42 +103,47 @@ internal sealed partial class DesktopGame
         }
         foreach (uint card in cards)
         {
-            var box = new Rectangle(x, top + 28, w, HandHeight - 36);
-            var rest = box;
-            if (PlayingDuel && duelPress is { Dragging: true } drag && drag.Card == card)
-                box.Offset(drag.Translation);
-            x = box.X;
-            string kind = catalog.Element(card) switch { "fire" => "fire", "ice" => "ice", "poison" => "poison", "holy" => "gold", "physical" => "steel", _ => "support" };
-            var (left, right, upper, lower) = kind switch { "gold" => (19, 19, 19, 18), "fire" => (27, 27, 30, 26), "poison" => (32, 31, 29, 32), _ => (27, 27, 26, 25) };
-            float scale = Math.Clamp(w / 220f, .25f, .65f);
-            if (selected == card)
-            {
-                var glow = box;
-                glow.Inflate(3, 3);
-                Fill(glow, MenuGold);
-            }
-            DrawFrame("card_frame_" + kind, box, left, right, upper, lower, scale, Color.White);
-            int inset = Math.Max(6, (int)(left * scale) - 1), foot = Math.Clamp(box.Height / 3, 36, 66);
-            var picture = new Rectangle(x + inset, box.Y + (int)(upper * scale), w - 2 * inset, box.Height - foot - (int)((upper + lower) * scale));
-            Art("card_" + catalog.Art(card), picture, true);
-            Fill(new(picture.X, picture.Y, 22, 22), Ink);
-            MenuText(catalog.Cost(card).ToString(), new(picture.X, picture.Y, 22, 22), 14, MenuGold, true, 0);
-            var banner = new Rectangle(picture.X, picture.Bottom, picture.Width, foot);
-            Fill(banner, new Color(235, 214, 169));
-            int nameHeight = Math.Min(24, foot / 2);
-            MenuText(catalog.Name(card), new(banner.X + 2, banner.Y, banner.Width - 4, nameHeight), 14, BookInk, true, 0);
-            string summary = WrapSettingText(catalog.Summary(card), banner.Width - 6, 12);
-            Fill(new(banner.X, banner.Y + nameHeight, banner.Width, foot - nameHeight), new Color(247, 230, 194));
-            MenuText(summary, new(banner.X + 3, banner.Y + nameHeight, banner.Width - 6, foot - nameHeight), 10, BookInk, false, 0);
-            if (power < catalog.Cost(card)) Fill(box, Color.Black * .38f);
-            if (page != Page.Raid) duelCards.Add((rest, card));
-            buttons.Add((rest, () =>
-            {
-                if (page == Page.Raid) selected = draggedCard = card;
-                else TapDuelCard(card);
-            }, $"{catalog.Name(card)}, {catalog.Cost(card)} power"));
-            x = rest.Right + 6;
+            PlayingCard(new(x, top + 28, w, HandHeight - 36), card, power);
+            x += w + 6;
         }
+    }
+
+    // One card of a hand: the kind's frame, picture, cost, name banner and rules text; dim while it costs too much.
+    void PlayingCard(Rectangle rest, uint card, float power)
+    {
+        var box = rest;
+        if (PlayingDuel && duelPress is { Dragging: true } drag && drag.Card == card)
+            box.Offset(drag.Translation);
+        int w = box.Width, x = box.X;
+        string kind = catalog.Element(card) switch { "fire" => "fire", "ice" => "ice", "poison" => "poison", "holy" => "gold", "physical" => "steel", _ => "support" };
+        var (left, right, upper, lower) = kind switch { "gold" => (19, 19, 19, 18), "fire" => (27, 27, 30, 26), "poison" => (32, 31, 29, 32), _ => (27, 27, 26, 25) };
+        float scale = Math.Clamp(w / 220f, .25f, .65f);
+        if (selected == card)
+        {
+            var glow = box;
+            glow.Inflate(3, 3);
+            Fill(glow, MenuGold);
+        }
+        DrawFrame("card_frame_" + kind, box, left, right, upper, lower, scale, Color.White);
+        int inset = Math.Max(6, (int)(left * scale) - 1), foot = Math.Clamp(box.Height / 3, 36, 66);
+        var picture = new Rectangle(x + inset, box.Y + (int)(upper * scale), w - 2 * inset, box.Height - foot - (int)((upper + lower) * scale));
+        Art("card_" + catalog.Art(card), picture, true);
+        Fill(new(picture.X, picture.Y, 22, 22), Ink);
+        MenuText(catalog.Cost(card).ToString(), new(picture.X, picture.Y, 22, 22), 14, MenuGold, true, 0);
+        var banner = new Rectangle(picture.X, picture.Bottom, picture.Width, foot);
+        Fill(banner, new Color(235, 214, 169));
+        int nameHeight = Math.Min(24, foot / 2);
+        MenuText(catalog.Name(card), new(banner.X + 2, banner.Y, banner.Width - 4, nameHeight), 14, BookInk, true, 0);
+        string summary = WrapSettingText(catalog.Summary(card), banner.Width - 6, 12);
+        Fill(new(banner.X, banner.Y + nameHeight, banner.Width, foot - nameHeight), new Color(247, 230, 194));
+        MenuText(summary, new(banner.X + 3, banner.Y + nameHeight, banner.Width - 6, foot - nameHeight), 10, BookInk, false, 0);
+        if (power < catalog.Cost(card)) Fill(box, Color.Black * .38f);
+        if (page != Page.Raid) duelCards.Add((rest, card));
+        buttons.Add((rest, () =>
+        {
+            if (page == Page.Raid) selected = draggedCard = card;
+            else TapDuelCard(card);
+        }, $"{catalog.Name(card)}, {catalog.Cost(card)} power"));
     }
 
     void HealthBar(Rectangle box, uint hp, uint max, Color tint)
@@ -127,67 +165,6 @@ internal sealed partial class DesktopGame
         MenuText(name, new(left, box.Y + 8, w, (box.Height - 19) / 2), 17, ally ? Jade : MenuGold, true);
         MenuText(status.Length == 0 ? $"{hp} / {max}" : status, new(left, box.Center.Y - 3, w, box.Height / 3), 13, LobbyText);
         HealthBar(new(left, box.Bottom - 17, w, 7), hp, max, ally ? Jade : Gold);
-    }
-
-    void DrawDuel()
-    {
-        bool staff = session is TournamentBooth, observer = staff || (events != null && spectating);
-        int partyHeight = Math.Clamp(menuHeight / 8, 60, 102);
-        int stageBottom = observer ? (staff ? menuHeight - 164 : menuHeight - 12) : menuHeight - HandHeight - partyHeight - 10;
-        int x = ContentLeft, w = ContentWidth;
-        var stage = new Rectangle(x, 66, w, stageBottom - 66);
-        Art("background_arena_" + (session is ArenaSession a ? stages[(uint)a.Seed % stages.Length] : stageId), stage, true);
-        Header(classes.Length == 4 ? "2v2 duel" : "1v1 duel");
-        if (duel == null)
-        {
-            MessagePanel(new(x, 76, w, 62), WaitText());
-            return;
-        }
-        var time = TimeSpan.FromMilliseconds(duel.MsLeft).ToString(@"m\:ss");
-        int owner = observer ? -1 : (int)slot;
-        MessagePanel(new(x + 8, stage.Y + 6, w - 16, 44), incomingCard > 0 ? "INCOMING · " + catalog.Name(incomingCard) : "ARENA   ·   " + time);
-        bool roster = events != null || session is ArenaSession or TournamentBooth;
-        heroTiles.Clear();
-        for (int i = 0; i < classes.Length; i++) heroTiles.Add(Rectangle.Empty);
-        foreach (var h in duel.Heroes)
-        {
-            int s = (int)h.Slot, teamSize = Math.Max(1, classes.Length / 2);
-            if (s >= classes.Length) continue;
-            bool ally = s / teamSize == Math.Max(owner, 0) / teamSize;
-            int bw = Math.Min(356, (w - 24 - (teamSize - 1) * 8) / teamSize);
-            int left = stage.Center.X - (teamSize * (bw + 8) - 8) / 2 + s % teamSize * (bw + 8);
-            int bh = Math.Clamp((stage.Height - 62) / 3, 50, 114);
-            int top = ally ? stage.Bottom - 10 - bh : stage.Y + 58;
-            if (!observer && ally)
-            {
-                top = menuHeight - partyHeight;
-                bh = partyHeight - 6;
-            }
-            var box = new Rectangle(left, top, bw, bh);
-            heroTiles[s] = box;
-            targets.Add((box, s, true));
-            string name = roster && s < names.Length ? names[s] : s == 0 ? profile.Name : classes[s];
-            string image = roster && s < portraits.Length && portraits[s] > 0 ? $"portrait_{portraits[s]:00}" : s == owner ? $"portrait_{profile.Portrait:00}" : "class_" + classes[s];
-            var flags = new List<string>();
-            if (h.KnockedOut) flags.Add("K.O.");
-            if (h.Shielded) flags.Add("Shield");
-            if (h.Guarded) flags.Add("Guard");
-            if (h.Reflecting) flags.Add("Reflect");
-            if (h.Poisoned) flags.Add("Poison");
-            if (h.Marked) flags.Add("Marked");
-            if (h.Glowing) flags.Add(h.Weakness);
-            FighterCard(box, image, name, string.Join(" · ", flags), h.Hp, h.MaxHp, ally);
-            if (!observer && classes.Length == 2 && !ally) buttons.Add((box, () => { if (selected != 0) CastDuelCard(selected); }, $"{name}, {h.Hp} of {h.MaxHp} health"));
-        }
-        fx.Layout(heroTiles, owner);
-        if (!observer) DrawHand(duel.Hand, duel.PowerMilli / 1000f, partyHeight);
-        foreach (var aim in duel.Aims.Where(a => a.CardId > 0 && a.TargetSlot < heroTiles.Count))
-        {
-            var tile = heroTiles[(int)aim.TargetSlot];
-            MenuText(catalog.Name(aim.CardId), new(tile.X, tile.Bottom - 2, tile.Width, 22), 14, MenuGold, true, 0);
-        }
-        fx.Draw(Primitive);
-        if (outcome.Length > 0 && !staff) Result(outcome);
     }
 
     void Result(string title)
