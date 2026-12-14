@@ -42,6 +42,8 @@ public struct PlayerView: View {
     /// The spellbook: nil = closed; `.new` or an existing hero to edit.
     @State private var book: BookPage?
     /// System Configuration (the cog; also 5 taps on the title, and the BOT badge).
+    /// The window's size, for System Configuration's sheet on a Mac (`ConfigLayout.sheetSize`).
+    @State private var windowSize = CGSize(width: 1280, height: 800)
     @State private var showConfig = ProcessInfo.processInfo.environment["RR_CONFIG"] == "1" // test runs: open it at launch
     @State private var showMesh = ProcessInfo.processInfo.environment["RR_MESH"] == "1" // test runs: open the mesh graph at launch
     /// Event stats: MY CODES and the LEADERBOARD (System Configuration). `RR_STATS=codes|leaderboard` opens one at launch.
@@ -150,6 +152,7 @@ public struct PlayerView: View {
             if atMenu { MainMenuBackground() } else if arenaMode || tournamentMode { ArenaBackground() } else if fighting { FightBackground() } else { Palette.background.ignoresSafeArea() }
         }
         .font(.px(.body)) // default for text without its own font
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { windowSize = $0 }
         .sheet(isPresented: $showConfig) {
             PlayerConfigSheet(client: client, status: status, peer: networkPeer.peer, peerRole: networkPeer.role,
                               onStartBot: { startBot($0) },
@@ -162,7 +165,7 @@ public struct PlayerView: View {
                 .presentationDragIndicator(.visible)
                 .presentationBackground(Palette.background)
                 #if os(macOS)
-                .frame(minWidth: 460, idealWidth: 560, minHeight: 600, idealHeight: 760)
+                .frame(width: ConfigLayout.sheetSize(window: windowSize).width, height: ConfigLayout.sheetSize(window: windowSize).height)
                 #endif
         }
         // A live tournament entry follows the selected hero (picked, edited, or none left after a delete or CLEAR PLAYERS).

@@ -26,6 +26,8 @@ public struct HostLobbyView: View {
     @State private var showInspector = false
     @State private var showMesh = ProcessInfo.processInfo.environment["RR_MESH"] == "1" // test runs: open the mesh graph at launch
     /// System Configuration (the cog). `RR_CONFIG=1` (test runs) opens it at launch.
+    /// The window's size, for System Configuration's sheet on a Mac (`ConfigLayout.sheetSize`).
+    @State private var windowSize = CGSize(width: 1280, height: 800)
     @State private var showNetwork = ProcessInfo.processInfo.environment["RR_CONFIG"] == "1"
     @State private var scene = RaidScene()
     /// Event stats: the LEADERBOARD and CLAIM screens. `RR_STATS=leaderboard|claim` opens one at launch (test runs).
@@ -73,6 +75,7 @@ public struct HostLobbyView: View {
         .tint(Palette.gold)
         .preferredColorScheme(.dark)
         .font(.px(.body)) // default for text without its own font
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { windowSize = $0 }
         .sheet(isPresented: $showNetwork) {
             HostConfigSheet(table: table, bootstrap: bootstrap,
                             raidPaused: table.pauseLine,
@@ -83,7 +86,7 @@ public struct HostLobbyView: View {
                             botRecords: botRecords,
                             onClose: { showNetwork = false })
                 #if os(macOS)
-                .frame(minWidth: 520, idealWidth: 640, minHeight: 600, idealHeight: 820)
+                .frame(width: ConfigLayout.sheetSize(window: windowSize).width, height: ConfigLayout.sheetSize(window: windowSize).height)
                 #endif
         }
         // The secret entry: `adam_fish` + the search icon makes the next run Ditto Office (lobby only).

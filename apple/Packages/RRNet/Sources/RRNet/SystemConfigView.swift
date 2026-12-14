@@ -115,7 +115,9 @@ struct ConfigTextField: View {
     }
 }
 
-/// The screen's frame: title, the sections, CLOSE.
+/// The screen's frame: title, the sections, CLOSE. On a Mac the sheet takes the window (`ConfigLayout`), the
+/// sections flow into columns and CLOSE sits in a title bar that never scrolls away; a phone keeps one column
+/// with CLOSE under the last section.
 struct ConfigScreen<Content: View>: View {
     let status: DittoStatus
     let onClose: () -> Void
@@ -124,13 +126,48 @@ struct ConfigScreen<Content: View>: View {
     @ViewBuilder let content: () -> Content
 
     var body: some View {
+        frame
+            .onDisappear(perform: onDismiss)
+            .background(Palette.background)
+            .font(.px(.body))
+    }
+
+    private var title: some View {
+        Text("SYSTEM CONFIGURATION").font(.px(size: 22, .heavy)).foregroundStyle(Palette.gold)
+            .lineLimit(1).minimumScaleFactor(0.6)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    private var version: some View {
+        Text("Ditto \(status.sdkVersion)").font(.px(.caption2)).foregroundStyle(Palette.muted)
+    }
+
+    #if os(macOS)
+    private var frame: some View {
+        VStack(spacing: 0) {
+            HStack(alignment: .center, spacing: 16) {
+                title
+                Spacer()
+                version
+                PixelButton("CLOSE", icon: "checkmark", compact: true, action: onClose)
+                    .fixedSize()
+                    .keyboardShortcut(.cancelAction)
+            }
+            .padding(.horizontal, 20).padding(.top, 16).padding(.bottom, 10)
+            ScrollView {
+                ConfigColumns(spacing: 14) { content() }
+                    .padding(.horizontal, 20).padding(.bottom, 20)
+            }
+        }
+    }
+    #else
+    private var frame: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 HStack(alignment: .firstTextBaseline) {
-                    Text("SYSTEM CONFIGURATION").font(.px(size: 22, .heavy)).foregroundStyle(Palette.gold)
-                        .lineLimit(1).minimumScaleFactor(0.6)
+                    title
                     Spacer()
-                    Text("Ditto \(status.sdkVersion)").font(.px(.caption2)).foregroundStyle(Palette.muted)
+                    version
                 }
                 content()
                 PixelButton("CLOSE", icon: "checkmark", action: onClose)
@@ -141,9 +178,33 @@ struct ConfigScreen<Content: View>: View {
             .frame(maxWidth: .infinity)
         }
         .scrollDismissesKeyboard(.interactively)
-        .onDisappear(perform: onDismiss)
-        .background(Palette.background)
-        .font(.px(.body))
+    }
+    #endif
+}
+
+/// The sections in columns, each into the shortest one (`ConfigLayout`), as many as the width allows.
+struct ConfigColumns: Layout {
+    var spacing: Double
+
+    private func arrange(_ width: Double, _ subviews: Subviews) -> (columnWidth: Double, slots: [(column: Int, y: Double)], height: Double) {
+        let columns = ConfigLayout.columns(width: width)
+        let columnWidth = (width - Double(columns - 1) * spacing) / Double(columns)
+        let heights = subviews.map { Double($0.sizeThatFits(ProposedViewSize(width: columnWidth, height: nil)).height) }
+        let placed = ConfigLayout.place(heights: heights, columns: columns, spacing: spacing)
+        return (columnWidth, placed.slots, placed.height)
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = Double(proposal.width ?? 720)
+        return CGSize(width: width, height: arrange(width, subviews).height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let laid = arrange(Double(bounds.width), subviews)
+        for (subview, slot) in zip(subviews, laid.slots) {
+            subview.place(at: CGPoint(x: bounds.minX + Double(slot.column) * (laid.columnWidth + spacing), y: bounds.minY + slot.y),
+                          anchor: .topLeading, proposal: ProposedViewSize(width: laid.columnWidth, height: nil))
+        }
     }
 }
 
