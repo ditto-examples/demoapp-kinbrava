@@ -108,6 +108,15 @@ TEST(lateJoinPlaysNoStaleRoom) {
     CHECK(none(p.phase(kPhaseRoom, 3, kNormal, 0)));
 }
 
+TEST(reconnectStateBeforePhase) {
+    PhoneRaid p;
+    p.reset();
+    CHECK(none(state(p, false, kLifeUp, {100})));
+    CHECK(none(p.phase(kPhaseBoss, 4, kRoomKindBoss, 0)));
+    CHECK(none(p.phase(kPhaseRoom, 5, kNormal, 0)));
+    CHECK(one(p.phase(kPhaseBoss, 6, kRoomKindBoss, 0), RaidKind::BossEnter));
+}
+
 TEST(resultsOncePerRoom) {
     PhoneRaid p;
     p.reset();

@@ -84,11 +84,14 @@ RaidMoments PhoneRaid::phase(int phase, int roomIndex, int roomKind, int outcome
     }
     if (phase == kPhaseRoom || phase == kPhaseBoss) {
         if (roomIndex <= lastRoom_) return m; // the same or an older room
+        // The first room seen since a reset with index > 0 only records the index, whichever of State and PhaseChange
+        // came first (State is on rr_live, PhaseChange on rr_ctrl: no order between them on a reconnect).
+        const bool lateJoin = lastRoom_ < 0 && roomIndex > 0;
         lastRoom_ = roomIndex;
         hpCount_ = -1; // the next State is the new room's baseline
         killCredit_ = 0;
         deathCount_ = 0;
-        if (!primed_ && roomIndex > 0) return m; // a late joiner: no stale room sound
+        if (lateJoin) return m; // a late joiner or a reconnect: no stale room sound
         if (roomIndex == 0) add(m, RaidKind::RunStart);
         if (roomKind == kRoomKindBoss || phase == kPhaseBoss) add(m, RaidKind::BossEnter);
         return m;

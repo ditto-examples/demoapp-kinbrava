@@ -57,7 +57,8 @@ constexpr int kMaxMonsters = 16; // State monsters beyond this are ignored
 // - hurt: protectedHit (dodged, blocked, or a guard that isn't me took it) -> CAST_BLOCKED; damage > 0 -> HIT_ON_ME.
 // - targeted -> TARGETED; healed (I sent or got it, amount > 0) -> CAST_HEAL; item (mine) -> LOOT_PICKUP.
 // - phase: LOBBY resets. ROOM/BOSS with a newer room index: RUN_START (index 0) and/or BOSS_ENTER (kind or phase
-//   BOSS), and the monster baseline starts again; a late joiner (index > 0 before any State) only records the index.
+//   BOSS), and the monster baseline starts again. The first room seen since a reset with index > 0 only records the
+//   index, whichever of State and PhaseChange came first (a late joiner or a reconnect: no stale room sound).
 //   RESULTS: VICTORY -> RUN_WON, DEFEAT -> RUN_LOST, once per run, once primed.
 // - results (RoomResults): ROOM_CLEARED once per room index, once primed.
 // - state: enraged false -> true ENRAGE; my life UP -> UNCONSCIOUS KNOCKED_OUT; a monster's hp > 0 -> 0
