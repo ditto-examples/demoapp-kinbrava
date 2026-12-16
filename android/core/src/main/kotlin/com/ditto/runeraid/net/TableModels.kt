@@ -77,6 +77,11 @@ data class TableUiState(
      * run played as a bot or one this phone didn't see start. The results screen shows it once a record holds it.
      */
     val runClaim: LocalClaim? = null,
+    /**
+     * My hero's recent Raid sound moments (game sound plan 4; the last 2 s, [RaidSound.prune]), oldest first. Each id is
+     * new and larger than the last, so the Cocos page plays each once. Cleared in the lobby and on leaving.
+     */
+    val sounds: List<RaidSound> = emptyList(),
 ) {
     val botActive: Boolean get() = bot != null
     /** "Table 4 · DevCon" for the lobby (null when the host shares neither). */
@@ -99,6 +104,19 @@ data class Pop(
     /** Damage on a hero: the monster that dealt it (its outline color), null otherwise. */
     val source: Int? = null,
 )
+
+/**
+ * One Raid sound moment for the Cocos page: [kind] `RRSFX_RAID_*` (`RaidSoundKind`), [element] `RRFX_ELEMENT_*`, [atMs]
+ * when it was heard (elapsedRealtime). [id] grows by one per moment.
+ */
+data class RaidSound(val id: Int, val kind: Int, val element: Int, val weakness: Boolean, val atMs: Long) {
+    companion object {
+        /** Kept as long as pops ([RaidStateMerger.POP_LIFETIME_MS]). */
+        fun prune(sounds: List<RaidSound>, nowMs: Long): List<RaidSound> =
+            if (sounds.all { nowMs - it.atMs <= RaidStateMerger.POP_LIFETIME_MS }) sounds
+            else sounds.filter { nowMs - it.atMs <= RaidStateMerger.POP_LIFETIME_MS }
+    }
+}
 
 /**
  * How a raid ended. [victory]: the boss fell. [defeat]: no connected hero was left up. Neither: the

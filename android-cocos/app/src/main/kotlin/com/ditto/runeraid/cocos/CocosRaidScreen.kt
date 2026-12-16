@@ -275,6 +275,10 @@ internal object CocosRaidScreen {
             pops.put(JSONObject().put("id", pop.id).put("target", action).put("text", pop.text)
                 .put("kind", pop.kind.name).put("at", pop.atMs).put("source", pop.source))
         }
+        // My hero's Raid moments (every stage, so a room's clear or the run's end plays too); Cocos plays each id once.
+        val sounds = JSONArray()
+        for (sound in s.sounds) sounds.put(JSONObject().put("id", sound.id).put("kind", sound.kind)
+            .put("element", sound.element).put("weakness", sound.weakness))
         val pending = s.pendingCatch
         if (pending != null && stage != "fight" && s.results == null) row("catch", "button", "HEAL FROM ${name(seat(pending.fromSlot)).uppercase()}", 1,
             listOf(cell("TAP OR SWIPE UP", action = "catch/${pending.catchId}")))
@@ -287,6 +291,6 @@ internal object CocosRaidScreen {
             .put("backdrop", if (stage == "fight" && s.roomWing.isNotEmpty()) RoomBackdrop.assetPath(s.roomWing) else "")
             .put("history", JSONArray(if (stage == "lobby") peer?.rttHistory.orEmpty() else emptyList()))
             .put("catchAt", pending?.receivedAtMs ?: 0).put("catchMs", pending?.windowMs ?: 0)
-            .put("gestures", gestures).put("pops", pops).put("groups", groups).toString()
+            .put("gestures", gestures).put("pops", pops).put("sounds", sounds).put("groups", groups).toString()
     }
 }

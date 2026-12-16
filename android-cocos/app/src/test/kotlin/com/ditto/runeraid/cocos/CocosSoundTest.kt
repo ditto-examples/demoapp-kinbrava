@@ -88,6 +88,30 @@ class CocosSoundTest {
         assertEquals(MusicChoice(MusicChoice.RAID_WING, "crypt"), CocosMusic.choice(json, null))
     }
 
+    /** Plan 4: my hero's Raid moments ride every stage's snapshot as "sounds" (an empty array when there are none). */
+    @Test fun raidSnapshotCarriesSounds() {
+        val sounds = listOf(RaidSound(7, kind = 11, element = 0, weakness = false, atMs = 0L),
+            RaidSound(8, kind = 1, element = 2, weakness = true, atMs = 0L))
+        val results = RoomResultsBoard(0, "normal", "Crypt", 3, 0, 0, 0, 0, 0, 0, emptyList(), 0, 0, 0, false, 0L)
+        val s = TableUiState(phase = TablePhase.Connected(0), roomIndex = 0, roomResults = results, sounds = sounds)
+        val json = JSONObject(CocosRaidScreen.build(s, null, Balance.default, null, 0L, reduced = false))
+        assertEquals("results", json.getString("phase"))
+        val arr = json.getJSONArray("sounds")
+        assertEquals(2, arr.length())
+        val first = arr.getJSONObject(0)
+        assertEquals(7, first.getInt("id")); assertEquals(11, first.getInt("kind"))
+        assertEquals(0, first.getInt("element")); assertFalse(first.getBoolean("weakness"))
+        val second = arr.getJSONObject(1)
+        assertEquals(8, second.getInt("id")); assertEquals(1, second.getInt("kind"))
+        assertEquals(2, second.getInt("element")); assertTrue(second.getBoolean("weakness"))
+        for (stage in listOf(TableUiState(), TableUiState(phase = TablePhase.Connected(0), roomIndex = 0,
+            raid = RaidView(emptyList(), listOf(HeroView(0, "cleric", 1, 100, 100, 0, false, false, false)), emptyList(), 0, 100,
+                emptyList(), 0, mySlot = 0)), TableUiState(results = RaidResults(false, 1, 10)))) {
+            val page = JSONObject(CocosRaidScreen.build(stage, null, Balance.default, null, 0L, reduced = false))
+            assertEquals(0, page.getJSONArray("sounds").length(), "stage ${page.getString("phase")}")
+        }
+    }
+
     @Test fun soundSectionActions() {
         val rows = CocosSoundSection.rows(SoundSettings())
         val actions = rows.flatMap { r -> r.cells.map { it.action } }.filter { it.isNotEmpty() }
