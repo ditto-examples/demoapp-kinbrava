@@ -119,6 +119,8 @@ float rrsfx_gain(int32_t master_pct, int32_t category_pct, float cue_db, bool mu
     return linearGain(master_pct, category_pct, cue_db, muted);
 }
 
+int32_t rrsfx_element_from(const char* name) { return name != nullptr ? elementFrom(name) : 0; }
+
 int32_t rrsfx_category_pct(int32_t category, int32_t music_pct, int32_t effects_pct) {
     const Category c = category == RRSFX_CATEGORY_MUSIC ? Category::Music
                        : category == RRSFX_CATEGORY_STING ? Category::Sting
@@ -159,6 +161,15 @@ void rrsfx_director_fx(rrsfx_director* d, int32_t kind, int32_t element, bool we
     ev.weakness = weakness;
     ev.popOnly = pop_only;
     d->director.playFx(ev, now_ms);
+}
+
+void rrsfx_director_raid(rrsfx_director* d, int32_t kind, int32_t element, bool weakness, int64_t now_ms) {
+    if (d == nullptr) return;
+    RaidCue c;
+    c.kind = kind;
+    c.element = element;
+    c.weakness = weakness;
+    d->director.playRaid(c, now_ms);
 }
 
 void rrsfx_director_cue(rrsfx_director* d, int32_t cue, int64_t now_ms) {

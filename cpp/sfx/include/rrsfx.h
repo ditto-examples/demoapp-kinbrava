@@ -48,7 +48,15 @@ static const int32_t RRSFX_RAID_KNOCKED_OUT = 14;
 static const int32_t RRSFX_RAID_RUN_START = 15;
 static const int32_t RRSFX_RAID_RUN_WON = 16;
 static const int32_t RRSFX_RAID_RUN_LOST = 17;
+/* mapped (ui.ready); no source until the rules have doors */
 static const int32_t RRSFX_RAID_DOOR_CHOSEN = 18;
+
+/* One Raid moment, as the detectors hand it on (rrsfx::RaidCue). */
+typedef struct rrsfx_raid_cue {
+    int32_t kind;    /* RRSFX_RAID_* */
+    int32_t element; /* RRFX_ELEMENT_* */
+    bool weakness;
+} rrsfx_raid_cue;
 
 /* Music timing, in ms and dB (rrsfx::kCrossfadeMs, kStingDuckDb). */
 static const int32_t RRSFX_CROSSFADE_MS = 1500;
@@ -84,6 +92,8 @@ int32_t rrsfx_cue_index(const char* id);           /* -1 for NULL or an unknown 
  * (RRSFX_RAID_*): copies up to cap into out and returns how many there are (0..2; may exceed cap). An unknown kind → 0;
  * an unknown element on a hit is a physical hit. */
 int32_t rrsfx_map_fx(int32_t kind, int32_t element, bool weakness, bool pop_only, rrsfx_play* out, int32_t cap);
+/* An element's number by its lowercase name ("fire"); NULL, "", "none" or an unknown name is 0 (RRFX_ELEMENT_NONE). */
+int32_t rrsfx_element_from(const char* name);
 int32_t rrsfx_map_raid(int32_t kind, int32_t element, bool weakness, rrsfx_play* out, int32_t cap);
 
 /* The track for a context (RRSFX_MUSIC_*); wing is balance.json's wing id for RAID_WING (NULL or unknown → the menu
@@ -133,6 +143,9 @@ void rrsfx_director_other_audio(rrsfx_director* d, bool playing, int64_t now_ms)
 void rrsfx_director_music(rrsfx_director* d, int32_t context, const char* wing, int64_t now_ms);
 /* One rrfx effect event (rrfx_event's kind, element, flags). */
 void rrsfx_director_fx(rrsfx_director* d, int32_t kind, int32_t element, bool weakness, bool pop_only, int64_t now_ms);
+/* One Raid moment (RRSFX_RAID_*, element RRFX_ELEMENT_*): its cues play like rrsfx_director_cue's; an unknown kind plays
+ * nothing. */
+void rrsfx_director_raid(rrsfx_director* d, int32_t kind, int32_t element, bool weakness, int64_t now_ms);
 /* A Ui, Effect or Sting cue by index; a Music cue or a bad index does nothing. */
 void rrsfx_director_cue(rrsfx_director* d, int32_t cue, int64_t now_ms);
 void rrsfx_director_tick(rrsfx_director* d, int64_t now_ms);

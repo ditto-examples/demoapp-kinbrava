@@ -114,3 +114,19 @@ void rrsfx_c_test_director_drains_in_pieces(void) {
     C_CHECK(rrsfx_director_drain(d, out, 1) == 0);
     rrsfx_director_free(d);
 }
+
+void rrsfx_c_test_director_raid(void) {
+    rrsfx_command out[4];
+    rrsfx_director_raid(NULL, RRSFX_RAID_RUN_START, 0, false, 0); /* safe */
+    C_CHECK(rrsfx_element_from("ice") == RRFX_ELEMENT_ICE);
+    C_CHECK(rrsfx_element_from("fire") == RRFX_ELEMENT_FIRE);
+    C_CHECK(rrsfx_element_from("lava") == RRFX_ELEMENT_NONE);
+    C_CHECK(rrsfx_element_from(NULL) == 0);
+    rrsfx_director* d = rrsfx_director_new();
+    C_CHECK(d != NULL);
+    if (d == NULL) return;
+    rrsfx_director_raid(d, RRSFX_RAID_RUN_START, 0, false, 0);
+    C_CHECK(rrsfx_director_drain(d, out, 4) == 1);
+    C_CHECK(out[0].op == RRSFX_OP_START && same(out[0].cue, "sting.run_start"));
+    rrsfx_director_free(d);
+}

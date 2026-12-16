@@ -327,3 +327,69 @@ TEST(voiceIdsOnlyGrow) {
     for (size_t i = 1; i < cs.size(); ++i) CHECK(cs[i].voice > cs[i - 1].voice);
     CHECK(cs[0].voice == 1);
 }
+
+namespace {
+RaidCue raidCue(RaidKind k, Element e = Element::None, bool weakness = false) {
+    RaidCue c;
+    c.kind = static_cast<int>(k);
+    c.element = static_cast<int>(e);
+    c.weakness = weakness;
+    return c;
+}
+} // namespace
+
+TEST(raidCastHitPlaysTheHit) {
+    Director d;
+    d.playRaid(raidCue(RaidKind::CastHit, Element::Fire, true), 100);
+    const std::vector<Command> cs = d.drain();
+    CHECK(cs.size() == 2);
+    CHECK(startOf(cs, cueIndex("sfx.hit.fire")) != nullptr);
+    CHECK(startOf(cs, cueIndex("sfx.hit.weakness")) != nullptr);
+}
+
+TEST(raidStingDucksMusic) {
+    Director d;
+    const int mv = settledMenu(d);
+    const int sting = cueIndex("sting.victory");
+    const int dur = cueAt(sting)->durationMs;
+    const int64_t t = 5000;
+    const float T = musicT(kMenu);
+    const float k = std::pow(10.f, kStingDuckDb / 20.f);
+    d.playRaid(raidCue(RaidKind::RunWon), t);
+    std::vector<Command> cs = d.drain();
+    const Command* s = startOf(cs, sting);
+    CHECK(s != nullptr);
+    if (s) CHECK_NEAR(s->gain, linearGain(80, 60, cueAt(sting)->gainDb, false), 1e-6);
+    CHECK(d.busy());
+    d.tick(t + kDuckRampMs);
+    cs = d.drain();
+    const Command* g = find(cs, Op::Gain, mv);
+    CHECK(g != nullptr);
+    if (g) CHECK_NEAR(g->gain, T * k, 1e-5);
+    d.tick(t + dur);
+    cs = d.drain();
+    g = find(cs, Op::Gain, mv);
+    if (g) CHECK_NEAR(g->gain, T * k, 1e-5);
+    d.tick(t + dur + 100);
+    cs = d.drain();
+    g = find(cs, Op::Gain, mv);
+    CHECK(g != nullptr);
+}
+
+TEST(raidSoundOffPlaysNothing) {
+    Director d;
+    Settings s;
+    s.soundOn = false;
+    d.setSettings(s, 0);
+    d.drain();
+    d.playRaid(raidCue(RaidKind::CastHit, Element::Fire), 10);
+    CHECK(d.drain().empty());
+}
+
+TEST(raidUnknownKindPlaysNothing) {
+    Director d;
+    RaidCue c;
+    c.kind = 99;
+    d.playRaid(c, 10);
+    CHECK(d.drain().empty());
+}

@@ -27,7 +27,18 @@ bool is(const Plays& p, const char* a, const char* b) {
 }
 } // namespace
 
-TEST(fxCastIsTheCardCast) { CHECK(is(mapFx(fx(FxKind::Cast)), "ui.card.cast")); }
+TEST(fxCastPlaysNothing) { CHECK(mapFx(fx(FxKind::Cast)).count == 0); }
+
+TEST(elementNames) {
+    CHECK(elementFrom("none") == static_cast<int>(Element::None));
+    CHECK(elementFrom("") == static_cast<int>(Element::None));
+    CHECK(elementFrom("physical") == static_cast<int>(Element::Physical));
+    CHECK(elementFrom("fire") == static_cast<int>(Element::Fire));
+    CHECK(elementFrom("ice") == static_cast<int>(Element::Ice));
+    CHECK(elementFrom("holy") == static_cast<int>(Element::Holy));
+    CHECK(elementFrom("poison") == static_cast<int>(Element::Poison));
+    CHECK(elementFrom("lava") == static_cast<int>(Element::None));
+}
 
 TEST(fxHitByElement) {
     CHECK(is(mapFx(fx(FxKind::Hit, Element::Fire)), "sfx.hit.fire"));
@@ -129,7 +140,8 @@ TEST(everyMappedCueExists) {
                 ev.weakness = (f & 1) != 0;
                 ev.popOnly = (f & 2) != 0;
                 const Plays p = mapFx(ev);
-                CHECK(p.count >= 1 && p.count <= 2);
+                // Cast plays nothing (the screen clicks for my own card); every other kind plays 1 or 2 cues.
+                CHECK(p.count <= 2 && (p.count >= 1 || k == static_cast<int>(FxKind::Cast)));
                 for (int i = 0; i < p.count; ++i) CHECK(p.items[i].cue >= 0);
             }
     for (int k = 0; k <= static_cast<int>(RaidKind::DoorChosen); ++k)

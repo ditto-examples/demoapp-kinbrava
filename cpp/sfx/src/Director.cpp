@@ -162,6 +162,12 @@ void Director::playFx(const FxEvent& event, int64_t now) {
     for (int i = 0; i < p.count; ++i) startOneShot(p.items[i].cue, p.items[i].gainDb, now);
 }
 
+void Director::playRaid(const RaidCue& cue, int64_t now) {
+    if (!settings_.soundOn) return;
+    const Plays p = mapRaid(cue);
+    for (int i = 0; i < p.count; ++i) startOneShot(p.items[i].cue, p.items[i].gainDb, now);
+}
+
 void Director::playCue(int cue, int64_t now) {
     if (!settings_.soundOn) return;
     startOneShot(cue, 0.0f, now);

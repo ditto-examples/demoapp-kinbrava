@@ -9,3 +9,4 @@ TEST(cApiMapping) { rrsfx_c_test_mapping(); }
 TEST(cApiMusicLimiterGain) { rrsfx_c_test_music_limiter_gain(); }
 TEST(rrsfx_c_director_null_is_safe) { rrsfx_c_test_director_null_is_safe(); }
 TEST(rrsfx_c_director_drains_in_pieces) { rrsfx_c_test_director_drains_in_pieces(); }
+TEST(rrsfx_c_director_raid) { rrsfx_c_test_director_raid(); }

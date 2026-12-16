@@ -64,6 +64,9 @@ struct RaidCue {
 
 Plays mapRaid(const RaidCue& cue);
 
+// An element by its lowercase name ("fire"); "none", "" or an unknown name is Element::None. Returns the Element's number.
+int elementFrom(std::string_view name);
+
 // ── Music ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 // One loop per context (the Raid lobby and results use Menu).

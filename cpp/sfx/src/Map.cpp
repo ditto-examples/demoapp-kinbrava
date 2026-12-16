@@ -57,10 +57,20 @@ Plays hit(int element, bool weakness, float gainDb = 0) {
 }
 } // namespace
 
+int elementFrom(std::string_view name) {
+    if (name == "physical") return static_cast<int>(Element::Physical);
+    if (name == "fire") return static_cast<int>(Element::Fire);
+    if (name == "ice") return static_cast<int>(Element::Ice);
+    if (name == "holy") return static_cast<int>(Element::Holy);
+    if (name == "poison") return static_cast<int>(Element::Poison);
+    return static_cast<int>(Element::None);
+}
+
 Plays mapFx(const FxEvent& event) {
     const Ids& i = ids();
     switch (event.kind) {
-    case static_cast<int>(FxKind::Cast): return one(i.cardCast);
+    // The screen plays ui.card.cast for my own card; the effect event would click twice (guide 09).
+    case static_cast<int>(FxKind::Cast): return Plays{};
     case static_cast<int>(FxKind::Hit): return hit(event.element, event.weakness, event.popOnly ? kGuardedDb : 0.0f);
     case static_cast<int>(FxKind::Heal): return one(i.heal);
     case static_cast<int>(FxKind::Shield): return one(i.shield);

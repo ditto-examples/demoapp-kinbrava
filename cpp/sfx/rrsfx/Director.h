@@ -42,6 +42,8 @@ public:
     void playFx(const FxEvent& event, int64_t nowMs);
     // Ui, Effect and Sting cues; a Music cue or a bad index does nothing.
     void playCue(int cue, int64_t nowMs);
+    // A Raid moment (mapRaid): each of its cues plays as playCue plays it (a sting ducks the music).
+    void playRaid(const RaidCue& cue, int64_t nowMs);
     // Fade and duck steps, stops after fade-outs, unducking.
     void tick(int64_t nowMs);
     // The player lost every voice (engine restarted): start the current track again, fading in.
