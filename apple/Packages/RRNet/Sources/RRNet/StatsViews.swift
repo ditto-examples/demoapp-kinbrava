@@ -309,6 +309,7 @@ struct StatsScreen<Content: View>: View {
                     Spacer()
                     PixelButton("CLOSE", icon: "xmark", compact: true, action: onClose)
                 }
+                .clearsWindowControls()
                 content()
             }
             .padding(16)

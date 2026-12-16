@@ -1,4 +1,5 @@
 import Foundation
+import RRRules
 
 /// Bot skill levels a person can pick (the simulator's button-masher isn't one).
 public enum BotLevel: String, CaseIterable, Sendable, Codable {
@@ -40,8 +41,7 @@ public struct BotGestureSnapshot: Equatable, Sendable, Identifiable {
     }
 }
 
-/// A bot player over raw envelope bytes. RRNet can't link the shared Kotlin rules, so the app adapts
-/// the shared `BotPlayer` to this (docs/superpowers/specs/2026-11-18-demo-bots-design.md).
+/// A bot player over generated protobuf envelopes, backed by the C++ Raid bot.
 @MainActor
 public protocol BotEngine: AnyObject {
     /// Every envelope the host sends this seat.
@@ -64,8 +64,7 @@ public enum BotClock {
 
     /// A small sideways wobble along a drag (0 at both ends), in screen fractions. Same as the shared `BotPlayer.wobble`.
     public static func wobble(seed: Int, t: Double) -> Double {
-        let phase = Double(seed % 628) / 100
-        return sin(t * 9.4 + phase) * 0.02 * sin(t * .pi)
+        Double(rr_raid_bot_wobble(Int32(truncatingIfNeeded: seed), Float(t)))
     }
 }
 

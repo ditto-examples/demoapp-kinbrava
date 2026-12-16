@@ -832,7 +832,9 @@ struct HostTournamentBoardView: View {
                 .accessibilityAddTraits(.isHeader)
         } else {
             VStack(spacing: 16 * s) {
+                // The sidebar is open by default, so the detail can be narrow (iPad portrait): wrap and shrink to fit.
                 Text(x.idleTitle).font(.px(size: 44 * s, .heavy)).foregroundStyle(Palette.gold)
+                    .multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.5)
                     .accessibilityAddTraits(.isHeader)
                 Text(tournament.tournamentID == nil ? x.idleLine : x.opening)
                     .font(.px(size: 22 * s, .bold)).foregroundStyle(Palette.text).multilineTextAlignment(.center)

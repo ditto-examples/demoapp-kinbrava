@@ -1,14 +1,13 @@
 import Foundation
 
-/// The Arena lobby's join rule. Kotlin twin: `ArenaRules.joinable` (shared/…/rules/Arena.kt), same vectors in
+/// The Arena lobby's join rule. Kotlin twin: `ArenaRules.joinable` (android/core/…/rules/Arena.kt), same vectors in
 /// `ArenaTest.lobbyJoinsOnlyTheSameRulesVersion`.
 public enum ArenaLobbyRules {
     /// An open match can be joined only when its `arenaMatches` document's `rules` (the creator's balance version,
     /// written by `ArenaClient.create`) equals mine. A different or missing `rules` (an older build) is shown greyed out
     /// as "needs update" and join refuses it, so two phones never duel with different card numbers. Raid is unaffected.
     public static func joinable(matchRules: Int?, myRules: Int) -> Bool {
-        guard let matchRules else { return false }
-        return matchRules == myRules
+        sameProtocol(theirs: matchRules, mine: myRules)
     }
 
     /// Protocol rule (from protocol 9, the agreed start): two phones duel only on the same stream protocol
@@ -17,8 +16,7 @@ public enum ArenaLobbyRules {
     /// understands `ArenaStart`). The lobby greys such a match out as "needs update"; a duel that meets one stops in
     /// "connecting" with `updateBothPhones`. Kotlin twin: `ArenaRules.sameProtocol`.
     public static func sameProtocol(theirs: Int?, mine: Int) -> Bool {
-        guard let theirs else { return false }
-        return theirs == mine
+        gameRule("sameVersion", ["theirs": theirs as Any, "mine": mine]).flag
     }
 
     /// What a phone shows when its opponent's build speaks another protocol. Kotlin twin: `ArenaRules.UPDATE_BOTH_PHONES`.

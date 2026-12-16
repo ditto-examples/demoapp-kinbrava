@@ -61,11 +61,12 @@ public enum HealLine {
 /// Kotlin twin: `HealCatchGrade` in android/net (same vectors).
 public enum HealCatchGrade {
     /// Where the marker is perfect, as a share of the window.
-    public static let sweet = 0.6
+    public static let sweet = gameRule("catchSweet", [:]).number!.doubleValue
 
     public static func answer(progress: Double) -> (success: Bool, accuracy: Double) {
-        guard progress < 1 else { return (false, 0) }
-        return (true, max(0, 1 - abs(progress - sweet) / 0.5))
+        guard progress.isFinite else { return (false, 0) }
+        let grade = gameRule("catchGrade", ["progress": progress])
+        return (grade.success.flag, grade.accuracy.number!.doubleValue)
     }
 }
 

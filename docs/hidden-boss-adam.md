@@ -192,9 +192,9 @@ Preserve that work and build on it; do not restore the older worktree game code.
 
 1. **Rules and data:** add the monster, abilities, room/wing linkage and numeric
    tuning to `balance/balance.json` and the corresponding schema/validation in
-   `shared/.../rules/Balance.kt`. Use fresh unique wire IDs after inspecting
-   current data; this handoff reserves none. Implement behavior in shared Kotlin,
-   especially `Raid.kt`, `Abilities.kt` and (where appropriate) `RunDraw.kt`.
+   `cpp/rules/src/catalog/Validation.cpp`. Use fresh unique wire IDs after inspecting
+   current data; this handoff reserves none. Implement behavior in the shared C++
+   rules, especially `cpp/rules/src/raid/` (then `Raid.kt`, `Abilities.kt`, `RunDraw.kt`).
    The host owns damage, healing, move selection and the once-only recovery flag.
 2. **Art installation:** extend the current `tools/art/install_art.py` with an
    explicit approved animated-boss path or a dedicated installer. Keep the
@@ -238,7 +238,7 @@ For the playable integration, follow the repo's required order:
 1. Shared rules tests, including target-75% healing, once-only behavior if adopted,
    lethal-damage precedence, rock determinism, interrupts and scaling.
 2. `tools/build-all.sh` — all 12 checks pass.
-3. `./gradlew :shared:simulate` — balance gates pass, with Adam coverage added.
+3. `./gradlew :android:core:simulate` — balance gates pass, with Adam coverage added.
 4. Install final builds on the physical iPad host, iPhone 14, Galaxy Z Fold5 and
    Pixel 10a; play against the iPad with at least one phone per platform.
 5. Inspect all three attacks, heal, blinking, face readability at 220, return to

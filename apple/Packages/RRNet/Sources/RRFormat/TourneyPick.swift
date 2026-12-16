@@ -1,6 +1,6 @@
 import Foundation
 
-// The phone lobby's choices that are not registration rules (those are the shared Kotlin `Registration`): which
+// The phone lobby's choices that are not registration rules (those are the shared C++ `Registration`): which
 // tournament is selected, which one `RR_TOURNEY=register` enters, and whether an entry already carries a hero. Used by
 // RRNet `TournamentClient`; android/net's `TournamentClient` (Task 8) makes the same choices.
 

@@ -29,7 +29,7 @@ public enum StreamTopic: String, CaseIterable, Sendable, Hashable {
     case ctrl = "rr_ctrl"
     case live = "rr_live"
 
-    var reliability: DittoReliability { self == .ctrl ? .reliable : .unreliable }
+    var reliability: DittoDataStreamReliability { self == .ctrl ? .reliable : .unreliable }
 }
 
 public enum HubRole: String, Sendable { case host, player, arena }
@@ -114,8 +114,8 @@ public final class StreamHub: @unchecked Sendable {
     private let rttLog: RttLog?
     private let lock = NSLock()
     // Everything below is guarded by `lock`.
-    private var acceptors: [DittoAcceptor] = []
-    private var streams: [Key: DittoStream] = [:]
+    private var acceptors: [DittoDataStreamAcceptor] = []
+    private var streams: [Key: DittoDataStream] = [:]
     private var maxSize: [Key: Int] = [:]
     private var sendSeq: [Key: UInt32] = [:]
     private var lastSeq: [Key: UInt32] = [:]
@@ -313,7 +313,7 @@ public final class StreamHub: @unchecked Sendable {
     @discardableResult
     public func send(_ envelope: RREnvelope, to peer: String, on topic: StreamTopic) -> Bool {
         let key = Key(peer: peer, topic: topic)
-        let found: (DittoStream, UInt32, Int)? = lock.withLock {
+        let found: (DittoDataStream, UInt32, Int)? = lock.withLock {
             guard let stream = streams[key] else { return nil }
             let seq = (sendSeq[key] ?? 0) &+ 1
             sendSeq[key] = seq
@@ -340,7 +340,7 @@ public final class StreamHub: @unchecked Sendable {
     }
 
     public func close() {
-        let (tasks, accs, open): ([Task<Void, Never>], [DittoAcceptor], [DittoStream]) = lock.withLock {
+        let (tasks, accs, open): ([Task<Void, Never>], [DittoDataStreamAcceptor], [DittoDataStream]) = lock.withLock {
             closed = true
             defer { connectTasks = [:]; acceptors = []; streams = [:]; pingClock = [:]; testAbandoned = [] }
             return (Array(connectTasks.values), acceptors, Array(streams.values) + testAbandoned)
@@ -361,10 +361,10 @@ public final class StreamHub: @unchecked Sendable {
 
     /// Returns true when it replaced (and closed) an older stream for the same peer and topic.
     @discardableResult
-    private func register(_ stream: DittoStream, peer: String, topic: StreamTopic, accepted: Bool) -> Bool {
+    private func register(_ stream: DittoDataStream, peer: String, topic: StreamTopic, accepted: Bool) -> Bool {
         let key = Key(peer: peer, topic: topic)
         let limit = (try? stream.maxSendSize) ?? 1024
-        let previous: DittoStream? = lock.withLock {
+        let previous: DittoDataStream? = lock.withLock {
             if closed { return stream }
             let old = streams.updateValue(stream, forKey: key)
             let now = Self.nowMs()
@@ -379,14 +379,14 @@ public final class StreamHub: @unchecked Sendable {
         return false
     }
 
-    private func unregister(_ stream: DittoStream, peer: String, topic: StreamTopic) {
+    private func unregister(_ stream: DittoDataStream, peer: String, topic: StreamTopic) {
         let key = Key(peer: peer, topic: topic)
         lock.withLock {
             if streams[key] === stream { streams[key] = nil; pingClock[key] = nil; liveness.closed(peer: peer, topic: topic) }
         }
     }
 
-    private func watchClose(_ stream: DittoStream, peer: String, topic: StreamTopic) {
+    private func watchClose(_ stream: DittoDataStream, peer: String, topic: StreamTopic) {
         Task.detached { [weak self] in
             let status = await Self.closeStatus(stream)
             self?.unregister(stream, peer: peer, topic: topic)
@@ -395,13 +395,13 @@ public final class StreamHub: @unchecked Sendable {
     }
 
     /// How a stream ended, for the log: `closedByRemote`, `closedByLocal`, or the error.
-    private func closeStatus(_ stream: DittoStream) async -> String { await Self.closeStatus(stream) }
-    private static func closeStatus(_ stream: DittoStream) async -> String {
+    private func closeStatus(_ stream: DittoDataStream) async -> String { await Self.closeStatus(stream) }
+    private static func closeStatus(_ stream: DittoDataStream) async -> String {
         do { return "\(try await stream.waitUntilClosed())" } catch { return "error \(error)" }
     }
 
     private func closeStreams(why: String, where match: (Key) -> Bool) {
-        let doomed: [(Key, DittoStream)] = lock.withLock {
+        let doomed: [(Key, DittoDataStream)] = lock.withLock {
             let keys = streams.keys.filter(match)
             defer { keys.forEach { streams[$0] = nil; pingClock[$0] = nil; liveness.closed(peer: $0.peer, topic: $0.topic) } }
             return keys.compactMap { key in streams[key].map { (key, $0) } }
@@ -431,7 +431,7 @@ public final class StreamHub: @unchecked Sendable {
     }()
     nonisolated(unsafe) private static var testDropDone = false // guarded by testDropLock
     private static let testDropLock = NSLock()
-    private var testAbandoned: [DittoStream] = [] // guarded by `lock`; closed by close()
+    private var testAbandoned: [DittoDataStream] = [] // guarded by `lock`; closed by close()
     private var testShortConnects = 0 // guarded by `lock`; RR_DROP_LIVE=…:orphan
 
     /// `orphan`: the next few rr_live connects use a handshake timeout far below the round trip.
@@ -458,7 +458,7 @@ public final class StreamHub: @unchecked Sendable {
         }
     }
 
-    private func scheduleTestDrop(_ stream: DittoStream, peer: String, topic: StreamTopic, gate: TestGate) -> Task<Void, Never>? {
+    private func scheduleTestDrop(_ stream: DittoDataStream, peer: String, topic: StreamTopic, gate: TestGate) -> Task<Void, Never>? {
         guard role == .player, topic == .live, let drop = Self.testDrop else { return nil }
         let go: Bool = Self.testDropLock.withLock { defer { Self.testDropDone = true }; return !Self.testDropDone }
         guard go else { return nil }

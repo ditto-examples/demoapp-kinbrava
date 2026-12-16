@@ -4,7 +4,7 @@ import Testing
 @testable import RRNet
 
 /// The opponent card's HP before their first ArenaState: their class's full `arenaHp` (through the rules provider), an
-/// unknown class counting as the first. Kotlin twin: `ArenaHpTest` (shared).
+/// unknown class counting as the first. Kotlin twin: `ArenaHpTest` (android/core).
 @MainActor
 struct ArenaHpTests {
     @Test func countdownOpponentHp() {

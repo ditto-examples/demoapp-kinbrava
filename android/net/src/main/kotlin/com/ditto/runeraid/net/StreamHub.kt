@@ -6,10 +6,11 @@ import android.os.SystemClock
 import android.os.Trace
 import android.util.Log
 import com.ditto.kotlin.Ditto
-import com.ditto.kotlin.DittoAcceptor
+// SKILL-FINDING SF-027: 5.4.0-preview.1 renamed the Data Streams types (DittoStream → DittoDataStream, …); the skills show the 5.2 names.
+import com.ditto.kotlin.DittoDataStreamAcceptor
 import com.ditto.kotlin.DittoPresenceGraph
-import com.ditto.kotlin.DittoReliability
-import com.ditto.kotlin.DittoStream
+import com.ditto.kotlin.DittoDataStreamReliability
+import com.ditto.kotlin.DittoDataStream
 import com.ditto.kotlin.open
 import com.ditto.runeraid.proto.Envelope
 import com.ditto.runeraid.proto.Ping
@@ -59,8 +60,8 @@ import kotlin.random.Random
 //   accepted end open (SF-017), so a half-open rr_live must be closed here or the phone's reconnects fail with
 //   Rejected(ConnectionRejected) forever.
 
-private val StreamTopic.reliability: DittoReliability
-    get() = if (reliable) DittoReliability.Reliable else DittoReliability.Unreliable
+private val StreamTopic.reliability: DittoDataStreamReliability
+    get() = if (reliable) DittoDataStreamReliability.Reliable else DittoDataStreamReliability.Unreliable
 
 class StreamHub(
     private val ditto: Ditto,
@@ -77,8 +78,8 @@ class StreamHub(
     private val scope = CoroutineScope(parentScope.coroutineContext + SupervisorJob(parentScope.coroutineContext[Job]) + Dispatchers.Default)
     private val lock = Any()
     // Guarded by `lock`.
-    private val acceptors = mutableListOf<DittoAcceptor>()
-    private val streams = HashMap<Key, DittoStream>()
+    private val acceptors = mutableListOf<DittoDataStreamAcceptor>()
+    private val streams = HashMap<Key, DittoDataStream>()
     /** When each open stream was registered and when it was last Pinged (`SystemClock.elapsedRealtime()`), for [pingDue]. */
     private class PingClock(val openedAtMs: Long, var lastPingMs: Long)
     private val pingClock = HashMap<Key, PingClock>()
@@ -298,7 +299,7 @@ class StreamHub(
     // ---- Stream bookkeeping ----
 
     /** Returns true when it replaced (and closed) an older stream for the same peer and topic. */
-    private fun register(stream: DittoStream, peer: String, topic: StreamTopic, accepted: Boolean): Boolean {
+    private fun register(stream: DittoDataStream, peer: String, topic: StreamTopic, accepted: Boolean): Boolean {
         val key = Key(peer, topic)
         val limit = runCatching { stream.maxSendSize() }.getOrDefault(1024L)
         val previous = synchronized(lock) {
@@ -316,7 +317,7 @@ class StreamHub(
         return false
     }
 
-    private fun unregister(stream: DittoStream, peer: String, topic: StreamTopic) {
+    private fun unregister(stream: DittoDataStream, peer: String, topic: StreamTopic) {
         val key = Key(peer, topic)
         synchronized(lock) {
             if (streams[key] === stream) { streams.remove(key); pingClock.remove(key); liveness.closed(peer, topic) }
@@ -324,7 +325,7 @@ class StreamHub(
     }
 
     /** How a stream ended, for the log: `ClosedByRemote`, `ClosedByLocal`, or the error. */
-    private suspend fun closeStatus(stream: DittoStream): String =
+    private suspend fun closeStatus(stream: DittoDataStream): String =
         try { "${stream.waitUntilClosed()}" } catch (c: CancellationException) { throw c } catch (t: Throwable) { "error ${t.message}" }
 
     private fun closeStreams(why: String, match: (Key) -> Boolean) {
@@ -353,9 +354,9 @@ class StreamHub(
         if (topic != StreamTopic.LIVE || testShortConnects <= 0) null else { testShortConnects--; 25L }
     }
 
-    private val testAbandoned = mutableListOf<DittoStream>() // guarded by `lock`; closed by close()
+    private val testAbandoned = mutableListOf<DittoDataStream>() // guarded by `lock`; closed by close()
 
-    private fun scheduleTestDrop(stream: DittoStream, peer: String, topic: StreamTopic, gate: TestGate): Job? {
+    private fun scheduleTestDrop(stream: DittoDataStream, peer: String, topic: StreamTopic, gate: TestGate): Job? {
         if (role != HubRole.PLAYER || topic != StreamTopic.LIVE) return null
         val drop = testDrop ?: return null
         synchronized(testDropLock) { if (testDropDone) return null; testDropDone = true }

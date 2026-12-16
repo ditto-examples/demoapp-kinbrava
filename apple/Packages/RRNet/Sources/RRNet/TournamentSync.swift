@@ -3,9 +3,7 @@ import Foundation
 import RRFormat
 
 /// Every PvP Tournament document on this device, as JSON (one string per document), live from `TournamentSync`;
-/// `version` goes up on every change. The Apple apps parse it through their RRShared adapters (the shared Kotlin
-/// `TourneyDocs` readers), which skip, and log once by `_id`, a document that isn't a valid tournament or entry.
-/// Kotlin twin: android/net `TourneyRecords` (parsed).
+/// The C++ document readers validate each record. The view adapters cache the parsed snapshot by version.
 public struct TourneyData: Equatable, Sendable {
     public var tournaments: [String]
     public var entries: [String]
@@ -17,7 +15,7 @@ public struct TourneyData: Equatable, Sendable {
 }
 
 /// The PvP Tournament's two collections over Ditto, on every device from start: `tournaments` (the host writes) and
-/// `tournamentEntries` (each phone writes its own). Shapes: RRFormat `Tourney.*` (twins of the shared Kotlin
+/// `tournamentEntries` (each phone writes its own). Shapes: RRFormat `Tourney.*` (twins of the shared C++
 /// `TourneyDocs`); statements: `Tourney.Queries`, where the reasoning behind each one is written down. Twin of
 /// android/net `TournamentSync.kt`; the two behave the same.
 ///

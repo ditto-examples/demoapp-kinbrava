@@ -407,7 +407,7 @@ public final class TableClient {
     public private(set) var bot: BotSettings?
     /// The bot's recent moves, for the touch dot and the card lift.
     public private(set) var botGestures: [BotGestureSnapshot] = []
-    /// Makes the engine (the app adapts the shared Kotlin `BotPlayer`).
+    /// Makes the engine (over the shared C++ `BotPlayer`, NativeRaidBot.swift).
     public var botFactory: ((BotLevel, String) -> BotEngine)?
     private var botEngine: BotEngine?
     private var botLoop: Task<Void, Never>?

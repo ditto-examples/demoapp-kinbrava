@@ -1,18 +1,20 @@
-// The Rune Raid stream messages for Android. Wire generates them in :shared:proto (Kotlin Multiplatform) from
-// proto/runeraid/v1/messages.proto (the one source of truth); this module re-exports them and
-// keeps the fixture tests. Never hand-write byte formats; never edit the generated code.
-//
-// Plain Kotlin/JVM so the fixture tests run fast: ./gradlew :android:proto:test
+// Android stream messages and cross-language fixture checks both use proto/runeraid/v1/messages.proto.
 plugins {
     kotlin("jvm")
+    alias(libs.plugins.wire)
 }
 
 kotlin {
     jvmToolchain(17)
 }
 
+wire {
+    sourcePath { srcDir(rootProject.file("proto")) }
+    kotlin {}
+}
+
 dependencies {
-    api(project(":shared:proto"))
+    api(libs.wire.runtime)
     testImplementation(kotlin("test-junit"))
     testImplementation(libs.wire.gson.support)
     testImplementation(libs.gson)

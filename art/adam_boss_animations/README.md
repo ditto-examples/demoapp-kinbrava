@@ -32,8 +32,8 @@ engine and party-size scaling; they are not set by this art reviewer.
 These are browser motion studies, not a native-game implementation. The
 `ditto-office` worktree baseline predates the main checkout's newer, uncommitted
 boss/telegraph engine. No native rules, balance data or original-checkout edits
-were changed. Integration must use `balance/balance.json` and shared Kotlin
-rules, preserve Apple/Android parity, and run the repo's required build,
+were changed. Integration must use `balance/balance.json` and the shared C++
+rules (`cpp/rules`), preserve Apple/Android parity, and run the repo's required build,
 simulation and physical-device checks before declaring the encounter ready.
 
 ## Reproduce

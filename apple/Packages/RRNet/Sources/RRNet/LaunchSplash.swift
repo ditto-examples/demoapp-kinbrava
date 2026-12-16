@@ -4,10 +4,12 @@ import SwiftUI
 /// the emblem, "Powered by" and the Ditto logo, centred on a navy-to-black glow. It fades in, holds ~2 s, fades out;
 /// a tap skips it. Twin of Android's `LaunchSplash.kt` (same sizes and colours). `RR_SPLASH=0` skips it (test runs).
 public extension View {
-    func launchSplash() -> some View { modifier(LaunchSplashModifier()) }
+    /// `title` (the host: "KinBrava Mesh Server") replaces the Kinbrava Mesh wordmark with that title in the pixel font.
+    func launchSplash(title: String? = nil) -> some View { modifier(LaunchSplashModifier(title: title)) }
 }
 
 struct LaunchSplashModifier: ViewModifier {
+    var title: String? = nil
     /// Once per process: a second macOS window or a scene rebuild doesn't show it again.
     nonisolated(unsafe) private static var shown = ProcessInfo.processInfo.environment["RR_SPLASH"] == "0"
 
@@ -20,7 +22,7 @@ struct LaunchSplashModifier: ViewModifier {
     func body(content: Content) -> some View {
         content.overlay {
             if visible {
-                LaunchSplashView(artOpacity: art)
+                LaunchSplashView(artOpacity: art, title: title)
                     .opacity(opacity)
                     .onTapGesture { dismiss() }
                     .accessibilityAddTraits(.isButton)
@@ -45,6 +47,7 @@ struct LaunchSplashModifier: ViewModifier {
 
 struct LaunchSplashView: View {
     var artOpacity: Double = 1
+    var title: String? = nil
 
     var body: some View {
         GeometryReader { geo in
@@ -59,7 +62,13 @@ struct LaunchSplashView: View {
                                center: UnitPoint(x: 0.5, y: 0.45), startRadius: 0,
                                endRadius: max(geo.size.width, geo.size.height) * 0.75)
                 VStack(spacing: 0) {
-                    art("wordmark-stacked", width: wordmark, pixel: true)
+                    if let title {
+                        Text(title).font(.px(size: large ? 40 : 30, .heavy)).foregroundStyle(Palette.gold)
+                            .multilineTextAlignment(.center).minimumScaleFactor(0.6).padding(.horizontal, 16)
+                            .padding(.bottom, gap * 0.6)
+                    } else {
+                        art("wordmark-stacked", width: wordmark, pixel: true)
+                    }
                     // The emblem PNG has ~11% transparent margin top and bottom; pull the neighbours in.
                     art("emblem", width: emblem, pixel: true).padding(.vertical, -gap * 0.6)
                     Text("Powered by", bundle: .module)
@@ -71,7 +80,7 @@ struct LaunchSplashView: View {
                 }
                 .opacity(artOpacity)
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel(Text("Kinbrava Mesh, powered by Ditto", bundle: .module))
+                .accessibilityLabel(title.map { Text("\($0), powered by Ditto") } ?? Text("Kinbrava Mesh, powered by Ditto", bundle: .module))
                 VStack {
                     Spacer()
                     Text("tap to skip", bundle: .module)

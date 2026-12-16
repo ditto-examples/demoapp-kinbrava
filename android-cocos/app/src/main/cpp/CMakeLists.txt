@@ -60,7 +60,9 @@ add_subdirectory(${COCOS2DX_ROOT_PATH}/cocos/platform/android ${ENGINE_BINARY_PA
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../../../../../cpp/fx ${CMAKE_BINARY_DIR}/rrfx)
 # The sound rules (which cue plays, music, voice limiter, gain), shared with the Apple apps (repo cpp/sfx).
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../../../../../cpp/sfx ${CMAKE_BINARY_DIR}/rrsfx)
+add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../../../../../cpp/rules ${CMAKE_BINARY_DIR}/rrrules)
 target_link_libraries(runeraid_cocos
+    rrrules
     -Wl,--whole-archive cpp_android_spec -Wl,--no-whole-archive
     cocos2d
     rrfx

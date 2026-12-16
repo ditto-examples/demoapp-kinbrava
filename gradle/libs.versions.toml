@@ -1,9 +1,9 @@
 # One version catalog for every Kotlin module in the repo.
-# Ditto: latest stable on Maven Central when Phase 0 started (2026-11-16). Keep it in step
+# Ditto: 5.4.0-preview.1 on every platform (Apple, Android, MonoGame desktop). Keep it in step
 # with apple/project.yml (DittoSwiftPackage).
 
 [versions]
-ditto = "5.2.0"
+ditto = "5.4.0-preview.1"
 agp = "9.5.1"
 # Patched KGP selected through the root buildscript classpath (see build.gradle.kts).
 kotlin = "2.4.21"
@@ -15,7 +15,7 @@ android-minSdk = "29"
 # Stream messages: Kotlin code generated from proto/runeraid/v1/messages.proto (android/proto).
 wire = "7.2.2"
 gson = "2.15.0"
-# Balance JSON loading in shared/. 1.13.0 is newer than two weeks; stay on 1.12.0 for now.
+# Android balance JSON loading. 1.13.0 is newer than two weeks; stay on 1.12.0 for now.
 kotlinx-serialization = "1.12.0"
 # Prize code QR on Android (io.nayuki qrcodegen: one small pure-Java class, no reflection, R8-safe; Apple uses CoreImage).
 qrcodegen = "1.8.0"
@@ -35,6 +35,5 @@ kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serializa
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
 android-library = { id = "com.android.library", version.ref = "agp" }
-android-kmp-library = { id = "com.android.kotlin.multiplatform.library", version.ref = "agp" }
 wire = { id = "com.squareup.wire", version.ref = "wire" }
 kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }

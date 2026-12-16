@@ -3,10 +3,7 @@ import RRProto
 import SwiftUI
 import ImageIO
 
-// Plain Swift views of the shared Kotlin rules (shared/, RaidRoom + Balance).
-// RRNet is a SwiftPM package and can't link the Gradle-built RRShared framework, so the apps
-// (which do link it) implement `RaidRules` and build a `RaidCatalog` with a thin adapter.
-// The rules themselves stay in Kotlin only.
+// Swift presentation values for the C++ Raid room and balance catalog.
 
 public enum RaidElement: String, Sendable, CaseIterable {
     case physical, fire, ice, holy, poison
@@ -678,7 +675,7 @@ public struct RaidResultsSnapshot: Sendable, Equatable {
     }
 }
 
-/// The host's rules engine: implemented by the host app over the shared Kotlin `RaidRoom`.
+/// The host's rules engine: implemented by `SharedRaidRules` over the C++ Raid room.
 public protocol RaidRules: AnyObject {
     var catalog: RaidCatalog { get }
     var started: Bool { get }
@@ -720,7 +717,7 @@ public protocol RaidRules: AnyObject {
     @discardableResult func hostContinue(nowMs: Int64) -> Bool
     /// The room results screen (as of the clear), or nil while a room is fought, in the lobby, after a loss or End raid.
     func results(nowMs: Int64) -> RaidResultsSnapshot?
-    /// The run's `runs` record (shared Kotlin `RunRecords.fromRoom`): every seat in `seats` with its run totals, the
+    /// The run's `runs` record (shared C++ rules, Kotlin `RunRecords.fromRoom`): every seat in `seats` with its run totals, the
     /// outcome (won / lost / else ended), score, rooms cleared and difficulty. Nil before the run started.
     func runRecord(runID: String, startedAtMs: Int64, endedAtMs: Int64, hostCode: String, tableLabel: String,
                    eventName: String?, seats: [RunSeatInput], nowMs: Int64) -> Stats.RunRecord?
@@ -732,7 +729,7 @@ public protocol RaidRules: AnyObject {
     var specialRun: String? { get }
 }
 
-/// Hidden runs' ids (`PhaseChange.special_run`, the `runs` record's difficulty; shared Kotlin `RaidRoom.DITTO_OFFICE`).
+/// Hidden runs' ids (`PhaseChange.special_run`, the `runs` record's difficulty; shared C++ `RaidRoom`, Kotlin `RaidRoom.DITTO_OFFICE`).
 public enum RaidSpecialRun {
     /// Ditto Office: Adam Fish alone in the Office Cubes.
     public static let dittoOffice = "ditto_office"

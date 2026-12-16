@@ -3,6 +3,12 @@
 Where the Rune Raid prototype stands, for the next agent session (Claude Code on the Mac).
 Read `AGENTS.md` first, then this file, then `docs/07-prototype-plan.md` (Phase 0 checklist).
 
+## MonoGame desktop worktree (2026-12-12)
+
+The MonoGame game code runs in C# and C++. The desktop app calls the native rules library for Raid, bots, peer Arena, tournament administration, match play and records. SwiftPM builds the C++ sources directly for Apple. Android calls the library through JNI and owns its Kotlin bindings, test harness and Wire-generated protobuf messages. The Windows and Linux build commands, interoperability results and open release checks are in the [desktop guide](../monogame/README.md).
+
+The Kotlin Multiplatform `shared/` module, its `:shared:*` Gradle tasks (`jvmTest`, `macosArm64Test`, `simulate`, `simulateArena`) and the `RRShared` framework are gone. Older entries below that name them are history. Today: rules in `cpp/rules` and `cpp/claims`, tests `./gradlew :android:core:test` and the `cpp-rules-test` step of `tools/build-all.sh`, simulators `./gradlew :android:core:simulate` and `:android:core:simulateArena`.
+
 ## SpriteKit duel and PvP hit effects (built 2026-12-04 to 12-05; branch `pvp-tournament-rules`, uncommitted; `docs/superpowers/plans/2026-12-04-spritekit-duel-and-hit-effects.md`, reports `.superpowers/sdd/2026-12-04-spritekit-duel-and-hit-effects/`)
 
 Project 1 of 6 in moving the Apple apps to SpriteKit (spec `docs/superpowers/specs/2026-12-04-spritekit-duel-and-hit-effects-design.md`), and the "PvP hit effects" phase after phase 7.

@@ -17,7 +17,7 @@ import RRFormat
 //   match document, which survives a dropped stream). `resolve` shows a result only from both ends
 //   (`ArenaEndRules.result`), so two phones never show different results.
 // - The replay check: everything that changes my hero goes out as a numbered, timed log entry (ArenaCast, ArenaHit,
-//   ArenaNote), and an `ArenaWitnessRules` (the shared Kotlin `ArenaWitness`) replays the opponent's hero from theirs.
+//   ArenaNote), and an `ArenaWitnessRules` (the shared C++ `ArenaWitness`) replays the opponent's hero from theirs.
 //   It only watches: this phone uses what the other phone reports (so the two always show the same result), and a
 //   difference between the report and the rules is a dispute, written to the log and to `results`.
 
@@ -58,7 +58,7 @@ public struct ArenaHitResult: Sendable {
 
 // ArenaOutcome (win / lose / draw) lives in RRFormat (StatsRecords.swift), shared with the Arena record.
 
-/// One phone's hero; implemented by the app over the shared Kotlin `ArenaHero`.
+/// One phone's hero; implemented over the shared C++ `ArenaHero` (NativeArena.swift).
 public protocol ArenaHeroRules: AnyObject {
     func prepareCast(cardWireID: UInt32, nowMs: Int64) -> RaidCastStatus
     func receiveHit(cardWireID: UInt32, multiplier: Float, nowMs: Int64) -> ArenaHitResult
@@ -76,8 +76,8 @@ public protocol ArenaHeroRules: AnyObject {
     var weaknessHits: Int { get }
 }
 
-/// The replay check on the opponent's hero; implemented by the app over the shared Kotlin `ArenaWitness`
-/// (shared/…/rules/ArenaWitness.kt, which explains it). All `localMs` are this phone's own clock.
+/// The replay check on the opponent's hero; implemented over the shared C++ `ArenaWitness`
+/// (cpp/rules/src/ArenaWitness.cpp; android/core/…/rules/ArenaWitness.kt explains it). All `localMs` are this phone's own clock.
 public protocol ArenaWitnessRules: AnyObject {
     func iCast(castID: UInt32, cardWireID: UInt32, multiplier: Float, localMs: Int64)
     func iAnswered(theirCastID: UInt32, damage: Int, weakness: Bool, reflected: Int, localMs: Int64)
@@ -95,7 +95,7 @@ public protocol ArenaWitnessRules: AnyObject {
     var dispute: String? { get }
 }
 
-/// Arena rules from the shared Kotlin code (`ArenaHero`, `ArenaRules`, Balance.arena).
+/// Arena rules from the shared C++ code (`ArenaHero`, `ArenaRules`, Balance.arena).
 public protocol ArenaRulesProvider: AnyObject {
     var matchMs: Int64 { get }
     var countdownMs: Int64 { get }
@@ -105,7 +105,7 @@ public protocol ArenaRulesProvider: AnyObject {
     func makeHero(classID: String, startMs: Int64) -> ArenaHeroRules
     func outcome(myHpPerMille: Int, myKo: Bool, theirHpPerMille: Int, theirKo: Bool) -> ArenaOutcome
     func iConnect(myPeerKey: String, theirPeerKey: String) -> Bool
-    /// The auto-play bot's card choice for one match (the shared Kotlin `ArenaBot`); nil: no auto-play casting.
+    /// The auto-play bot's card choice for one match (the shared C++ `ArenaBot`); nil: no auto-play casting.
     func makeBot() -> ArenaBotRules?
     /// The replay check for an opponent of class `theirClassID`; nil: their claims are taken as they come.
     func makeWitness(theirClassID: String) -> ArenaWitnessRules?
@@ -116,7 +116,7 @@ public extension ArenaRulesProvider {
     func makeWitness(theirClassID: String) -> ArenaWitnessRules? { nil }
 }
 
-/// The shared `ArenaBot` (shared/…/rules/ArenaBot.kt): defend, then the glowing weakness, then an attack held for
+/// The shared `ArenaBot` (cpp/rules/src/ArenaBot.cpp): defend, then the glowing weakness, then an attack held for
 /// `STALE_AFTER_CASTS` of my casts, then the biggest attack. One per match; it tracks the hand between picks.
 public protocol ArenaBotRules: AnyObject {
     /// The card to cast now (its wire id), or nil to wait.

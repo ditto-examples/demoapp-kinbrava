@@ -132,6 +132,7 @@ public struct MeshGraphView: View {
                     .keyboardShortcut(.cancelAction)
                     .accessibilityLabel("Close the mesh graph")
             }
+            .clearsWindowControls()
             searchField
         }
         .padding(.horizontal, 16)

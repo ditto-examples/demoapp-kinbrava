@@ -1,7 +1,7 @@
 # Rune Raid Cocos2d-x Android player
 
 This Android player uses Cocos2d-x v4 for drawing and touch input. Both networking flavors use the
-same Kotlin Multiplatform game rules and generated messages as the Apple and Compose apps. The
+shared C++ gameplay rules and the generated protobuf messages used by the other clients. The
 SwiftUI player supplies the visual reference. See the [original experiment plan](../docs/superpowers/plans/2026-11-25-android-cocos2dx-poc.md)
 for the separate renderer and SDK benchmarks.
 
@@ -257,7 +257,7 @@ The planned arms remain separate:
 - **C:** Cocos renderer with one C++ Ditto instance for documents, presence, and streams.
 
 Arms B and C must never be combined in one APK or process. Arm C must not depend on `:android:net`;
-it uses `:shared` and `:android:proto` only. Stages 1C–5 (including C++↔Kotlin matches, recovery,
+it uses `:android:core` and `:android:proto`. Stages 1C–5 (including C++↔Kotlin matches, recovery,
 3-peer relay, Stage 2 parity + enhanced animations, Fold5 120 Hz cover/inner, Galaxy S20+ Android 13,
 controlled A/B/C release measurements, HWASAN, and 30-min soak) are complete on attached hardware;
 Pixel 6/6a low-end hardware was deferred (`not verified on hardware`). See

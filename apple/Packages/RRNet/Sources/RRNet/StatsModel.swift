@@ -1,9 +1,7 @@
 import Foundation
 import RRFormat
 
-// Event stats screens' data (spec project 2): the synced records as the device holds them, and the rankings and
-// lookups over them. Ranking, lookup and claim rules are the shared Kotlin `Leaderboard` / `RecordLookup` / `Claims` /
-// `PhoneCodes` (shared/…/stats); RRNet can't link RRShared, so each app adapts them to `StatsRules` (like `RaidRules`).
+// Swift models for the event screens. SharedStatsRules queries the C++ records library.
 
 /// Every `runs`, `arenaResults` and `claims` document on this device, as Ditto JSON (`StatsSync` keeps it live).
 /// `version` goes up on every change, so a rules adapter can parse once per change.
@@ -152,7 +150,7 @@ public struct StatsCodeStatus: Equatable, Sendable {
     public static let unknown = StatsCodeStatus(registered: false, ranked: false, claim: .unclaimed, hit: nil)
 }
 
-/// The shared Kotlin stats rules, adapted by each app (host: `SharedStatsRules` in RuneRaidHostApp.swift; player: the
+/// The shared C++ stats rules, adapted by each app (host: `SharedStatsRules` in RuneRaidHostApp.swift; player: the
 /// same in RuneRaidPlayerApp.swift). Only translation lives in the adapters.
 public protocol StatsRules: AnyObject {
     /// Parses `data` ahead of use. `StatsSync` calls it on its private queue (off the main thread) before it publishes

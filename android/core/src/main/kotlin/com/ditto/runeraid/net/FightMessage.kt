@@ -1,5 +1,9 @@
 package com.ditto.runeraid.net
 
+import com.ditto.runeraid.rules.arg
+import com.ditto.runeraid.rules.rule
+import kotlinx.serialization.Serializable
+
 /** Which rows the fight screen's Message card shows, and the label for a player in feed lines. Pure and unit tested. Swift twin: `FightMessage.swift` in RRFormat (same vectors). */
 enum class FightMessageRow { WARNING, HEAL_CATCH, OTHER }
 
@@ -67,15 +71,20 @@ object HealLine {
  */
 object HealCatchGrade {
     /** Where the marker is perfect, as a share of the window. */
-    const val SWEET = 0.6f
+    val SWEET: Float = rule("catchSweet")
+
+    @Serializable private data class Grade(val success: Boolean, val accuracy: Float)
 
     /** How far the marker has run at [nowMs] (elapsedRealtime): 0 at the prompt, 1 when the window closes. */
     fun progress(pending: PendingCatch, nowMs: Long): Float =
         (nowMs - pending.receivedAtMs).toFloat() / maxOf(1, pending.windowMs)
 
     /** A tap at [progress]: (caught, accuracy); a miss once the window has closed. */
-    fun answer(progress: Float): Pair<Boolean, Float> =
-        if (progress >= 1f) false to 0f else true to (1f - kotlin.math.abs(progress - SWEET) / 0.5f).coerceIn(0f, 1f)
+    fun answer(progress: Float): Pair<Boolean, Float> {
+        if (!progress.isFinite()) return false to 0f
+        val grade = rule<Grade>("catchGrade", "progress" arg progress)
+        return grade.success to grade.accuracy
+    }
 }
 
 /**

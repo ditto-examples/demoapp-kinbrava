@@ -115,7 +115,6 @@
 			isa = PBXNativeTarget;
 			buildConfigurationList = 7DEE05C93CE0BDEFF4F81280 /* Build configuration list for PBXNativeTarget "RuneRaidPlayer" */;
 			buildPhases = (
-				50A4088E92A90118200C97D0 /* Build shared Kotlin rules (RRShared) */,
 				FC1D52551E79AC3AF0CCB117 /* Sources */,
 				1F061FBADAEF1280E2392509 /* Frameworks */,
 				A01000000000000000000005 /* Resources */,
@@ -136,7 +135,6 @@
 			isa = PBXNativeTarget;
 			buildConfigurationList = 4C41AAEF97E6D64BDA4AAA6D /* Build configuration list for PBXNativeTarget "RuneRaidHost" */;
 			buildPhases = (
-				42864FE45C367A001CA7E859 /* Build shared Kotlin rules (RRShared) */,
 				6F4145A7EA76528E361E1850 /* Sources */,
 				DB74B46765E002A9DCE30F18 /* Frameworks */,
 				A01000000000000000000004 /* Resources */,
@@ -215,47 +213,6 @@
 		};
 /* End PBXResourcesBuildPhase section */
 
-/* Begin PBXShellScriptBuildPhase section */
-		42864FE45C367A001CA7E859 /* Build shared Kotlin rules (RRShared) */ = {
-			isa = PBXShellScriptBuildPhase;
-			alwaysOutOfDate = 1;
-			buildActionMask = 2147483647;
-			files = (
-			);
-			inputFileListPaths = (
-			);
-			inputPaths = (
-			);
-			name = "Build shared Kotlin rules (RRShared)";
-			outputFileListPaths = (
-			);
-			outputPaths = (
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-			shellPath = /bin/sh;
-			shellScript = "cd \"$SRCROOT/..\"\n./gradlew :shared:embedAndSignAppleFrameworkForXcode\n";
-		};
-		50A4088E92A90118200C97D0 /* Build shared Kotlin rules (RRShared) */ = {
-			isa = PBXShellScriptBuildPhase;
-			alwaysOutOfDate = 1;
-			buildActionMask = 2147483647;
-			files = (
-			);
-			inputFileListPaths = (
-			);
-			inputPaths = (
-			);
-			name = "Build shared Kotlin rules (RRShared)";
-			outputFileListPaths = (
-			);
-			outputPaths = (
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-			shellPath = /bin/sh;
-			shellScript = "cd \"$SRCROOT/..\"\n./gradlew :shared:embedAndSignAppleFrameworkForXcode\n";
-		};
-/* End PBXShellScriptBuildPhase section */
-
 /* Begin PBXSourcesBuildPhase section */
 		6F4145A7EA76528E361E1850 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
@@ -294,10 +251,6 @@
 				ENABLE_RESOURCE_ACCESS_LOCATION = NO;
 				ENABLE_RESOURCE_ACCESS_PRINTING = NO;
 				ENABLE_RESOURCE_ACCESS_USB = NO;
-				FRAMEWORK_SEARCH_PATHS = (
-					"$(inherited)",
-					"$(SRCROOT)/../shared/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)",
-				);
 				INFOPLIST_FILE = RuneRaidHost/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "Kinbrava Host";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.developer-tools";
@@ -311,11 +264,8 @@
 					"@executable_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 26.6;
-				OTHER_LDFLAGS = (
-					"$(inherited)",
-					"-framework",
-					RRShared,
-				);
+				CURRENT_PROJECT_VERSION = 6;
+				MARKETING_VERSION = 1.1;
 				PRODUCT_BUNDLE_IDENTIFIER = com.ditto.runeraid.host;
 				SDKROOT = auto;
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator macosx";
@@ -344,10 +294,6 @@
 				ENABLE_RESOURCE_ACCESS_LOCATION = NO;
 				ENABLE_RESOURCE_ACCESS_PRINTING = NO;
 				ENABLE_RESOURCE_ACCESS_USB = NO;
-				FRAMEWORK_SEARCH_PATHS = (
-					"$(inherited)",
-					"$(SRCROOT)/../shared/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)",
-				);
 				INFOPLIST_FILE = RuneRaidHost/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "Kinbrava Host";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.developer-tools";
@@ -361,11 +307,8 @@
 					"@executable_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 26.6;
-				OTHER_LDFLAGS = (
-					"$(inherited)",
-					"-framework",
-					RRShared,
-				);
+				CURRENT_PROJECT_VERSION = 6;
+				MARKETING_VERSION = 1.1;
 				PRODUCT_BUNDLE_IDENTIFIER = com.ditto.runeraid.host;
 				SDKROOT = auto;
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator macosx";
@@ -394,10 +337,6 @@
 				ENABLE_RESOURCE_ACCESS_LOCATION = NO;
 				ENABLE_RESOURCE_ACCESS_PRINTING = NO;
 				ENABLE_RESOURCE_ACCESS_USB = NO;
-				FRAMEWORK_SEARCH_PATHS = (
-					"$(inherited)",
-					"$(SRCROOT)/../shared/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)",
-				);
 				INFOPLIST_FILE = RuneRaidPlayer/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Kinbrava;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.role-playing-games";
@@ -411,11 +350,6 @@
 					"@executable_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 26.6;
-				OTHER_LDFLAGS = (
-					"$(inherited)",
-					"-framework",
-					RRShared,
-				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.ditto.runeraid.player;
 				SDKROOT = auto;
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator macosx";
@@ -579,10 +513,6 @@
 				ENABLE_RESOURCE_ACCESS_LOCATION = NO;
 				ENABLE_RESOURCE_ACCESS_PRINTING = NO;
 				ENABLE_RESOURCE_ACCESS_USB = NO;
-				FRAMEWORK_SEARCH_PATHS = (
-					"$(inherited)",
-					"$(SRCROOT)/../shared/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)",
-				);
 				INFOPLIST_FILE = RuneRaidPlayer/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Kinbrava;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.role-playing-games";
@@ -596,11 +526,6 @@
 					"@executable_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 26.6;
-				OTHER_LDFLAGS = (
-					"$(inherited)",
-					"-framework",
-					RRShared,
-				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.ditto.runeraid.player;
 				SDKROOT = auto;
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator macosx";
@@ -656,7 +581,7 @@
 			repositoryURL = "https://github.com/getditto/DittoSwiftPackage";
 			requirement = {
 				kind = exactVersion;
-				version = 5.2.0;
+				version = "5.4.0-preview.1";
 			};
 		};
 /* End XCRemoteSwiftPackageReference section */

@@ -9,10 +9,10 @@ Streams carry everything fast and short-lived; documents carry everything that m
 | Rune Raid Host (modes: Host a table, Leaderboard) | iPadOS, macOS | SwiftUI + SpriteKit (`SpriteView`), Ditto Swift SDK 5.2+ |
 | Player client (Raid + Arena) | iOS | SwiftUI, light SpriteKit effects, Ditto Swift SDK 5.2+ |
 | Player client (Raid + Arena) | Android | Jetpack Compose + effects layer, Ditto Kotlin SDK 5.2+ |
-| Shared rules engine | All | Kotlin Multiplatform module: damage, power, weakness, combos, catch timing, Arena items and stuns, scoring, seeded RNG. Consumed from Swift as a framework |
+| Shared rules engine | All | C++17 library `cpp/rules` (with `cpp/claims`): damage, power, weakness, combos, catch timing, Arena items and stuns, scoring, seeded RNG. Swift builds it as the SwiftPM C targets `RRRules` / `RRClaims`, Android loads it through JNI (`android/core`), MonoGame calls its C ABI |
 | Shared contract | All | `proto/runeraid/v1/messages.proto`, `Balance` JSON, binary test fixtures |
 
-Ditto calls and UI stay native on each platform. The rules engine is pure Kotlin with no Ditto or UI dependencies, so it can be unit tested on the JVM.
+Ditto calls and UI stay native on each platform. The rules engine is plain C++ with no Ditto or UI dependencies. Its own tests run with CMake, and `./gradlew :android:core:test` runs it through JNI on the JVM.
 
 ### Repo layout
 
@@ -23,9 +23,11 @@ demoapp-dungeon-crawler/
   docs/                      # these docs
   proto/runeraid/v1/         # messages.proto (source of truth; docs/ holds a copy during design)
   proto/fixtures/            # .bin + expected values per message
-  shared/                    # KMP module (rules engine, Balance JSON loader)
+  cpp/rules/  cpp/claims/    # C++ rules engine and prize codes (cpp/fx: duel effects)
   apple/                     # Xcode project: host app (iPad/Mac) + player app (iPhone/iPad/Mac)
-  android/                   # Gradle project: Compose client
+  android/                   # Gradle modules: core (rules bindings, models), net, proto
+  android-cocos/             # Cocos2d-x Android player
+  monogame/                  # MonoGame desktop app
   art/                       # source art, palettes, Aseprite files, export scripts
 ```
 
