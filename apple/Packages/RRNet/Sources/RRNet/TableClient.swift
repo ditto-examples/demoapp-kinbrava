@@ -1,6 +1,7 @@
 @_spi(PreviewDataStreams) import DittoSwift
 import Foundation
 import Observation
+import RRFormat
 import RRProto
 #if os(iOS)
 import UIKit
@@ -410,6 +411,12 @@ public final class TableClient {
     /// Makes the engine (over the shared C++ `BotPlayer`, NativeRaidBot.swift).
     public var botFactory: ((BotLevel, String) -> BotEngine)?
     private var botEngine: BotEngine?
+    /// My hero's Raid sounds (game sound plan 4): the shared detector over my feedback messages and State.
+    private let raidSounds = RaidSoundFeed()
+    /// The host `raidSounds` follows: a Welcome from another host starts it over (the same host's re-welcome doesn't).
+    private var raidSoundHost: String?
+    /// The detector's clock: monotonic ms (tests may drive it).
+    var raidSoundClock: () -> Int64 = { BotClock.nowMs() }
     private var botLoop: Task<Void, Never>?
     private var lastJoinTry: Int64 = 0
     /// Hosts that turned this phone away (raid in progress), and when: "nearest" tries others first.
@@ -736,7 +743,10 @@ public final class TableClient {
             }
             guard let catalog else { return }
             if c.cardID == catalog.interruptWireID, catalog.interruptWireID != 0 { interrupt(monster: monster ?? 0, castID: c.castID) }
-            else if let card = catalog.card(c.cardID) { cast(card, monster: monster, heroSlot: hero, castID: c.castID) }
+            else if let card = catalog.card(c.cardID) {
+                SoundPlayer.shared.cue("ui.card.cast") // the bot's drop (a person's plays in the screen's drag code)
+                cast(card, monster: monster, heroSlot: hero, castID: c.castID)
+            }
             else if catalog.lootNames[c.cardID] != nil { useItem(c.cardID, heroSlot: hero, castID: c.castID) }
         case .catchResult(let r):
             answerCatch(success: r.success, accuracy: Double(r.accuracy))
@@ -895,6 +905,8 @@ public final class TableClient {
         lastMonsterHp = [:]
         pendingCatch = nil
         transportsSetByHost = false
+        raidSounds.reset()
+        raidSoundHost = nil
     }
 
     /// One open table with the code being joined: the document's host and date, and its event name and label.
@@ -979,8 +991,12 @@ public final class TableClient {
         case .welcome(let welcome):
             if case .connected = phase {} else { SoundPlayer.shared.cue("ui.join") } // the edge into a seat
             phase = .connected(slot: Int(welcome.slot))
+            // Another host: my sounds start over. The same host again (a reconnect) keeps them: the detector's
+            // late-joiner rule plays nothing stale.
+            if raidSoundHost != message.peerKey { raidSounds.reset(); raidSoundHost = message.peerKey }
             continueGate.onWelcome() // a new session: the host's replayed results say whether it has our CONTINUE
         case .roomResults(let r):
+            SoundPlayer.shared.raid(raidSounds.roomResults(r))
             let mine = r.heroes.first { Int($0.slot) == mySlot }?.continued ?? false
             if let row = r.heroes.first(where: { Int($0.slot) == mySlot }) { myRunStats = row.run }
             if continueGate.onResults(roomIndex: Int(r.roomIndex), lastRoom: r.lastRoom, mineContinued: mine) {
@@ -993,7 +1009,8 @@ public final class TableClient {
             }
         case .state(let state):
             // No seat (no Welcome yet, or a fan-out test host, RR_FANOUT): the State is another seat's, not ours.
-            guard case .connected = phase else { return }
+            guard case .connected(let slot) = phase else { return }
+            SoundPlayer.shared.raid(raidSounds.state(state, mySlot: slot, nowMs: raidSoundClock()))
             var view = PlayerRaidView()
             view.monsters = state.monsters.enumerated().map { i, m in
                 PlayerMonster(index: i, wireID: m.id, hpPercent: Int(m.hpPct), glow: RaidElement(proto: m.glow),
@@ -1037,6 +1054,7 @@ public final class TableClient {
             }
             raid = view
         case .hurt(let hurt):
+            SoundPlayer.shared.raid(raidSounds.hurt(hurt, mySlot: mySlot ?? -1))
             let guarded = hurt.guardSlot > 0
             // The host also sends a Hurt to the guard (Guard Ally): then it's the teammate's hit, taken for them.
             let iGuarded = guarded && Int(hurt.guardSlot) - 1 == mySlot
@@ -1056,6 +1074,7 @@ public final class TableClient {
             let abilityHitMe = ability != nil && !guarded && !hurt.dodged && !hurt.blocked
             Haptics.hit(heavy: hurt.knockedDown || abilityHitMe)
         case .targeted(let targeted):
+            SoundPlayer.shared.raid(raidSounds.targeted())
             // A telegraph on you (a slam: everyone): buzz now; the warning and its countdown follow the State.
             lastTargeted = TargetedAlert(id: nextHurtID, monsterIndex: Int(targeted.monsterIndex), damage: Int(targeted.damage))
             nextHurtID += 1
@@ -1064,6 +1083,7 @@ public final class TableClient {
             pendingCatch = PendingCatch(id: prompt.catchID, fromSlot: Int(prompt.fromSlot), windowMs: Int(prompt.windowMs), receivedAt: Date())
             Haptics.hit(heavy: false)
         case .healed(let healed):
+            SoundPlayer.shared.raid(raidSounds.healed(healed, mySlot: mySlot ?? -1))
             let quality: HealLine.Quality = switch healed.quality {
             case .perfect: .perfect
             case .missed: .missed
@@ -1078,6 +1098,7 @@ public final class TableClient {
             }
         case .itemAwarded(let award):
             let mine = award.playerID == playerID
+            SoundPlayer.shared.raid(raidSounds.itemAwarded(mine: mine))
             let name = catalog?.lootNames[award.itemType] ?? "the potion"
             lastResult = CastFeedback(id: UInt32.max - UInt32(nextHurtID), text: mine ? "You got \(name)! +50" : "Someone else grabbed \(name)",
                                       good: mine, combo: false, seq: feedbackSeq())
@@ -1086,6 +1107,9 @@ public final class TableClient {
             interruptGate.onCastResult(castID: result.castID, ok: result.outcome == .ok)
             let pending = pendingCasts.removeValue(forKey: result.castID)
             let card = pending?.card
+            // My card's element; an interrupt, a potion or a cast this phone didn't send: no moment (the screen's cue).
+            let element = pending?.interrupt == true ? nil : card.map { RaidHostSound.element($0.element?.rawValue ?? "none") }
+            SoundPlayer.shared.raid(raidSounds.castResult(result, cardElement: element, nowMs: raidSoundClock()))
             let itemName = pending?.item.flatMap { catalog?.lootNames[$0] }
             if let pending {
                 popCast(pending, ok: result.outcome == .ok, noPower: result.outcome == .noPower,
@@ -1120,6 +1144,7 @@ public final class TableClient {
             }
             lastResult = CastFeedback(id: result.castID, text: text, good: result.outcome == .ok, combo: result.combo, seq: feedbackSeq())
         case .phase(let phase):
+            SoundPlayer.shared.raid(raidSounds.phase(phase)) // LOBBY resets the detector
             difficulty = RaidDifficulty(proto: phase.difficulty)
             difficultySetByHost = phase.difficultySetByHost
             specialRun = phase.specialRun

@@ -176,6 +176,14 @@ public final class SoundPlayer {
         pump()
     }
 
+    /// Raid moments (`RaidHostSound` on the host, `RaidSoundFeed` on a phone), in order.
+    public func raid(_ moments: [RaidMoment]) {
+        guard started, !moments.isEmpty else { return }
+        let now = nowMs()
+        for m in moments { director.raid(m, now: now) }
+        pump()
+    }
+
     /// A UI, card or sting cue by id ("ui.tap"); an unknown id does nothing.
     public func cue(_ id: String) {
         guard started else { return }

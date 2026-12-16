@@ -55,6 +55,14 @@ struct SoundPlayerTests {
         #expect(rms(p.renderOffline(milliseconds: 200)) > 0.001)
     }
 
+    @Test func raidMomentRendersSound() {
+        let p = SoundPlayer(offline: true)
+        p.start()
+        p.apply(SoundSettings())
+        p.raid([RaidMoment(kind: RRSFX_RAID_CAST_HIT, element: RRFX_ELEMENT_FIRE, weakness: false)])
+        #expect(rms(p.renderOffline(milliseconds: 200)) > 0.001)
+    }
+
     @Test func soundOffRendersSilence() {
         let p = SoundPlayer(offline: true)
         p.start()
