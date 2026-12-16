@@ -166,6 +166,16 @@ public final class SharedRaidRules: RaidRules {
             case "ResultsUpdated":
                 let r = e
                 return .resultsUpdated(roomIndex: r.roomIndex.int)
+            case "RoomStarted":
+                let r = e
+                return .roomStarted(roomIndex: r.roomIndex.int, kind: r.kind.text, wing: r.wing.text, runStart: r.runStart.flag)
+            case "MonsterDied":
+                let d = e
+                return .monsterDied(monsterIndex: d.monsterIndex.int, byID: d.byId.text, cause: d.cause.text)
+            case "CastLanded":
+                let c = e
+                return .castLanded(byID: c.byId.text, cardWireID: c.cardWireId.uint, element: c.element.text, attack: c.attack.flag,
+                                   weakness: c.weaknessHit.flag, kills: c.kills.int, heal: c.heal.flag)
             case "MonsterRecovered":
                 let r = e
                 return .monsterRecovered(monsterIndex: r.monsterIndex.int, abilityWireID: r.abilityWireId.uint,

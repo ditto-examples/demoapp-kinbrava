@@ -48,8 +48,20 @@ Json Room::cast(const string& id, int wire, Time now, int index, optional<string
         return outcome("INVALID", wire);
     if (!s->up())
         return outcome("KNOCKED_DOWN", wire);
-    return str(*c, "target", "monster") == "monster" ? attack(*s, *c, now, index)
-                                                     : support(*s, *c, now, target);
+    const bool attacks = str(*c, "target", "monster") == "monster";
+    Json result = attacks ? attack(*s, *c, now, index) : support(*s, *c, now, target);
+    if (str(result, "status") == "OK") {
+        const bool heals = num(*c, "partyHealPct") > 0 || flag(*c, "healCatch") || flag(*c, "revive") ||
+                           num(*c, "soloHealPct") > 0 || num(*c, "selfHealPct") > 0;
+        emit("CastLanded", {{"byId", id},
+                            {"cardWireId", wire},
+                            {"element", str(*c, "element", "none")},
+                            {"attack", attacks},
+                            {"weaknessHit", attacks && flag(result, "weaknessHit")},
+                            {"kills", attacks ? num(result, "kills") : 0},
+                            {"heal", !attacks && heals}});
+    }
+    return result;
 }
 Json Room::attack(Seat& s, const Json& c, Time now, int index) {
     const int wire = num(c, "wireId");
@@ -80,6 +92,7 @@ Json Room::attack(Seat& s, const Json& c, Time now, int index) {
     auto& hit = o["combos"];
     if (std::find(hit.begin(), hit.end(), "STEAM_BURST") != hit.end()) {
         int dealt = 0, kills = 0;
+        vector<int> deaths;
         for (auto& m : monsters)
             if (m.hp > 0) {
                 int damage = min(m.hp, num(balance.at("combo"), "steamBurstDamage"));
@@ -88,12 +101,15 @@ Json Room::attack(Seat& s, const Json& c, Time now, int index) {
                 if (!m.hp) {
                     ++kills;
                     addPoints(killPoints(m, now));
+                    deaths.push_back(int(&m - monsters.data()));
                 }
             }
         credit(s.id, dealt);
         o["damage"] = num(o, "damage") + dealt;
         o["kills"] = num(o, "kills") + kills;
         emit("Splash", {{"byId", s.id}, {"damage", dealt}, {"kills", kills}});
+        for (int death : deaths)
+            emit("MonsterDied", {{"monsterIndex", death}, {"byId", s.id}, {"cause", "splash"}});
     }
     for (size_t i = 0; i < hit.size(); ++i) {
         ++combos;
@@ -194,6 +210,7 @@ void Room::hitMonster(int i, Seat& s, const Json& c, Time now, Json& o, bool *ba
     } else {
         o["kills"] = num(o, "kills") + 1;
         addPoints(killPoints(m, now));
+        emit("MonsterDied", {{"monsterIndex", i}, {"byId", s.id}, {"cause", "card"}});
     }
     o["damage"] = num(o, "damage") + damage;
     if (weaknessHit) {
@@ -339,6 +356,7 @@ void Room::tickPoison(int index, Time now) {
     if (!m.poison)
         return;
     auto& p = *m.poison;
+    const string by = p.by;
     int before = m.hp;
     while (m.hp > 0 && p.next <= now && p.next <= p.until) {
         m.hp = max(0, m.hp - p.perTick);
@@ -347,8 +365,10 @@ void Room::tickPoison(int index, Time now) {
     if (before != m.hp) {
         credit(p.by, before - m.hp);
         emit("PoisonTick", {{"monsterIndex", index}, {"damage", before - m.hp}, {"killed", m.hp == 0}});
-        if (!m.hp)
+        if (!m.hp) {
             addPoints(killPoints(m, now));
+            emit("MonsterDied", {{"monsterIndex", index}, {"byId", by}, {"cause", "poison"}});
+        }
     }
     if (!m.hp || p.next > p.until)
         m.poison.reset();

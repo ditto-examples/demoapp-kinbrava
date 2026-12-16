@@ -791,6 +791,8 @@ public final class TableHost {
                 // The results opened, or someone continued, went away or came back: every phone and bot gets them.
                 if let r = rules.results(nowMs: nowMs) { broadcast(resultsEnvelope(r), on: .ctrl) }
                 refreshRoomResults(nowMs: nowMs)
+            case .roomStarted, .monsterDied, .castLanded:
+                break // sounds only (plan game sound 4, Task 8)
             case let .roomCleared(roomIndex, clean, points):
                 addScene(.cleared(clean: clean, points: points))
                 AppLog.log("room \(roomIndex + 1) cleared\(clean ? " with no knockdowns (+\(points))" : "")")
