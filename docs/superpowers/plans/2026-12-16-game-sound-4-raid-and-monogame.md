@@ -94,7 +94,7 @@ describes the shipped Director, players and settings.
   - Edges:
     - `PhaseChange` LOBBY resets the detector.
     - ROOM or BOSS with `room_index` > the last seen index plays RUN_START (index 0) and/or BOSS_ENTER (kind BOSS or
-      phase BOSS). A late joiner (index > 0 before any State) only records the index.
+      phase BOSS). The first room seen since a reset with index > 0 (a late joiner or a reconnect, whichever of State and PhaseChange came first: they travel on different streams) only records the index.
     - RESULTS plays VICTORY → RUN_WON or DEFEAT → RUN_LOST, once per run and only once primed. ENDED plays nothing.
     - `RoomResults` plays ROOM_CLEARED once per room index, once primed.
   - State edges (the first State after a reset only primes the gate):
@@ -166,7 +166,7 @@ describes the shipped Director, players and settings.
 ## Review Focus
 
 - **A late joiner or a reconnect mid-room:** no stale RUN_START, BOSS_ENTER, ENRAGE, KNOCKED_OUT, MONSTER_DEATH or
-  ROOM_CLEARED (Task 4 tests `firstStatePrimesEdges`, `lateJoinPlaysNoStaleRoom`, `resultsOncePerRoom`). The Cocos
+  ROOM_CLEARED (Task 4 tests `firstStatePrimesEdges`, `lateJoinPlaysNoStaleRoom`, `reconnectStateBeforePhase`, `resultsOncePerRoom`). The Cocos
   page primes on its first snapshot (Task 12).
 - **A card kill must play exactly one death,** whichever of CastResult and State arrives first (Task 4
   `myCastKillCreditsTheDeath`, `deathBeforeCastResultPlaysTheHitOnly`). On the host, the card's `MonsterDied` plays
@@ -414,6 +414,7 @@ describes the shipped Director, players and settings.
   - `phaseRunStartAndBoss`: reset; phase(ROOM,0,NORMAL=1,0) → RUN_START; again → none; state prime; phase(BOSS,3,4,0)
     → BOSS_ENTER; phase(ROOM,0,…) → none (an older index).
   - `lateJoinPlaysNoStaleRoom`: reset; phase(ROOM,2,BOSS) → none; state prime; phase(ROOM,3,NORMAL) → none.
+  - `reconnectStateBeforePhase`: reset; state prime; phase(BOSS,4,BOSS) → none; phase(ROOM,5,NORMAL) → none; phase(BOSS,6,BOSS) → BOSS_ENTER.
   - `resultsOncePerRoom`: reset; results(0) → none (not primed); prime; results(1) → ROOM_CLEARED; results(1) → none.
   - `runEnd`: prime; phase(RESULTS,0,0,VICTORY) → RUN_WON; again → none; reset, prime; DEFEAT → RUN_LOST; reset,
     prime; ENDED → none.
