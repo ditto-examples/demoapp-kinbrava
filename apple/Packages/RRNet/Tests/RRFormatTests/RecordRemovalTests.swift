@@ -2,7 +2,7 @@ import Testing
 import RRFormat
 
 /// The ids-to-DQL step of the host's "remove bot-only records" (StatsSync.removeRecords) and the read-back of what was
-/// removed. Which ids is the shared Kotlin rule `BotOnlyRules` (shared/…/stats/BotOnlyRecords.kt); not tested here.
+/// removed. Which ids is the shared C++ rule (cpp/rules `Records.cpp`, Kotlin `BotOnlyRules`); not tested here.
 struct RecordRemovalTests {
     static let runsQuery = "DELETE FROM runs WHERE _id IN :ids"
     static let arenaQuery = "DELETE FROM arenaResults WHERE _id IN :ids"

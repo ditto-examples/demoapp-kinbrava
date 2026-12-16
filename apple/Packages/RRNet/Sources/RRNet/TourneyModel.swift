@@ -1,9 +1,6 @@
 import Foundation
 
-// The PvP Tournament registration as the Apple screens see it: plain twins of the shared Kotlin `Registration`
-// outputs (shared/…/tournament/Registration.kt), which RRNet can't link. The apps adapt the shared rule to the
-// protocols below (host: `SharedTourneyHostRules` in RuneRaidHostApp.swift); the adapters only translate, and every
-// line of text here was written by the shared rule.
+// Swift views of C++ tournament registration, bracket and match decisions.
 
 /// The host's format choice (wire words as `Tourney.Format`).
 public enum TourneyFormatChoice: String, Sendable {
@@ -62,11 +59,14 @@ public struct TourneyHostBoard: Equatable, Sendable {
 }
 
 /// A side of a ladder match (Kotlin `Side`).
-public enum TourneySide: Sendable { case a, b }
+public enum TourneySide: String, Sendable, Codable {
+    case a = "A"
+    case b = "B"
+}
 
 /// One match on a ladder (Kotlin `LadderMatch`). `a` / `b` are team names or "Winner of x / y" / "To be decided"; `next`
 /// is the match to play now; `mine` is on this phone's path (always false on the host). `id` is the match id ("r1m0").
-public struct TourneyLadderMatch: Identifiable, Equatable, Sendable {
+public struct TourneyLadderMatch: Identifiable, Equatable, Sendable, Codable {
     public var id: String
     public var a: String
     public var b: String
@@ -92,7 +92,7 @@ public struct TourneyLadderMatch: Identifiable, Equatable, Sendable {
 }
 
 /// One round of a ladder (Kotlin `LadderRound`): "ROUND n", the last one "FINAL".
-public struct TourneyLadderRound: Equatable, Sendable {
+public struct TourneyLadderRound: Equatable, Sendable, Codable {
     public var title: String
     public var matches: [TourneyLadderMatch]
 
@@ -101,7 +101,7 @@ public struct TourneyLadderRound: Equatable, Sendable {
 
 /// What the host's ladder shows (Kotlin `HostLadder`). `championName` is nil until the final is played (show
 /// `TourneyHostText.championTbd`); `nextLine` is nil once it is over.
-public struct TourneyHostLadder: Equatable, Sendable {
+public struct TourneyHostLadder: Equatable, Sendable, Codable {
     public var title: String
     public var nextLine: String?
     public var championName: String?
@@ -345,7 +345,7 @@ public protocol TourneyHostRules: AnyObject {
 
 /// This phone's match is called (`live` false: "…is next. Stay close to the booth.") or live ("…is on.") (Kotlin
 /// `PhoneUp`).
-public struct TourneyPhoneUp: Equatable, Sendable {
+public struct TourneyPhoneUp: Equatable, Sendable, Codable {
     public var matchId: String
     public var live: Bool
     public var line: String
@@ -356,12 +356,32 @@ public struct TourneyPhoneUp: Equatable, Sendable {
 // MARK: - The phone (Task 7)
 
 /// Where this phone's entry stands in one tournament (Kotlin `EntryState`).
-public enum TourneyEntryState: Sendable { case notRegistered, registered, full, removed, needsUpdate, closed }
+public enum TourneyEntryState: String, Sendable, Codable {
+    case notRegistered = "NOT_REGISTERED"
+    case registered = "REGISTERED"
+    case full = "FULL"
+    case removed = "REMOVED"
+    case needsUpdate = "NEEDS_UPDATE"
+    case closed = "CLOSED"
+}
 /// A 2v2 entry's team (Kotlin `TeamState`); `.none` in 1v1.
 /// `.partnerOnWaitingList`: counted, but the code's only other taker is over the limit of 32 (the code is not joinable).
-public enum TourneyTeamState: Sendable { case none, team, waitingForPartner, solo, demoted, partnerOnWaitingList }
+public enum TourneyTeamState: String, Sendable, Codable {
+    case none = "NONE"
+    case team = "TEAM"
+    case waitingForPartner = "WAITING_FOR_PARTNER"
+    case solo = "SOLO"
+    case demoted = "DEMOTED"
+    case partnerOnWaitingList = "PARTNER_ON_WAITING_LIST"
+}
 /// A typed team code checked before it is written (Kotlin `JoinCheck`).
-public enum TourneyJoinCheck: Sendable { case ok, badCode, noSuchTeam, teamFull, ownTeam }
+public enum TourneyJoinCheck: String, Sendable, Codable {
+    case ok = "OK"
+    case badCode = "BAD_CODE"
+    case noSuchTeam = "NO_SUCH_TEAM"
+    case teamFull = "TEAM_FULL"
+    case ownTeam = "OWN_TEAM"
+}
 
 /// One card in the phone's tournament lobby (Kotlin `LobbyItem`). `id` is the tournament id. `line`: the count with
 /// its fill line, or "Needs update" when not joinable; the fill is on the card only, never repeated under it.
@@ -385,7 +405,7 @@ public struct TourneyLobbyItem: Identifiable, Equatable, Sendable {
 }
 
 /// What the phone shows about its own entry in one tournament (Kotlin `PhoneStatus`, after `Registration.withHero`).
-public struct TourneyPhoneStatus: Equatable, Sendable {
+public struct TourneyPhoneStatus: Equatable, Sendable, Codable {
     public var state: TourneyEntryState
     public var teamState: TourneyTeamState
     public var line: String
@@ -478,11 +498,17 @@ public struct TourneyPhoneText: Equatable, Sendable {
 }
 
 /// Where this phone stands on a started tournament's ladder (Kotlin `LadderState`).
-public enum TourneyLadderState: Sendable { case inBracket, out, champion, notIn, over }
+public enum TourneyLadderState: String, Sendable, Codable {
+    case inBracket = "IN"
+    case out = "OUT"
+    case champion = "CHAMPION"
+    case notIn = "NOT_IN"
+    case over = "OVER"
+}
 
 /// What a phone's ladder shows (Kotlin `PhoneLadder`). `line` is the headline ("Your next match: round 2 against Mara, 3
 /// matches from now"); `path` is this phone's matches in play order; `rounds` is every match.
-public struct TourneyPhoneLadder: Equatable, Sendable {
+public struct TourneyPhoneLadder: Equatable, Sendable, Codable {
     public var state: TourneyLadderState
     public var line: String
     public var partnerLine: String?

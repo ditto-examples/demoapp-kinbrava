@@ -1,4 +1,4 @@
-# Copy to ditto.properties (git-ignored) at the repo root. Used by the Android app.
+# Copy to ditto.properties (git-ignored) at the repo root. Used by the Android and MonoGame builds.
 # Environment variables with the same meaning also work: DITTO_DATABASE_ID, DITTO_CONNECT_URL,
 # DITTO_DEVELOPMENT_TOKEN, DITTO_OFFLINE_LICENSE. Never commit real values.
 

@@ -7,6 +7,8 @@ Rune Raid is a pixel-art, real-time co-op card battler built to show off **Ditto
 
 Status: **pre-prototype**. These docs are the agreed concept to prototype against. Expect them to change after the first playtests.
 
+Desktop worktree build instructions and article draft are available in the [MonoGame guide](../monogame/README.md).
+
 ## Documents
 
 **Current status / handoff:** [STATUS.md](STATUS.md)
@@ -16,7 +18,7 @@ Status: **pre-prototype**. These docs are the agreed concept to prototype agains
 | File | What it covers |
 | --- | --- |
 | [01-game-design.md](01-game-design.md) | Rules for both modes: run structure, classes, cards, power bars, monsters, combos, catch moments, Arena items and stuns, scoring, leaderboard |
-| [02-technical-architecture.md](02-technical-architecture.md) | Apps and stack, stream topics, connection rules, documents schema, Big Peer, shared KMP rules engine, testing |
+| [02-technical-architecture.md](02-technical-architecture.md) | Apps and stack, stream topics, connection rules, documents schema, Big Peer, shared rules engine (design; the rules are now C++ in `cpp/rules`), testing |
 | [../proto/runeraid/v1/messages.proto](../proto/runeraid/v1/messages.proto) | The single message schema for every stream message (Raid and Arena) |
 | [03-research.md](03-research.md) | What we learned: Data Streams semantics and limits, Android effects options, AI pixel-art tools, IP notes, with sources |
 | [04-ui-design-concepts.md](04-ui-design-concepts.md) | Screen-by-screen UI concepts from the mockup canvas, and decisions the mockups raised |
@@ -36,9 +38,9 @@ Status: **pre-prototype**. These docs are the agreed concept to prototype agains
 
 ## Decisions locked so far
 
-- SwiftUI and SpriteKit on iOS/iPadOS/macOS, Cocos2d-x on Android, shared Kotlin rules.
+- SwiftUI and SpriteKit on iOS/iPadOS/macOS, Cocos2d-x on Android, MonoGame on the desktop, shared C++ rules (`cpp/rules`).
 - One SwiftUI host app for iPad and Mac with two modes: **Host a table** and **Leaderboard**.
-- Game rules live in one **Kotlin Multiplatform** module used by every app; Ditto calls and UI stay native.
+- Game rules live in the **C++ library** in `cpp/rules`, used by every app; Ditto calls and UI stay native.
 - Every stream message is a **Protocol Buffers** `Envelope`, one per send.
 - Fast, short-lived data goes over **streams**; anything that must persist or converge (tables, runs, matches, leaderboard) goes in **documents**.
 - Art is **modern pixel art**, AI-generated with pixel-art-specific tools and locked to one palette.

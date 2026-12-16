@@ -25,33 +25,19 @@ settings:
     # Never disable signing: DittoSwift ships unsigned and is signed with the app
     # (Ditto swift-sdk skill, references/setup.md). Simulator/CI builds can use ad-hoc "-".
     CODE_SIGN_STYLE: Automatic
-    ENABLE_USER_SCRIPT_SANDBOXING: NO   # the Gradle build phase writes outside the sandbox
     # SKILL-FINDING SF-009: also pass ARCHS=arm64 to xcodebuild; SwiftPM packages ignore this.
     # Ditto 5.1+ ships arm64-only xcframework slices (swift-sdk skill, references/versions.md);
     # generic Simulator/macOS builds otherwise add x86_64 and fail.
     ARCHS: arm64
 
 packages:
-  # Latest stable DittoSwiftPackage tag at Phase 0 (2026-11-16). Keep equal to gradle/libs.versions.toml "ditto".
+  # DittoSwiftPackage 5.4.0-preview.1 (2026-12-13), the same release as the desktop .NET build.
+  # Android (gradle/libs.versions.toml "ditto") uses the same release.
   DittoSwiftPackage:
     url: https://github.com/getditto/DittoSwiftPackage
-    exactVersion: 5.2.0
+    exactVersion: 5.4.0-preview.1
   RRNet:
     path: Packages/RRNet
-
-# Shared Kotlin rules engine (shared/), built by Gradle as the static RRShared framework.
-targetTemplates:
-  UsesSharedRules:
-    preBuildScripts:
-      - name: Build shared Kotlin rules (RRShared)
-        script: |
-          cd "$SRCROOT/.."
-          ./gradlew :shared:embedAndSignAppleFrameworkForXcode
-        basedOnDependencyAnalysis: false
-    settings:
-      base:
-        FRAMEWORK_SEARCH_PATHS: "$(inherited) $(SRCROOT)/../shared/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)"
-        OTHER_LDFLAGS: "$(inherited) -framework RRShared"
 
 targets:
   # iPad + Mac host app: "Host a table" and "Leaderboard" modes (Phase 0: diagnostics only).
@@ -59,7 +45,6 @@ targets:
     type: application
     platform: auto
     supportedDestinations: [iOS, macOS]
-    templates: [UsesSharedRules]
     scheme: {}          # shared scheme, so xcodebuild -scheme works on a fresh clone and in CI
     sources: [RuneRaidHost]
     dependencies:
@@ -81,6 +66,8 @@ targets:
         DittoOfflineLicense: $(DITTO_OFFLINE_LICENSE)
     settings:
       base:
+        CURRENT_PROJECT_VERSION: "6"
+        MARKETING_VERSION: "1.1"
         PRODUCT_BUNDLE_IDENTIFIER: com.ditto.runeraid.host
         TARGETED_DEVICE_FAMILY: "2"          # iPad only on iOS
         SUPPORTS_MACCATALYST: NO
@@ -92,7 +79,6 @@ targets:
     type: application
     platform: auto
     supportedDestinations: [iOS, macOS]
-    templates: [UsesSharedRules]
     scheme: {}
     sources: [RuneRaidPlayer]
     dependencies:

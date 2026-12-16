@@ -1,0 +1,47 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <LangVersion>15.0</LangVersion>
+    <RuntimeFrameworkVersion>10.0.16</RuntimeFrameworkVersion>
+    <RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == ''">$(NETCoreSdkRuntimeIdentifier)</RuntimeIdentifier>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!-- The one source of the desktop app's version: the assembly and the Mac bundle (build.py) read these. -->
+    <Version>1.1</Version>
+    <KinbravaBuildNumber>6</KinbravaBuildNumber>
+    <!-- Symbols stay in the build output, not the shipped depot, and carry no build machine path. -->
+    <CopyOutputSymbolsToPublishDirectory>false</CopyOutputSymbolsToPublishDirectory>
+    <RepoRoot>$(MSBuildThisFileDirectory)../../</RepoRoot>
+    <PathMap>$([System.IO.Path]::GetFullPath('$(RepoRoot)'))=/_/</PathMap>
+    <DesktopNativeDir Condition="'$(DesktopCheckNativeDir)' == ''">$(RepoRoot)build/desktop-native/$(RuntimeIdentifier)</DesktopNativeDir>
+    <DesktopNativeDir Condition="'$(DesktopCheckNativeDir)' != ''">$(DesktopCheckNativeDir)</DesktopNativeDir>
+    <ApplicationIcon Condition="$(RuntimeIdentifier.StartsWith('win-'))">$(RepoRoot)art/branding/kinbrava/desktop/KinbravaMesh.ico</ApplicationIcon>
+    <DesktopLibraryPrefix Condition="$(RuntimeIdentifier.StartsWith('win-')) != 'true'">lib</DesktopLibraryPrefix>
+    <DesktopLibraryExtension Condition="$(RuntimeIdentifier.StartsWith('win-'))">.dll</DesktopLibraryExtension>
+    <DesktopLibraryExtension Condition="$(RuntimeIdentifier.StartsWith('linux-'))">.so</DesktopLibraryExtension>
+    <DesktopLibraryExtension Condition="$(RuntimeIdentifier.StartsWith('osx-'))">.dylib</DesktopLibraryExtension>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- DesktopGL reads Icon.bmp from the entry assembly when it creates the native window. -->
+    <EmbeddedResource Include="$(RepoRoot)art/branding/kinbrava/desktop/Icon.bmp" LogicalName="Icon.bmp" />
+    <Content Include="$(RepoRoot)art/branding/kinbrava/apple/KinbravaMesh.icns" Link="KinbravaMesh.icns" Condition="$(RuntimeIdentifier.StartsWith('osx-'))" CopyToOutputDirectory="PreserveNewest" />
+    <ProjectReference Include="../Sdk/Ditto.Desktop.csproj" Condition="'$(DesktopCheckNativeDir)' == ''" />
+    <PackageReference Include="Ditto" Version="[5.4.0-preview.1]" Condition="'$(DesktopCheckNativeDir)' != ''" />
+    <PackageReference Include="MonoGame.Framework.DesktopGL" Version="3.8.6.1" />
+    <PackageReference Include="FontStashSharp.MonoGame" Version="1.6.2" />
+    <PackageReference Include="ZXing.Net" Version="0.16.11" />
+    <PackageReference Include="ppy.SDL3-CS" Version="2026.1002.1" />
+    <PackageReference Include="Google.Protobuf" Version="3.36.2" />
+    <PackageReference Include="Grpc.Tools" Version="2.86.0" PrivateAssets="All" />
+    <Protobuf Include="$(RepoRoot)proto/runeraid/v1/messages.proto" ProtoRoot="$(RepoRoot)proto" GrpcServices="None" />
+    <Content Include="$(RepoRoot)apple/Packages/RRNet/Sources/RRNet/Resources/**/*.png;$(RepoRoot)apple/Packages/RRNet/Sources/RRNet/Resources/Animations/*.json;$(RepoRoot)apple/Packages/RRNet/Sources/RRNet/Resources/Fonts/*.*;$(RepoRoot)art/branding/kinbrava/wordmark.png;$(RepoRoot)art/arenas/arenas.json;$(RepoRoot)apple/Packages/RRNet/Sources/RRNet/Resources/Portraits/portraits.json" Link="Assets/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="$(RepoRoot)balance/balance.json" Link="Assets/balance.json" CopyToOutputDirectory="PreserveNewest" />
+    <DesktopNativeLibrary Include="rrrules;rrfx" />
+    <DesktopNativeLibrary Include="dittoffi" Condition="'$(DesktopCheckNativeDir)' == ''" />
+    <DesktopNativeLibrary Include="accesskit" />
+    <Content Include="@(DesktopNativeLibrary->'$(DesktopNativeDir)/$(DesktopLibraryPrefix)%(Identity)$(DesktopLibraryExtension)')" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <Import Project="DittoConfiguration.targets" Condition="'$(DesktopCheckNativeDir)' == ''" />
+</Project>

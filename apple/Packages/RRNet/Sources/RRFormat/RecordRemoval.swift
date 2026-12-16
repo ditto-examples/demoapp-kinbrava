@@ -1,7 +1,7 @@
 import Foundation
 
 /// The DQL for the host's "remove bot-only records" (`StatsSync.removeRecords`). Which ids to remove is NOT decided
-/// here: that is the shared Kotlin rule `BotOnlyRules.find` (shared/…/stats/BotOnlyRecords.kt), called by the host app.
+/// here: that is the shared C++ rule (cpp/rules `Records.cpp`), reached through `SharedStatsRules.botOnly` (RRNet).
 /// This holds the ids the user confirmed, turns them into statements and reads back what was removed, so the pure
 /// part can be tested without Ditto.
 ///

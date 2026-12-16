@@ -2,7 +2,7 @@
 
 This is the Stage 0 **parity workload** for arms A (Compose/Kotlin), B (Cocos/Kotlin Ditto),
 and C (Cocos/C++ Ditto). The canonical definition and rule execution are in
-`shared/src/commonMain/kotlin/com/ditto/runeraid/replay/ArenaReplay.kt`; do not fork the cast
+`cpp/rules/src/replay/ArenaReplay.cpp`; do not fork the cast
 schedule into an app or renderer.
 
 ## Fixed contract
@@ -56,7 +56,7 @@ baseline remains representative of the production process.
 
 Arm B is the `kotlinDitto` product flavor (`com.ditto.runeraid.cocos.kotlin`, built with
 `./gradlew :android-cocos:app:assembleKotlinDittoDebug` or `assembleKotlinDittoRelease`). It links
-`:android:net` (Ditto Kotlin `5.2.0`) with `-DENABLE_DITTO_CPP=OFF` and contains no C++ Ditto
+`:android:net` (Ditto Kotlin `5.4.0-preview.1`) with `-DENABLE_DITTO_CPP=OFF` and contains no C++ Ditto
 libraries. Just like Arm A, launching `MainActivity` starts `DittoService` (`TableClient`,
 `ArenaClient`, whole-collection subscriptions, and mDNS presence) process-wide while Cocos drives
 rendering via `CocosReplayBridge`:
@@ -96,7 +96,7 @@ sends a duplicate launch intent during live play; `recreate` exercises activity/
 ## Tests and current evidence
 
 ```sh
-./gradlew :shared:jvmTest :android:net:testDebugUnitTest
+./gradlew :android:core:test :android:net:testDebugUnitTest
 ./gradlew :android:app:assembleDebug :android:app:assembleRelease
 ./gradlew :android-cocos:app:testCppDittoDebugUnitTest :android-cocos:app:testKotlinDittoDebugUnitTest
 ./gradlew :android-cocos:app:assembleCppDittoDebug :android-cocos:app:assembleKotlinDittoDebug

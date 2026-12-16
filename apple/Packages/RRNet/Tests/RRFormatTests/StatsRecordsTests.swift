@@ -2,7 +2,7 @@ import Foundation
 import Testing
 import RRFormat
 
-/// Stats record documents: the same JSON vectors as the Kotlin twin's `RecordDocsTest` (shared/…/stats).
+/// Stats record documents: the same JSON vectors as the Kotlin twin's `RecordDocsTest` (android/core/…/stats).
 /// Change both together.
 struct StatsRecordsTests {
     static let codeHash = "043bbb05e5b249499cfb0c28e0a9e35ce0b34daec8756630f10159ffa7f5409c"
@@ -144,7 +144,7 @@ struct StatsRecordsTests {
         #expect(Stats.Collections.claims == "claims")
     }
 
-    // Run labels: the same vectors as the Kotlin twin's `RunLabelTest` (shared/…/stats).
+    // Run labels: the same vectors as the Kotlin twin's `RunLabelTest` (android/core/…/stats).
     @Test func normalRunsReadAsBefore() {
         #expect(["easy", "normal", "hard"].map(Stats.RunLabel.title) == ["EASY", "NORMAL", "HARD"])
         #expect(["easy", "normal", "hard"].map(Stats.RunLabel.word) == ["Easy", "Normal", "Hard"])

@@ -20,7 +20,7 @@ public enum TourneyWatchPhase: Equatable, Sendable {
 
 /// One partner card of a 2v2 match as `TourneyAssist` carries it (shared `WatchAssist`, phase 7): `caster` cast `card` (wire
 /// id) on its partner `target`; `healed` HP gained, `power` whole power points gained after the cap, and what it did.
-public struct TourneyWatchAssist: Equatable, Sendable {
+public struct TourneyWatchAssist: Equatable, Sendable, Codable {
     public var caster: Int
     public var target: Int
     public var card: Int
@@ -40,7 +40,7 @@ public struct TourneyWatchAssist: Equatable, Sendable {
 /// new one from the last it showed. `card` is the card index; `damage` the damage dealt. Phase 7: `assist` set makes it a
 /// partner card's line instead (shared `Watch.assistLine`; `caster`, `target` and `card` then repeat the assist's), kept in
 /// the same list so hits and assists stay in the order they happened.
-public struct TourneyWatchHit: Equatable, Sendable {
+public struct TourneyWatchHit: Equatable, Sendable, Codable {
     public var seq: Int
     public var caster: Int
     public var target: Int

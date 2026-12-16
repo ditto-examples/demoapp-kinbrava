@@ -1,0 +1,172 @@
+#include "Catalog.hpp"
+#include <algorithm>
+#include <memory>
+namespace rrgame {
+namespace {
+void overlay(Json &row, const Json &fields) {
+  for (auto it = fields.begin(); it != fields.end(); ++it)
+    if (!it.value().is_null())
+      row[it.key()] = it.value();
+}
+void apply(Json &balance, const char *key) {
+  auto section = balance.find(key);
+  if (section == balance.end() || section->is_null())
+    return;
+  auto &s = *section;
+  if (s.contains("arena"))
+    overlay(balance.at("arena"), s.at("arena"));
+  for (const char *group : {"classes", "cards"}) {
+    if (!s.contains(group))
+      continue;
+    const auto &changes = s.at(group);
+    for (auto &r : balance.at(group)) {
+      auto it = changes.find(r.at("id").get<string>());
+      if (it != changes.end())
+        overlay(r, *it);
+    }
+  }
+  Json remaining = Json::object();
+  if (s.contains("arenaReviveHpPct"))
+    remaining["arenaReviveHpPct"] = s.at("arenaReviveHpPct");
+  s = std::move(remaining);
+}
+int element(const string &text) {
+  static const vector<string> names = {"physical", "fire", "ice", "holy",
+                                       "poison"};
+  auto it = std::find(names.begin(), names.end(), text);
+  return it == names.end() ? -1 : static_cast<int>(it - names.begin());
+}
+rr_room_card roomCard(const Json &c) {
+  const auto target = word(c, "target", "monster");
+  rr_room_card row{};
+  row.hero = {number(c, "wireId"),       number(c, "cost"),
+              number(c, "damage"),       element(word(c, "element")),
+              target == "monster",       flag(c, "alwaysWeakness"),
+              number(c, "markPct"),      number(c, "poisonPerTick"),
+              number(c, "selfHealPct"),  number(c, "soloHealPct"),
+              number(c, "partyHealPct"), flag(c, "siphon"),
+              duration(c, "blockMs"),    duration(c, "dodgeMs"),
+              duration(c, "tauntMs"),    duration(c, "poisonMs")};
+  row.ally = target == "ally";
+  row.ally_or_self = target == "allyOrSelf";
+  row.self = target == "self";
+  row.revive = flag(c, "revive");
+  row.heal_catch = flag(c, "healCatch");
+  row.power_gift = number(c, "powerGift");
+  row.targets_all = flag(c, "targetsAll");
+  row.guard_ms = duration(c, "guardMs");
+  return row;
+}
+rr_arena_hero *hero(const Json &b, const Json &cls, const Json &deck,
+                    int64_t start) {
+  const auto &power = b.at("power"), &effects = b.at("effects"),
+             &arena = b.at("arena");
+  rr_arena_config config = {number(cls, "arenaHp"),
+                            number(b.at("raid"), "handSize"),
+                            number(power, "max"),
+                            number(power, "start"),
+                            number(power, "refillPerSecond"),
+                            number(b.at("weakness"), "multiplier"),
+                            number(effects, "reflectPct"),
+                            duration(arena, "glowMs"),
+                            duration(arena, "darkMs"),
+                            duration(effects, "poisonTickMs")};
+  vector<int32_t> ids, weak;
+  vector<rr_arena_card> cards;
+  for (const auto &row : b.at("cards"))
+    cards.push_back(roomCard(row).hero);
+  for (const auto &id : deck)
+    ids.push_back(number(lookup(b.at("cards"), id), "wireId"));
+  for (const auto &e : cls.at("arenaWeaknesses"))
+    weak.push_back(element(e));
+  return rr_arena_create(&config, cards.data(), cards.size(), ids.data(),
+                         ids.size(), weak.data(), weak.size(), start);
+}
+Json read(const char *data, int32_t size) {
+  require(data && size > 0, "Missing balance");
+  return Json::parse(data, data + size);
+}
+} // namespace
+Json balanceFor(const Json &balance, bool doubles) {
+  auto result = balance;
+  apply(result, "tournament");
+  if (doubles)
+    apply(result, "twoVTwo");
+  return result;
+}
+} // namespace rrgame
+using namespace rrgame;
+rr_arena_hero *rr_game_hero(const char *data, int32_t size, const char *classId,
+                            int64_t start, const char *deck) {
+  try {
+    auto b = read(data, size);
+    if (!classId)
+      return nullptr;
+    const auto &c = lookup(b.at("classes"), classId);
+    return hero(b, c, deck ? Json::parse(deck) : c.at("arenaDeck"), start);
+  } catch (...) {
+    return nullptr;
+  }
+}
+rr_arena_room *rr_game_arena_room(const char *data, int32_t size,
+                                  const char *classes, int64_t start,
+                                  uint32_t bots) {
+  try {
+    if (!classes)
+      return nullptr;
+    auto ids = Json::parse(classes);
+    if (!ids.is_array() || (ids.size() != 2 && ids.size() != 4))
+      return nullptr;
+    auto b = balanceFor(read(data, size), ids.size() == 4);
+    vector<std::unique_ptr<rr_arena_hero, decltype(&rr_arena_destroy)>> owned;
+    vector<rr_arena_hero *> heroes;
+    for (const auto &id : ids) {
+      const auto &c = lookup(b.at("classes"), id);
+      const auto &deck = list(c, "arena2v2Deck");
+      owned.emplace_back(
+          hero(b, c,
+               ids.size() == 4 && !deck.empty() ? deck : c.at("arenaDeck"),
+               start),
+          rr_arena_destroy);
+      if (!owned.back())
+        return nullptr;
+      heroes.push_back(owned.back().get());
+    }
+    vector<rr_room_card> cards;
+    for (const auto &c : b.at("cards"))
+      cards.push_back(roomCard(c));
+    rr_room_config config = {
+        number(b.at("power"), "max"), number(b.at("effects"), "guardDamagePct"),
+        number(b.value("twoVTwo", Json::object()), "arenaReviveHpPct"),
+        duration(b.at("arena"), "matchMs")};
+    return rr_room_create(&config, heroes.data(), heroes.size(), cards.data(),
+                          cards.size(), bots, start);
+  } catch (...) {
+    return nullptr;
+  }
+}
+rr_arena_bot *rr_game_arena_bot(const char *data, int32_t size, int32_t stale) {
+  try {
+    auto b = read(data, size);
+    vector<int32_t> fields;
+    for (const auto &c : b.at("cards")) {
+      auto r = roomCard(c);
+      int aim = r.hero.attack    ? 0
+                : r.self         ? 1
+                : r.ally         ? 2
+                : r.ally_or_self ? 3
+                                 : 4;
+      int support = r.hero.solo_heal_pct > 0 || r.heal_catch ? 1
+                    : r.guard_ms > 0                         ? 2
+                    : r.hero.block_ms > 0                    ? 3
+                    : r.power_gift > 0                       ? 4
+                                                             : 0;
+      fields.insert(fields.end(), {r.hero.id, r.hero.cost, r.hero.damage,
+                                   r.hero.element, aim, r.revive, support});
+    }
+    return rr_bot_create(fields.data(), fields.size(),
+                         number(b.at("power"), "max"), stale);
+  } catch (...) {
+    return nullptr;
+  }
+}

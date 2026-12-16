@@ -49,7 +49,7 @@ sealed interface PocMatchAction {
  *
  * C++ owns only the single Ditto instance, DQL transport, presence, and raw stream bytes; every rule —
  * lobby matching, shared hero/bot/witness, HLC end rules, leaderboard ranking, and Cocos snapshots —
- * lives in [PocArenaSession] and `:shared`.
+ * lives in [PocArenaSession] and the shared C++ rules.
  */
 object PocArenaSmoke {
     private const val TAG = "RuneRaid"

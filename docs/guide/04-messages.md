@@ -113,7 +113,7 @@ Enums: `TourneyRole` (`NONE`, `FIGHTER`, `SPECTATOR`, `LINKED`), `TourneyPhase`,
 | Package | `apple/Packages/RRProto` (SwiftPM) | `android/proto` (Kotlin/JVM Gradle module) |
 | Tool | swift-protobuf 1.41.0, `SwiftProtobufPlugin` build plugin (it compiles protoc from source, so there's nothing to install) | Wire 7.2.2 (`gradle/libs.versions.toml`), `wire { sourcePath { srcDir(rootProject.file("proto")) }; kotlin {} }` |
 | Input | `Sources/RRProto/runeraid/v1/messages.proto` is a symlink to `proto/runeraid/v1/messages.proto`; `swift-protobuf-config.json` sets public visibility | `proto/` directly |
-| Output | generated at build time into the build directory; types are `RREnvelope`, `RRHello`, … `RRProto.swift` re-exports `SwiftProtobuf` | `shared/proto/build/generated/source/wire` (`:shared:proto`, re-exported by `android/proto`); types are `com.ditto.runeraid.proto.Envelope`, `Hello`, … (`Envelope.ADAPTER.encode/decode`) |
+| Output | generated at build time into the build directory; types are `RREnvelope`, `RRHello`, … `RRProto.swift` re-exports `SwiftProtobuf` | `android/proto/build/generated/source/wire` (`:android:proto`, Wire); types are `com.ditto.runeraid.proto.Envelope`, `Hello`, … (`Envelope.ADAPTER.encode/decode`) |
 | Build note | `xcodebuild` needs `-skipPackagePluginValidation`. Xcode GUI builds ask once to trust the plugin. | none |
 
 Never edit generated code.

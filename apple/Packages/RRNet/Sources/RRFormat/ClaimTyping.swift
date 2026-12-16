@@ -1,4 +1,5 @@
 import Foundation
+import RRClaims
 
 extension Stats.ClaimCode {
     /// How far a code being typed has got (the host's ENTER CODE field).
@@ -15,7 +16,6 @@ extension Stats.ClaimCode {
         public let rejected: String
     }
 
-    private static let typingSeparators: Set<Character> = ["-", "\u{2010}", "\u{2011}", "\u{2012}", "\u{2013}", "\u{2014}", "_", ".", "\u{00B7}"]
 
     /// What the ENTER CODE field holds after an edit (the screens call it on every change): what was typed, in upper
     /// case, never regrouped. Regrouping on every key (adding "RR-") pushed a typed "RR" into the body; the grouped
@@ -26,25 +26,15 @@ extension Stats.ClaimCode {
     public static let fieldMax = 32
 
     public static func typing(_ input: String) -> Typing {
-        let upper = input.uppercased().trimmingCharacters(in: .whitespacesAndNewlines)
-        var prefixed = false
-        if upper.count > prefix.count, upper.hasPrefix(prefix) {
-            let next = upper[upper.index(upper.startIndex, offsetBy: prefix.count)]
-            if next.isWhitespace || typingSeparators.contains(next) { prefixed = true }
-        }
-        var kept = ""
-        var rejected = ""
-        for c in prefixed ? String(upper.dropFirst(prefix.count)) : upper {
-            if c.isWhitespace || typingSeparators.contains(c) { continue }
-            if alphabet.contains(c) { kept.append(c) } else if !rejected.contains(c) { rejected.append(c) }
-        }
-        // A leading "RR" with no separator is the prefix unless the eleven characters make a valid code on their own
-        // (a body can start with RR): so "RRGMYK…" typed key by key reads as RR-GMYK… and never shows a false typo.
-        if !prefixed, kept.hasPrefix(prefix), !(kept.count == bodyLength && self.body(kept) != nil) { kept = String(kept.dropFirst(prefix.count)) }
-        let body = String(kept.prefix(bodyLength))
-        let state: TypingState = body.isEmpty ? .empty : (body.count < bodyLength ? .partial : (self.body(body) != nil ? .complete : .typo))
-        let groups = [String(body.prefix(4)), String(body.dropFirst(4).prefix(4)), String(body.dropFirst(8))].filter { !$0.isEmpty }
-        return Typing(body: body, display: body.isEmpty ? "" : ([prefix] + groups).joined(separator: "-"), state: state, rejected: rejected)
+        let upper = input.uppercased()
+        var out = rr_claim_typed()
+        var rejected = [CChar](repeating: 0, count: upper.utf8.count + 1)
+        let capacity = Int32(clamping: rejected.count)
+        rr_claim_typing(upper, Int32(clamping: upper.utf8.count), &out, &rejected, capacity)
+        let body = withUnsafeBytes(of: out.body) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
+        let display = withUnsafeBytes(of: out.display) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
+        let states: [TypingState] = [.empty, .partial, .complete, .typo]
+        return Typing(body: body, display: display, state: states[Int(out.state)], rejected: String(cString: rejected))
     }
 }
 

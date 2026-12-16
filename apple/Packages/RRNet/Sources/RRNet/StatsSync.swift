@@ -5,7 +5,7 @@ import RRFormat
 /// Event stats records over Ditto (docs/superpowers/specs/2026-11-20-settings-events-stats-design.md, project 2):
 /// `runs` (written by the Raid host at each run's end), `arenaResults` (each phone, per Arena match) and `claims`
 /// (hosts, Task 3). Shapes and ids: `Stats.RunRecord` / `Stats.ArenaRecord` / `Stats.ClaimRecord` (RRFormat), twins of
-/// the shared Kotlin `RecordDocs`.
+/// the shared `RecordDocs` (Swift `Stats.*`, Kotlin android/core).
 ///
 /// Subscriptions (sync-subscriptions skill): every device, host and phone, registers the same three whole-collection
 /// `SELECT *` queries at start and keeps them, so any peer can relay any record ("same subscription shape on every

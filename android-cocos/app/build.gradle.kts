@@ -148,8 +148,7 @@ androidComponents.beforeVariants(androidComponents.selector().withFlavor("networ
 dependencies {
     implementation(project(":android-cocos:libcocos2dx"))
     implementation(project(":android:core"))
-    implementation(project(":shared"))
-    implementation(project(":shared:proto"))
+    implementation(project(":android:proto"))
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.qrcodegen)
     "cppDittoImplementation"(files(dittoCppAar))

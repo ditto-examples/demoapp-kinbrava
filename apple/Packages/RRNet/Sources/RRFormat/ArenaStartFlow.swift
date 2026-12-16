@@ -1,3 +1,4 @@
+import RRRules
 import Foundation
 
 /// One phone's Arena start, from the Hello exchange to the hero (protocol 9). Both phones enter the countdown on the
@@ -16,77 +17,43 @@ import Foundation
 ///
 /// Times: every `local…` value is `StreamHub.nowMs()` (absolute uptime, the base of `clockOffsetMs` and
 /// `matchNowMs`); never `ArenaClient.nowMs`. Convert the result once with `ArenaStartClock`. For the owner that
-/// clock is the match clock. Kotlin twin: `ArenaStartFlow` (shared/…/rules/ArenaStartFlow.kt), same vectors.
+/// clock is the match clock. Kotlin twin: `ArenaStartFlow` (android/core/…/rules/ArenaStartFlow.kt), same vectors.
 public struct ArenaStartFlow: Sendable {
     public let isClockOwner: Bool
-    private let countdownMs: Int64
-    /// When the hero starts, on `StreamHub.nowMs()`; nil before the countdown. The countdown on screen ends here.
-    public private(set) var targetLocalMs: Int64?
-    /// The agreed start on the match clock (sent by the owner, received by the other phone); nil without one.
-    public private(set) var agreedMatchMs: Int64?
-    /// How the start was decided, for the log: "at", or "now:<reason>".
-    public private(set) var via = "now:no start message"
-    /// The hero has started (`tick` returned its start).
-    public private(set) var started = false
-    /// `ArenaStart` came, but there is no clock offset yet: the start waits for one (or for the give-up).
-    public private(set) var waitingForOffset = false
-    private var receivedAtLocalMs: Int64 = 0
-    /// The end of this phone's own countdown (`beginCountdown`): the "no offset" and "implausible" fallbacks never start before it.
-    private var ownTargetLocalMs: Int64?
-
+    private var flow = rr_start_flow()
+    public var targetLocalMs: Int64? { flow.counting == 0 ? nil : flow.target }
+    public var agreedMatchMs: Int64? { flow.has_agreed == 0 ? nil : flow.agreed }
+    public var started: Bool { flow.started != 0 }
+    public var waitingForOffset: Bool { flow.waiting != 0 }
+    public var via: String {
+        switch flow.via {
+        case 1: return "at"
+        case 2: return "now:late"
+        case 3: return "now:no offset"
+        case 4: return "now:implausible"
+        default: return "now:no start message"
+        }
+    }
     public init(isClockOwner: Bool, countdownMs: Int64) {
         self.isClockOwner = isClockOwner
-        self.countdownMs = countdownMs
+        flow.owner = isClockOwner ? 1 : 0
+        flow.countdown = countdownMs
     }
-
-    /// The Hello exchange: start the countdown, once. Returns the `start_match_ms` to send when this phone is the
-    /// clock owner (the first call only); nil otherwise. A repeated Hello (a reconnect) changes nothing.
     public mutating func beginCountdown(localNowMs: Int64) -> Int64? {
-        guard targetLocalMs == nil, !started else { return nil }
-        targetLocalMs = localNowMs &+ countdownMs
-        ownTargetLocalMs = targetLocalMs
-        if isClockOwner {
-            let agreed = localNowMs &+ countdownMs // the owner's clock is the match clock
-            agreedMatchMs = agreed
-            apply(arenaStartDecision(startMatchMs: agreed, offsetMs: nil, localNowMs: localNowMs, isClockOwner: true, waitedMs: 0),
-                  localNowMs: localNowMs)
-            return agreed
-        }
-        if agreedMatchMs != nil { evaluate(offsetMs: nil, localNowMs: localNowMs) } // it came before the countdown
-        return nil
+        rr_start_countdown(&flow, localNowMs) == 0 ? nil : agreedMatchMs
     }
-
-    /// `ArenaStart` arrived. Returns nil when it was taken, else why it was ignored (for the log): "this phone is the
-    /// clock owner", "the hero has started", "a repeat". `startMatchMs` comes from `fromWire`.
     public mutating func onStart(startMatchMs: Int64, offsetMs: Int64?, localNowMs: Int64) -> String? {
-        if isClockOwner { return "this phone is the clock owner" }
-        if started { return "the hero has started" }
-        if agreedMatchMs != nil { return "a repeat" }
-        agreedMatchMs = startMatchMs
-        receivedAtLocalMs = localNowMs
-        if targetLocalMs != nil { evaluate(offsetMs: offsetMs, localNowMs: localNowMs) }
-        return nil
-    }
-
-    /// Called often (every ~50 ms) with the hub's latest offset. Returns the hero's start, on `StreamHub.nowMs()`,
-    /// once: when the target has come and nothing is still waiting for an offset. The hero counts from the target,
-    /// not from when this call happened to run. Before the target, an offset re-decides the start (a better sample
-    /// retargets); a nil offset after one never puts it back to waiting.
-    public mutating func tick(localNowMs: Int64, offsetMs: Int64?) -> Int64? {
-        guard let target = targetLocalMs, !started else { return nil }
-        if waitingForOffset {
-            evaluate(offsetMs: offsetMs, localNowMs: localNowMs)
-            if waitingForOffset { return nil }
-        } else if !isClockOwner, offsetMs != nil, localNowMs < target {
-            evaluate(offsetMs: offsetMs, localNowMs: localNowMs)
+        switch rr_start_receive(&flow,startMatchMs,localNowMs,offsetMs ?? 0,offsetMs == nil ? 0 : 1) {
+        case 1: return "this phone is the clock owner"
+        case 2: return "the hero has started"
+        case 3: return "a repeat"
+        default: return nil
         }
-        guard let start = targetLocalMs, localNowMs >= start else { return nil }
-        started = true
-        return start
+    }
+    public mutating func tick(localNowMs: Int64, offsetMs: Int64?) -> Int64? {
+        rr_start_tick(&flow,localNowMs,offsetMs ?? 0,offsetMs == nil ? 0 : 1) == 0 ? nil : targetLocalMs
     }
 
-    /// The developer log line, the same on both platforms: `arena start: agreed <startMatchMs>, mine <my start in
-    /// match time>, gap <mine - agreed>, via <at|now:reason>`. "none" without an agreed start, "n/a" without an offset.
     public func logLine(heroStartLocalMs: Int64, offsetMs: Int64?) -> String {
         let mine = isClockOwner ? heroStartLocalMs : offsetMs.map { heroStartLocalMs &+ $0 }
         let gap = mine.flatMap { m in agreedMatchMs.map { m &- $0 } }
@@ -94,24 +61,6 @@ public struct ArenaStartFlow: Sendable {
             + "gap \(gap.map(String.init) ?? "n/a"), via \(via)"
     }
 
-    private mutating func evaluate(offsetMs: Int64?, localNowMs: Int64) {
-        guard let agreed = agreedMatchMs else { return }
-        apply(arenaStartDecision(startMatchMs: agreed, offsetMs: offsetMs, localNowMs: localNowMs, isClockOwner: isClockOwner,
-                                 waitedMs: localNowMs &- receivedAtLocalMs), localNowMs: localNowMs)
-    }
-
-    private mutating func apply(_ decision: ArenaStartDecision, localNowMs: Int64) {
-        switch decision {
-        case .at(let local): targetLocalMs = local; via = "at"; waitingForOffset = false
-        case .waitForOffset: waitingForOffset = true
-        case .now(let reason):
-            // "late": the agreed moment has passed, so now. "no offset" / "implausible": its own countdown, never earlier.
-            targetLocalMs = reason == "late" ? localNowMs : max(ownTargetLocalMs ?? localNowMs, localNowMs)
-            via = "now:\(reason)"; waitingForOffset = false
-        }
-    }
-
-    /// `ArenaStart.start_match_ms` (uint64) as a match time: a value above Int64.max is clamped, never trapped.
     public static func fromWire(_ raw: UInt64) -> Int64 { Int64(clamping: raw) }
 
     /// The `RR_ARENA_DELAY` / `--es arenaDelay` test switch holds back Arena messages on rr_ctrl, except `ArenaHello`

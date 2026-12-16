@@ -120,6 +120,17 @@
     "top": 23,
     "bottom": 23
    }
+  },
+  {
+   "id": "button_frame_on",
+   "width": 305,
+   "height": 125,
+   "nineSlice": {
+    "left": 28,
+    "right": 28,
+    "top": 24,
+    "bottom": 24
+   }
   }
  ]
 }

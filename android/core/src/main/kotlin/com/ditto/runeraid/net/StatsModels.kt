@@ -12,7 +12,7 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * The event stats screens' glue on the phone (the rules are the shared Kotlin `PhoneCodes` / `Leaderboard`): which of
+ * The event stats screens' glue on the phone (the rules are `PhoneCodes` / `Leaderboard`, over the shared C++ rules): which of
  * this phone's codes to show, MY CODES rows, the leaderboard filter, and the words and times. Twin of RRNet's
  * StatsModel.swift / StatsViews.swift.
  */

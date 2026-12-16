@@ -65,7 +65,7 @@ public final class CharacterRoster {
     /// Called whenever the selected hero changes or is edited (wired by the app).
     public var onSelect: ((HeroCharacter) -> Void)?
 
-    /// Name rules from the shared Kotlin `PlayerNames` (set by the app): clean while typing,
+    /// Name rules from the shared C++ `PlayerNames` (set by the app): clean while typing,
     /// and a problem message (nil = OK).
     public var cleanName: (String) -> String = { String($0.prefix(12)) }
     public var nameProblem: (String) -> String? = { $0.trimmingCharacters(in: .whitespaces).isEmpty ? "Give your hero a name" : nil }

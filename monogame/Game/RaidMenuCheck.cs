@@ -1,0 +1,138 @@
+using System.Net;
+using System.Net.Sockets;
+using Runeraid.V1;
+
+namespace RuneRaid;
+
+internal sealed partial class DesktopGame
+{
+    internal static void CheckRaidMenu()
+    {
+        var folder = Directory.CreateTempSubdirectory("kinbrava-raid-menu-");
+        Environment.SetEnvironmentVariable("RR_DESKTOP_DATA", folder.FullName);
+        Environment.SetEnvironmentVariable("RR_TRANSPORTS", "none");
+        var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        int port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        listener.Stop();
+        Environment.SetEnvironmentVariable("RR_TCP_LISTEN", port.ToString());
+        Environment.SetEnvironmentVariable("RR_TCP_LISTEN_LOCAL", "1");
+        Environment.SetEnvironmentVariable("RR_TCP_CONNECT", $"127.0.0.1:{port}");
+        Environment.SetEnvironmentVariable("RR_HOST_CODE", "BOOK");
+        try
+        {
+            using var game = new DesktopGame();
+            game.RunOneFrame();
+            void Frame() => game.Draw(new Microsoft.Xna.Framework.GameTime());
+            void Press(string label)
+            {
+                Frame();
+                var hit = game.buttons.SingleOrDefault(b => b.Name == label);
+                if (hit.Press == null) throw new InvalidDataException($"Missing {label} on {game.page}");
+                hit.Press();
+            }
+            var launchBounds = game.Window.ClientBounds;
+            foreach (var (w, h) in new[] { (800, 360), (1024, 640), (1240, 740), (1440, 900), (2000, 1264), (600, 900), (420, 900) })
+            {
+                float dpi = game.windowsHandle == 0 ? 1 : DesktopDisplay.DpiScale(game.windowsHandle);
+                game.graphics.PreferredBackBufferWidth = (int)(w * dpi);
+                game.graphics.PreferredBackBufferHeight = (int)(h * dpi);
+                game.graphics.ApplyChanges();
+                Frame();
+                bool rightColumn = game.buttons.All(b => b.Box.Left >= game.menuWidth / 2);
+                if (rightColumn != (w > h))
+                    throw new InvalidDataException($"Main menu chose the wrong columns at {w}×{h}");
+                if (game.menuScrollLimit > 0 || game.buttons.Any(b => b.Box.Top < 0 || b.Box.Bottom > game.menuHeight))
+                    throw new InvalidDataException($"Main menu actions did not fit at {w}×{h}");
+            }
+            game.graphics.PreferredBackBufferWidth = launchBounds.Width;
+            game.graphics.PreferredBackBufferHeight = launchBounds.Height;
+            game.graphics.ApplyChanges();
+            Press("RAID W/HOST");
+            game.field = "BOOK";
+            Press("CREATE YOUR HERO");
+            game.CheckSpellbookSizes();
+            game.field = "Mira";
+            Press("Mage");
+            Press("SAVE");
+            if (game.page != Page.Join || game.field != "BOOK" || Profile.Load().Heroes.Single().Name != "Mira")
+                throw new InvalidDataException("Saving the spellbook lost the host code or the new hero");
+            Press("Edit Mira");
+            game.field = "Cancelled";
+            Press("CLOSE THE BOOK");
+            if (game.profile.Name != "Mira" || game.profile.Class != HeroClass.Mage)
+                throw new InvalidDataException("Closing the spellbook changed the selected hero");
+            if (MeshSession.HasConfiguration)
+            {
+                using var host = new RaidTable(new Profile(), Path.Combine(folder.FullName, "host"));
+                void Until(Func<bool> done, string message)
+                {
+                    long end = Environment.TickCount64 + 45000;
+                    while (!done())
+                    {
+                        if (Environment.TickCount64 > end) throw new TimeoutException($"{message}. {host.Status}, {game.session?.Status}, {game.menuMesh?.Error}");
+                        host.Poll();
+                        game.Update(new(TimeSpan.FromMilliseconds(Environment.TickCount64), TimeSpan.FromMilliseconds(20)));
+                        Thread.Sleep(20);
+                    }
+                }
+                Until(() => game.CanJoinRaid, "JOIN did not enable");
+                Press("JOIN");
+                Until(() => game.SeatedLobby && game.raid?.Heroes.Any(h => h.Name == "Mira") == true, "No live lobby roster");
+                Press("LEAVE");
+                host.Dispose();
+                host.Stopped.GetAwaiter().GetResult();
+                if (game.page != Page.Join || game.field != "BOOK") throw new InvalidDataException("LEAVE lost the Raid entry screen");
+                Console.WriteLine("Joined the loopback host, rendered the live hero roster and returned to the Raid shelf.");
+            }
+            Console.WriteLine("Raid menu, empty and saved hero shelves, class selection, save and cancel passed.");
+        }
+        finally { folder.Delete(true); }
+    }
+    void CheckSpellbookSizes()
+    {
+        var initial = Window.ClientBounds;
+        float dpi = windowsHandle == 0 ? 1 : DesktopDisplay.DpiScale(windowsHandle);
+        void Size(int width, int height)
+        {
+            graphics.PreferredBackBufferWidth = width;
+            graphics.PreferredBackBufferHeight = height;
+            graphics.ApplyChanges();
+            Draw(new Microsoft.Xna.Framework.GameTime());
+        }
+        try
+        {
+            field = "Mira";
+            var draft = bookDraft;
+            foreach (var (width, height) in new[] { (420, 660), (1024, 640), (1440, 900), (2880, 1800) })
+            {
+                Size((int)(width * dpi), (int)(height * dpi));
+                var face = buttons.Single(b => b.Name == faceNames.Values.First()).Box;
+                var calling = buttons.Single(b => b.Name == "Mage").Box;
+                var save = buttons.Single(b => b.Name == "SAVE").Box;
+                if (faceNames.Values.Any(name => buttons.Count(b => b.Name == name) != 1) ||
+                    buttons.Any(b => b.Box.Left < 0 || b.Box.Right > menuWidth || b.Box.Width <= 0))
+                    throw new InvalidDataException($"Missing or clipped spellbook controls at {width}×{height}");
+                if (width >= 1024)
+                {
+                    if (face.Left < calling.Right || save.Bottom > menuHeight || menuScrollLimit > 0 ||
+                        face.Width * transform.M11 < 0.05f * GraphicsDevice.Viewport.Width)
+                        throw new InvalidDataException($"Laptop layout did not fit its portraits and actions at {width}×{height}");
+                }
+                else
+                {
+                    if (face.Top < calling.Bottom || menuScrollLimit == 0)
+                        throw new InvalidDataException("Compact spellbook did not stack and scroll");
+                    RevealMenuButton(buttons.FindIndex(b => b.Name == "CLOSE THE BOOK"));
+                    Draw(new Microsoft.Xna.Framework.GameTime());
+                    if (buttons.Single(b => b.Name == "CLOSE THE BOOK").Box.Bottom > menuHeight)
+                        throw new InvalidDataException("Compact spellbook could not reach the last action");
+                }
+                if (field != "Mira" || bookDraft != draft)
+                    throw new InvalidDataException("Resizing the spellbook changed the hero draft");
+            }
+            Console.WriteLine("Spellbook layout passed at 420×660, 1024×640, 1440×900 and 2880×1800.");
+        }
+        finally { Size(initial.Width, initial.Height); }
+    }
+}

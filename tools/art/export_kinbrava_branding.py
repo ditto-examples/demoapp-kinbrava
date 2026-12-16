@@ -36,6 +36,14 @@ def export_layer(src, dst, height, canvas):
         '-filter', 'point', '-resize', f'x{height}', '-gravity', 'center',
         '-background', 'none', '-extent', f'{canvas}x{canvas}', '-strip', f'PNG32:{dst}')
 
+def export_desktop_icons(iconset):
+    desktop = ART / 'desktop'
+    desktop.mkdir(exist_ok=True)
+    source = iconset / 'icon_256x256.png'
+    run('magick', source, '-strip', '-type', 'TrueColorAlpha', desktop / 'Icon.bmp')
+    run('magick', source, '-define', 'icon:auto-resize=256,128,64,48,32,24,16',
+        desktop / 'KinbravaMesh.ico')
+
 def main():
     layers = ART / 'layers'
     layers.mkdir(parents=True, exist_ok=True)
@@ -110,6 +118,7 @@ def main():
             source=ART/'apple/preview-apple-default.png'
             png(source if source.exists() else ART/'apple/app-store-1024.png',iconset/name,size*scale)
     run('iconutil','-c','icns',iconset,'-o',ART/'apple/KinbravaMesh.icns')
+    export_desktop_icons(iconset)
     # The game's existing OFL font gives exact, editable brand lettering.
     for label,size,color,name in [('KINBRAVA',112,'#f6cd71','wordmark'),('M E S H',48,'#4ee5cb','subtitle')]:
         run('magick','-background','none','-fill',color,'-font',ROOT/'art/fonts/PixelifySans-Bold.ttf',

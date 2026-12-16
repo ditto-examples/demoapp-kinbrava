@@ -15,7 +15,7 @@ import kotlinx.coroutines.flow.StateFlow
  * The PvP Tournament as the Cocos player's pages see it: the seam between [PlayerNavigation] (`main`, both flavors) and
  * the Kotlin tournament clients (android/net `TournamentClient` + `TourneyMatchClient`), which only the kotlinDitto flavor
  * has (`KotlinDittoTournament` there). The cppDitto flavor passes none, and the player shows no TOURNAMENT button.
- * Every member is the client's own: the words and rules stay in shared Kotlin and android/core; Cocos draws and reports taps.
+ * Every member is the client's own: the words and rules stay in the shared C++ rules and android/core; Cocos draws and reports taps.
  * Calls are made on the main thread (the client hops there itself).
  */
 interface CocosTournament {

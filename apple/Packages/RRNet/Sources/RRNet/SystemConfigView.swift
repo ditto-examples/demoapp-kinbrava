@@ -69,7 +69,7 @@ struct ConfigLabel: View {
     var body: some View { Text(text).font(.px(.caption, .bold)).foregroundStyle(Palette.muted) }
 }
 
-/// One choice in a row of picks: gold when selected.
+/// One choice in a row of picks: the pixel button, gold when selected.
 struct ConfigPick: View {
     let selected: Bool
     let title: String
@@ -85,8 +85,8 @@ struct ConfigPick: View {
             .foregroundStyle(selected ? Palette.background : Palette.text)
             .frame(maxWidth: .infinity, minHeight: 52)
             .padding(.horizontal, 4)
-            .background(selected ? Palette.gold : Palette.panel, in: RoundedRectangle(cornerRadius: 10))
-            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Palette.gold.opacity(selected ? 1 : 0.4), lineWidth: 2))
+            // The compact pixel button (as MY CODES), with a gold face when selected (art/ui button_frame_on).
+            .background { FramePanel(selected ? "button_frame_on" : "button_frame", pixelScale: 0.35) }
         }
         .buttonStyle(.plain)
         .accessibilityLabel(hint.isEmpty ? title : "\(title), \(hint)")

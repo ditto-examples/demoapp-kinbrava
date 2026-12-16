@@ -6,7 +6,7 @@ import Foundation
 /// What the RESUME card says (shared `Ladder.resumeCard`, phase 6 Decision 6): `title` "A TOURNAMENT IS RUNNING", `line`
 /// "1V1 · 8 players · round 2 of 3", `next` "Next: Vex against Mara" or "Vex against Mara was playing and will start
 /// again." (nil when no match can be named).
-public struct TourneyResumeCard: Equatable, Sendable {
+public struct TourneyResumeCard: Equatable, Sendable, Codable {
     public var title: String
     public var line: String
     public var next: String?

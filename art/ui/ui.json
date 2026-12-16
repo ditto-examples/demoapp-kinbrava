@@ -211,6 +211,19 @@
       },
       "approved": true,
       "approvedOn": "2026-11-21"
+    },
+    {
+      "id": "button_frame_on",
+      "name": "Pixel button (selected choice)",
+      "width": 305,
+      "height": 125,
+      "nineSlice": {
+        "left": 28,
+        "right": 28,
+        "top": 24,
+        "bottom": 24
+      },
+      "derived": "tools/art/make_button_on.py from button_frame.png"
     }
   ]
 }

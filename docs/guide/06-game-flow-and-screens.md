@@ -43,7 +43,7 @@ match. TalkBack exposes the sheet controls while the form is open.
 
 | Thing | Authority | Where |
 | --- | --- | --- |
-| Raid: seats, damage, combos, monster attacks, heals, loot, score, rooms | **The host**, running the shared `RaidRoom` | `TableHost` (`apple/Packages/RRNet/Sources/RRNet/TableHost.swift`) over `SharedRaidRules` (`apple/RuneRaidHost/RuneRaidHostApp.swift`) |
+| Raid: seats, damage, combos, monster attacks, heals, loot, score, rooms | **The host**, running the shared `RaidRoom` | `TableHost` (`apple/Packages/RRNet/Sources/RRNet/TableHost.swift`) over `SharedRaidRules` (`RRNet/NativeRaid.swift`, over the C++ `RaidRoom` in `cpp/rules/src/raid`) |
 | Raid: what a phone shows | The host's `State` (10 Hz), `CastResult`, `Hurt`, `CatchPrompt`, `Healed`, `ItemAwarded`, `PhaseChange` | `TableClient` (Swift `RRNet/TableClient.swift`, Kotlin `android/net/.../TableClient.kt`) |
 | Raid: power bar between States | The phone predicts it (`TableClient.predictedPower`); the next State corrects it | both `TableClient`s |
 | Raid: heal catch timing | The recipient's phone measures accuracy; the host grades it | `HealCatchGrade` (RRFormat / android/net) via the Message card's `HealCatchRow` on the phone, `RaidRoom.catchResult` on the host |
