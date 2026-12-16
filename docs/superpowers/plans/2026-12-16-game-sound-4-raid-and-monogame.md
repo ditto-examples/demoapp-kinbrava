@@ -564,7 +564,7 @@ describes the shipped Director, players and settings.
     `grep -n "element" apple/Packages/RRNet/Sources/RRNet/RaidModel.swift` and convert via `RaidHostSound.element`;
     `pending?.interrupt == true` or an item → `nil`), `.hurt`, `.targeted`, `.healed`, `.itemAwarded`, `.phase`,
     `.roomResults`, `.state` (after the `guard case .connected`).
-  - `reset()` on `.lobby`, on leaving the table, and on a new Welcome to a *different* host.
+  - `reset()` on `.lobby`, on leaving the table, and on every Welcome (a reconnect to the same host too: the detector's late-joiner rule only guards after a reset).
   - Bot mode: `SoundPlayer.shared.cue("ui.card.cast")` where the bot's cast is sent. Find it with
     `grep -n "botEngine" apple/Packages/RRNet/Sources/RRNet/TableClient.swift`: the bot path that calls `cast(` or
     sends a `Cast` envelope, not the screen's drop.
