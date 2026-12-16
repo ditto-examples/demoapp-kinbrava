@@ -74,16 +74,28 @@ internal sealed partial class DesktopGame
             Expect(!Profile.Load().SoundSettings.On && !game.soundNow.On, "SOUND OFF was not saved and applied");
             Press("SOUND ON");
             Expect(Profile.Load().SoundSettings.On, "SOUND ON was not saved");
-            // A launch switch wins for this launch and is never saved: with RR_MUSIC=10, MASTER − saves Master only.
-            game.soundEnv = name => name == "RR_MUSIC" ? "10" : null;
-            game.soundNow = game.Effective;
+            // Launch switches, per field: the touched field steps from the value shown and is saved; an untouched switched
+            // field keeps its switch this launch and is never saved.
+            void Switches(Func<string, string?> env) { game.soundEnv = env; game.soundNow = game.Effective; }
+            void Vector(string what, SoundSettings saved, SoundSettings now)
+            {
+                var file = Profile.Load().SoundSettings;
+                Expect(file == saved && game.soundNow == now, $"{what}: saved {file} (want {saved}), now {game.soundNow} (want {now})");
+            }
+            Switches(name => name == "RR_MUSIC" ? "10" : null);
             Press("MASTER −");
-            var switched = Profile.Load().SoundSettings;
-            Expect(switched.Music == 60 && switched.Master == 70, $"RR_MUSIC=10 was saved by MASTER −: {switched}");
-            Expect(game.soundNow.Music == 10 && game.soundNow.Master == 70, $"The switch lost to the screen this launch: {game.soundNow}");
+            Vector("RR_MUSIC=10, MASTER −", new(true, 70, 60, 80), new(true, 70, 10, 80));
             Press("MASTER +");
-            game.soundEnv = _ => null;
-            game.soundNow = game.Effective;
+            Press("MUSIC +");
+            Vector("RR_MUSIC=10, MUSIC +", new(true, 80, 20, 80), new(true, 80, 20, 80));
+            game.soundEnv = _ => null; Press("MUSIC +"); Press("MUSIC +"); Press("MUSIC +"); Press("MUSIC +"); // back to 60
+            Switches(name => name == "RR_SOUND" ? "off" : null);
+            Press("MUSIC +");
+            Vector("RR_SOUND=off, MUSIC +", new(true, 80, 70, 80), new(false, 80, 70, 80));
+            Press("MUSIC −");
+            Press("SOUND ON");
+            Vector("RR_SOUND=off, SOUND ON", new(true, 80, 60, 80), new(true, 80, 60, 80));
+            Switches(_ => null);
             Press("MUSIC −");
             Expect(Profile.Load().SoundSettings.Music == 50 && game.soundNow.Music == 50, "MUSIC − from 60 did not save 50");
             Press("MASTER +"); Press("MASTER +");

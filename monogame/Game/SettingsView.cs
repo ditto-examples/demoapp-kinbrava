@@ -14,7 +14,7 @@ internal sealed partial class DesktopGame
     string settingField = "", eventDraft = "", tableDraft = "", botCode = "", skillDraft = "good", radioHint = "";
     HeroClass botClass;
     // SOUND for this launch: the saved settings with the RR_SOUND / RR_MUSIC / RR_SFX switches, read once at start
-    // (`Effective`); a change on the screen is saved and the switches applied on top again (ChangeSound).
+    // (`Effective`); a change on the screen updates it and the saved settings field by field (ChangeSound).
     SoundSettings soundNow;
     static readonly Color ConfigBorder = new(80, 67, 50), ConfigPanel = new(29, 22, 39), ConfigOk = new(115, 217, 140);
     static readonly string sdkDisplayVersion = typeof(DittoSDK.Ditto).Assembly
@@ -67,15 +67,25 @@ internal sealed partial class DesktopGame
 
     void CloseSettings() { ApplySettings(); Home(); }
 
-    // A SOUND change from the screen: made to the saved settings and saved, then this launch's value is the saved one with
-    // the launch switches again, so a switch wins for this launch and is never saved (AGENTS.md); the player applies it
-    // at once.
-    void ChangeSound(Func<SoundSettings, SoundSettings> change)
+    // A SOUND change from the screen, per field (as Kotlin `PhoneSettingsStore.setEffects` and Swift `SettingsStore`): the
+    // touched field (`field`: -1 ON/OFF, else the slider 0 master, 1 music, 2 effects) steps from the value shown and
+    // goes to this launch's value and to the saved one; every other field keeps its saved value on disk and its switched
+    // value this launch, so a launch switch on a field nobody touched is never saved (AGENTS.md). Applied at once.
+    void ChangeSound(int field, Func<SoundSettings, SoundSettings> change)
     {
-        var saved = change(profile.SoundSettings);
+        var next = change(soundNow);
+        var saved = profile.SoundSettings;
+        saved = field switch
+        {
+            -1 => saved with { On = next.On },
+            0 => saved with { Master = next.Master },
+            1 => saved with { Music = next.Music },
+            2 => saved with { Effects = next.Effects },
+            _ => throw new ArgumentOutOfRangeException(nameof(field)),
+        };
+        soundNow = next;
         profile.SoundSettings = saved;
         profile.SavePreferences();
-        soundNow = saved.WithSwitches(soundEnv, _ => { }); // a bad switch was logged at start
         sound?.Apply(soundNow);
     }
 
@@ -291,16 +301,16 @@ internal sealed partial class DesktopGame
             // once; every word is rrsfx's.
             string section = SoundNative.Word(SoundNative.WordSection);
             string on = SoundNative.Word(SoundNative.WordOn), off = SoundNative.Word(SoundNative.WordOff);
-            NamedPicks((on, "", soundNow.On, () => ChangeSound(s => s with { On = true }), $"{section} {on}"),
-                (off, "", !soundNow.On, () => ChangeSound(s => s with { On = false }), $"{section} {off}"));
+            NamedPicks((on, "", soundNow.On, () => ChangeSound(-1, s => s with { On = true }), $"{section} {on}"),
+                (off, "", !soundNow.On, () => ChangeSound(-1, s => s with { On = false }), $"{section} {off}"));
             for (int slider = 0; slider < 3; ++slider)
             {
                 int which = slider;
                 string name = SoundNative.Word(which switch { 0 => SoundNative.WordMaster, 1 => SoundNative.WordMusic, _ => SoundNative.WordEffects });
                 int value = which switch { 0 => soundNow.Master, 1 => soundNow.Music, _ => soundNow.Effects };
                 Note(SoundNative.Row(name, value), 13, LobbyText);
-                NamedPicks(("\u2212", "", false, value > 0 ? () => ChangeSound(s => s.Stepped(which, -SoundNative.SliderStep)) : null, $"{name} \u2212"),
-                    ("+", "", false, value < 100 ? () => ChangeSound(s => s.Stepped(which, SoundNative.SliderStep)) : null, $"{name} +"));
+                NamedPicks(("\u2212", "", false, value > 0 ? () => ChangeSound(which, s => s.Stepped(which, -SoundNative.SliderStep)) : null, $"{name} \u2212"),
+                    ("+", "", false, value < 100 ? () => ChangeSound(which, s => s.Stepped(which, SoundNative.SliderStep)) : null, $"{name} +"));
             }
             Note(SoundNative.Word(SoundNative.WordFooter));
         });
