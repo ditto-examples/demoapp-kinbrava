@@ -91,6 +91,15 @@ void SoundPlayer::fx(const rrfx::Event& e) {
     run();
 }
 
+void SoundPlayer::raid(int kind, int element, bool weakness) {
+    rrsfx::RaidCue c;
+    c.kind = kind;
+    c.element = element;
+    c.weakness = weakness;
+    impl_->director.playRaid(c, nowMs());
+    run();
+}
+
 void SoundPlayer::cue(const std::string& id) {
     const int index = rrsfx::cueIndex(id);
     if (index < 0) return;

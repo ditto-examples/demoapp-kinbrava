@@ -140,7 +140,8 @@ class TableClient(
      * order with one clock (elapsedRealtime). Its moments ride [UiState.sounds]. Locked: the bot loop and [leave] reach it too.
      */
     private val raidSounds = RaidSoundFeed()
-    private var nextSoundId = 1
+    /** The growing ids of [UiState.sounds]; used under [raidSounds]' lock. */
+    private val soundLog = RaidSoundLog()
     @Volatile private var aimCard = 1
     val state: StateFlow<UiState> = _state.asStateFlow()
 
@@ -628,10 +629,7 @@ class TableClient(
      */
     private fun hear(moments: List<RaidMoment>, now: Long = SystemClock.elapsedRealtime()) {
         if (moments.isEmpty()) return
-        synchronized(raidSounds) {
-            val sounds = moments.map { RaidSound(nextSoundId++, it.kind, it.element, it.weakness, now) }
-            _state.update { s -> s.copy(sounds = RaidSound.prune(s.sounds, now) + sounds) }
-        }
+        synchronized(raidSounds) { _state.update { s -> soundLog.appendSounds(s, moments, now) } }
     }
 
     /** Empties [UiState.sounds] under [hear]'s lock. */

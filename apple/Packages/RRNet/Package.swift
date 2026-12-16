@@ -40,7 +40,7 @@ let package = Package(
         .target(name: "RRFx", exclude: ["tests", "CMakeLists.txt"], cxxSettings: [.headerSearchPath(".")]),
         // The sound rules, the shared C++17 module cpp/sfx (cue catalog, effect and Raid mapping, music, voice limiter, gain),
         // the same way: Sources/RRSfx is a directory symlink to ../../../../cpp/sfx, only include/rrsfx.h is public.
-        .target(name: "RRSfx", exclude: ["tests", "CMakeLists.txt"], cxxSettings: [.headerSearchPath(".")]),
+        .target(name: "RRSfx", exclude: ["jni", "tests", "CMakeLists.txt"], cxxSettings: [.headerSearchPath(".")]),
         .target(name: "RRClaims"),
         .target(name: "RRRules", dependencies: ["RRClaims"], exclude: ["jni", "tests", "CMakeLists.txt", "third_party", "src/catalog/LetterDigitRanges.inc"], sources: ["src"]),
         .target(name: "RRFormat", dependencies: ["RRFx", "RRSfx", "RRClaims", "RRRules", .product(name: "RRProto", package: "RRProto")]),

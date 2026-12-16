@@ -10,6 +10,7 @@ import com.ditto.runeraid.rules.Balance
 import com.ditto.runeraid.rules.Difficulty
 import com.ditto.runeraid.rules.Element
 import com.ditto.runeraid.rules.HeroLife
+import com.ditto.runeraid.sound.RaidMoment
 import com.ditto.runeraid.stats.LocalClaim
 
 sealed interface TablePhase {
@@ -115,6 +116,22 @@ data class RaidSound(val id: Int, val kind: Int, val element: Int, val weakness:
         fun prune(sounds: List<RaidSound>, nowMs: Long): List<RaidSound> =
             if (sounds.all { nowMs - it.atMs <= RaidStateMerger.POP_LIFETIME_MS }) sounds
             else sounds.filter { nowMs - it.atMs <= RaidStateMerger.POP_LIFETIME_MS }
+    }
+}
+
+/**
+ * The ids of [TableUiState.sounds]: they only grow for the life of the process (never reset at the lobby or on leaving), so
+ * the Cocos page can play every id above its high-water mark exactly once. Not locked: `TableClient` calls it under its
+ * own lock, so ids and the list change together.
+ */
+class RaidSoundLog {
+    private var nextId = 1
+
+    /** [state] with the 2 s-old sounds pruned and [moments] appended at [nowMs] with fresh ids, oldest first. */
+    fun appendSounds(state: TableUiState, moments: List<RaidMoment>, nowMs: Long): TableUiState {
+        if (moments.isEmpty()) return state
+        val sounds = moments.map { RaidSound(nextId++, it.kind, it.element, it.weakness, nowMs) }
+        return state.copy(sounds = RaidSound.prune(state.sounds, nowMs) + sounds)
     }
 }
 

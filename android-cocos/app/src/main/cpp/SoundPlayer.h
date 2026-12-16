@@ -16,6 +16,9 @@ public:
     void tick();
     // One effect event of an admitted duel input (rrfx::map's output). Cocos thread.
     void fx(const rrfx::Event& event);
+    // One Raid moment of my hero (`RRSFX_RAID_*` kind, `RRFX_ELEMENT_*` element) from the Kotlin snapshot's "sounds",
+    // through the shared Director::playRaid. Cocos thread.
+    void raid(int kind, int element, bool weakness);
     // A UI, card or sting cue by id ("ui.tap"); an unknown id does nothing. Cocos thread.
     void cue(const std::string& id);
 

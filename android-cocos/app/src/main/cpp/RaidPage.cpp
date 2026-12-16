@@ -1283,6 +1283,20 @@ void RaidPage::apply(const rapidjson::Document& data) {
             break;
         }
     }
+    // My hero's Raid moments (game sound plan 4), oldest first, ids growing for the life of the Kotlin process. The page's
+    // first snapshot only primes the mark, so a page made mid-run (a relaunch, back from settings) plays nothing old; the
+    // mark is kept across stages (the lobby empties the list, the ids keep growing).
+    if (data.HasMember("sounds") && data["sounds"].IsArray()) {
+        for (const auto& sound : data["sounds"].GetArray()) {
+            const int id = sound["id"].GetInt();
+            if (id <= lastSound)
+                continue;
+            lastSound = id;
+            if (soundsPrimed)
+                SoundPlayer::shared().raid(sound["kind"].GetInt(), sound["element"].GetInt(), sound["weakness"].GetBool());
+        }
+        soundsPrimed = true;
+    }
     // The host sends exact damage to the caster and monster HP percentages to the whole party.
     // Show the observed change for other hits and for recovery, retaining the units on screen.
     const auto observed = data["observed"].GetInt64();

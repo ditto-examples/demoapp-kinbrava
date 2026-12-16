@@ -3,6 +3,8 @@ package com.ditto.runeraid.cocos
 import com.ditto.runeraid.net.*
 import com.ditto.runeraid.net.MonsterView
 import com.ditto.runeraid.rules.Balance
+import com.ditto.runeraid.sound.RaidMoment
+import com.ditto.runeraid.sound.RaidSoundKind
 import org.json.JSONObject
 import kotlin.test.*
 
@@ -121,6 +123,31 @@ class CocosSoundTest {
         val s = TableUiState(sounds = sounds)
         val arr = JSONObject(CocosRaidScreen.build(s, null, Balance.default, null, 3_500L, reduced = false)).getJSONArray("sounds")
         assertEquals(listOf(2, 3), (0 until arr.length()).map { arr.getJSONObject(it).getInt("id") })
+    }
+
+    /**
+     * Task 11: the Cocos page plays every id above its high-water mark, kept across stages, so ids must only grow for
+     * the life of the process: through a room, the lobby's clear and the next room. Fed through TableClient's pure step.
+     */
+    @Test fun soundIdsOnlyGrowAcrossRooms() {
+        val log = RaidSoundLog()
+        var s = TableUiState()
+        s = log.appendSounds(s, listOf(RaidMoment(RaidSoundKind.RUN_START), RaidMoment(RaidSoundKind.CAST_HIT, 2, true)), 1_000L)
+        s = log.appendSounds(s, emptyList(), 1_100L)
+        s = log.appendSounds(s, listOf(RaidMoment(RaidSoundKind.ROOM_CLEARED)), 1_200L)
+        val room1 = s.sounds.map { it.id }
+        assertEquals(listOf(1, 2, 3), room1)
+        assertEquals(listOf(RaidSoundKind.RUN_START, RaidSoundKind.CAST_HIT, RaidSoundKind.ROOM_CLEARED), s.sounds.map { it.kind })
+        assertTrue(s.sounds[1].weakness); assertEquals(2, s.sounds[1].element)
+        // The lobby (or leave) empties the list; the counter keeps going.
+        s = s.copy(sounds = emptyList())
+        s = log.appendSounds(s, listOf(RaidMoment(RaidSoundKind.RUN_START)), 5_000L)
+        // 2 s later the first of room 2 is pruned as the next arrives.
+        s = log.appendSounds(s, listOf(RaidMoment(RaidSoundKind.HIT_ON_ME)), 7_100L)
+        val room2 = s.sounds.map { it.id }
+        assertEquals(listOf(5), room2)
+        assertTrue(room2.all { id -> room1.all { it < id } })
+        assertEquals(7_100L, s.sounds.single().atMs)
     }
 
     @Test fun soundSectionActions() {

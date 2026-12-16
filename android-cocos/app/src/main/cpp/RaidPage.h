@@ -82,6 +82,9 @@ class RaidPage final : public cocos2d::Node {
     void updateBot(long long now);
     void resetBotTile();
     int lastPop = -1;
+    // The newest "sounds" id played (or primed on the page's first snapshot); kept across stages.
+    int lastSound = -1;
+    bool soundsPrimed = false;
     bool stillFeedback = false;
     void placeCard(Tile& tile);
     void showHit(const Tile& tile, const std::string& type, const std::string& text, long long at, int source, bool soft);
