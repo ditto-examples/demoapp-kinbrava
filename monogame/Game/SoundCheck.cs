@@ -27,13 +27,14 @@ internal static unsafe class SoundCheck
         SwitchesParse();
         MissingCueIsSkipped();
         DeviceWhenPresent();
+        DesktopGame.CheckSoundRules();
     }
 
-    static string Assets => Path.Combine(AppContext.BaseDirectory, "Assets");
+    internal static string Assets => Path.Combine(AppContext.BaseDirectory, "Assets");
 
     static string G(float gain) => gain.ToString("0.00", CultureInfo.InvariantCulture);
 
-    static void Has(SoundPlayer player, string what, string line)
+    internal static void Has(SoundPlayer player, string what, string line)
     {
         if (!player.Log.Contains(line))
             throw new InvalidDataException($"{what}: no \"{line}\" in the log:\n  {string.Join("\n  ", player.Log)}");
@@ -353,5 +354,81 @@ internal static unsafe class SoundCheck
         for (int i = 0; i < count; i++)
             if (M[i].Kind != expected[i].Kind || (expected[i].Element >= 0 && M[i].Element != expected[i].Element))
                 throw new InvalidDataException($"{what}: moment {i} is kind {M[i].Kind} element {M[i].Element}, expected {expected[i].Kind}");
+    }
+}
+
+/// The game's sound wiring (Task 15): which music each page asks the shared rules for, the result stings, and a duel hit's
+/// sound through `rrfx_map`. Every decision is rrsfx's or rrfx's; these pin what the desktop hands them.
+internal sealed partial class DesktopGame
+{
+    internal static void CheckSoundRules()
+    {
+        MusicPerPage();
+        ArenaAndTourneyStings();
+        DuelHitPlaysItsSound();
+    }
+
+    static void MusicPerPage()
+    {
+        void Want(string what, Page page, MusicScene scene, int context, string? wing = null)
+        {
+            var (got, gotWing) = MusicFor(page, scene);
+            if (got != context || gotWing != wing)
+                throw new InvalidDataException($"musicPerPage {what}: context {got} wing \"{gotWing}\", expected {context} \"{wing}\"");
+        }
+        foreach (var menu in new[] { Page.Home, Page.Hero, Page.Join, Page.Mesh, Page.Leaderboard, Page.Claims, Page.Prizes })
+            Want(menu.ToString(), menu, new(), SoundNative.MusicMenu);
+        Want("Settings keeps the music", Page.Settings, new(), -1);
+        Want("Raid hosting, a room running", Page.Raid, new(Hosting: true, RaidRunning: true, Wing: "crypt"), SoundNative.MusicRaidWing, "crypt");
+        Want("Raid hosting, results", Page.Raid, new(Hosting: true, RaidRunning: false, Wing: "crypt"), SoundNative.MusicMenu);
+        Want("Raid player fighting", Page.Raid, new(RaidFighting: true, Wing: "crypt"), SoundNative.MusicRaidWing, "crypt");
+        Want("Raid player lobby", Page.Raid, new(RaidFighting: false, Wing: "crypt"), SoundNative.MusicMenu);
+        Want("Arena", Page.Arena, new(), SoundNative.MusicArena);
+        Want("Duel", Page.Duel, new(), SoundNative.MusicArena);
+        Want("Tournament lobby", Page.Tournament, new(), SoundNative.MusicTourneyLobby);
+        Want("Tournament, a live match", Page.Tournament, new(TourneyMatch: true), SoundNative.MusicTourneyMatch);
+        Want("Booth done", Page.Booth, new(Booth: SoundNative.BoothChampion), SoundNative.MusicChampion);
+        Want("Booth live", Page.Booth, new(Booth: SoundNative.BoothMatch), SoundNative.MusicTourneyMatch);
+        Want("Booth registration", Page.Booth, new(Booth: SoundNative.BoothLobby), SoundNative.MusicTourneyLobby);
+        var done = System.Text.Json.Nodes.JsonNode.Parse("""{"status":"done","phase":"done"}""");
+        var live = System.Text.Json.Nodes.JsonNode.Parse("""{"status":"running","phase":"live"}""");
+        var registration = System.Text.Json.Nodes.JsonNode.Parse("""{"status":"registration"}""");
+        if (BoothMusic(done) != SoundNative.BoothChampion || BoothMusic(live) != SoundNative.BoothMatch ||
+            BoothMusic(registration) != SoundNative.BoothLobby || BoothMusic(null) != SoundNative.BoothLobby)
+            throw new InvalidDataException("musicPerPage: the booth's view does not read as champion, match and lobby");
+        Console.WriteLine("musicPerPage: menu pages MENU, Settings keeps, Raid host/player RAID_WING crypt or MENU, Arena, Tournament lobby/match, Booth champion/match/lobby");
+    }
+
+    static void ArenaAndTourneyStings()
+    {
+        if (ArenaSting(0) != "sting.victory" || ArenaSting(1) != "sting.defeat" || ArenaSting(-1) != null)
+            throw new InvalidDataException($"arenaAndTourneyStings: Arena win {ArenaSting(0)}, lose {ArenaSting(1)}, draw {ArenaSting(-1)}");
+        using var stings = new TourneyStings();
+        var first = stings.Next("t1", "r1m0", true);
+        var again = stings.Next("t1", "r1m0", false);
+        var other = stings.Next("t1", "r1m1", false);
+        if (first != "sting.victory" || again != null || other != "sting.defeat")
+            throw new InvalidDataException($"arenaAndTourneyStings: r1m0 {first}, r1m0 again {again}, r1m1 {other}");
+        Console.WriteLine("arenaAndTourneyStings: Arena win sting.victory, lose sting.defeat, draw none; r1m0 twice plays once");
+    }
+
+    static void DuelHitPlaysItsSound()
+    {
+        long now = 1000;
+        using var player = new SoundPlayer(SoundCheck.Assets, device: false, log: true, clock: () => now, echo: false);
+        player.Apply(SoundSettings.Default);
+        var catalog = new Catalog(Path.Combine(SoundCheck.Assets, "balance.json"));
+        // rrfx_event { int64 seq; int32 kind, actor, target, element; bool weakness, pop_only; } is 32 bytes on 64-bit.
+        if (Marshal.SizeOf<DuelEffects.Event>() != 32) throw new InvalidDataException($"duelHitPlaysItsSound: DuelEffects.Event is {Marshal.SizeOf<DuelEffects.Event>()} bytes, rrfx.h lays out 32");
+        using var effects = new DuelEffects(player.Fx);
+        const uint firebolt = 201;
+        if (catalog.Element(firebolt) != "fire") throw new InvalidDataException($"duelHitPlaysItsSound: card {firebolt} is not fire");
+        effects.Push(new Runeraid.V1.Envelope { TourneyHit = new() { CardId = firebolt, CasterSlot = 0, TargetSlot = 1, Damage = 12, Weakness = true } }, catalog);
+        foreach (var id in new[] { "sfx.hit.fire", "sfx.hit.weakness" })
+            if (!player.Log.Any(l => l.StartsWith("SOUND start v", StringComparison.Ordinal) && l.Contains($" {id} g=", StringComparison.Ordinal)))
+                throw new InvalidDataException($"duelHitPlaysItsSound: no {id} start in {string.Join(" | ", player.Log)}");
+        if (player.Log.Any(l => l.Contains(" ui.card.cast ", StringComparison.Ordinal)))
+            throw new InvalidDataException($"duelHitPlaysItsSound: a hit added a cast click: {string.Join(" | ", player.Log)}");
+        Console.WriteLine("duelHitPlaysItsSound: a TourneyHit (fire, weakness) starts sfx.hit.fire and sfx.hit.weakness, and no ui.card.cast");
     }
 }

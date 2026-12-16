@@ -558,8 +558,9 @@ internal sealed partial class DesktopGame
             buttons.Add((box, () =>
             {
                 raidBeltSlot = -1;
-                if (selected == card) { selected = 0; return; }
-                selected = draggedCard = card;
+                // Put down again: no sound (Swift's tap that deselects). Picked up: ui.card.pickup, and the press may drag.
+                if (selected == card) { selected = 0; pressSound = null; return; }
+                PickUpRaidCard(card);
             }, $"{catalog.Name(card)}, {catalog.Cost(card)} power"));
         }
     }

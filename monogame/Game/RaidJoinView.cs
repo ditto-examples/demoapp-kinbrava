@@ -85,7 +85,7 @@ internal sealed partial class DesktopGame
             Fill(new(back.X + 15 + i, y + 19 - i, 3, 3), MenuGold);
             Fill(new(back.X + 15 + i, y + 19 + i, 3, 3), MenuGold);
         }
-        buttons.Add((back, go, name));
+        buttons.Add((back, () => { pressSound = "ui.back"; go(); }, name));
         return back;
     }
 

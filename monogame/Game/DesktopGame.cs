@@ -189,12 +189,12 @@ internal sealed partial class DesktopGame : Game
         // The Swift player's Mac window: minWidth 360, minHeight 640 (RuneRaidPlayerApp.swift).
         DesktopDisplay.SetMinimumWindowSize(Window.Handle, MinWindowWidth, MinWindowHeight,
             windowsHandle != 0 ? DesktopDisplay.DpiScale(windowsHandle) : OperatingSystem.IsLinux() ? DesktopDisplay.LinuxScale(Window.Handle) : 1);
-        fx = new();
-        RefreshEffects();
         // Computed once at start; the SETTINGS screen changes it from then on. Applied before any music call.
         soundNow = Effective;
         sound = new SoundPlayer(assets, device: soundDevice, log: Environment.GetEnvironmentVariable("RR_SOUND_LOG") == "1");
         sound.Apply(soundNow);
+        fx = new(sound.Fx);
+        RefreshEffects();
         if (profile.RecoveryNotice != null) Notify(profile.RecoveryNotice);
     }
 
@@ -226,6 +226,7 @@ internal sealed partial class DesktopGame : Game
         try { clearingPlayers?.GetAwaiter().GetResult(); }
         catch (Exception e) { Console.Error.WriteLine($"Could not finish clearing players: {e}"); }
         fx?.Dispose();
+        stings.Dispose();
         sound?.Dispose();
         foreach (var t in textures.Values) t.Dispose();
         clipRasterizer.Dispose();
@@ -246,7 +247,7 @@ internal sealed partial class DesktopGame : Game
         ResetDuelInput();
         clearPrompt = false; incomingCard = 0; aiming = false; tournamentPhase = TourneyPhase.Unspecified;
         claim = null; shownCode = correction = ""; staffAsk = null; bracketScrollX = 0; showCompletedBracket = false; raidActionPage = 0;
-        focus = -1; draggedCard = 0; stageId = stages.Length == 0 ? "colosseum" : stages[Random.Shared.Next(stages.Length)];
+        focus = -1; draggedCard = 0; raidDragMoved = false; lastHand.Clear(); stageId = stages.Length == 0 ? "colosseum" : stages[Random.Shared.Next(stages.Length)];
         CloseScanner();
         openWhenReady = null;
         shutdown.Retire(events); events = null;
@@ -316,7 +317,7 @@ internal sealed partial class DesktopGame : Game
             if (button < 0 || button >= buttons.Count || act.Id >> 32 != (uint)page + 1) continue;
             focus = button;
             if (Scrolls) RevealMenuButton(button);
-            if (act.Click) buttons[button].Press();
+            if (act.Click) PressButton(button);
         }
         SetViewportTransform();
         float scale = transform.M11;
@@ -330,20 +331,23 @@ internal sealed partial class DesktopGame : Game
             focus = (focus + direction + buttons.Count) % buttons.Count;
             if (Scrolls) RevealMenuButton(focus);
         }
-        else if (focus >= 0 && focus < buttons.Count && (Key(Keys.Enter) || Pad(Buttons.A))) buttons[focus].Press();
+        else if (focus >= 0 && focus < buttons.Count && (Key(Keys.Enter) || Pad(Buttons.A))) PressButton(focus);
         else if (Key(Keys.Escape) || Pad(Buttons.B))
         {
+            bool back = true;
             if (claim != null) claim = null;
             else if (shownCode != "") { shownCode = ""; qr = null; }
             else if (staffAsk != null) staffAsk = null;
             else if (correction != "") correction = "";
             else if (page == Page.Mesh && MeshEscape()) { }
-            else if (page == Page.Home) { } // Like Swift (MainMenu.canGoBack(.menu) is false), Back never quits.
+            else if (page == Page.Home) back = false; // Like Swift (MainMenu.canGoBack(.menu) is false), Back never quits.
             else if (page == Page.Hero) CloseBook();
-            else if (page == Page.Settings) { if (clearPrompt) clearPrompt = false; else if (clearingPlayers == null) CloseSettings(); }
+            else if (page == Page.Settings) { if (clearPrompt) clearPrompt = false; else if (clearingPlayers == null) CloseSettings(); else back = false; }
             else if (SeatedLobby) LeaveRaidLobby();
             else if (WatchingTournament) StopWatching();
             else if (clearingPlayers == null && !FighterLocked) Home();
+            else back = false;
+            if (back) sound?.Cue("ui.back");
         }
         else if (Key(Keys.Back) && editing && field.Length != 0) field = field[..^1];
         else if (Key(Keys.Enter) && page == Page.Join) Join();
@@ -355,12 +359,23 @@ internal sealed partial class DesktopGame : Game
             focus = -1;
             if (page == Page.Settings && !settingsViewport.Contains(pointer) && !clearPrompt && clearingPlayers == null) CloseSettings();
             else for (int i = buttons.Count - 1; i >= (pointer.Y < 56 ? Math.Max(0, headerButtonStart) : 0); i--)
-                if (buttons[i].Box.Contains(pointer)) { buttons[i].Press(); break; }
+                if (buttons[i].Box.Contains(pointer)) { PressButton(i); break; }
+        }
+        // A Raid card held from its press: ui.card.drag once it moves 8 px; let go on no target (or one it can't go on)
+        // after a drag, ui.card.return. A drop that casts plays ui.card.cast in CastAt.
+        if (draggedCard != 0 && next.LeftButton == ButtonState.Pressed && !raidDragMoved &&
+            (pointer - raidDragStart).ToVector2().LengthSquared() >= 8 * 8)
+        {
+            raidDragMoved = true;
+            sound?.Cue("ui.card.drag");
         }
         if (draggedCard != 0 && next.LeftButton == ButtonState.Released && mouse.LeftButton == ButtonState.Pressed)
         {
+            uint casts = castId;
             foreach (var target in targets) if (target.Box.Contains(pointer)) { selected = draggedCard; CastAt(target.Slot, target.Hero); break; }
+            if (raidDragMoved && castId == casts) sound?.Cue("ui.card.return");
             draggedCard = 0;
+            raidDragMoved = false;
         }
         pad = nextPad;
         UpdateMeshPointer(next);
@@ -374,7 +389,7 @@ internal sealed partial class DesktopGame : Game
         {
             while (events.TryReceive(out var packet)) ReceiveEvent(packet, events.View);
             if (page == Page.Tournament && IsActive && events.View?["ladder"]?["up"]?["matchId"] is { } called)
-                callAlert.Play(events.SelectedId, called.ToString());
+                callAlert.Play(events.SelectedId, called.ToString(), sound, soundNow.StingAudible);
             ApplyTournamentVerdict(events.View);
 
         }
@@ -391,10 +406,14 @@ internal sealed partial class DesktopGame : Game
             {
                 move.Slot = slot;
                 if (move.CatchResult is { } caught && prompt?.CatchId == caught.CatchId) prompt = null;
-                if (events != null) { if (!spectating) events.Send(move); }
-                else session?.Send(move);
+                bool sent = false;
+                if (events != null) { if (!spectating) { events.Send(move); sent = true; } }
+                else if (session != null) { session.Send(move); sent = true; }
+                // The bot's drop sounds as a person's would (Swift TableClient's bot cast).
+                if (sent && (move.Cast != null || move.TourneyCast != null)) sound?.Cue("ui.card.cast");
             }
         fx.Step((float)time.ElapsedGameTime.TotalSeconds);
+        MusicNow();
         mouse = next; keyboard = keys;
         base.Update(time);
     }
@@ -412,12 +431,24 @@ internal sealed partial class DesktopGame : Game
     void Receive(Envelope e)
     {
         if (e.ArenaAim is { } aim) incomingCard = aim.CardId;
-        if (e.TourneyMatch is { } matchPhase) tournamentPhase = matchPhase.Phase;
+        if (e.TourneyMatch is { } matchPhase)
+        {
+            // My own match counting down (not watching, not the booth): ui.ready on the edge.
+            if (matchPhase.Phase == TourneyPhase.Countdown && tournamentPhase != TourneyPhase.Countdown && !spectating && session is not TournamentBooth)
+                sound?.Cue("ui.ready");
+            tournamentPhase = matchPhase.Phase;
+        }
         ReceiveRaidFeedback(e);
-        if (e.Welcome != null) { slot = e.Welcome.Slot; if (page == Page.Join && session is MeshSession) { page = Page.Raid; focus = -1; } }
+        if (e.Welcome != null)
+        {
+            slot = e.Welcome.Slot;
+            // The edge into a seat.
+            if (page == Page.Join && session is MeshSession) { page = Page.Raid; focus = -1; sound?.Cue("ui.join"); }
+        }
         if (e.JoinRefused != null) { joinError = PlayerText.JoinRefused(e.JoinRefused.Reason); Notify(joinError); }
         if (e.State is { } state)
         {
+            if (session is not RaidTable) NoteHand(state.Hand);
             raid = state;
             boss.Observe(raid.Monsters.FirstOrDefault(m => m.Id == boss.Monster), Environment.TickCount64);
         }
@@ -452,12 +483,19 @@ internal sealed partial class DesktopGame : Game
             prompt = offered;
             catchStart = Environment.TickCount64;
         }
-        if (e.TourneyState != null) duel = e.TourneyState;
+        if (e.TourneyState != null)
+        {
+            if (!spectating && session is not TournamentBooth) NoteHand(e.TourneyState.Hand);
+            duel = e.TourneyState;
+        }
         if (session is ArenaSession && e.TourneyMatch is { Phase: TourneyPhase.Finished, Outcome: null })
             outcome = "No result · Connection lost";
         if (e.TourneyMatch?.Outcome is { } end)
         {
             int winner = classes.Length == 4 ? end.WinnerTeam : end.WinnerSlot;
+            // The Arena's (and a practice duel's) first result plays its sting; the tournament's is ReceiveEvent's.
+            if (outcome.Length == 0 && events == null && page is Page.Arena or Page.Duel && ArenaSting(winner) is { } sting)
+                sound?.Cue(sting);
             outcome = winner < 0 ? "Draw" : winner == 0 ? "Victory" : "Defeat";
         }
         if (profile.AutoPlay && (session is MeshSession or ArenaSession || (events != null && !spectating && currentMatch.Length > 0)))
@@ -588,6 +626,133 @@ internal sealed partial class DesktopGame : Game
             RoundedPanel(new(box.X + 7, box.Y + 5, box.Width - 14, box.Height - 10), 4, MenuGold * .20f);
         MenuText(text.ToUpperInvariant(), new(box.X + 10, box.Y, box.Width - 20, box.Height), 15, MenuGold, true, 0);
         buttons.Add((box, click, text));
+    }
+
+    // ── Game sound: what the screens hand the shared rules (every decision is rrsfx's; nothing is decided here) ─────
+
+    // A press's sound: PressButton sets "ui.tap", the pressed action may change it (BackChevron "ui.back", a Raid card
+    // "ui.card.pickup", CastAt "ui.card.cast") or clear it, and it plays once the action returns. Taps sound on the press
+    // (the mouse-down edge), which is how every desktop button acts.
+    string? pressSound;
+    bool pressing;
+
+    void PressButton(int i)
+    {
+        pressSound = "ui.tap";
+        pressing = true;
+        try { buttons[i].Press(); }
+        finally
+        {
+            pressing = false;
+            var cue = pressSound;
+            pressSound = null;
+            if (cue != null) sound?.Cue(cue);
+        }
+    }
+
+    // A Raid card held since its press (DrawFightHand / DrawHand set draggedCard): where the press began, and whether it
+    // has moved 8 px (ui.card.drag played).
+    Point raidDragStart;
+    bool raidDragMoved;
+
+    // The last hand seen (Raid or duel), for ui.card.draw: one per card id that enters it; none for a first hand (the
+    // last one empty). Reused: no allocation per State.
+    readonly HashSet<uint> lastHand = [];
+
+    void NoteHand(Google.Protobuf.Collections.RepeatedField<uint> hand)
+    {
+        // Indexed: RepeatedField's enumerator is a heap object.
+        if (lastHand.Count > 0)
+            for (int i = 0; i < hand.Count; i++)
+                if (!lastHand.Contains(hand[i])) sound?.Cue("ui.card.draw");
+        lastHand.Clear();
+        for (int i = 0; i < hand.Count; i++) lastHand.Add(hand[i]);
+    }
+
+    readonly TourneyStings stings = new();
+
+    /// My tournament match's result sting, once per tournament and match id (rrsfx_stings); never while watching.
+    void TourneyResultSting(int winner)
+    {
+        if (spectating || winner < 0 || events == null || currentMatch.Length == 0) return;
+        int mine = classes.Length == 4 ? (int)slot / 2 : (int)slot;
+        if (stings.Next(events.SelectedId, currentMatch, winner == mine) is { } cue) sound?.Cue(cue);
+    }
+
+    /// An Arena match's sting by its winner (-1 draw, 0 me, else the opponent): rrsfx_arena_sting's cue id, or null.
+    static string? ArenaSting(int winner)
+    {
+        int cue = SoundNative.rrsfx_arena_sting(winner < 0 ? SoundNative.ArenaDraw : winner == 0 ? SoundNative.ArenaWin : SoundNative.ArenaLose);
+        return cue >= 0 && cue < SoundNative.CueIds.Count ? SoundNative.CueIds[cue] : null;
+    }
+
+    /// What a page's music depends on (the plan's "MonoGame screens → music" table). `Wing` is balance.json's wing id.
+    readonly record struct MusicScene(bool Hosting = false, bool RaidRunning = false, bool RaidFighting = false,
+        string? Wing = null, bool TourneyMatch = false, int Booth = SoundNative.BoothLobby);
+
+    /// The music context (RRSFX_MUSIC_*) a page asks for, and the wing when it is RAID_WING; -1 = keep what plays
+    /// (SETTINGS). The rules are rrsfx_music_player / rrsfx_music_host.
+    static (int Context, string? Wing) MusicFor(Page page, in MusicScene s)
+    {
+        int context = page switch
+        {
+            Page.Settings => -1,
+            Page.Raid when s.Hosting => SoundNative.rrsfx_music_host(0, SoundNative.BoothLobby, SoundNative.B(s.RaidRunning)),
+            Page.Raid => SoundNative.rrsfx_music_player(SoundNative.ScreenRaid, SoundNative.B(s.RaidFighting), 0),
+            Page.Arena or Page.Duel => SoundNative.rrsfx_music_player(SoundNative.ScreenArena, 0, 0),
+            Page.Tournament => SoundNative.rrsfx_music_player(SoundNative.ScreenTournament, 0, SoundNative.B(s.TourneyMatch)),
+            Page.Booth => SoundNative.rrsfx_music_host(1, s.Booth, 0),
+            _ => SoundNative.rrsfx_music_player(SoundNative.ScreenMenu, 0, 0),
+        };
+        return (context, context == SoundNative.MusicRaidWing ? s.Wing : null);
+    }
+
+    /// The booth's screen for music: the done tournament → CHAMPION, a match live (its countdown included) → MATCH, else
+    /// LOBBY (registration, the bracket between matches). Reads the view without allocating.
+    static int BoothMusic(System.Text.Json.Nodes.JsonNode? view) =>
+        Is(view, "status", "done") ? SoundNative.BoothChampion : Is(view, "phase", "live") ? SoundNative.BoothMatch : SoundNative.BoothLobby;
+
+    static bool Is(System.Text.Json.Nodes.JsonNode? node, string key, string value)
+    {
+        if (node is not System.Text.Json.Nodes.JsonObject o || !o.TryGetPropertyValue(key, out var v) || v is not System.Text.Json.Nodes.JsonValue j) return false;
+        if (j.TryGetValue(out System.Text.Json.JsonElement e)) return e.ValueKind == System.Text.Json.JsonValueKind.String && e.ValueEquals(value);
+        return j.TryGetValue(out string? text) && text == value;
+    }
+
+    int musicContext = -1;
+    string? musicWing;
+    Wing musicWingId = (Wing)(-1);
+    string musicWingName = "";
+
+    /// Each frame: the music for what shows, handed to the player only when the choice changes (SETTINGS keeps it). The
+    /// wing's name is made once per wing, so the choice allocates nothing per frame.
+    void MusicNow()
+    {
+        if (sound == null) return;
+        string? wing = null;
+        if (page == Page.Raid && phase != null)
+        {
+            if (phase.Wing != musicWingId)
+            {
+                musicWingId = phase.Wing;
+                musicWingName = System.Text.Json.JsonNamingPolicy.SnakeCaseLower.ConvertName(phase.Wing.ToString());
+            }
+            wing = musicWingName;
+        }
+        bool inRoom = phase?.Phase is Phase.Room or Phase.Boss && results == null;
+        var host = session as RaidTable;
+        var scene = new MusicScene(
+            Hosting: host != null,
+            RaidRunning: host?.Playing == true && inRoom,
+            RaidFighting: inRoom,
+            Wing: wing,
+            TourneyMatch: WatchingTournament || !spectating && tournamentPhase is TourneyPhase.Countdown or TourneyPhase.Live && outcome.Length == 0,
+            Booth: page == Page.Booth && session is TournamentBooth booth ? BoothMusic(booth.View) : SoundNative.BoothLobby);
+        var (context, w) = MusicFor(page, scene);
+        if (context < 0 || (context == musicContext && w == musicWing)) return;
+        musicContext = context;
+        musicWing = w;
+        sound.Music(context, w);
     }
 
     void Header(string title)

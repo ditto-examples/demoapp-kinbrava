@@ -143,7 +143,7 @@ internal sealed partial class DesktopGame
         if (page != Page.Raid) duelCards.Add((rest, card));
         buttons.Add((rest, () =>
         {
-            if (page == Page.Raid) selected = draggedCard = card;
+            if (page == Page.Raid) PickUpRaidCard(card);
             else TapDuelCard(card);
         }, $"{catalog.Name(card)}, {catalog.Cost(card)} power"));
     }

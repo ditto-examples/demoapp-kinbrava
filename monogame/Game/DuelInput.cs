@@ -107,18 +107,23 @@ internal sealed partial class DesktopGame
             int hero = HeroUnder(point);
             if (card == 0 && (classes.Length != 2 || hero != ((int)slot ^ 1))) return false;
             duelPress = new(point, now, card, hero, new(menuWidth, menuHeight));
+            if (card != 0) sound?.Cue("ui.card.pickup");
             return true;
         }
 
         if (duelPress is not { } press) return false;
         if (press.Size != new Point(menuWidth, menuHeight) || (press.Card != 0 && duel?.Hand.Contains(press.Card) != true))
         {
+            // Cancelled with no cast (a resize, the card left the hand): a dragged card goes back.
+            if (press.Dragging && press.Card != 0) sound?.Cue("ui.card.return");
             EndDuelAim();
             duelPress = null;
             return true;
         }
 
+        bool wasDragging = press.Dragging;
         press.Move(point, now);
+        if (!wasDragging && press.Dragging && press.Card != 0) sound?.Cue("ui.card.drag");
         int over = HeroUnder(point);
         if (current == ButtonState.Pressed)
         {
@@ -137,6 +142,7 @@ internal sealed partial class DesktopGame
             return true;
         }
         duelPress = null;
+        uint casts = castId;
         if (press.Card == 0)
         {
             if (!press.Dragging && selected != 0 && over == press.Hero) CastDuelCard(selected);
@@ -144,6 +150,8 @@ internal sealed partial class DesktopGame
         else if (!press.Dragging) TapDuelCard(press.Card);
         else if (classes.Length == 4 && over >= 0) CastDuelCard(press.Card, over);
         else if (press.Flung || (classes.Length == 2 && over == ((int)slot ^ 1))) CastDuelCard(press.Card);
+        // A drag let go with no cast: the card goes back (a cast played ui.card.cast in CastAt).
+        if (press.Card != 0 && press.Dragging && castId == casts) sound?.Cue("ui.card.return");
         EndDuelAim();
         return true;
     }

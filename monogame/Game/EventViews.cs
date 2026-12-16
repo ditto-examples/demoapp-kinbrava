@@ -100,6 +100,8 @@ internal sealed partial class DesktopGame
         if (verdict.Winner is int winner)
         {
             var row = tournament["verdicts"]?[currentMatch];
+            // The document's result can come first (a late or lost FINISHED): its sting, once per match id.
+            if (tournamentPhase != TourneyPhase.Finished) TourneyResultSting(winner);
             tournamentPhase = TourneyPhase.Finished;
             outcome = ResultLine(winner, Text(row, "how") == "FORFEIT",
                 side => row?["names"]?[side]?.ToString() is { Length: > 0 } name ? name : SideName(side));
@@ -138,6 +140,8 @@ internal sealed partial class DesktopGame
         duel = null;
         outcome = "";
         selected = draggedCard = incomingCard = 0;
+        raidDragMoved = false;
+        lastHand.Clear();
         aiming = false;
         fx.Reset();
     }
@@ -209,6 +213,7 @@ internal sealed partial class DesktopGame
         if (packet.TourneyMatch?.Outcome is { } final)
         {
             int winner = classes.Length == 4 ? final.WinnerTeam : final.WinnerSlot;
+            TourneyResultSting(winner);
             outcome = ResultLine(winner, final.End == TourneyEnd.Forfeit, SideName);
         }
     }

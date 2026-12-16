@@ -43,9 +43,22 @@ internal sealed unsafe partial class DuelEffects : IDisposable
     [LibraryImport("rrfx")] private static partial void rrfx_step(nint engine, float delta);
     [LibraryImport("rrfx")] private static partial int rrfx_frame(nint engine);
     [LibraryImport("rrfx")] private static partial byte rrfx_drawable_at(nint engine, int index, out Drawable drawable);
+    [LibraryImport("rrfx")] private static partial int rrfx_map(in Input input, Event* output, int cap);
 
+    // rrfx_event { int64 seq; int32 kind, actor, target, element; bool weakness, pop_only; }: 32 bytes on 64-bit.
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct Event { public long Seq; public int Kind, Actor, Target, Element; public byte Weakness, PopOnly; }
+
+    const int SoundEvents = 4;
     nint engine = rrfx_engine_new();
     long seq;
+    // Game sound: each pushed input's effect events (rrfx_map) go to the player (kind, element, weakness, popOnly), so a
+    // hit is heard as it is drawn (Swift FxEngine.soundSink). A cast plays nothing here: the card's own ui.card.cast did.
+    readonly Action<int, int, bool, bool>? sound;
+    // rrfx_map's out buffer, held here: no allocation per hit.
+    Event* events = (Event*)NativeMemory.AllocZeroed((nuint)(sizeof(Event) * SoundEvents));
+
+    internal DuelEffects(Action<int, int, bool, bool>? sound = null) => this.sound = sound;
     public void Configure(bool reduced) => rrfx_set_level(engine, reduced ? 1 : 0);
     public void Reset() => rrfx_reset(engine);
     public void Layout(IReadOnlyList<Rectangle> tiles, int owner)
@@ -96,7 +109,15 @@ internal sealed unsafe partial class DuelEffects : IDisposable
         input.Seq = ++seq;
         input.Element = rrfx_element_from(catalog.Element(card));
         input.Label = Marshal.StringToCoTaskMemUTF8(catalog.Name(card));
-        try { rrfx_push(engine, in input); }
+        try
+        {
+            rrfx_push(engine, in input);
+            if (sound != null && events != null)
+            {
+                int n = Math.Min(rrfx_map(in input, events, SoundEvents), SoundEvents);
+                for (int i = 0; i < n; i++) sound(events[i].Kind, events[i].Element, events[i].Weakness != 0, events[i].PopOnly != 0);
+            }
+        }
         finally { Marshal.FreeCoTaskMem(input.Label); }
     }
 
@@ -107,5 +128,11 @@ internal sealed unsafe partial class DuelEffects : IDisposable
         for (int i = 0; i < count; i++)
             if (rrfx_drawable_at(engine, i, out var primitive) != 0) draw(primitive);
     }
-    public void Dispose() { rrfx_engine_free(engine); engine = 0; }
+    public void Dispose()
+    {
+        rrfx_engine_free(engine);
+        engine = 0;
+        NativeMemory.Free(events);
+        events = null;
+    }
 }
