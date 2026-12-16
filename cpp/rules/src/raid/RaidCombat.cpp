@@ -59,7 +59,7 @@ Json Room::cast(const string& id, int wire, Time now, int index, optional<string
                             {"attack", attacks},
                             {"weaknessHit", attacks && flag(result, "weaknessHit")},
                             {"kills", attacks ? num(result, "kills") : 0},
-                            {"heal", !attacks && heals}});
+                            {"heal", heals}});
     }
     return result;
 }

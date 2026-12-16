@@ -189,6 +189,19 @@ void supportCastLandedIsHealOrNot() {
             landed[0].at("heal") == false,
         "A shield is a support CastLanded without heal");
 }
+void attackThatHealsIsHeal() {
+  Room room;
+  room.add("a", "cleric");
+  room.startRoom(0);
+  long long now = bring(room, "a", 403, 0);
+  room.drain();
+  auto result = room.cast("a", 403, now, 0);
+  check(result.at("status") == "OK", "The holy nova cast is accepted");
+  auto landed = ofType(room.drain(), "CastLanded");
+  check(landed.size() == 1 && landed[0].at("attack") == true &&
+            landed[0].at("heal") == true,
+        "Holy Nova is an attack that heals the party");
+}
 void refusedCastEmitsNothing() {
   Room room;
   room.add("a", "mage");
@@ -272,6 +285,7 @@ int main(int argc, char **argv) {
     cardKillEmitsMonsterDiedThenCastLanded();
     castLandedCarriesWeaknessAndNoKill();
     supportCastLandedIsHealOrNot();
+    attackThatHealsIsHeal();
     refusedCastEmitsNothing();
     poisonKillIsMonsterDied();
     splashKillIsMonsterDied();
