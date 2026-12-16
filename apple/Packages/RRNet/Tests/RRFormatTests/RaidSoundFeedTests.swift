@@ -70,8 +70,8 @@ struct RaidSoundFeedTests {
     @Test func firstStatePrimesEdges() {
         let f = RaidSoundFeed()
         f.reset()
-        #expect(state(f, life: .unconscious, hp: [0, 50]).isEmpty)
-        #expect(state(f, life: .unconscious, hp: [0, 50]).isEmpty)
+        #expect(state(f, enraged: true, life: .unconscious, hp: [0, 50]).isEmpty)
+        #expect(state(f, enraged: true, life: .unconscious, hp: [0, 50]).isEmpty)
     }
 
     @Test func stateEdgesPlayOnce() {

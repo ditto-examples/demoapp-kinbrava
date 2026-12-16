@@ -91,6 +91,7 @@ public final class RaidSoundFeed {
     /// My life comes from `heroes` (the entry whose `slot` is mine); 0 (unspecified) when absent.
     public func state(_ s: RRState, mySlot: Int, nowMs: Int64) -> [RaidMoment] {
         let life = s.heroes.first { Int($0.slot) == mySlot }.map { Int32($0.life.rawValue) } ?? 0
+        // The C side clamps to RRSFX_MAX_MONSTERS too; life 0 means an absent hero (not a knock-out).
         let hp = s.monsters.prefix(Int(RRSFX_MAX_MONSTERS)).map { Int32(clamping: $0.hpPct) }
         return run { out, cap in
             hp.withUnsafeBufferPointer {
