@@ -63,6 +63,11 @@ public final class SoundDirector {
         rrsfx_director_fx(director, kind, element, weakness, popOnly, now)
     }
 
+    /// One Raid moment (`RaidSound.swift`): the Director plays its cues like any other (`rrsfx_director_raid`).
+    public func raid(_ m: RaidMoment, now: Int64) {
+        rrsfx_director_raid(director, m.kind, m.element, m.weakness, now)
+    }
+
     /// A Ui, Effect or Sting cue by id; an unknown id (or a music cue) does nothing.
     public func cue(_ id: String, now: Int64) {
         let index = rrsfx_cue_index(id)
