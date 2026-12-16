@@ -39,16 +39,34 @@ internal sealed class RaidTable : Session
     // NEW CODE: players already seated stay connected; a phone joining from now on needs the new code.
     internal void NewCode()
     {
-        const string alphabet = "ACDEFHJKMNPRTUVWXY";
         string next;
-        do next = string.Concat(Enumerable.Range(0, 4).Select(_ => alphabet[Random.Shared.Next(alphabet.Length)]));
+        do next = MakeJoinCode();
         while (next == Code);
         Code = next;
         republish = true;
     }
+    // Letters only, as Swift's makeJoinCode: phones and the bot CODE fields accept no digits.
+    static string MakeJoinCode()
+    {
+        const string alphabet = "ACDEFHJKMNPRTUVWXY";
+        return string.Concat(Enumerable.Range(0, 4).Select(_ => alphabet[Random.Shared.Next(alphabet.Length)]));
+    }
     internal void RemoveBot()
     {
-        if (game == null && seats.FindLastIndex(s => s.LocalBot) is int n && n >= 0) seats.RemoveAt(n);
+        if (game == null && seats.FindLastIndex(s => s.LocalBot) is int n && n >= 0)
+        {
+            seats.RemoveAt(n);
+            Reseat(n);
+        }
+    }
+    // Lobby slots are list indexes: after a removal, tell every phone that moved down its new slot.
+    void Reseat(int from)
+    {
+        reticles.Clear(); away.Clear();
+        for (int i = from; i < seats.Count; i++)
+            if (!seats[i].LocalBot)
+                Transmit(seats[i].Peer, "rr_ctrl", new() { Welcome = new() { Slot = (uint)i, PlayerCount = (uint)seats.Count } });
+        PublishLobby();
     }
     internal bool HasBot => seats.Any(s => s.LocalBot);
     public int StoredRecords { get; private set; }
@@ -92,7 +110,7 @@ internal sealed class RaidTable : Session
         Office = Environment.GetEnvironmentVariable("RR_DITTO_OFFICE") == "1";
         var difficulty = Environment.GetEnvironmentVariable("RR_DIFFICULTY");
         if (difficulty is "easy" or "normal" or "hard" or "vote") Difficulty = difficulty;
-        Code = Environment.GetEnvironmentVariable("RR_HOST_CODE") is { Length: 4 } value ? value.ToUpperInvariant() : profile.DeviceId[..4].ToUpperInvariant();
+        Code = Environment.GetEnvironmentVariable("RR_HOST_CODE") is { Length: 4 } value ? value.ToUpperInvariant() : MakeJoinCode();
         var tableNo = 1 + (int)(Convert.ToUInt32(profile.DeviceId[..8], 16) % 9999);
         worker = Task.Run(() => Serve(tableNo, stop.Token));
     }
@@ -255,6 +273,7 @@ internal sealed class RaidTable : Session
         {
             lastPing = Environment.TickCount64;
             bool lobbyVoteRemoved = false;
+            int removedFrom = -1;
             for (int i = seats.Count - 1; i >= 0; i--)
             {
                 var s = seats[i]; if (s.LocalBot) continue;
@@ -263,6 +282,7 @@ internal sealed class RaidTable : Session
                 {
                     lobbyVoteRemoved |= s.Vote.HasValue;
                     seats.RemoveAt(i);
+                    removedFrom = i;
                     continue;
                 }
                 if (hub?.Connected(s.Peer, "rr_live") != true) reticles.Remove(i);
@@ -271,7 +291,8 @@ internal sealed class RaidTable : Session
                     var state = new State(); state.Heroes.Add(new HeroState { Slot = (uint)i, Away = missing }); game.Send(new() { Slot = (uint)i, State = state });
                 }
             }
-            if (lobbyVoteRemoved) PublishLobby();
+            if (removedFrom >= 0) Reseat(removedFrom);
+            else if (lobbyVoteRemoved) PublishLobby();
             if (game == null)
             {
                 var roster = new State();

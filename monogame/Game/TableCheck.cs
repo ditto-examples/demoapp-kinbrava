@@ -109,10 +109,16 @@ internal static class TableCheck
             await WaitForMessage(e => e.Phase?.Difficulty == Difficulty.Hard, "count active vote");
             player.Dispose();
             await WaitForHost(() => table.Players.Count == 0, "remove departed voter");
+            if (table.Code.Any(c => !"ACDEFHJKMNPRTUVWXY".Contains(c)) || table.Code.Length != 4)
+                throw new InvalidDataException($"Join code {table.Code} is not four code letters");
             table.AddBot(HeroClass.Cleric);
             if (table.Players.Single() != "Bot Cleric") throw new InvalidDataException("Lost local bot identity");
-            table.RemoveBot();
             player = new MeshSession(profile);
+            if ((await WaitForMessage(e => e.Welcome != null, "join behind a bot")).Welcome.Slot != 1)
+                throw new InvalidDataException("The phone was not seated behind the bot");
+            table.RemoveBot();
+            // The phone moved down to slot 0 and must be told so.
+            await WaitForMessage(e => e.Welcome is { Slot: 0, PlayerCount: 1 }, "re-welcome after a lobby removal");
             await WaitForMessage(e => e.Phase is { Phase: Phase.Lobby, Difficulty: Difficulty.Normal }, "discard departed vote");
             table.Difficulty = "easy";
             await WaitForMessage(e => e.Phase is { Difficulty: Difficulty.Easy, DifficultySetByHost: true }, "fixed difficulty broadcast");
