@@ -241,6 +241,8 @@ void rrsfx_c_test_rules(void) {
     C_CHECK(rrsfx_parse_on(NULL) == -1 && rrsfx_parse_pct(NULL) == -1);
     C_CHECK(rrsfx_parse_pct("0") == 0 && rrsfx_parse_pct("100") == 100 && rrsfx_parse_pct("150") == -1 &&
             rrsfx_parse_pct("abc") == -1);
+    C_CHECK(rrsfx_parse_pct("+5") == 5 && rrsfx_parse_pct("+") == -1 && rrsfx_parse_pct("-0") == 0 &&
+            rrsfx_parse_on("on\n") == 1);
     C_CHECK(rrsfx_sting_audible(true, 80, 60) && !rrsfx_sting_audible(false, 80, 60) && !rrsfx_sting_audible(true, 0, 60) &&
             !rrsfx_sting_audible(true, 80, 0));
     /* words */

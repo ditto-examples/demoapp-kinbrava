@@ -52,9 +52,12 @@ int sliderStep(int value, int delta) {
 bool pctValid(int value) { return value >= 0 && value <= 100; }
 
 namespace {
+// Space, tab, newline, CR, VT, FF (ASCII whitespace; Unicode spaces are left alone).
+bool isSpace(char c) { return c == ' ' || (c >= '\t' && c <= '\r'); }
+
 std::string_view trimSpaces(std::string_view s) {
-    while (!s.empty() && (s.front() == ' ' || s.front() == '\t')) s.remove_prefix(1);
-    while (!s.empty() && (s.back() == ' ' || s.back() == '\t')) s.remove_suffix(1);
+    while (!s.empty() && isSpace(s.front())) s.remove_prefix(1);
+    while (!s.empty() && isSpace(s.back())) s.remove_suffix(1);
     return s;
 }
 } // namespace
@@ -73,13 +76,18 @@ int parseOn(std::string_view raw) {
 
 int parsePct(std::string_view raw) {
     std::string_view t = trimSpaces(raw);
-    if (!t.empty() && t.front() == '+') t.remove_prefix(1);
+    bool negative = false;
+    if (!t.empty() && (t.front() == '+' || t.front() == '-')) {
+        negative = t.front() == '-';
+        t.remove_prefix(1);
+    }
     if (t.empty() || t.size() > 9) return -1; // 9 digits can't overflow; anything longer is out of range anyway
     int v = 0;
     for (char c : t) {
         if (c < '0' || c > '9') return -1;
         v = v * 10 + (c - '0');
     }
+    if (negative && v != 0) return -1; // "-0" is 0, as Swift Int("-0") and Kotlin toIntOrNull
     return pctValid(v) ? v : -1;
 }
 

@@ -89,6 +89,13 @@ TEST(switchValues) {
     CHECK(parsePct("5x") == -1 && parsePct("99999999999999999999") == -1 && parsePct("3 0") == -1);
 }
 
+TEST(switchEdgeCases) {
+    CHECK(parsePct("+5") == 5 && parsePct("+") == -1 && parsePct("-") == -1 && parsePct("+-5") == -1);
+    CHECK(parsePct("-0") == 0 && parsePct("-5") == -1 && parsePct("-00") == 0);
+    CHECK(parseOn("on\n") == 1 && parseOn("\r\n off \v\f") == 0 && parseOn("\tOn\t") == 1);
+    CHECK(parsePct("30\n") == 30 && parsePct("\r\n7\r\n") == 7);
+}
+
 TEST(stingAudibleNeedsOnMasterAndMusic) {
     CHECK(stingAudible(true, 80, 60));
     CHECK(!stingAudible(false, 80, 60));
