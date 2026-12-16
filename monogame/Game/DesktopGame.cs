@@ -23,6 +23,10 @@ internal sealed partial class DesktopGame : Game
     Texture2D menuScrim = null!;
     Catalog catalog = null!;
     DuelEffects fx = null!;
+    readonly bool soundDevice;
+    SoundPlayer sound = null!;
+    // The saved SOUND with this launch's RR_SOUND / RR_MUSIC / RR_SFX switches (a bad value is logged and ignored).
+    SoundSettings Effective => profile.SoundSettings.WithSwitches(Environment.GetEnvironmentVariable, Console.WriteLine);
     Page page;
     string field = "", notice = "", outcome = "";
     double noticeUntil;
@@ -130,8 +134,11 @@ internal sealed partial class DesktopGame : Game
 
     internal const int MinWindowWidth = 360, MinWindowHeight = 640;
 
-    public DesktopGame(bool showSplash = false)
+    // `soundDevice`: the game plays through the audio device; the checks leave it false, so their players are headless
+    // (the Director runs, nothing is heard).
+    public DesktopGame(bool showSplash = false, bool soundDevice = false)
     {
+        this.soundDevice = soundDevice;
         splashVisible = showSplash && Environment.GetEnvironmentVariable("RR_SPLASH") != "0";
         var display = GraphicsAdapter.DefaultAdapter.CurrentDisplayMode;
         graphics = new(this) {
@@ -182,6 +189,10 @@ internal sealed partial class DesktopGame : Game
             windowsHandle != 0 ? DesktopDisplay.DpiScale(windowsHandle) : OperatingSystem.IsLinux() ? DesktopDisplay.LinuxScale(Window.Handle) : 1);
         fx = new();
         RefreshEffects();
+        // Computed once at start; the SETTINGS screen changes it from then on. Applied before any music call.
+        soundNow = Effective;
+        sound = new SoundPlayer(assets, device: soundDevice, log: Environment.GetEnvironmentVariable("RR_SOUND_LOG") == "1");
+        sound.Apply(soundNow);
         if (profile.RecoveryNotice != null) Notify(profile.RecoveryNotice);
     }
 
@@ -213,6 +224,7 @@ internal sealed partial class DesktopGame : Game
         try { clearingPlayers?.GetAwaiter().GetResult(); }
         catch (Exception e) { Console.Error.WriteLine($"Could not finish clearing players: {e}"); }
         fx?.Dispose();
+        sound?.Dispose();
         foreach (var t in textures.Values) t.Dispose();
         clipRasterizer.Dispose();
         menuScrim?.Dispose();
@@ -291,6 +303,7 @@ internal sealed partial class DesktopGame : Game
         }
         if (clock >= nextEffectsCheck) RefreshEffects();
         callAlert.Update();
+        sound.Update();
         var keys = Keyboard.GetState();
         var next = Mouse.GetState();
         var nextPad = GamePad.GetState(PlayerIndex.One);

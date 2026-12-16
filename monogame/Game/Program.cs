@@ -55,7 +55,7 @@ internal static class Program
             Console.WriteLine($"{files.Length} protobuf fixtures passed");
             return;
         }
-        using var game = new DesktopGame(showSplash: true);
+        using var game = new DesktopGame(showSplash: true, soundDevice: true);
         game.Run();
     }
 }

@@ -13,6 +13,9 @@ internal sealed partial class DesktopGame
     bool settingEvent, settingBot, nearestBot, desktopOptions;
     string settingField = "", eventDraft = "", tableDraft = "", botCode = "", skillDraft = "good", radioHint = "";
     HeroClass botClass;
+    // SOUND for this launch: the saved settings with the RR_SOUND / RR_MUSIC / RR_SFX switches, read once at start
+    // (`Effective`); a change on the screen goes to both.
+    SoundSettings soundNow;
     static readonly Color ConfigBorder = new(80, 67, 50), ConfigPanel = new(29, 22, 39), ConfigOk = new(115, 217, 140);
     static readonly string sdkDisplayVersion = typeof(DittoSDK.Ditto).Assembly
         .GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion.Split('+')[0];
@@ -63,6 +66,16 @@ internal sealed partial class DesktopGame
     }
 
     void CloseSettings() { ApplySettings(); Home(); }
+
+    // A SOUND change from the screen: this launch's settings (switches included) take it, it is saved, and the player
+    // applies it at once (Swift `SettingsStore.update`).
+    void ChangeSound(SoundSettings next)
+    {
+        soundNow = next;
+        profile.SoundSettings = next;
+        profile.SavePreferences();
+        sound.Apply(soundNow);
+    }
 
     void StartSettingsBot()
     {
@@ -160,7 +173,12 @@ internal sealed partial class DesktopGame
             draws.Add(() => Label(lines, inner, top, size, color ?? MenuMuted));
             y += (int)Math.Ceiling(fonts.GetFont(size).MeasureString(lines).Y) + 10;
         }
-        void Picks(params (string title, string hint, bool selected, Action action)[] choices)
+        void Picks(params (string title, string hint, bool selected, Action action)[] choices) =>
+            NamedPicks(choices.Select(c => (c.title, c.hint, c.selected, (Action?)c.action, c.title)).ToArray());
+        // `name` is the control's name (the button list, accessibility and the checks) when the title alone is ambiguous,
+        // e.g. SOUND's "ON" beside EVENT's. A choice with no action is drawn at 55 % and does nothing (a SOUND step at 0
+        // or 100).
+        void NamedPicks(params (string title, string hint, bool selected, Action? action, string name)[] choices)
         {
             int top = y;
             for (int i = 0; i < choices.Length; ++i)
@@ -172,11 +190,12 @@ internal sealed partial class DesktopGame
                 draws.Add(() =>
                 {
                     // The pixel button (as MY CODES), with a gold face when selected (button_frame_on), as Swift ConfigPick.
-                    DrawFrame(c.selected ? "button_frame_on" : "button_frame", box, 28, 28, 24, 24, .35f, Color.White);
-                    var ink = c.selected ? LobbyBackground : LobbyText;
+                    float alpha = c.action == null ? .55f : 1f;
+                    DrawFrame(c.selected ? "button_frame_on" : "button_frame", box, 28, 28, 24, 24, .35f, Color.White * alpha);
+                    var ink = (c.selected ? LobbyBackground : LobbyText) * alpha;
                     MenuText(c.title, new(box.X + 4, top + 8, box.Width - 8, 20), 13, ink, true, 0);
                     MenuText(c.hint, new(box.X + 3, top + 29, box.Width - 6, 13), 9, ink, align: 0);
-                    buttons.Add((box, () => { FinishSettingField(); c.action(); }, c.title));
+                    if (c.action is { } act) buttons.Add((box, () => { FinishSettingField(); act(); }, c.name));
                 });
             }
             y += 62;
@@ -263,6 +282,25 @@ internal sealed partial class DesktopGame
             string reason = effectsReason.Length == 0 ? "" : $" ({effectsReason})";
             Note("NOW · " + (reducedFx ? "Reduced effects" : "Full effects") + reason, 13);
             Note("Reduced effects keep every number and warning visible.");
+        });
+        Section(SoundNative.Word(SoundNative.WordSection), () =>
+        {
+            // SOUND, as Swift's SoundSection: ON/OFF, then a row and − / + per slider (steps of 10), applied and saved at
+            // once; every word is rrsfx's.
+            string section = SoundNative.Word(SoundNative.WordSection);
+            string on = SoundNative.Word(SoundNative.WordOn), off = SoundNative.Word(SoundNative.WordOff);
+            NamedPicks((on, "", soundNow.On, () => ChangeSound(soundNow with { On = true }), $"{section} {on}"),
+                (off, "", !soundNow.On, () => ChangeSound(soundNow with { On = false }), $"{section} {off}"));
+            for (int slider = 0; slider < 3; ++slider)
+            {
+                int which = slider;
+                string name = SoundNative.Word(which switch { 0 => SoundNative.WordMaster, 1 => SoundNative.WordMusic, _ => SoundNative.WordEffects });
+                int value = which switch { 0 => soundNow.Master, 1 => soundNow.Music, _ => soundNow.Effects };
+                Note(SoundNative.Row(name, value), 13, LobbyText);
+                NamedPicks(("\u2212", "", false, value > 0 ? () => ChangeSound(soundNow.Stepped(which, -SoundNative.SliderStep)) : null, $"{name} \u2212"),
+                    ("+", "", false, value < 100 ? () => ChangeSound(soundNow.Stepped(which, SoundNative.SliderStep)) : null, $"{name} +"));
+            }
+            Note(SoundNative.Word(SoundNative.WordFooter));
         });
         Section("PLAYER", () =>
         {
