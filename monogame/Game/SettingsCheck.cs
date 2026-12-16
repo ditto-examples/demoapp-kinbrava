@@ -14,6 +14,9 @@ internal sealed partial class DesktopGame
         try
         {
             using var game = new DesktopGame();
+            // The developer's exported RR_SOUND / RR_MUSIC / RR_SFX must not change this check: no switches unless a step
+            // sets them.
+            game.soundEnv = _ => null;
             game.RunOneFrame();
             void Frame() => game.Draw(new GameTime());
             void Press(string name)
@@ -71,10 +74,20 @@ internal sealed partial class DesktopGame
             Expect(!Profile.Load().SoundSettings.On && !game.soundNow.On, "SOUND OFF was not saved and applied");
             Press("SOUND ON");
             Expect(Profile.Load().SoundSettings.On, "SOUND ON was not saved");
+            // A launch switch wins for this launch and is never saved: with RR_MUSIC=10, MASTER − saves Master only.
+            game.soundEnv = name => name == "RR_MUSIC" ? "10" : null;
+            game.soundNow = game.Effective;
+            Press("MASTER −");
+            var switched = Profile.Load().SoundSettings;
+            Expect(switched.Music == 60 && switched.Master == 70, $"RR_MUSIC=10 was saved by MASTER −: {switched}");
+            Expect(game.soundNow.Music == 10 && game.soundNow.Master == 70, $"The switch lost to the screen this launch: {game.soundNow}");
+            Press("MASTER +");
+            game.soundEnv = _ => null;
+            game.soundNow = game.Effective;
             Press("MUSIC −");
             Expect(Profile.Load().SoundSettings.Music == 50 && game.soundNow.Music == 50, "MUSIC − from 60 did not save 50");
             Press("MASTER +"); Press("MASTER +");
-            Expect(Profile.Load().SoundSettings.Master == 100, "MASTER + did not reach 100");
+            Expect(Profile.Load().SoundSettings.Master == 100, $"MASTER + did not reach 100: {Profile.Load().SoundSettings}");
             Frame();
             Expect(!game.buttons.Any(b => b.Name == "MASTER +"), "MASTER + still acts at 100");
             Press("MASTER −"); Press("MASTER −");

@@ -93,6 +93,8 @@ internal static class ProfileCheck
     {
         var profile = Profile.Load();
         profile.SoundSettings = new SoundSettings(false, 30, 0, 100);
+        // Read back in memory (no reload): the screen steps from this value.
+        Expect(profile.SoundSettings == new SoundSettings(false, 30, 0, 100), $"SOUND set in memory read back as {profile.SoundSettings}");
         profile.SavePreferences();
         var loaded = Profile.Load();
         Expect(loaded.SoundSettings == new SoundSettings(false, 30, 0, 100), $"SOUND did not survive a save: {loaded.SoundSettings}");

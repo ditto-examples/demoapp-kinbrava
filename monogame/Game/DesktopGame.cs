@@ -24,9 +24,11 @@ internal sealed partial class DesktopGame : Game
     Catalog catalog = null!;
     DuelEffects fx = null!;
     readonly bool soundDevice;
-    SoundPlayer sound = null!;
+    SoundPlayer? sound; // null until LoadContent
     // The saved SOUND with this launch's RR_SOUND / RR_MUSIC / RR_SFX switches (a bad value is logged and ignored).
-    SoundSettings Effective => profile.SoundSettings.WithSwitches(Environment.GetEnvironmentVariable, Console.WriteLine);
+    SoundSettings Effective => profile.SoundSettings.WithSwitches(soundEnv, Console.WriteLine);
+    // Where the switches are read: the process environment; the checks set their own before the first frame.
+    internal Func<string, string?> soundEnv = Environment.GetEnvironmentVariable;
     Page page;
     string field = "", notice = "", outcome = "";
     double noticeUntil;
@@ -303,7 +305,7 @@ internal sealed partial class DesktopGame : Game
         }
         if (clock >= nextEffectsCheck) RefreshEffects();
         callAlert.Update();
-        sound.Update();
+        sound?.Update();
         var keys = Keyboard.GetState();
         var next = Mouse.GetState();
         var nextPad = GamePad.GetState(PlayerIndex.One);
