@@ -16,6 +16,7 @@ void rrsfx_c_test_music_limiter_gain(void);
 void rrsfx_c_test_director_null_is_safe(void);
 void rrsfx_c_test_director_drains_in_pieces(void);
 void rrsfx_c_test_director_raid(void);
+void rrsfx_c_test_raid_host(void);
 
 #ifdef __cplusplus
 }

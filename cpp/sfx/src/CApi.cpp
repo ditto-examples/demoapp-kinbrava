@@ -2,6 +2,7 @@
 #include "rrsfx.h"
 
 #include "rrsfx/Director.h"
+#include "rrsfx/Raid.h"
 #include "rrsfx/Sfx.h"
 
 #include <algorithm>
@@ -42,6 +43,17 @@ static_assert(RRSFX_SAME(OwnCast, OWN_CAST) && RRSFX_SAME(CastHit, CAST_HIT) && 
                   RRSFX_SAME(DoorChosen, DOOR_CHOSEN),
               "RRSFX_RAID_* follow rrsfx::RaidKind");
 #undef RRSFX_SAME
+#define RRSFX_HOST(T, C) static_cast<int>(HostType::T) == RRSFX_HOST_##C
+static_assert(RRSFX_HOST(RoomStarted, ROOM_STARTED) && RRSFX_HOST(CastLanded, CAST_LANDED) &&
+                  RRSFX_HOST(MonsterDied, MONSTER_DIED) && RRSFX_HOST(MonsterAttack, MONSTER_ATTACK) &&
+                  RRSFX_HOST(AbilityTelegraph, ABILITY_TELEGRAPH) && RRSFX_HOST(AbilityLanded, ABILITY_LANDED) &&
+                  RRSFX_HOST(AbilityInterrupted, ABILITY_INTERRUPTED) && RRSFX_HOST(Healed, HEALED) &&
+                  RRSFX_HOST(HeroDown, HERO_DOWN) && RRSFX_HOST(ItemUsed, ITEM_USED) && RRSFX_HOST(LootClaimed, LOOT_CLAIMED) &&
+                  RRSFX_HOST(RoomCleared, ROOM_CLEARED) && RRSFX_HOST(Enraged, ENRAGED) && RRSFX_HOST(PhaseTwo, PHASE_TWO) &&
+                  RRSFX_HOST(MonsterRecovered, MONSTER_RECOVERED) && RRSFX_HOST(RaidWon, RAID_WON) &&
+                  RRSFX_HOST(RaidLost, RAID_LOST) && RRSFX_RAID_MAX_CUES == kMaxRaidCues,
+              "RRSFX_HOST_* follow rrsfx::HostType");
+#undef RRSFX_HOST
 static_assert(RRSFX_CROSSFADE_MS == kCrossfadeMs, "one source: rrsfx/Sfx.h"); // RRSFX_STING_DUCK_DB: CApiTests (a float)
 static_assert(static_cast<int>(Op::Start) == RRSFX_OP_START && static_cast<int>(Op::Gain) == RRSFX_OP_GAIN &&
                   static_cast<int>(Op::Stop) == RRSFX_OP_STOP && static_cast<int>(Op::StopAll) == RRSFX_OP_STOP_ALL,
@@ -95,6 +107,32 @@ int32_t rrsfx_map_raid(int32_t kind, int32_t element, bool weakness, rrsfx_play*
     c.element = element;
     c.weakness = weakness;
     return copyOut(mapRaid(c), out, cap);
+}
+
+int32_t rrsfx_host_type(const char* name) { return name != nullptr ? hostType(name) : -1; }
+
+int32_t rrsfx_raid_host(const rrsfx_host_event* e, rrsfx_raid_cue* out, int32_t cap) {
+    if (e == nullptr) return 0;
+    HostEvent h;
+    h.type = e->type;
+    h.element = e->element;
+    h.kills = e->kills;
+    h.damage = e->damage;
+    h.weakness = e->weakness;
+    h.attack = e->attack;
+    h.heal = e->heal;
+    h.runStart = e->run_start;
+    h.boss = e->boss;
+    h.protectedHit = e->protected_hit;
+    h.caught = e->caught;
+    h.causeCard = e->cause_card;
+    const RaidMoments m = hostMoments(h);
+    for (int i = 0; out != nullptr && i < m.count && i < cap; ++i) {
+        out[i].kind = m.items[i].kind;
+        out[i].element = m.items[i].element;
+        out[i].weakness = m.items[i].weakness;
+    }
+    return m.count;
 }
 
 int32_t rrsfx_music_for(int32_t context, const char* wing) {

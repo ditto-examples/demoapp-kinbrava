@@ -58,6 +58,38 @@ typedef struct rrsfx_raid_cue {
     bool weakness;
 } rrsfx_raid_cue;
 
+/* The host's Raid moments (rrsfx::HostType): the types of the rules' drainEvents "type" strings that have a moment. */
+static const int32_t RRSFX_HOST_ROOM_STARTED = 0;
+static const int32_t RRSFX_HOST_CAST_LANDED = 1;
+static const int32_t RRSFX_HOST_MONSTER_DIED = 2;
+static const int32_t RRSFX_HOST_MONSTER_ATTACK = 3;
+static const int32_t RRSFX_HOST_ABILITY_TELEGRAPH = 4;
+static const int32_t RRSFX_HOST_ABILITY_LANDED = 5;
+static const int32_t RRSFX_HOST_ABILITY_INTERRUPTED = 6;
+static const int32_t RRSFX_HOST_HEALED = 7;
+static const int32_t RRSFX_HOST_HERO_DOWN = 8;
+static const int32_t RRSFX_HOST_ITEM_USED = 9;
+static const int32_t RRSFX_HOST_LOOT_CLAIMED = 10;
+static const int32_t RRSFX_HOST_ROOM_CLEARED = 11;
+static const int32_t RRSFX_HOST_ENRAGED = 12;
+static const int32_t RRSFX_HOST_PHASE_TWO = 13;
+static const int32_t RRSFX_HOST_MONSTER_RECOVERED = 14;
+static const int32_t RRSFX_HOST_RAID_WON = 15;
+static const int32_t RRSFX_HOST_RAID_LOST = 16;
+/* The most moments one event can make (rrsfx::kMaxRaidCues). */
+static const int32_t RRSFX_RAID_MAX_CUES = 8;
+
+/* One rules event as the host reads it from the drained JSON (rrsfx::HostEvent); each type reads only its fields:
+ * RoomStarted run_start, boss; CastLanded element, weakness, kills, attack, heal; MonsterDied cause_card;
+ * MonsterAttack damage, protected_hit; Healed caught. */
+typedef struct rrsfx_host_event {
+    int32_t type; /* RRSFX_HOST_* */
+    int32_t element;
+    int32_t kills;
+    int32_t damage;
+    bool weakness, attack, heal, run_start, boss, protected_hit, caught, cause_card;
+} rrsfx_host_event;
+
 /* Music timing, in ms and dB (rrsfx::kCrossfadeMs, kStingDuckDb). */
 static const int32_t RRSFX_CROSSFADE_MS = 1500;
 static const float RRSFX_STING_DUCK_DB = -12.0f;
@@ -95,6 +127,11 @@ int32_t rrsfx_map_fx(int32_t kind, int32_t element, bool weakness, bool pop_only
 /* An element's number by its lowercase name ("fire"); NULL, "", "none" or an unknown name is 0 (RRFX_ELEMENT_NONE). */
 int32_t rrsfx_element_from(const char* name);
 int32_t rrsfx_map_raid(int32_t kind, int32_t element, bool weakness, rrsfx_play* out, int32_t cap);
+/* The HostType number for a rules event "type" string; -1 for NULL or any type with no moment. */
+int32_t rrsfx_host_type(const char* name);
+/* The Raid moments for one rules event: copies up to cap into out and returns how many there are (0..8; may exceed
+ * cap). NULL e, or an unknown type, is 0. */
+int32_t rrsfx_raid_host(const rrsfx_host_event* e, rrsfx_raid_cue* out, int32_t cap);
 
 /* The track for a context (RRSFX_MUSIC_*); wing is balance.json's wing id for RAID_WING (NULL or unknown → the menu
  * track; ignored otherwise). An unknown context → the menu track. */

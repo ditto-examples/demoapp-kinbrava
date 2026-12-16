@@ -130,3 +130,22 @@ void rrsfx_c_test_director_raid(void) {
     C_CHECK(out[0].op == RRSFX_OP_START && same(out[0].cue, "sting.run_start"));
     rrsfx_director_free(d);
 }
+
+void rrsfx_c_test_raid_host(void) {
+    rrsfx_raid_cue out[RRSFX_RAID_MAX_CUES];
+    rrsfx_host_event e;
+    memset(&e, 0, sizeof e);
+    C_CHECK(rrsfx_raid_host(NULL, out, 4) == 0);
+    C_CHECK(rrsfx_host_type(NULL) == -1);
+    C_CHECK(rrsfx_host_type("Splash") == -1);
+    C_CHECK(rrsfx_host_type("CastLanded") == RRSFX_HOST_CAST_LANDED);
+    C_CHECK(RRSFX_HOST_ROOM_STARTED == 0 && RRSFX_HOST_RAID_LOST == 16);
+    e.type = RRSFX_HOST_CAST_LANDED;
+    e.element = RRFX_ELEMENT_FIRE;
+    e.attack = true;
+    e.weakness = true;
+    C_CHECK(rrsfx_raid_host(&e, out, RRSFX_RAID_MAX_CUES) == 1);
+    C_CHECK(out[0].kind == RRSFX_RAID_CAST_HIT && out[0].element == RRFX_ELEMENT_FIRE && out[0].weakness);
+    C_CHECK(rrsfx_raid_host(&e, out, 0) == 1);
+    C_CHECK(rrsfx_raid_host(&e, NULL, 4) == 1);
+}
