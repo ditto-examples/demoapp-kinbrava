@@ -93,7 +93,7 @@ public final class TourneyMatchClient: DuelModel {
     @ObservationIgnored private var lastWatchStep: Step?
     /// Game sound: the step the sound edges last saw, and the result sting once per match id.
     @ObservationIgnored private var lastSoundStep: Step?
-    @ObservationIgnored private var resultSting = TourneyResultSting()
+    @ObservationIgnored private let resultSting = TourneyResultSting()
 
     @ObservationIgnored private var bootstrap: DittoBootstrap?
     @ObservationIgnored private let helloBox = TourneyHelloBox()

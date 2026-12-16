@@ -1,8 +1,9 @@
 import Foundation
+import RRSfx
 
 // SOUND (game sound spec section 3): Master, Music, Effects 0…100 in steps of 10, and SOUND ON/OFF, per device, saved
-// with System Configuration and applied live. Twin of Kotlin's `SoundSettings.kt` (android/core; same names, words and
-// test vectors). Launch switches `RR_SOUND=off|on`, `RR_MUSIC=<0-100>`, `RR_SFX=<0-100>` win for one launch, never saved.
+// with System Configuration and applied live. Thin facade over the shared cpp/sfx rules (defaults, step, parsing, words); Codable stays
+// Swift. Kotlin's `SoundSettings.kt` (android/core) is the same facade. Launch switches `RR_SOUND=off|on`, `RR_MUSIC=<0-100>`, `RR_SFX=<0-100>` win for one launch, never saved.
 
 /// A slider on the SOUND section.
 public enum SoundSlider: Sendable, Equatable, CaseIterable { case master, music, effects }
@@ -13,7 +14,8 @@ public struct SoundSettings: Codable, Equatable, Sendable {
     public var music: Int
     public var effects: Int
 
-    public init(on: Bool = true, master: Int = 80, music: Int = 60, effects: Int = 80) {
+    public init(on: Bool = true, master: Int = Int(RRSFX_DEFAULT_MASTER), music: Int = Int(RRSFX_DEFAULT_MUSIC),
+                effects: Int = Int(RRSFX_DEFAULT_EFFECTS)) {
         self.on = on; self.master = master; self.music = music; self.effects = effects
     }
 
@@ -22,7 +24,8 @@ public struct SoundSettings: Codable, Equatable, Sendable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         let d = SoundSettings()
         func pct(_ k: CodingKeys, _ fallback: Int) -> Int {
-            guard let v = (try? c.decodeIfPresent(Int.self, forKey: k)) ?? nil, (0...100).contains(v) else { return fallback }
+            guard let v = (try? c.decodeIfPresent(Int.self, forKey: k)) ?? nil, let v32 = Int32(exactly: v),
+                  rrsfx_pct_valid(v32) else { return fallback }
             return v
         }
         on = ((try? c.decodeIfPresent(Bool.self, forKey: .on)) ?? nil) ?? d.on
@@ -33,7 +36,7 @@ public struct SoundSettings: Codable, Equatable, Sendable {
 
     /// A sting will be heard: SOUND on and Master and Music above 0 (stings follow Master × Music). YOU'RE UP plays the
     /// system sound otherwise.
-    public var stingAudible: Bool { on && master > 0 && music > 0 }
+    public var stingAudible: Bool { rrsfx_sting_audible(on, Int32(clamping: master), Int32(clamping: music)) }
 
     public func value(_ slider: SoundSlider) -> Int {
         switch slider {
@@ -46,7 +49,7 @@ public struct SoundSettings: Codable, Equatable, Sendable {
     /// One − or + on a slider: ±10 (any delta), clamped to 0…100.
     public func stepped(_ slider: SoundSlider, by delta: Int) -> SoundSettings {
         var s = self
-        let v = min(100, max(0, value(slider) + delta))
+        let v = Int(rrsfx_slider_step(Int32(clamping: value(slider)), Int32(clamping: delta)))
         switch slider {
         case .master: s.master = v
         case .music: s.music = v
@@ -60,19 +63,20 @@ public struct SoundSettings: Codable, Equatable, Sendable {
     public func withSwitches(sound: String?, music: String?, sfx: String?, log: (String) -> Void) -> SoundSettings {
         var s = self
         if let sound {
-            switch sound.trimmingCharacters(in: .whitespaces).lowercased() {
-            case "on": s.on = true
-            case "off": s.on = false
+            switch rrsfx_parse_on(sound) {
+            case 1: s.on = true
+            case 0: s.on = false
             default: log("sound switch ignored: RR_SOUND=\(sound)")
             }
         }
         func pct(_ raw: String?, _ name: String) -> Int? {
             guard let raw else { return nil }
-            guard let v = Int(raw.trimmingCharacters(in: .whitespaces)), (0...100).contains(v) else {
+            let v = rrsfx_parse_pct(raw)
+            guard v >= 0 else {
                 log("sound switch ignored: \(name)=\(raw)")
                 return nil
             }
-            return v
+            return Int(v)
         }
         if let v = pct(music, "RR_MUSIC") { s.music = v }
         if let v = pct(sfx, "RR_SFX") { s.effects = v }
@@ -85,16 +89,23 @@ public struct SoundSettings: Codable, Equatable, Sendable {
     }
 }
 
-/// The SOUND section's words. Kotlin twin: `SoundText` (same words, pinned by both platforms' tests).
+/// The SOUND section's words, read from the shared rules (`rrsfx_word`, `rrsfx_row`).
 public enum SoundText {
-    public static let section = "SOUND"
-    public static let on = "ON"
-    public static let off = "OFF"
-    public static let master = "MASTER"
-    public static let music = "MUSIC"
-    public static let effects = "EFFECTS"
-    public static let footer = "Plays along with your own music and follows the device volume."
-    public static func row(_ name: String, _ pct: Int) -> String { "\(name) · \(pct)%" }
+    public static let section = word(RRSFX_WORD_SECTION)
+    public static let on = word(RRSFX_WORD_ON)
+    public static let off = word(RRSFX_WORD_OFF)
+    public static let master = word(RRSFX_WORD_MASTER)
+    public static let music = word(RRSFX_WORD_MUSIC)
+    public static let effects = word(RRSFX_WORD_EFFECTS)
+    public static let footer = word(RRSFX_WORD_FOOTER)
+    public static func row(_ name: String, _ pct: Int) -> String {
+        let p = Int32(clamping: pct)
+        let n = Int(rrsfx_row(name, p, nil, 0))
+        var buf = [CChar](repeating: 0, count: n + 1)
+        _ = rrsfx_row(name, p, &buf, Int32(buf.count))
+        return String(cString: buf)
+    }
+    private static func word(_ which: Int32) -> String { String(cString: rrsfx_word(which)) }
     public static func name(_ slider: SoundSlider) -> String {
         switch slider {
         case .master: master
