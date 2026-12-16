@@ -14,6 +14,10 @@ struct rrsfx_limiter {
     rrsfx::Limiter limiter;
 };
 
+struct rrsfx_raid_phone {
+    rrsfx::PhoneRaid phone;
+};
+
 struct rrsfx_director {
     rrsfx::Director director;
     std::deque<rrsfx::Command> out; // drained from the Director, waiting for the caller's next drain
@@ -54,6 +58,15 @@ static_assert(RRSFX_HOST(RoomStarted, ROOM_STARTED) && RRSFX_HOST(CastLanded, CA
                   RRSFX_HOST(RaidLost, RAID_LOST) && RRSFX_RAID_MAX_CUES == kMaxRaidCues,
               "RRSFX_HOST_* follow rrsfx::HostType");
 #undef RRSFX_HOST
+static_assert(RRSFX_PROTO_CAST_OK == kCastOk && RRSFX_PROTO_CAST_NO_POWER == kCastNoPower &&
+                  RRSFX_PROTO_PHASE_LOBBY == kPhaseLobby && RRSFX_PROTO_PHASE_ROOM == kPhaseRoom &&
+                  RRSFX_PROTO_PHASE_DOORS == kPhaseDoors && RRSFX_PROTO_PHASE_BOSS == kPhaseBoss &&
+                  RRSFX_PROTO_PHASE_RESULTS == kPhaseResults && RRSFX_PROTO_ROOM_KIND_BOSS == kRoomKindBoss &&
+                  RRSFX_PROTO_OUTCOME_DEFEAT == kOutcomeDefeat && RRSFX_PROTO_OUTCOME_ENDED == kOutcomeEnded &&
+                  RRSFX_PROTO_OUTCOME_VICTORY == kOutcomeVictory && RRSFX_PROTO_LIFE_UP == kLifeUp &&
+                  RRSFX_PROTO_LIFE_UNCONSCIOUS == kLifeUnconscious && RRSFX_PROTO_LIFE_DEAD == kLifeDead &&
+                  RRSFX_KILL_MATCH_MS == kKillMatchMs && RRSFX_MAX_MONSTERS == kMaxMonsters,
+              "RRSFX_PROTO_* and the PhoneRaid numbers: one source, rrsfx/Raid.h");
 static_assert(RRSFX_CROSSFADE_MS == kCrossfadeMs, "one source: rrsfx/Sfx.h"); // RRSFX_STING_DUCK_DB: CApiTests (a float)
 static_assert(static_cast<int>(Op::Start) == RRSFX_OP_START && static_cast<int>(Op::Gain) == RRSFX_OP_GAIN &&
                   static_cast<int>(Op::Stop) == RRSFX_OP_STOP && static_cast<int>(Op::StopAll) == RRSFX_OP_STOP_ALL,
@@ -68,6 +81,15 @@ int32_t copyOut(const Plays& p, rrsfx_play* out, int32_t cap) {
         out[i].gain_db = p.items[i].gainDb;
     }
     return p.count;
+}
+
+int32_t copyOut(const RaidMoments& m, rrsfx_raid_cue* out, int32_t cap) {
+    for (int i = 0; out != nullptr && i < m.count && i < cap; ++i) {
+        out[i].kind = m.items[i].kind;
+        out[i].element = m.items[i].element;
+        out[i].weakness = m.items[i].weakness;
+    }
+    return m.count;
 }
 } // namespace
 
@@ -126,13 +148,54 @@ int32_t rrsfx_raid_host(const rrsfx_host_event* e, rrsfx_raid_cue* out, int32_t 
     h.protectedHit = e->protected_hit;
     h.caught = e->caught;
     h.causeCard = e->cause_card;
-    const RaidMoments m = hostMoments(h);
-    for (int i = 0; out != nullptr && i < m.count && i < cap; ++i) {
-        out[i].kind = m.items[i].kind;
-        out[i].element = m.items[i].element;
-        out[i].weakness = m.items[i].weakness;
-    }
-    return m.count;
+    return copyOut(hostMoments(h), out, cap);
+}
+
+rrsfx_raid_phone* rrsfx_raid_phone_new(void) { return new (std::nothrow) rrsfx_raid_phone(); }
+
+void rrsfx_raid_phone_free(rrsfx_raid_phone* p) { delete p; }
+
+void rrsfx_raid_phone_reset(rrsfx_raid_phone* p) {
+    if (p != nullptr) p->phone.reset();
+}
+
+int32_t rrsfx_raid_phone_cast(rrsfx_raid_phone* p, int32_t outcome, int32_t element, bool weakness, int32_t damage,
+                              int32_t kills, int64_t now_ms, rrsfx_raid_cue* out, int32_t cap) {
+    return p != nullptr ? copyOut(p->phone.cast(outcome, element, weakness, damage, kills, now_ms), out, cap) : 0;
+}
+
+int32_t rrsfx_raid_phone_hurt(rrsfx_raid_phone* p, int32_t damage, bool protected_hit, rrsfx_raid_cue* out, int32_t cap) {
+    return p != nullptr ? copyOut(p->phone.hurt(damage, protected_hit), out, cap) : 0;
+}
+
+int32_t rrsfx_raid_phone_targeted(rrsfx_raid_phone* p, rrsfx_raid_cue* out, int32_t cap) {
+    return p != nullptr ? copyOut(p->phone.targeted(), out, cap) : 0;
+}
+
+int32_t rrsfx_raid_phone_healed(rrsfx_raid_phone* p, bool mine, int32_t amount, rrsfx_raid_cue* out, int32_t cap) {
+    return p != nullptr ? copyOut(p->phone.healed(mine, amount), out, cap) : 0;
+}
+
+int32_t rrsfx_raid_phone_item(rrsfx_raid_phone* p, bool mine, rrsfx_raid_cue* out, int32_t cap) {
+    return p != nullptr ? copyOut(p->phone.item(mine), out, cap) : 0;
+}
+
+int32_t rrsfx_raid_phone_phase(rrsfx_raid_phone* p, int32_t phase, int32_t room_index, int32_t room_kind, int32_t outcome,
+                               rrsfx_raid_cue* out, int32_t cap) {
+    return p != nullptr ? copyOut(p->phone.phase(phase, room_index, room_kind, outcome), out, cap) : 0;
+}
+
+int32_t rrsfx_raid_phone_results(rrsfx_raid_phone* p, int32_t room_index, rrsfx_raid_cue* out, int32_t cap) {
+    return p != nullptr ? copyOut(p->phone.results(room_index), out, cap) : 0;
+}
+
+int32_t rrsfx_raid_phone_state(rrsfx_raid_phone* p, bool enraged, int32_t my_life, const int32_t* monster_hp_pct,
+                               int32_t monsters, int64_t now_ms, rrsfx_raid_cue* out, int32_t cap) {
+    if (p == nullptr) return 0;
+    int hp[kMaxMonsters]; // int32_t -> int without assuming they are one type; no allocation
+    const int n = monster_hp_pct == nullptr ? 0 : std::clamp<int32_t>(monsters, 0, kMaxMonsters);
+    for (int i = 0; i < n; ++i) hp[i] = monster_hp_pct[i];
+    return copyOut(p->phone.state(enraged, my_life, n > 0 ? hp : nullptr, n, now_ms), out, cap);
 }
 
 int32_t rrsfx_music_for(int32_t context, const char* wing) {

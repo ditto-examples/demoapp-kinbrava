@@ -149,3 +149,52 @@ void rrsfx_c_test_raid_host(void) {
     C_CHECK(rrsfx_raid_host(&e, out, 0) == 1);
     C_CHECK(rrsfx_raid_host(&e, NULL, 4) == 1);
 }
+
+void rrsfx_c_test_raid_phone(void) {
+    rrsfx_raid_cue out[RRSFX_RAID_MAX_CUES];
+    const int32_t calm[2] = {100, 100};
+    const int32_t hit[2] = {0, 100};
+    rrsfx_raid_phone* p;
+    C_CHECK(RRSFX_PROTO_CAST_OK == 1 && RRSFX_PROTO_CAST_NO_POWER == 2);
+    C_CHECK(RRSFX_PROTO_PHASE_LOBBY == 1 && RRSFX_PROTO_PHASE_ROOM == 2 && RRSFX_PROTO_PHASE_DOORS == 3 &&
+            RRSFX_PROTO_PHASE_BOSS == 4 && RRSFX_PROTO_PHASE_RESULTS == 5);
+    C_CHECK(RRSFX_PROTO_ROOM_KIND_BOSS == 4);
+    C_CHECK(RRSFX_PROTO_OUTCOME_DEFEAT == 1 && RRSFX_PROTO_OUTCOME_ENDED == 2 && RRSFX_PROTO_OUTCOME_VICTORY == 3);
+    C_CHECK(RRSFX_PROTO_LIFE_UP == 1 && RRSFX_PROTO_LIFE_UNCONSCIOUS == 2 && RRSFX_PROTO_LIFE_DEAD == 3);
+    C_CHECK(RRSFX_KILL_MATCH_MS == 500 && RRSFX_MAX_MONSTERS == 16);
+    /* NULL safe */
+    rrsfx_raid_phone_free(NULL);
+    rrsfx_raid_phone_reset(NULL);
+    C_CHECK(rrsfx_raid_phone_cast(NULL, RRSFX_PROTO_CAST_NO_POWER, 0, false, 0, 0, 0, out, 4) == 0);
+    C_CHECK(rrsfx_raid_phone_hurt(NULL, 10, false, out, 4) == 0);
+    C_CHECK(rrsfx_raid_phone_targeted(NULL, out, 4) == 0);
+    C_CHECK(rrsfx_raid_phone_healed(NULL, true, 10, out, 4) == 0);
+    C_CHECK(rrsfx_raid_phone_item(NULL, true, out, 4) == 0);
+    C_CHECK(rrsfx_raid_phone_phase(NULL, RRSFX_PROTO_PHASE_ROOM, 0, 1, 0, out, 4) == 0);
+    C_CHECK(rrsfx_raid_phone_results(NULL, 1, out, 4) == 0);
+    C_CHECK(rrsfx_raid_phone_state(NULL, true, RRSFX_PROTO_LIFE_UP, calm, 2, 0, out, 4) == 0);
+    p = rrsfx_raid_phone_new();
+    C_CHECK(p != NULL);
+    if (p == NULL) return;
+    /* prime, then the edges */
+    C_CHECK(rrsfx_raid_phone_state(p, false, RRSFX_PROTO_LIFE_UP, calm, 2, 0, out, RRSFX_RAID_MAX_CUES) == 0);
+    C_CHECK(rrsfx_raid_phone_state(p, true, RRSFX_PROTO_LIFE_UNCONSCIOUS, hit, 2, 10, out, RRSFX_RAID_MAX_CUES) == 3);
+    C_CHECK(out[0].kind == RRSFX_RAID_ENRAGE && out[1].kind == RRSFX_RAID_KNOCKED_OUT &&
+            out[2].kind == RRSFX_RAID_MONSTER_DEATH);
+    C_CHECK(rrsfx_raid_phone_state(p, false, RRSFX_PROTO_LIFE_UP, NULL, 2, 20, out, 4) == 0); /* NULL: no monsters */
+    C_CHECK(rrsfx_raid_phone_cast(p, RRSFX_PROTO_CAST_OK, RRFX_ELEMENT_FIRE, true, 12, 0, 30, out, 4) == 1);
+    C_CHECK(out[0].kind == RRSFX_RAID_CAST_HIT && out[0].element == RRFX_ELEMENT_FIRE && out[0].weakness);
+    C_CHECK(rrsfx_raid_phone_hurt(p, 20, false, out, 4) == 1 && out[0].kind == RRSFX_RAID_HIT_ON_ME);
+    C_CHECK(rrsfx_raid_phone_targeted(p, out, 4) == 1 && out[0].kind == RRSFX_RAID_TARGETED);
+    C_CHECK(rrsfx_raid_phone_healed(p, true, 5, out, 4) == 1 && out[0].kind == RRSFX_RAID_CAST_HEAL);
+    C_CHECK(rrsfx_raid_phone_item(p, true, out, 4) == 1 && out[0].kind == RRSFX_RAID_LOOT_PICKUP);
+    C_CHECK(rrsfx_raid_phone_results(p, 1, out, 4) == 1 && out[0].kind == RRSFX_RAID_ROOM_CLEARED);
+    /* cap 1 returns the total: a run start in the boss room (index 0) is two moments */
+    rrsfx_raid_phone_reset(p);
+    memset(out, 0, sizeof out);
+    C_CHECK(rrsfx_raid_phone_phase(p, RRSFX_PROTO_PHASE_BOSS, 0, RRSFX_PROTO_ROOM_KIND_BOSS, 0, out, 1) == 2);
+    C_CHECK(out[0].kind == RRSFX_RAID_RUN_START && out[1].kind == 0);
+    rrsfx_raid_phone_reset(p);
+    C_CHECK(rrsfx_raid_phone_phase(p, RRSFX_PROTO_PHASE_BOSS, 0, RRSFX_PROTO_ROOM_KIND_BOSS, 0, NULL, 4) == 2);
+    rrsfx_raid_phone_free(p);
+}

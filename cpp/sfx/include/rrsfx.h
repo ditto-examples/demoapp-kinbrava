@@ -90,6 +90,53 @@ typedef struct rrsfx_host_event {
     bool weakness, attack, heal, run_start, boss, protected_hit, caught, cause_card;
 } rrsfx_host_event;
 
+/* The phone's Raid moments (rrsfx::PhoneRaid): one phone's feedback messages and State edges -> cues for its own hero.
+ * Messages always play; the first State after a reset only primes the State edges, so a rejoin plays nothing stale.
+ * Each function copies up to cap moments into out and returns how many there are (0..8; may exceed cap); NULL p is 0.
+ * Takes the proto enum numbers (proto/runeraid/v1/messages.proto) below. Not thread-safe: one per phone. */
+static const int32_t RRSFX_PROTO_CAST_OK = 1;          /* CastOutcome */
+static const int32_t RRSFX_PROTO_CAST_NO_POWER = 2;
+static const int32_t RRSFX_PROTO_PHASE_LOBBY = 1;      /* Phase */
+static const int32_t RRSFX_PROTO_PHASE_ROOM = 2;
+static const int32_t RRSFX_PROTO_PHASE_DOORS = 3;
+static const int32_t RRSFX_PROTO_PHASE_BOSS = 4;
+static const int32_t RRSFX_PROTO_PHASE_RESULTS = 5;
+static const int32_t RRSFX_PROTO_ROOM_KIND_BOSS = 4;   /* RoomKind */
+static const int32_t RRSFX_PROTO_OUTCOME_DEFEAT = 1;   /* RaidOutcome */
+static const int32_t RRSFX_PROTO_OUTCOME_ENDED = 2;
+static const int32_t RRSFX_PROTO_OUTCOME_VICTORY = 3;
+static const int32_t RRSFX_PROTO_LIFE_UP = 1;          /* HeroLife */
+static const int32_t RRSFX_PROTO_LIFE_UNCONSCIOUS = 2;
+static const int32_t RRSFX_PROTO_LIFE_DEAD = 3;
+/* A death seen in State up to this long before my CastResult kill was that kill (rrsfx::kKillMatchMs). */
+static const int32_t RRSFX_KILL_MATCH_MS = 500;
+/* State monsters beyond this are ignored (rrsfx::kMaxMonsters). */
+static const int32_t RRSFX_MAX_MONSTERS = 16;
+
+typedef struct rrsfx_raid_phone rrsfx_raid_phone;
+
+rrsfx_raid_phone* rrsfx_raid_phone_new(void); /* NULL if out of memory */
+void rrsfx_raid_phone_free(rrsfx_raid_phone* p);
+void rrsfx_raid_phone_reset(rrsfx_raid_phone* p);
+/* CastResult: outcome RRSFX_PROTO_CAST_*, element RRFX_ELEMENT_* (the card's). */
+int32_t rrsfx_raid_phone_cast(rrsfx_raid_phone* p, int32_t outcome, int32_t element, bool weakness, int32_t damage,
+                              int32_t kills, int64_t now_ms, rrsfx_raid_cue* out, int32_t cap);
+/* Hurt: protected_hit = dodged, blocked, or a guard that isn't me took it. */
+int32_t rrsfx_raid_phone_hurt(rrsfx_raid_phone* p, int32_t damage, bool protected_hit, rrsfx_raid_cue* out, int32_t cap);
+int32_t rrsfx_raid_phone_targeted(rrsfx_raid_phone* p, rrsfx_raid_cue* out, int32_t cap);
+/* Healed: mine = I sent or got it. */
+int32_t rrsfx_raid_phone_healed(rrsfx_raid_phone* p, bool mine, int32_t amount, rrsfx_raid_cue* out, int32_t cap);
+/* ItemAwarded: mine = awarded to me. */
+int32_t rrsfx_raid_phone_item(rrsfx_raid_phone* p, bool mine, rrsfx_raid_cue* out, int32_t cap);
+/* PhaseChange: phase RRSFX_PROTO_PHASE_*, room_kind RoomKind, outcome RRSFX_PROTO_OUTCOME_* (RESULTS only). */
+int32_t rrsfx_raid_phone_phase(rrsfx_raid_phone* p, int32_t phase, int32_t room_index, int32_t room_kind, int32_t outcome,
+                               rrsfx_raid_cue* out, int32_t cap);
+/* RoomResults. */
+int32_t rrsfx_raid_phone_results(rrsfx_raid_phone* p, int32_t room_index, rrsfx_raid_cue* out, int32_t cap);
+/* State: my hero's life RRSFX_PROTO_LIFE_*, one hp_pct per monster (NULL is 0 monsters; beyond 16 ignored). */
+int32_t rrsfx_raid_phone_state(rrsfx_raid_phone* p, bool enraged, int32_t my_life, const int32_t* monster_hp_pct,
+                               int32_t monsters, int64_t now_ms, rrsfx_raid_cue* out, int32_t cap);
+
 /* Music timing, in ms and dB (rrsfx::kCrossfadeMs, kStingDuckDb). */
 static const int32_t RRSFX_CROSSFADE_MS = 1500;
 static const float RRSFX_STING_DUCK_DB = -12.0f;
