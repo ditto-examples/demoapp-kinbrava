@@ -1,4 +1,6 @@
+using System.Globalization;
 using System.Runtime.InteropServices;
+using Microsoft.Xna.Framework;
 using NVorbis;
 using Runeraid.V1;
 using static RuneRaid.SoundNative;
@@ -7,7 +9,8 @@ namespace RuneRaid;
 
 /// `--check-sound` (headless, no window, no audio device): the shared sound rules load from rrsfx beside the binary, the
 /// C# structs match rrsfx.h, every catalog cue ships as a decodable Ogg, and the proto numbers the phone detector takes
-/// are the ones the .NET protobuf tooling generates.
+/// are the ones the .NET protobuf tooling generates. Then the player: a headless `SoundPlayer` carries the Director's commands
+/// into its log, and, where this machine has an audio device, a short silent pass through MonoGame audio.
 internal static unsafe class SoundCheck
 {
     public static void Run()
@@ -17,6 +20,146 @@ internal static unsafe class SoundCheck
         EveryCueHasAnOgg();
         MusicFilesShareOneFormatAndLength();
         ProtoNumbersMatchTheCHeader();
+        MusicStartsLoopedAndFades();
+        SoundOffStopsAll();
+        CueStarts();
+        RaidMomentStarts();
+        SwitchesParse();
+        MissingCueIsSkipped();
+        DeviceWhenPresent();
+    }
+
+    static string Assets => Path.Combine(AppContext.BaseDirectory, "Assets");
+
+    static string G(float gain) => gain.ToString("0.00", CultureInfo.InvariantCulture);
+
+    static void Has(SoundPlayer player, string what, string line)
+    {
+        if (!player.Log.Contains(line))
+            throw new InvalidDataException($"{what}: no \"{line}\" in the log:\n  {string.Join("\n  ", player.Log)}");
+    }
+
+    static void MusicStartsLoopedAndFades()
+    {
+        long now = 1000;
+        using var player = new SoundPlayer(Assets, device: false, log: true, clock: () => now, echo: false);
+        player.Apply(SoundSettings.Default);
+        player.Music(MusicMenu, null);
+        Has(player, "musicStartsLoopedAndFades", "SOUND start v1 music.menu g=0.00");
+        now += CrossfadeMs;
+        player.Update();
+        var target = rrsfx_gain(DefaultMaster, DefaultMusic, CueAt(rrsfx_cue_index("music.menu")).GainDb, 0);
+        Has(player, "musicStartsLoopedAndFades", $"SOUND gain v1 g={G(target)}");
+        Console.WriteLine($"musicStartsLoopedAndFades: music.menu starts on v1 at 0.00 and reaches {G(target)} after {CrossfadeMs} ms of Update");
+    }
+
+    static void SoundOffStopsAll()
+    {
+        long now = 1000;
+        using var player = new SoundPlayer(Assets, device: false, log: true, clock: () => now, echo: false);
+        player.Apply(SoundSettings.Default);
+        player.Music(MusicMenu, null);
+        player.Apply(SoundSettings.Default with { On = false });
+        Has(player, "soundOffStopsAll", "SOUND stopAll v-1 g=0.00");
+        int lines = player.Log.Count;
+        now += 100;
+        player.Cue("ui.tap");
+        player.Update();
+        if (player.Log.Count != lines) throw new InvalidDataException($"soundOffStopsAll: SOUND OFF still logged \"{player.Log[^1]}\"");
+        Console.WriteLine("soundOffStopsAll: SOUND OFF logs one stopAll, then ui.tap starts nothing");
+    }
+
+    static void CueStarts()
+    {
+        long now = 1000;
+        using var player = new SoundPlayer(Assets, device: false, log: true, clock: () => now, echo: false);
+        player.Apply(SoundSettings.Default);
+        player.Cue("ui.tap");
+        if (!player.Log.Any(l => l.StartsWith("SOUND start v", StringComparison.Ordinal) && l.Contains(" ui.tap g=", StringComparison.Ordinal)))
+            throw new InvalidDataException($"cueStarts: no ui.tap start in {string.Join(" | ", player.Log)}");
+        Console.WriteLine($"cueStarts: {player.Log.First(l => l.Contains(" ui.tap "))}");
+    }
+
+    static void RaidMomentStarts()
+    {
+        long now = 1000;
+        using var player = new SoundPlayer(Assets, device: false, log: true, clock: () => now, echo: false);
+        player.Apply(SoundSettings.Default);
+        player.Raid([new RaidCue { Kind = RaidCastHit, Element = ElementFire, Weakness = 1 }]);
+        foreach (var id in new[] { "sfx.hit.fire", "sfx.hit.weakness" })
+            if (!player.Log.Any(l => l.StartsWith("SOUND start v", StringComparison.Ordinal) && l.Contains($" {id} g=", StringComparison.Ordinal)))
+                throw new InvalidDataException($"raidMomentStarts: no {id} start in {string.Join(" | ", player.Log)}");
+        Console.WriteLine("raidMomentStarts: CAST_HIT fire with weakness starts sfx.hit.fire and sfx.hit.weakness");
+    }
+
+    static void SwitchesParse()
+    {
+        var env = new Dictionary<string, string> { ["RR_SOUND"] = "OFF", ["RR_MUSIC"] = "150" };
+        var lines = new List<string>();
+        var s = SoundSettings.Default.WithSwitches(k => env.GetValueOrDefault(k), lines.Add);
+        if (s.On || s.Music != DefaultMusic || s.Master != DefaultMaster || s.Effects != DefaultEffects)
+            throw new InvalidDataException($"switchesParse: {s}");
+        if (lines is not ["sound switch ignored: RR_MUSIC=150"])
+            throw new InvalidDataException($"switchesParse: logged [{string.Join(" | ", lines)}]");
+        var on = SoundSettings.Default.WithSwitches(k => k switch { "RR_SOUND" => "On", "RR_SFX" => "30", "RR_MUSIC" => "0", _ => null }, lines.Add);
+        if (!on.On || on.Effects != 30 || on.Music != 0 || lines.Count != 1) throw new InvalidDataException($"switchesParse: {on}");
+        var stepped = SoundSettings.Default.Stepped(0, SliderStep).Stepped(1, -SliderStep).Stepped(2, SliderStep);
+        if (stepped != new SoundSettings(true, 90, 50, 90) || SoundSettings.Default.Stepped(0, 30).Master != 100 || SoundSettings.Default.Stepped(1, -70).Music != 0)
+            throw new InvalidDataException($"switchesParse: stepped {stepped}");
+        if (!SoundSettings.Default.StingAudible || (SoundSettings.Default with { Music = 0 }).StingAudible)
+            throw new InvalidDataException("switchesParse: stingAudible");
+        Console.WriteLine("switchesParse: RR_SOUND=OFF turns sound off, RR_MUSIC=150 logs one line and keeps 60; steps and stingAudible from rrsfx");
+    }
+
+    static void MissingCueIsSkipped()
+    {
+        var copy = Directory.CreateTempSubdirectory("rr-sound-assets-");
+        try
+        {
+            var sound = Directory.CreateDirectory(Path.Combine(copy.FullName, "Sound"));
+            foreach (var file in Directory.GetFiles(Path.Combine(Assets, "Sound"), "*.ogg"))
+                if (Path.GetFileName(file) != "ui.tap.ogg") File.CreateSymbolicLink(Path.Combine(sound.FullName, Path.GetFileName(file)), file);
+            long now = 1000;
+            using var player = new SoundPlayer(copy.FullName, device: false, log: true, clock: () => now, echo: false);
+            if (player.Log.Count(l => l.Contains("ui.tap", StringComparison.Ordinal)) != 1 || !player.Log[0].Contains("ui.tap", StringComparison.Ordinal))
+                throw new InvalidDataException($"missingCueIsSkipped: construction logged [{string.Join(" | ", player.Log)}]");
+            player.Apply(SoundSettings.Default);
+            player.Cue("ui.tap");
+            now += 100;
+            player.Cue("ui.back");
+            if (!player.Log.Any(l => l.StartsWith("SOUND start v", StringComparison.Ordinal) && l.Contains(" ui.back g=", StringComparison.Ordinal)))
+                throw new InvalidDataException($"missingCueIsSkipped: ui.back did not start: {string.Join(" | ", player.Log)}");
+            Console.WriteLine($"missingCueIsSkipped: \"{player.Log[0]}\" once at construction; ui.tap is skipped, ui.back starts");
+        }
+        finally { copy.Delete(recursive: true); }
+    }
+
+    static void DeviceWhenPresent()
+    {
+        using var player = new SoundPlayer(Assets, device: true, log: true, echo: false);
+        if (!player.HasDevice)
+        {
+            Console.WriteLine("no audio device: device playback not exercised");
+            return;
+        }
+        player.DeviceVolume = 0; // silent: the voices run, nothing is heard
+        player.Apply(SoundSettings.Default);
+        player.Cue("ui.tap");
+        player.Update();
+        player.Music(MusicMenu, null);
+        if (player.BuffersNeeded != 0) throw new InvalidDataException("deviceWhenPresent: BufferNeeded before any buffer played");
+        var until = Environment.TickCount64 + 200;
+        while (player.BuffersNeeded == 0 && Environment.TickCount64 < until)
+        {
+            FrameworkDispatcher.Update(); // what Game.Tick does each frame: raises BufferNeeded
+            player.Update();
+            Thread.Sleep(5);
+        }
+        var needed = player.BuffersNeeded;
+        player.Apply(SoundSettings.Default with { On = false });
+        if (needed == 0) throw new InvalidDataException("deviceWhenPresent: music started but no BufferNeeded within 200 ms");
+        Has(player, "deviceWhenPresent", "SOUND stopAll v-1 g=0.00");
+        Console.WriteLine($"deviceWhenPresent: ui.tap played and music.menu streamed silently ({needed} BufferNeeded within 200 ms), then stopAll");
     }
 
     static void StructsMatchTheCHeader()
