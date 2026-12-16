@@ -276,8 +276,9 @@ internal object CocosRaidScreen {
                 .put("kind", pop.kind.name).put("at", pop.atMs).put("source", pop.source))
         }
         // My hero's Raid moments (every stage, so a room's clear or the run's end plays too); Cocos plays each id once.
+        // Only the last 2 s: the state prunes them only when a new one comes.
         val sounds = JSONArray()
-        for (sound in s.sounds) sounds.put(JSONObject().put("id", sound.id).put("kind", sound.kind)
+        for (sound in s.sounds) if (now - sound.atMs in 0L..RaidStateMerger.POP_LIFETIME_MS) sounds.put(JSONObject().put("id", sound.id).put("kind", sound.kind)
             .put("element", sound.element).put("weakness", sound.weakness))
         val pending = s.pendingCatch
         if (pending != null && stage != "fight" && s.results == null) row("catch", "button", "HEAL FROM ${name(seat(pending.fromSlot)).uppercase()}", 1,

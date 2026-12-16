@@ -242,8 +242,9 @@ class TableClient(
                             _state.update {
                                 it.copy(raid = null, roomIndex = null, results = null, lastResult = null, lastHurt = null,
                                     lastTargeted = null, interruptPending = false, pops = emptyList(), difficulty = difficulty,
-                                    roomResults = null, powerRefill = null, runClaim = null, sounds = emptyList())
+                                    roomResults = null, powerRefill = null, runClaim = null)
                             }
+                            clearSounds()
                             syncContinue()
                         }
                         // VICTORY: the boss fell. ENDED: the host stopped the raid. Anything else is a defeat.
@@ -620,12 +621,21 @@ class TableClient(
 
     private fun <T> soundFeed(body: RaidSoundFeed.() -> T): T = synchronized(raidSounds) { raidSounds.body() }
 
-    /** Appends [moments] to [UiState.sounds] with fresh ids, dropping sounds older than 2 s ([RaidSound.prune]). */
+    /**
+     * Appends [moments] to [UiState.sounds] with fresh ids, dropping sounds older than 2 s ([RaidSound.prune]). The ids
+     * are taken and the list written under one lock (the collector and the bot loop run in parallel), so the list stays
+     * in id order and a clear (lobby, [leave]) can't be undone by a hear that started before it.
+     */
     private fun hear(moments: List<RaidMoment>, now: Long = SystemClock.elapsedRealtime()) {
         if (moments.isEmpty()) return
-        val sounds = synchronized(raidSounds) { moments.map { RaidSound(nextSoundId++, it.kind, it.element, it.weakness, now) } }
-        _state.update { s -> s.copy(sounds = RaidSound.prune(s.sounds, now) + sounds) }
+        synchronized(raidSounds) {
+            val sounds = moments.map { RaidSound(nextSoundId++, it.kind, it.element, it.weakness, now) }
+            _state.update { s -> s.copy(sounds = RaidSound.prune(s.sounds, now) + sounds) }
+        }
     }
+
+    /** Empties [UiState.sounds] under [hear]'s lock. */
+    private fun clearSounds() = synchronized(raidSounds) { _state.update { it.copy(sounds = emptyList()) } }
 
     private fun pop(target: PopTarget, text: String, kind: PopKind, source: Int? = null) {
         val now = SystemClock.elapsedRealtime()
@@ -998,9 +1008,9 @@ class TableClient(
             it.copy(hostPeerKey = null, phase = TablePhase.Idle, raid = null, roomIndex = null, lastResult = null,
                 lastHurt = null, pendingCatch = null, transportsSetByHost = false, pops = emptyList(), results = null, difficulty = null,
                 difficultySetByHost = false, specialRun = "", roomWing = "", hostEvent = TableEvent(), lastTargeted = null, interruptPending = false, roomResults = null, powerRefill = null,
-                runClaim = null, sounds = emptyList())
+                runClaim = null)
         }
-        soundFeed { reset() }
+        synchronized(raidSounds) { clearSounds(); raidSounds.reset() }
         synchronized(interruptGate) { interruptGate.reset() }
         synchronized(continueGate) { continueGate.reset() }
         syncContinue()

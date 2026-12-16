@@ -112,6 +112,17 @@ class CocosSoundTest {
         }
     }
 
+    /** A sound older than 2 s (or stamped after now) is left out of the snapshot, as pops are by age. */
+    @Test fun raidSnapshotDropsOldSounds() {
+        val sounds = listOf(RaidSound(1, kind = 11, element = 0, weakness = false, atMs = 1_000L),
+            RaidSound(2, kind = 9, element = 0, weakness = false, atMs = 3_000L),
+            RaidSound(3, kind = 1, element = 2, weakness = false, atMs = 3_500L),
+            RaidSound(4, kind = 6, element = 0, weakness = false, atMs = 3_600L))
+        val s = TableUiState(sounds = sounds)
+        val arr = JSONObject(CocosRaidScreen.build(s, null, Balance.default, null, 3_500L, reduced = false)).getJSONArray("sounds")
+        assertEquals(listOf(2, 3), (0 until arr.length()).map { arr.getJSONObject(it).getInt("id") })
+    }
+
     @Test fun soundSectionActions() {
         val rows = CocosSoundSection.rows(SoundSettings())
         val actions = rows.flatMap { r -> r.cells.map { it.action } }.filter { it.isNotEmpty() }
