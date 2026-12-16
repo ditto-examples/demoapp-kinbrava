@@ -12,3 +12,4 @@ TEST(rrsfx_c_director_drains_in_pieces) { rrsfx_c_test_director_drains_in_pieces
 TEST(rrsfx_c_director_raid) { rrsfx_c_test_director_raid(); }
 TEST(rrsfx_c_raid_host) { rrsfx_c_test_raid_host(); }
 TEST(rrsfx_c_raid_phone) { rrsfx_c_test_raid_phone(); }
+TEST(rrsfx_c_rules) { rrsfx_c_test_rules(); }

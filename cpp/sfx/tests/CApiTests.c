@@ -198,3 +198,64 @@ void rrsfx_c_test_raid_phone(void) {
     C_CHECK(rrsfx_raid_phone_phase(p, RRSFX_PROTO_PHASE_BOSS, 0, RRSFX_PROTO_ROOM_KIND_BOSS, 0, NULL, 4) == 2);
     rrsfx_raid_phone_free(p);
 }
+
+void rrsfx_c_test_rules(void) {
+    char buf[64];
+    rrsfx_stings* s;
+    int32_t victory, defeat;
+    /* music */
+    C_CHECK(rrsfx_music_player(RRSFX_SCREEN_RAID, true, false) == RRSFX_MUSIC_RAID_WING);
+    C_CHECK(rrsfx_music_player(RRSFX_SCREEN_RAID, false, false) == RRSFX_MUSIC_MENU);
+    C_CHECK(rrsfx_music_player(RRSFX_SCREEN_ARENA, false, false) == RRSFX_MUSIC_ARENA);
+    C_CHECK(rrsfx_music_player(RRSFX_SCREEN_TOURNAMENT, false, false) == RRSFX_MUSIC_TOURNEY_LOBBY);
+    C_CHECK(rrsfx_music_player(RRSFX_SCREEN_TOURNAMENT, false, true) == RRSFX_MUSIC_TOURNEY_MATCH);
+    C_CHECK(rrsfx_music_player(-1, true, true) == RRSFX_MUSIC_MENU);
+    C_CHECK(rrsfx_music_player(99, true, true) == RRSFX_MUSIC_MENU);
+    C_CHECK(rrsfx_music_host(false, RRSFX_BOOTH_LOBBY, true) == RRSFX_MUSIC_RAID_WING);
+    C_CHECK(rrsfx_music_host(false, RRSFX_BOOTH_LOBBY, false) == RRSFX_MUSIC_MENU);
+    C_CHECK(rrsfx_music_host(true, RRSFX_BOOTH_LOBBY, false) == RRSFX_MUSIC_TOURNEY_LOBBY);
+    C_CHECK(rrsfx_music_host(true, RRSFX_BOOTH_MATCH, false) == RRSFX_MUSIC_TOURNEY_MATCH);
+    C_CHECK(rrsfx_music_host(true, RRSFX_BOOTH_CHAMPION, false) == RRSFX_MUSIC_CHAMPION);
+    C_CHECK(rrsfx_music_host(true, 77, false) == RRSFX_MUSIC_MENU);
+    /* stings */
+    victory = rrsfx_arena_sting(RRSFX_ARENA_WIN);
+    defeat = rrsfx_arena_sting(RRSFX_ARENA_LOSE);
+    C_CHECK(victory >= 0 && defeat >= 0 && victory != defeat);
+    C_CHECK(victory == rrsfx_cue_index("sting.victory") && defeat == rrsfx_cue_index("sting.defeat"));
+    C_CHECK(rrsfx_arena_sting(RRSFX_ARENA_DRAW) == -1 && rrsfx_arena_sting(55) == -1);
+    C_CHECK(rrsfx_stings_next(NULL, "t", "m", true) == -1);
+    rrsfx_stings_free(NULL);
+    s = rrsfx_stings_new();
+    C_CHECK(s != NULL);
+    if (s == NULL) return;
+    C_CHECK(rrsfx_stings_next(s, "t1", "r1m0", true) == victory);
+    C_CHECK(rrsfx_stings_next(s, "t1", "r1m0", false) == -1);
+    C_CHECK(rrsfx_stings_next(s, "t1", "r1m1", false) == defeat);
+    C_CHECK(rrsfx_stings_next(s, NULL, NULL, true) == victory); /* NULL reads as "" */
+    rrsfx_stings_free(s);
+    /* settings */
+    C_CHECK(RRSFX_DEFAULT_MASTER == 80 && RRSFX_DEFAULT_MUSIC == 60 && RRSFX_DEFAULT_EFFECTS == 80 && RRSFX_SLIDER_STEP == 10);
+    C_CHECK(rrsfx_slider_step(90, 10) == 100 && rrsfx_slider_step(100, 10) == 100 && rrsfx_slider_step(0, -10) == 0);
+    C_CHECK(rrsfx_pct_valid(0) && rrsfx_pct_valid(100) && !rrsfx_pct_valid(101) && !rrsfx_pct_valid(-1));
+    C_CHECK(rrsfx_parse_on("OFF") == 0 && rrsfx_parse_on(" on ") == 1 && rrsfx_parse_on("loud") == -1);
+    C_CHECK(rrsfx_parse_on(NULL) == -1 && rrsfx_parse_pct(NULL) == -1);
+    C_CHECK(rrsfx_parse_pct("0") == 0 && rrsfx_parse_pct("100") == 100 && rrsfx_parse_pct("150") == -1 &&
+            rrsfx_parse_pct("abc") == -1);
+    C_CHECK(rrsfx_sting_audible(true, 80, 60) && !rrsfx_sting_audible(false, 80, 60) && !rrsfx_sting_audible(true, 0, 60) &&
+            !rrsfx_sting_audible(true, 80, 0));
+    /* words */
+    C_CHECK(strcmp(rrsfx_word(RRSFX_WORD_SECTION), "SOUND") == 0 && strcmp(rrsfx_word(RRSFX_WORD_ON), "ON") == 0 &&
+            strcmp(rrsfx_word(RRSFX_WORD_OFF), "OFF") == 0 && strcmp(rrsfx_word(RRSFX_WORD_MASTER), "MASTER") == 0 &&
+            strcmp(rrsfx_word(RRSFX_WORD_MUSIC), "MUSIC") == 0 && strcmp(rrsfx_word(RRSFX_WORD_EFFECTS), "EFFECTS") == 0);
+    C_CHECK(strcmp(rrsfx_word(RRSFX_WORD_FOOTER), "Plays along with your own music and follows the device volume.") == 0);
+    C_CHECK(strcmp(rrsfx_word(-1), "") == 0 && strcmp(rrsfx_word(7), "") == 0);
+    /* row: snprintf semantics */
+    C_CHECK(rrsfx_row("MASTER", 80, buf, (int32_t)sizeof buf) == 13);
+    C_CHECK(strcmp(buf, "MASTER \xC2\xB7 80%") == 0);
+    memset(buf, 'x', sizeof buf);
+    C_CHECK(rrsfx_row("MASTER", 80, buf, 4) == 13);
+    C_CHECK(strcmp(buf, "MAS") == 0 && buf[4] == 'x');
+    C_CHECK(rrsfx_row("MASTER", 80, NULL, 0) == 13);
+    C_CHECK(rrsfx_row("MASTER", 80, NULL, 4) == 13);
+    C_CHECK(rrsfx_row(NULL, 5, buf, (int32_t)sizeof buf) == 6 && strcmp(buf, " \xC2\xB7 5%") == 0);
+}

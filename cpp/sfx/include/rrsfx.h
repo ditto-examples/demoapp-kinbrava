@@ -239,6 +239,65 @@ bool rrsfx_director_busy(const rrsfx_director* d); /* a fade or duck runs: keep 
 /* Copies up to cap pending commands into out, removes what it copied and returns how many; the rest waits. */
 int32_t rrsfx_director_drain(rrsfx_director* d, rrsfx_command* out, int32_t cap);
 
+/* ── Music per screen, result stings and SOUND settings rules (rrsfx/Rules.h) ───────────────────────────────────── */
+
+/* A phone's screen (rrsfx::Screen) and the host's booth screen (rrsfx::Booth). */
+static const int32_t RRSFX_SCREEN_MENU = 0;
+static const int32_t RRSFX_SCREEN_RAID = 1;
+static const int32_t RRSFX_SCREEN_ARENA = 2;
+static const int32_t RRSFX_SCREEN_TOURNAMENT = 3;
+static const int32_t RRSFX_BOOTH_LOBBY = 0;
+static const int32_t RRSFX_BOOTH_MATCH = 1;
+static const int32_t RRSFX_BOOTH_CHAMPION = 2;
+/* An Arena match's first result (rrsfx::ArenaOutcome). */
+static const int32_t RRSFX_ARENA_WIN = 0;
+static const int32_t RRSFX_ARENA_LOSE = 1;
+static const int32_t RRSFX_ARENA_DRAW = 2;
+/* SOUND defaults (percent) and the slider step. */
+static const int32_t RRSFX_DEFAULT_MASTER = 80;
+static const int32_t RRSFX_DEFAULT_MUSIC = 60;
+static const int32_t RRSFX_DEFAULT_EFFECTS = 80;
+static const int32_t RRSFX_SLIDER_STEP = 10;
+/* The SOUND section's words (rrsfx::Word). */
+static const int32_t RRSFX_WORD_SECTION = 0;
+static const int32_t RRSFX_WORD_ON = 1;
+static const int32_t RRSFX_WORD_OFF = 2;
+static const int32_t RRSFX_WORD_MASTER = 3;
+static const int32_t RRSFX_WORD_MUSIC = 4;
+static const int32_t RRSFX_WORD_EFFECTS = 5;
+static const int32_t RRSFX_WORD_FOOTER = 6;
+
+/* The music context (RRSFX_MUSIC_*) a phone's screen plays; the caller adds the wing for RAID_WING. An unknown screen
+ * is MENU. */
+int32_t rrsfx_music_player(int32_t screen, bool raid_fighting, bool tourney_match);
+/* The host's: in PVP TOURNAMENT mode its booth screen (RRSFX_BOOTH_*, unknown → MENU), otherwise RAID_WING while a
+ * Raid room runs, else MENU. */
+int32_t rrsfx_music_host(bool tournament_mode, int32_t booth, bool raid_running);
+/* The cue index of an Arena match's sting (RRSFX_ARENA_*): WIN → sting.victory, LOSE → sting.defeat, DRAW or unknown → -1. */
+int32_t rrsfx_arena_sting(int32_t outcome);
+
+/* A tournament phone's result sting, once per tournament and match id. One per phone; not thread-safe. */
+typedef struct rrsfx_stings rrsfx_stings;
+rrsfx_stings* rrsfx_stings_new(void);
+void rrsfx_stings_free(rrsfx_stings* s); /* NULL is fine */
+/* The cue index the first time (won → sting.victory, lost → sting.defeat), -1 after, or for a NULL s. NULL ids read as "". */
+int32_t rrsfx_stings_next(rrsfx_stings* s, const char* tournament, const char* match, bool won);
+
+/* value + delta clamped to 0..100. */
+int32_t rrsfx_slider_step(int32_t value, int32_t delta);
+bool rrsfx_pct_valid(int32_t value); /* 0..100 */
+/* A launch switch: "on" → 1, "off" → 0 (any case, spaces trimmed), anything else or NULL → -1. */
+int32_t rrsfx_parse_on(const char* raw);
+/* A launch switch integer: 0..100 (spaces trimmed) → the number, anything else or NULL → -1. */
+int32_t rrsfx_parse_pct(const char* raw);
+/* A sting will be heard: SOUND on and Master and Music above 0. */
+bool rrsfx_sting_audible(bool on, int32_t master, int32_t music);
+/* The SOUND words (RRSFX_WORD_*), UTF-8, static storage; "" for an unknown one. */
+const char* rrsfx_word(int32_t which);
+/* "MASTER · 80%" (UTF-8 middle dot) into out (snprintf semantics): returns the bytes needed without the NUL; writes at
+ * most cap bytes, NUL-terminated when cap > 0; out may be NULL with cap 0 to measure. A NULL name reads as "". */
+int32_t rrsfx_row(const char* name, int32_t pct, char* out, int32_t cap);
+
 #ifdef __cplusplus
 }
 #endif

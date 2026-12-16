@@ -3,6 +3,7 @@
 
 #include "rrsfx/Director.h"
 #include "rrsfx/Raid.h"
+#include "rrsfx/Rules.h"
 #include "rrsfx/Sfx.h"
 
 #include <algorithm>
@@ -16,6 +17,10 @@ struct rrsfx_limiter {
 
 struct rrsfx_raid_phone {
     rrsfx::PhoneRaid phone;
+};
+
+struct rrsfx_stings {
+    rrsfx::ResultStings stings;
 };
 
 struct rrsfx_director {
@@ -302,6 +307,79 @@ int32_t rrsfx_director_drain(rrsfx_director* d, rrsfx_command* out, int32_t cap)
         ++n;
     }
     return n;
+}
+
+// ── Music per screen, stings, SOUND settings ──────────────────────────────────────────────────────────────────────
+
+namespace {
+static_assert(static_cast<int>(Screen::Menu) == RRSFX_SCREEN_MENU && static_cast<int>(Screen::Raid) == RRSFX_SCREEN_RAID &&
+                  static_cast<int>(Screen::Arena) == RRSFX_SCREEN_ARENA && static_cast<int>(Screen::Tournament) == RRSFX_SCREEN_TOURNAMENT,
+    "RRSFX_SCREEN_* must match rrsfx::Screen");
+static_assert(static_cast<int>(Booth::Lobby) == RRSFX_BOOTH_LOBBY && static_cast<int>(Booth::Match) == RRSFX_BOOTH_MATCH &&
+                  static_cast<int>(Booth::Champion) == RRSFX_BOOTH_CHAMPION,
+    "RRSFX_BOOTH_* must match rrsfx::Booth");
+static_assert(static_cast<int>(ArenaOutcome::Win) == RRSFX_ARENA_WIN && static_cast<int>(ArenaOutcome::Lose) == RRSFX_ARENA_LOSE &&
+                  static_cast<int>(ArenaOutcome::Draw) == RRSFX_ARENA_DRAW,
+    "RRSFX_ARENA_* must match rrsfx::ArenaOutcome");
+static_assert(static_cast<int>(Word::Section) == RRSFX_WORD_SECTION && static_cast<int>(Word::On) == RRSFX_WORD_ON &&
+                  static_cast<int>(Word::Off) == RRSFX_WORD_OFF && static_cast<int>(Word::Master) == RRSFX_WORD_MASTER &&
+                  static_cast<int>(Word::Music) == RRSFX_WORD_MUSIC && static_cast<int>(Word::Effects) == RRSFX_WORD_EFFECTS &&
+                  static_cast<int>(Word::Footer) == RRSFX_WORD_FOOTER,
+    "RRSFX_WORD_* must match rrsfx::Word");
+static_assert(kDefaultMaster == RRSFX_DEFAULT_MASTER && kDefaultMusic == RRSFX_DEFAULT_MUSIC &&
+                  kDefaultEffects == RRSFX_DEFAULT_EFFECTS && kSliderStep == RRSFX_SLIDER_STEP,
+    "RRSFX_DEFAULT_* must match rrsfx::kDefault*");
+} // namespace
+
+int32_t rrsfx_music_player(int32_t screen, bool raid_fighting, bool tourney_match) {
+    const Screen s = screen >= RRSFX_SCREEN_MENU && screen <= RRSFX_SCREEN_TOURNAMENT ? static_cast<Screen>(screen) : Screen::Menu;
+    return static_cast<int32_t>(musicForPlayer(s, raid_fighting, tourney_match));
+}
+
+int32_t rrsfx_music_host(bool tournament_mode, int32_t booth, bool raid_running) {
+    if (booth < RRSFX_BOOTH_LOBBY || booth > RRSFX_BOOTH_CHAMPION) {
+        return static_cast<int32_t>(tournament_mode ? MusicContext::Menu : musicForHost(false, Booth::Lobby, raid_running));
+    }
+    return static_cast<int32_t>(musicForHost(tournament_mode, static_cast<Booth>(booth), raid_running));
+}
+
+int32_t rrsfx_arena_sting(int32_t outcome) {
+    if (outcome < RRSFX_ARENA_WIN || outcome > RRSFX_ARENA_DRAW) return -1;
+    return arenaSting(static_cast<ArenaOutcome>(outcome));
+}
+
+rrsfx_stings* rrsfx_stings_new(void) { return new (std::nothrow) rrsfx_stings(); }
+
+void rrsfx_stings_free(rrsfx_stings* s) { delete s; }
+
+int32_t rrsfx_stings_next(rrsfx_stings* s, const char* tournament, const char* match, bool won) {
+    if (s == nullptr) return -1;
+    return s->stings.next(std::string_view(tournament != nullptr ? tournament : ""), std::string_view(match != nullptr ? match : ""), won);
+}
+
+int32_t rrsfx_slider_step(int32_t value, int32_t delta) { return sliderStep(value, delta); }
+
+bool rrsfx_pct_valid(int32_t value) { return pctValid(value); }
+
+int32_t rrsfx_parse_on(const char* raw) { return raw == nullptr ? -1 : parseOn(raw); }
+
+int32_t rrsfx_parse_pct(const char* raw) { return raw == nullptr ? -1 : parsePct(raw); }
+
+bool rrsfx_sting_audible(bool on, int32_t master, int32_t music) { return stingAudible(on, master, music); }
+
+const char* rrsfx_word(int32_t which) {
+    if (which < RRSFX_WORD_SECTION || which > RRSFX_WORD_FOOTER) return "";
+    return word(static_cast<Word>(which));
+}
+
+int32_t rrsfx_row(const char* name, int32_t pct, char* out, int32_t cap) {
+    const std::string text = row(std::string_view(name != nullptr ? name : ""), pct);
+    if (out != nullptr && cap > 0) {
+        const size_t n = std::min(text.size(), static_cast<size_t>(cap) - 1);
+        std::copy_n(text.data(), n, out);
+        out[n] = '\0';
+    }
+    return static_cast<int32_t>(text.size());
 }
 
 } // extern "C"

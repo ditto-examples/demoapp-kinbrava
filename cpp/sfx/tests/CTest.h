@@ -18,6 +18,7 @@ void rrsfx_c_test_director_drains_in_pieces(void);
 void rrsfx_c_test_director_raid(void);
 void rrsfx_c_test_raid_host(void);
 void rrsfx_c_test_raid_phone(void);
+void rrsfx_c_test_rules(void);
 
 #ifdef __cplusplus
 }
