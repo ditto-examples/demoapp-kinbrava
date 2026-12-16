@@ -159,6 +159,14 @@ public struct HostSettings: Codable, Equatable, Sendable {
     }
 }
 
+/// Settings with a SOUND section (`HostSettings`, `PhoneSettings`).
+public protocol SoundSettingsHolder {
+    var sound: SoundSettings { get set }
+}
+
+extension HostSettings: SoundSettingsHolder {}
+extension PhoneSettings: SoundSettingsHolder {}
+
 /// A phone's saved System Configuration (bot mode is saved on its own, as `BotSettings`).
 public struct PhoneSettings: Codable, Equatable, Sendable {
     public var event: EventSettings
@@ -212,6 +220,18 @@ public struct SettingsStore<Value: Codable & Equatable> {
         change(&effective)
         change(&saved)
         if let data = try? JSONEncoder().encode(saved) { defaults.set(data, forKey: key) }
+    }
+}
+
+public extension SettingsStore where Value: SoundSettingsHolder {
+    /// A SOUND press from the screen, per field (ruling R15, as MonoGame `ChangeSound` and Kotlin
+    /// `PhoneSettingsStore.setSound`): the touched field goes to both `effective` and `saved`; every other field keeps
+    /// its saved value on disk and its switched value this launch, so a launch switch (`RR_SOUND`, `RR_MUSIC`,
+    /// `RR_SFX`) on a field nobody touched is never saved. Nothing is written when both already match.
+    mutating func setSound(_ change: SoundChange) {
+        guard change.applied(to: saved.sound) != saved.sound || change.applied(to: effective.sound) != effective.sound
+        else { return }
+        update { $0.sound = change.applied(to: $0.sound) }
     }
 }
 

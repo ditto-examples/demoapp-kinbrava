@@ -105,9 +105,15 @@ class PhoneSettingsStore(private val store: KeyValueStore, launchEvent: String? 
         store.putString(SOUND_EFFECTS, saved.sound.effects.toString())
     }
 
-    /** SOUND from the screen: saved and applied at once, by [setEffects]' rule (compared with saved and in effect). */
-    fun setSound(sound: SoundSettings) {
-        if (sound != saved.sound || sound != _effective.value.sound) update { it.copy(sound = sound) }
+    /**
+     * A SOUND press from the screen, per field (ruling R15, as MonoGame `ChangeSound` and Swift `SettingsStore.setSound`):
+     * the touched field is saved and applied at once; every other field keeps its saved value on disk and its switched
+     * value this launch, so a launch extra (`--es sound`, `--ei music`, `--ei sfx`) on a field nobody touched is never
+     * saved. By [setEffects]' rule, nothing is written when both already match.
+     */
+    fun setSound(change: SoundChange) {
+        if (change.applyTo(saved.sound) != saved.sound || change.applyTo(_effective.value.sound) != _effective.value.sound)
+            update { it.copy(sound = change.applyTo(it.sound)) }
     }
 
     /**

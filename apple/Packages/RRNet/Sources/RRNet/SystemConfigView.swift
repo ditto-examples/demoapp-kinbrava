@@ -264,31 +264,32 @@ struct GraphicsSection: View {
 /// (`PlayerNavigation.kt`).
 struct SoundSection: View {
     let settings: SoundSettings
-    let change: (SoundSettings) -> Void
+    /// The press: the touched field and its value stepped from `settings` (the value shown).
+    let change: (SoundChange) -> Void
 
     var body: some View {
         ConfigSection(title: SoundText.section) {
             HStack(spacing: 8) {
-                ConfigPick(selected: settings.on, title: SoundText.on) { var s = settings; s.on = true; change(s) }
-                ConfigPick(selected: !settings.on, title: SoundText.off) { var s = settings; s.on = false; change(s) }
+                ConfigPick(selected: settings.on, title: SoundText.on) { change(.on(true)) }
+                ConfigPick(selected: !settings.on, title: SoundText.off) { change(.on(false)) }
             }
             ForEach(SoundSlider.allCases, id: \.self) { slider in
                 let name = SoundText.name(slider)
                 let value = settings.value(slider)
                 HStack(spacing: 8) {
-                    step("−", name: name, enabled: value > 0) { change(settings.stepped(slider, by: -10)) }
+                    step("−", name: name, enabled: value > 0) { change(settings.steppedChange(slider, by: -10)) }
                     Text(SoundText.row(name, value)).font(.px(size: 15, .bold)).foregroundStyle(Palette.text)
                         .frame(maxWidth: .infinity)
                         .accessibilityHidden(true)
-                    step("+", name: name, enabled: value < 100) { change(settings.stepped(slider, by: 10)) }
+                    step("+", name: name, enabled: value < 100) { change(settings.steppedChange(slider, by: 10)) }
                 }
                 .accessibilityElement(children: .combine)
                 .accessibilityLabel(name)
                 .accessibilityValue("\(value)%")
                 .accessibilityAdjustableAction { dir in
                     switch dir {
-                    case .increment: change(settings.stepped(slider, by: 10))
-                    case .decrement: change(settings.stepped(slider, by: -10))
+                    case .increment: change(settings.steppedChange(slider, by: 10))
+                    case .decrement: change(settings.steppedChange(slider, by: -10))
                     @unknown default: break
                     }
                 }

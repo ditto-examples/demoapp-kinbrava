@@ -64,6 +64,29 @@ data class SoundSettings(
     }
 }
 
+/**
+ * One press on the SOUND section: the field the user touched and its new value. [PhoneSettingsStore.setSound] applies it
+ * per field, so a launch switch on a field nobody touched is never saved. Swift twin: RRFormat's `SoundChange`.
+ */
+sealed interface SoundChange {
+    data class On(val on: Boolean) : SoundChange
+    data class Slider(val slider: SoundSlider, val value: Int) : SoundChange
+
+    /** [s] with this field set; every other field as it was. */
+    fun applyTo(s: SoundSettings): SoundSettings = when (this) {
+        is On -> s.copy(on = on)
+        is Slider -> when (slider) {
+            SoundSlider.MASTER -> s.copy(master = value)
+            SoundSlider.MUSIC -> s.copy(music = value)
+            SoundSlider.EFFECTS -> s.copy(effects = value)
+        }
+    }
+}
+
+/** One − or + on a slider as a press: the slider stepped from [this] (the value shown). */
+fun SoundSettings.steppedChange(slider: SoundSlider, delta: Int): SoundChange =
+    SoundChange.Slider(slider, stepped(slider, delta).value(slider))
+
 /** The SOUND section's words, read from the shared rules (`rrsfx_word`, `rrsfx_row`). Swift twin: `SoundText`. */
 object SoundText {
     val SECTION: String = NativeSfx.word(SoundRules.WORD_SECTION)

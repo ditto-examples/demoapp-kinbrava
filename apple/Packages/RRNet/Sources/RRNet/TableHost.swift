@@ -282,9 +282,10 @@ public final class TableHost {
         AppLog.log("graphics: \(choice.title)")
     }
 
-    /// SOUND from the System Configuration screen: saved and applied at once (the same rule as `setEffects`).
-    public func setSound(_ sound: SoundSettings) {
-        if sound != settings.saved.sound || sound != settings.effective.sound { settings.update { $0.sound = sound } }
+    /// A SOUND press from the System Configuration screen: saved and applied at once, per field (`SettingsStore.setSound`:
+    /// a launch switch on a field the user didn't touch is never saved).
+    public func setSound(_ change: SoundChange) {
+        settings.setSound(change)
         SoundPlayer.shared.apply(settings.effective.sound)
     }
 

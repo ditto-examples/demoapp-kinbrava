@@ -332,9 +332,10 @@ public final class TableClient {
         GraphicsSetting.choice = choice
     }
 
-    /// SOUND from the System Configuration screen: saved and applied at once (the same rule as `setEffects`).
-    public func setSound(_ sound: SoundSettings) {
-        if sound != settings.saved.sound || sound != settings.effective.sound { settings.update { $0.sound = sound } }
+    /// A SOUND press from the System Configuration screen: saved and applied at once, per field (`SettingsStore.setSound`:
+    /// a launch switch on a field the user didn't touch is never saved).
+    public func setSound(_ change: SoundChange) {
+        settings.setSound(change)
         SoundPlayer.shared.apply(settings.effective.sound)
     }
     /// Set when the raid is over (lost, or ended by the host) until the host goes back to the lobby.

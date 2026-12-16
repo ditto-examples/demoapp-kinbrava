@@ -243,4 +243,48 @@ struct DeviceSettingsTests {
         let relaunched = SettingsStore(defaults: d, key: HostSettings.key, fallback: HostSettings())
         #expect(relaunched.effective.sound.music == 50)
     }
+
+    // ── A SOUND press over launch switches, per field (Task 14b, ruling R15; as MonoGame `ChangeSound`). The touched
+    // field steps from the value shown (effective) and goes to both; every other field keeps its saved value on disk and
+    // its switched value this launch. Kotlin twin: the same vectors in DeviceSettingsTest. ──
+
+    private func switchedStore(_ d: UserDefaults, _ env: [String: String]) -> SettingsStore<PhoneSettings> {
+        SettingsStore(defaults: d, key: PhoneSettings.key, fallback: PhoneSettings()) {
+            PhoneSettings.applyLaunchSwitches(&$0, environment: env)
+        }
+    }
+
+    @Test func masterPressNeverSavesTheMusicSwitch() {
+        let d = freshDefaults()
+        var store = switchedStore(d, ["RR_MUSIC": "10"])
+        #expect(store.saved.sound.music == 60 && store.effective.sound.music == 10)
+        store.setSound(store.effective.sound.steppedChange(.master, by: -10))
+        #expect(store.saved.sound.master == 70 && store.saved.sound.music == 60)
+        #expect(store.effective.sound.master == 70 && store.effective.sound.music == 10)
+        #expect(switchedStore(d, [:]).effective.sound.music == 60, "relaunched without the switch: the saved music")
+    }
+
+    @Test func musicPressStepsFromTheSwitchedValue() {
+        let d = freshDefaults()
+        var store = switchedStore(d, ["RR_MUSIC": "10"])
+        store.setSound(store.effective.sound.steppedChange(.music, by: 10))
+        #expect(store.effective.sound.music == 20 && store.saved.sound.music == 20)
+    }
+
+    @Test func musicPressNeverSavesTheSoundOffSwitch() {
+        let d = freshDefaults()
+        var store = switchedStore(d, ["RR_SOUND": "off"])
+        store.setSound(store.effective.sound.steppedChange(.music, by: 10))
+        #expect(store.saved.sound.on && !store.effective.sound.on)
+        #expect(store.saved.sound.music == 70 && store.effective.sound.music == 70)
+    }
+
+    @Test func soundOnPressOverTheOffSwitch() {
+        let d = freshDefaults()
+        var store = SettingsStore(defaults: d, key: HostSettings.key, fallback: HostSettings()) {
+            HostSettings.applyLaunchSwitches(&$0, environment: ["RR_SOUND": "off"])
+        }
+        store.setSound(.on(true))
+        #expect(store.effective.sound.on && store.saved.sound.on)
+    }
 }

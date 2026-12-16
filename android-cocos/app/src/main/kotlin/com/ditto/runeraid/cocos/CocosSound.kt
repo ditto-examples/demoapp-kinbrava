@@ -1,9 +1,11 @@
 package com.ditto.runeraid.cocos
 
 import android.util.Log
+import com.ditto.runeraid.net.SoundChange
 import com.ditto.runeraid.net.SoundSettings
 import com.ditto.runeraid.net.SoundSlider
 import com.ditto.runeraid.net.SoundText
+import com.ditto.runeraid.net.steppedChange
 import com.ditto.runeraid.sound.SoundRules
 import org.json.JSONObject
 
@@ -152,18 +154,22 @@ object CocosSoundSection {
         add(Row("note", listOf(Cell(SoundText.FOOTER))))
     }
 
-    /** The settings after a SOUND tap, or null when [action] isn't one. */
-    fun apply(action: String, s: SoundSettings): SoundSettings? {
+    /**
+     * A SOUND tap as a press: the touched field and its value stepped from [s], the settings shown; null when [action]
+     * isn't one. The store saves it per field ([com.ditto.runeraid.net.TableClient.setSound]), so a launch extra on
+     * another field is never saved.
+     */
+    fun apply(action: String, s: SoundSettings): SoundChange? {
         val parts = action.split('/')
         if (parts.firstOrNull() != "sound") return null
         return when {
-            parts.size == 2 && parts[1] == "on" -> s.copy(on = true)
-            parts.size == 2 && parts[1] == "off" -> s.copy(on = false)
+            parts.size == 2 && parts[1] == "on" -> SoundChange.On(true)
+            parts.size == 2 && parts[1] == "off" -> SoundChange.On(false)
             parts.size == 3 -> {
                 val slider = SoundSlider.entries.firstOrNull { it.name.equals(parts[1], ignoreCase = true) } ?: return null
                 when (parts[2]) {
-                    "down" -> s.stepped(slider, -SoundRules.SLIDER_STEP)
-                    "up" -> s.stepped(slider, SoundRules.SLIDER_STEP)
+                    "down" -> s.steppedChange(slider, -SoundRules.SLIDER_STEP)
+                    "up" -> s.steppedChange(slider, SoundRules.SLIDER_STEP)
                     else -> null
                 }
             }

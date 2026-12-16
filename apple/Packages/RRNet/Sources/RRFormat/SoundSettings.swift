@@ -89,6 +89,32 @@ public struct SoundSettings: Codable, Equatable, Sendable {
     }
 }
 
+/// One press on the SOUND section: the field the user touched and its new value. A store applies it per field
+/// (`SettingsStore.setSound`), so a launch switch on a field nobody touched is never saved. Kotlin twin: `SoundChange`.
+public enum SoundChange: Equatable, Sendable {
+    case on(Bool)
+    case slider(SoundSlider, Int)
+
+    /// `s` with this field set; every other field as it was.
+    public func applied(to s: SoundSettings) -> SoundSettings {
+        var r = s
+        switch self {
+        case .on(let on): r.on = on
+        case .slider(.master, let v): r.master = v
+        case .slider(.music, let v): r.music = v
+        case .slider(.effects, let v): r.effects = v
+        }
+        return r
+    }
+}
+
+public extension SoundSettings {
+    /// One − or + on a slider as a press: the slider stepped from this (the value shown).
+    func steppedChange(_ slider: SoundSlider, by delta: Int) -> SoundChange {
+        .slider(slider, stepped(slider, by: delta).value(slider))
+    }
+}
+
 /// The SOUND section's words, read from the shared rules (`rrsfx_word`, `rrsfx_row`).
 public enum SoundText {
     public static let section = word(RRSFX_WORD_SECTION)

@@ -255,12 +255,57 @@ class DeviceSettingsTest {
     fun setSoundIsSavedLikeSetEffects() {
         val disk = MemoryStore()
         val store = PhoneSettingsStore(disk)
-        store.setSound(SoundSettings(music = 50))
+        store.setSound(SoundChange.Slider(SoundSlider.MUSIC, 50))
         assertEquals(50, PhoneSettingsStore(disk).effective.value.sound.music)
         val switched = PhoneSettingsStore(disk)
         switched.launchOverride { it.copy(sound = it.sound.copy(on = false)) }
-        switched.setSound(SoundSettings(music = 50))
+        switched.setSound(SoundChange.On(true))
         assertTrue(switched.effective.value.sound.on, "a tap equal to the saved value still applies over a launch switch")
         assertEquals("1", disk.getString(PhoneSettingsStore.SOUND_ON))
+    }
+
+    // A SOUND press over launch switches, per field (Task 14b, ruling R15; as MonoGame `ChangeSound`): the touched field
+    // steps from the value shown (effective) and goes to both; every other field keeps its saved value on disk and its
+    // switched value this launch. Swift twin: the same vectors in DeviceSettingsTests.
+
+    private fun switchedStore(disk: MemoryStore, sound: String? = null, music: Int? = null): PhoneSettingsStore {
+        val store = PhoneSettingsStore(disk)
+        store.launchOverride { it.copy(sound = it.sound.withSwitches(sound, music, null) {}) }
+        return store
+    }
+
+    @Test
+    fun masterPressNeverSavesTheMusicSwitch() {
+        val disk = MemoryStore()
+        val store = switchedStore(disk, music = 10)
+        assertEquals(listOf(60, 10), listOf(store.saved.sound.music, store.effective.value.sound.music))
+        store.setSound(store.effective.value.sound.steppedChange(SoundSlider.MASTER, -10))
+        assertEquals(listOf(70, 60), listOf(store.saved.sound.master, store.saved.sound.music))
+        assertEquals(listOf(70, 10), listOf(store.effective.value.sound.master, store.effective.value.sound.music))
+        assertEquals(60, PhoneSettingsStore(disk).effective.value.sound.music, "relaunched without the switch: the saved music")
+    }
+
+    @Test
+    fun musicPressStepsFromTheSwitchedValue() {
+        val store = switchedStore(MemoryStore(), music = 10)
+        store.setSound(store.effective.value.sound.steppedChange(SoundSlider.MUSIC, 10))
+        assertEquals(listOf(20, 20), listOf(store.effective.value.sound.music, store.saved.sound.music))
+    }
+
+    @Test
+    fun musicPressNeverSavesTheSoundOffSwitch() {
+        val store = switchedStore(MemoryStore(), sound = "off")
+        store.setSound(store.effective.value.sound.steppedChange(SoundSlider.MUSIC, 10))
+        assertTrue(store.saved.sound.on)
+        assertFalse(store.effective.value.sound.on)
+        assertEquals(listOf(70, 70), listOf(store.saved.sound.music, store.effective.value.sound.music))
+    }
+
+    @Test
+    fun soundOnPressOverTheOffSwitch() {
+        val store = switchedStore(MemoryStore(), sound = "off")
+        store.setSound(SoundChange.On(true))
+        assertTrue(store.effective.value.sound.on)
+        assertTrue(store.saved.sound.on)
     }
 }

@@ -101,7 +101,10 @@ reach the sink).
 
 SETTINGS (both apps, phone and host) has a SOUND section after GRAPHICS: ON / OFF, then MASTER, MUSIC and EFFECTS with −
 and + in steps of 10 (0…100; defaults 80 / 60 / 80), and the line "Plays along with your own music and follows the
-device volume." Changes are saved and applied at once. Words: `SoundText` (RRFormat and android/core twins). Saved as
+device volume." Changes are saved and applied at once, per field: a press is the touched field and its value stepped
+from the value shown (`SoundChange`, RRFormat and android/core twins; `SettingsStore.setSound` /
+`PhoneSettingsStore.setSound`; MonoGame `ChangeSound`), and every other field keeps its saved value on disk and its
+switched value this launch, so a launch switch on a field nobody touched is never saved. Words: `SoundText` (RRFormat and android/core twins). Saved as
 `HostSettings.sound` / `PhoneSettings.sound` (Swift, decoded with a fallback per field) and the keys `soundOn`,
 `soundMaster`, `soundMusic`, `soundEffects` (Android `PhoneSettingsStore.setSound`). Effect and UI cues use Effects ×
 Master; music and stings use Music × Master (`rrsfx::linearGain`, `categoryPctFor`).

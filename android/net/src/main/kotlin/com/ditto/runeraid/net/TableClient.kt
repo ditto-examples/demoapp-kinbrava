@@ -107,8 +107,8 @@ class TableClient(
     /** The effects choice from the System Configuration screen (saved, applied at once). */
     fun setEffects(choice: EffectsChoice) = settings.setEffects(choice)
 
-    /** SOUND from the System Configuration screen (saved, applied at once). */
-    fun setSound(sound: SoundSettings) = settings.setSound(sound)
+    /** A SOUND press from the System Configuration screen (saved per field, applied at once; [PhoneSettingsStore.setSound]). */
+    fun setSound(change: SoundChange) = settings.setSound(change)
 
     /** The launch extras `--es sound`, `--ei music`, `--ei sfx`: SOUND for this launch only (not saved; bad values logged). */
     fun launchSound(sound: String?, music: Int?, sfx: Int?, log: (String) -> Unit) {

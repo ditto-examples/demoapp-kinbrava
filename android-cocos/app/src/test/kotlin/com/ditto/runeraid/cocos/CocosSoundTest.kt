@@ -159,9 +159,11 @@ class CocosSoundTest {
             rows.filter { it.style == "label" }.map { it.cells.single().text })
         assertEquals(SoundText.FOOTER, rows.last().cells.single().text)
         assertTrue(rows.first().cells.first().selected, "ON is picked")
-        assertEquals(50, CocosSoundSection.apply("sound/music/down", SoundSettings())?.music)
-        assertEquals(false, CocosSoundSection.apply("sound/off", SoundSettings())?.on)
-        assertEquals(100, CocosSoundSection.apply("sound/master/up", SoundSettings(master = 100))?.master)
+        // A tap is the touched field and its value stepped from the settings shown (saved per field by the store).
+        assertEquals(SoundChange.Slider(SoundSlider.MUSIC, 50), CocosSoundSection.apply("sound/music/down", SoundSettings()))
+        assertEquals(SoundChange.Slider(SoundSlider.MUSIC, 20), CocosSoundSection.apply("sound/music/up", SoundSettings(music = 10)))
+        assertEquals(SoundChange.On(false), CocosSoundSection.apply("sound/off", SoundSettings()))
+        assertEquals(SoundChange.Slider(SoundSlider.MASTER, 100), CocosSoundSection.apply("sound/master/up", SoundSettings(master = 100)))
         assertNull(CocosSoundSection.apply("effects/FULL", SoundSettings()))
     }
 
