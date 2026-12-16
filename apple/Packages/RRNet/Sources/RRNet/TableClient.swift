@@ -413,8 +413,6 @@ public final class TableClient {
     private var botEngine: BotEngine?
     /// My hero's Raid sounds (game sound plan 4): the shared detector over my feedback messages and State.
     private let raidSounds = RaidSoundFeed()
-    /// The host `raidSounds` follows: a Welcome from another host starts it over (the same host's re-welcome doesn't).
-    private var raidSoundHost: String?
     /// The detector's clock: monotonic ms (tests may drive it).
     var raidSoundClock: () -> Int64 = { BotClock.nowMs() }
     private var botLoop: Task<Void, Never>?
@@ -906,7 +904,6 @@ public final class TableClient {
         pendingCatch = nil
         transportsSetByHost = false
         raidSounds.reset()
-        raidSoundHost = nil
     }
 
     /// One open table with the code being joined: the document's host and date, and its event name and label.
@@ -991,9 +988,9 @@ public final class TableClient {
         case .welcome(let welcome):
             if case .connected = phase {} else { SoundPlayer.shared.cue("ui.join") } // the edge into a seat
             phase = .connected(slot: Int(welcome.slot))
-            // Another host: my sounds start over. The same host again (a reconnect) keeps them: the detector's
-            // late-joiner rule plays nothing stale.
-            if raidSoundHost != message.peerKey { raidSounds.reset(); raidSoundHost = message.peerKey }
+            // Every Welcome (a new host or a reconnect to the same one) starts my sounds over: the detector's
+            // late-joiner rule only guards after a reset, so a kept detector would play what happened during the gap.
+            raidSounds.reset()
             continueGate.onWelcome() // a new session: the host's replayed results say whether it has our CONTINUE
         case .roomResults(let r):
             SoundPlayer.shared.raid(raidSounds.roomResults(r))

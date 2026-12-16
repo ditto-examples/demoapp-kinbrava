@@ -706,7 +706,6 @@ public final class TableHost {
         players.values.first { $0.playerID == playerID && $0.connected }?.peerKey
     }
 
-    /// Rules events → messages to the phones involved, and animations on this screen.
     /// A rules event as the shared host sound rule reads it (`rrsfx_host_event`); nil for an event with no moment.
     private static func hostSoundEvent(_ event: RaidHostEvent) -> rrsfx_host_event? {
         var e = rrsfx_host_event()
@@ -749,6 +748,7 @@ public final class TableHost {
         return e
     }
 
+    /// Rules events → messages to the phones involved, and animations on this screen.
     private func handleRuleEvents() {
         guard let hub else { return }
         for event in rules.drainEvents() {
