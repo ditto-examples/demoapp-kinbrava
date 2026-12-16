@@ -8,6 +8,8 @@ file(GLOB RRSFX_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp)
 add_library(rrsfx STATIC ${RRSFX_SOURCES})
 target_include_directories(rrsfx PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_compile_features(rrsfx PUBLIC cxx_std_17)
+# Linked into librrrules (a shared library) for Kotlin's JNI. jni/SfxJni.cpp is compiled there, not here (the glob is src/).
+set_target_properties(rrsfx PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
   set(RRSFX_WARNINGS -Wall -Wextra -Wpedantic -Wshadow)

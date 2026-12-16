@@ -4,6 +4,7 @@ import android.util.Log
 import com.ditto.runeraid.net.SoundSettings
 import com.ditto.runeraid.net.SoundSlider
 import com.ditto.runeraid.net.SoundText
+import com.ditto.runeraid.sound.SoundRules
 import org.json.JSONObject
 
 /**
@@ -13,13 +14,13 @@ import org.json.JSONObject
  */
 data class MusicChoice(val context: Int, val wing: String?) {
     companion object {
-        // The RRSFX_MUSIC_* numbers (include/rrsfx.h).
-        const val MENU = 0
-        const val RAID_WING = 1
-        const val ARENA = 2
-        const val TOURNEY_LOBBY = 3
-        const val TOURNEY_MATCH = 4
-        const val CHAMPION = 5
+        // The RRSFX_MUSIC_* numbers (include/rrsfx.h), as SoundRules names them.
+        const val MENU = SoundRules.MUSIC_MENU
+        const val RAID_WING = SoundRules.MUSIC_RAID_WING
+        const val ARENA = SoundRules.MUSIC_ARENA
+        const val TOURNEY_LOBBY = SoundRules.MUSIC_TOURNEY_LOBBY
+        const val TOURNEY_MATCH = SoundRules.MUSIC_TOURNEY_MATCH
+        const val CHAMPION = SoundRules.MUSIC_CHAMPION
         val MENU_TRACK = MusicChoice(MENU, null)
     }
 }
@@ -91,12 +92,16 @@ object CocosSound {
     }
 }
 
-/** Which music a published snapshot plays (the plan's Decisions table, phone rows). */
+/**
+ * Which music a published snapshot plays. The page → screen reading (JSON) is Cocos's; the rule is the shared
+ * `SoundRules.musicForPlayer` (cpp/sfx), and the wing goes with RAID_WING only.
+ */
 object CocosMusic {
     /** The duel snapshot id of a tournament match (CocosDuelAdapter's). */
     const val TOURNAMENT_ID = "tournament"
 
-    fun duel(tournament: Boolean) = MusicChoice(if (tournament) MusicChoice.TOURNEY_MATCH else MusicChoice.ARENA, null)
+    fun duel(tournament: Boolean) =
+        play(if (tournament) SoundRules.SCREEN_TOURNAMENT else SoundRules.SCREEN_ARENA, tourneyMatch = tournament)
 
     fun choice(snapshot: JSONObject, behindSettings: JSONObject?): MusicChoice {
         if (!snapshot.has("page")) {
@@ -105,14 +110,18 @@ object CocosMusic {
         }
         return when (snapshot.optString("page")) {
             "SETTINGS" -> behindSettings?.let { choice(it, null) } ?: MusicChoice.MENU_TRACK
-            "ARENA" -> MusicChoice(MusicChoice.ARENA, null)
-            "TOURNAMENT" -> MusicChoice(MusicChoice.TOURNEY_LOBBY, null)
-            "RAID_TABLE" ->
-                // A room being fought and its results (the wing plays on between rooms, as on Swift); lobby and the run's end: menu.
-                if (snapshot.optString("phase") in setOf("fight", "results")) MusicChoice(MusicChoice.RAID_WING, snapshot.optString("wing"))
-                else MusicChoice.MENU_TRACK
-            else -> MusicChoice.MENU_TRACK
+            "ARENA" -> play(SoundRules.SCREEN_ARENA)
+            "TOURNAMENT" -> play(SoundRules.SCREEN_TOURNAMENT)
+            // A room being fought and its results (the wing plays on between rooms, as on Swift); lobby and the run's end: menu.
+            "RAID_TABLE" -> play(SoundRules.SCREEN_RAID, raidFighting = snapshot.optString("phase") in setOf("fight", "results"),
+                wing = snapshot.optString("wing"))
+            else -> play(SoundRules.SCREEN_MENU)
         }
+    }
+
+    private fun play(screen: Int, raidFighting: Boolean = false, tourneyMatch: Boolean = false, wing: String? = null): MusicChoice {
+        val context = SoundRules.musicForPlayer(screen, raidFighting, tourneyMatch)
+        return MusicChoice(context, if (context == SoundRules.MUSIC_RAID_WING) wing else null)
     }
 
     /** From the published text (a bad one plays the menu track). */
@@ -153,8 +162,8 @@ object CocosSoundSection {
             parts.size == 3 -> {
                 val slider = SoundSlider.entries.firstOrNull { it.name.equals(parts[1], ignoreCase = true) } ?: return null
                 when (parts[2]) {
-                    "down" -> s.stepped(slider, -10)
-                    "up" -> s.stepped(slider, 10)
+                    "down" -> s.stepped(slider, -SoundRules.SLIDER_STEP)
+                    "up" -> s.stepped(slider, SoundRules.SLIDER_STEP)
                     else -> null
                 }
             }

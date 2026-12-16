@@ -25,6 +25,13 @@ endif()
 option(RR_RULES_JNI "Build the Android or desktop JVM adapter" OFF)
 if(ANDROID OR RR_RULES_JNI)
     target_sources(rrrules PRIVATE jni/ArenaJni.cpp)
+    # Kotlin's sound rules (com.ditto.runeraid.sound.NativeSfx) ride in this library: one native library on the phone
+    # and in the JVM tests.
+    if(NOT TARGET rrsfx)
+        add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../sfx ${CMAKE_BINARY_DIR}/rrsfx)
+    endif()
+    target_sources(rrrules PRIVATE ../sfx/jni/SfxJni.cpp)
+    target_link_libraries(rrrules PRIVATE rrsfx)
     if(RR_JNI_HEADERS)
         target_include_directories(rrrules PRIVATE "${RR_JNI_HEADERS}" "${RR_JNI_HEADERS}/linux")
     elseif(NOT ANDROID)

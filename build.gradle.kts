@@ -29,6 +29,7 @@ plugins {
 val rulesHostDir = layout.buildDirectory.dir("rules-jni")
 val configureHostRules by tasks.registering(Exec::class) {
     inputs.file("cpp/rules/CMakeLists.txt")
+    inputs.file("cpp/sfx/CMakeLists.txt")
     outputs.file(rulesHostDir.map { it.file("CMakeCache.txt") })
     environment("JAVA_HOME", System.getProperty("java.home"))
     commandLine("cmake", "-S", file("cpp/rules"), "-B", rulesHostDir.get().asFile,
@@ -38,6 +39,7 @@ val buildHostRules by tasks.registering(Exec::class) {
     dependsOn(configureHostRules)
     inputs.dir("cpp/rules")
     inputs.dir("cpp/claims")
+    inputs.dir("cpp/sfx")
     outputs.file(rulesHostDir.map { it.file(System.mapLibraryName("rrrules")) })
     commandLine("cmake", "--build", rulesHostDir.get().asFile, "--config", "Release")
 }

@@ -129,7 +129,7 @@ class PhoneSettingsStore(private val store: KeyValueStore, launchEvent: String? 
     /** Each SOUND key on its own: missing or unparsable (or out of 0..100) = its default. */
     private fun loadSound(): SoundSettings {
         val d = SoundSettings()
-        fun pct(key: String, fallback: Int) = store.getString(key)?.trim()?.toIntOrNull()?.takeIf { it in 0..100 } ?: fallback
+        fun pct(key: String, fallback: Int) = SoundSettings.parsePct(store.getString(key)) ?: fallback
         return SoundSettings(
             on = when (store.getString(SOUND_ON)) { "1" -> true; "0" -> false; else -> d.on },
             master = pct(SOUND_MASTER, d.master),

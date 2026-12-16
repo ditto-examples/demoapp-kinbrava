@@ -1,15 +1,24 @@
 package com.ditto.runeraid.net
 
+import com.ditto.runeraid.sound.NativeSfx
+import com.ditto.runeraid.sound.SoundRules
+
 // SOUND (game sound spec section 3): Master, Music, Effects 0..100 in steps of 10, and SOUND ON/OFF, per phone, saved with
-// SETTINGS and applied live. Twin of RRFormat's `SoundSettings.swift` (same names, words and test vectors). Launch extras
-// `--es sound off|on`, `--ei music <0-100>`, `--ei sfx <0-100>` win for one launch, never saved.
+// SETTINGS and applied live. Thin facade over the shared cpp/sfx rules (defaults, step, switch ranges, words) through
+// NativeSfx; prefs stay Kotlin (DeviceSettings). Swift twin: RRFormat's `SoundSettings.swift` (same names and vectors).
+// Launch extras `--es sound off|on`, `--ei music <0-100>`, `--ei sfx <0-100>` win for one launch, never saved.
 
 /** A slider on the SOUND section. */
 enum class SoundSlider { MASTER, MUSIC, EFFECTS }
 
-data class SoundSettings(val on: Boolean = true, val master: Int = 80, val music: Int = 60, val effects: Int = 80) {
-    /** A sting will be heard: SOUND on and Master and Music above 0 (stings follow Master × Music). Swift twin. */
-    val stingAudible: Boolean get() = on && master > 0 && music > 0
+data class SoundSettings(
+    val on: Boolean = true,
+    val master: Int = SoundRules.DEFAULT_MASTER,
+    val music: Int = SoundRules.DEFAULT_MUSIC,
+    val effects: Int = SoundRules.DEFAULT_EFFECTS,
+) {
+    /** A sting will be heard: SOUND on and Master and Music above 0 (stings follow Master × Music). */
+    val stingAudible: Boolean get() = NativeSfx.stingAudible(on, master, music)
 
     fun value(slider: SoundSlider): Int = when (slider) {
         SoundSlider.MASTER -> master
@@ -19,7 +28,7 @@ data class SoundSettings(val on: Boolean = true, val master: Int = 80, val music
 
     /** One − or + on a slider: ±10 (any delta), clamped to 0..100. */
     fun stepped(slider: SoundSlider, delta: Int): SoundSettings {
-        val v = (value(slider) + delta).coerceIn(0, 100)
+        val v = NativeSfx.sliderStep(value(slider), delta)
         return when (slider) {
             SoundSlider.MASTER -> copy(master = v)
             SoundSlider.MUSIC -> copy(music = v)
@@ -33,32 +42,38 @@ data class SoundSettings(val on: Boolean = true, val master: Int = 80, val music
      */
     fun withSwitches(sound: String?, music: Int?, sfx: Int?, log: (String) -> Unit): SoundSettings {
         var s = this
-        when (sound?.trim()?.lowercase()) {
-            null -> {}
-            "on" -> s = s.copy(on = true)
-            "off" -> s = s.copy(on = false)
-            else -> log("sound switch ignored: --es sound $sound")
+        if (sound != null) {
+            when (NativeSfx.parseOn(sound)) {
+                1 -> s = s.copy(on = true)
+                0 -> s = s.copy(on = false)
+                else -> log("sound switch ignored: --es sound $sound")
+            }
         }
         if (music != null) {
-            if (music in 0..100) s = s.copy(music = music) else log("sound switch ignored: --ei music $music")
+            if (NativeSfx.pctValid(music)) s = s.copy(music = music) else log("sound switch ignored: --ei music $music")
         }
         if (sfx != null) {
-            if (sfx in 0..100) s = s.copy(effects = sfx) else log("sound switch ignored: --ei sfx $sfx")
+            if (NativeSfx.pctValid(sfx)) s = s.copy(effects = sfx) else log("sound switch ignored: --ei sfx $sfx")
         }
         return s
     }
+
+    companion object {
+        /** A saved or typed percentage ("40", " 40 "): 0..100 → the number, anything else → null (the shared parser). */
+        fun parsePct(raw: String?): Int? = raw?.let { NativeSfx.parsePct(it) }?.takeIf { it >= 0 }
+    }
 }
 
-/** The SOUND section's words. Swift twin: `SoundText` (same words, pinned by both platforms' tests). */
+/** The SOUND section's words, read from the shared rules (`rrsfx_word`, `rrsfx_row`). Swift twin: `SoundText`. */
 object SoundText {
-    const val SECTION = "SOUND"
-    const val ON = "ON"
-    const val OFF = "OFF"
-    const val MASTER = "MASTER"
-    const val MUSIC = "MUSIC"
-    const val EFFECTS = "EFFECTS"
-    const val FOOTER = "Plays along with your own music and follows the device volume."
-    fun row(name: String, pct: Int): String = "$name · $pct%"
+    val SECTION: String = NativeSfx.word(SoundRules.WORD_SECTION)
+    val ON: String = NativeSfx.word(SoundRules.WORD_ON)
+    val OFF: String = NativeSfx.word(SoundRules.WORD_OFF)
+    val MASTER: String = NativeSfx.word(SoundRules.WORD_MASTER)
+    val MUSIC: String = NativeSfx.word(SoundRules.WORD_MUSIC)
+    val EFFECTS: String = NativeSfx.word(SoundRules.WORD_EFFECTS)
+    val FOOTER: String = NativeSfx.word(SoundRules.WORD_FOOTER)
+    fun row(name: String, pct: Int): String = NativeSfx.row(name, pct)
     fun name(slider: SoundSlider): String = when (slider) {
         SoundSlider.MASTER -> MASTER
         SoundSlider.MUSIC -> MUSIC
