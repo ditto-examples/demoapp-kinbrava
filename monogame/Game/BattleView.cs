@@ -25,7 +25,10 @@ internal sealed partial class DesktopGame
         // One cast sound: the press that cast it plays it instead of its tap; a drop or a duel gesture plays it here.
         if (pressing) pressSound = "ui.card.cast"; else sound?.Cue("ui.card.cast");
         NoteCast(castId, selected);
-        selected = 0;
+        // Cast: no card is held any more, so a later mouse release (after a keyboard or accessibility pick) neither casts
+        // it again nor sounds a drag.
+        selected = draggedCard = 0;
+        raidDragMoved = false;
     }
 
     // A Raid card picked up by its press: held for a drag from here (ui.card.drag, ui.card.return in Update).

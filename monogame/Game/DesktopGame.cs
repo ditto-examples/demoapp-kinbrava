@@ -247,7 +247,7 @@ internal sealed partial class DesktopGame : Game
         ResetDuelInput();
         clearPrompt = false; incomingCard = 0; aiming = false; tournamentPhase = TourneyPhase.Unspecified;
         claim = null; shownCode = correction = ""; staffAsk = null; bracketScrollX = 0; showCompletedBracket = false; raidActionPage = 0;
-        focus = -1; draggedCard = 0; raidDragMoved = false; lastHand.Clear(); stageId = stages.Length == 0 ? "colosseum" : stages[Random.Shared.Next(stages.Length)];
+        focus = -1; draggedCard = 0; raidDragMoved = false; lastHand.Clear(); arenaCounting = boothMatchShown = false; stageId = stages.Length == 0 ? "colosseum" : stages[Random.Shared.Next(stages.Length)];
         CloseScanner();
         openWhenReady = null;
         shutdown.Retire(events); events = null;
@@ -448,7 +448,7 @@ internal sealed partial class DesktopGame : Game
         if (e.JoinRefused != null) { joinError = PlayerText.JoinRefused(e.JoinRefused.Reason); Notify(joinError); }
         if (e.State is { } state)
         {
-            if (session is not RaidTable) NoteHand(state.Hand);
+            if (session is not RaidTable) NoteHand(state.Hand, wholeNewHandSilent: false);
             raid = state;
             boss.Observe(raid.Monsters.FirstOrDefault(m => m.Id == boss.Monster), Environment.TickCount64);
         }
@@ -460,6 +460,8 @@ internal sealed partial class DesktopGame : Game
             phase = nextPhase;
             if (phase.Phase == Phase.Lobby)
             {
+                // A new run's first hand is a first hand (Swift TableClient drops the raid in the lobby).
+                lastHand.Clear();
                 if (session is not MeshSession) raid = null;
                 outcome = "";
                 selected = 0;
@@ -485,7 +487,8 @@ internal sealed partial class DesktopGame : Game
         }
         if (e.TourneyState != null)
         {
-            if (!spectating && session is not TournamentBooth) NoteHand(e.TourneyState.Hand);
+            if (!spectating && session is not TournamentBooth) NoteHand(e.TourneyState.Hand, wholeNewHandSilent: true);
+            if (ArenaCountdownEdge(ref arenaCounting, session is ArenaSession, e.TourneyState.MsLeft)) sound?.Cue("ui.ready");
             duel = e.TourneyState;
         }
         if (session is ArenaSession && e.TourneyMatch is { Phase: TourneyPhase.Finished, Outcome: null })
@@ -655,18 +658,40 @@ internal sealed partial class DesktopGame : Game
     Point raidDragStart;
     bool raidDragMoved;
 
-    // The last hand seen (Raid or duel), for ui.card.draw: one per card id that enters it; none for a first hand (the
-    // last one empty). Reused: no allocation per State.
+    // The last hand seen (Raid or duel), for ui.card.draw. Cleared with the match, on the Raid lobby and on Home.
+    // Reused: no allocation per State.
     readonly HashSet<uint> lastHand = [];
 
-    void NoteHand(Google.Protobuf.Collections.RepeatedField<uint> hand)
+    void NoteHand(Google.Protobuf.Collections.RepeatedField<uint> hand, bool wholeNewHandSilent)
     {
-        // Indexed: RepeatedField's enumerator is a heap object.
-        if (lastHand.Count > 0)
-            for (int i = 0; i < hand.Count; i++)
-                if (!lastHand.Contains(hand[i])) sound?.Cue("ui.card.draw");
-        lastHand.Clear();
-        for (int i = 0; i < hand.Count; i++) lastHand.Add(hand[i]);
+        for (int n = HandDraws(lastHand, hand, wholeNewHandSilent); n > 0; n--) sound?.Cue("ui.card.draw");
+    }
+
+    /// How many cards entered `hand` since `last` (then `last` becomes `hand`): none for a first hand (`last` empty), and
+    /// with `wholeNewHandSilent` none when the two share no card (Swift DuelScene: "not a whole new hand"; the Raid's
+    /// PlayerView rule only skips an empty last hand). Indexed: RepeatedField's enumerator is a heap object.
+    static int HandDraws(HashSet<uint> last, Google.Protobuf.Collections.RepeatedField<uint> hand, bool wholeNewHandSilent)
+    {
+        int entered = 0, kept = 0;
+        for (int i = 0; i < hand.Count; i++)
+            if (last.Contains(hand[i])) kept++; else entered++;
+        bool draws = last.Count > 0 && (!wholeNewHandSilent || kept > 0);
+        last.Clear();
+        for (int i = 0; i < hand.Count; i++) last.Add(hand[i]);
+        return draws ? entered : 0;
+    }
+
+    // The Arena's countdown (DuelScene's "Starting in N": an Arena State with more than the match's time left).
+    bool arenaCounting;
+
+    /// True on the edge into an Arena countdown (ui.ready, as Swift ArenaClient.beginCountdown and Cocos); the State that
+    /// starts the match, or any other screen's, ends it.
+    static bool ArenaCountdownEdge(ref bool counting, bool arena, uint msLeft)
+    {
+        bool now = arena && msLeft > ArenaNumbers.MatchMs;
+        bool edge = now && !counting;
+        counting = now;
+        return edge;
     }
 
     readonly TourneyStings stings = new();
@@ -707,10 +732,21 @@ internal sealed partial class DesktopGame : Game
         return (context, context == SoundNative.MusicRaidWing ? s.Wing : null);
     }
 
-    /// The booth's screen for music: the done tournament → CHAMPION, a match live (its countdown included) → MATCH, else
-    /// LOBBY (registration, the bracket between matches). Reads the view without allocating.
-    static int BoothMusic(System.Text.Json.Nodes.JsonNode? view) =>
-        Is(view, "status", "done") ? SoundNative.BoothChampion : Is(view, "phase", "live") ? SoundNative.BoothMatch : SoundNative.BoothLobby;
+    // The booth has shown a match since its last call (BoothMusic).
+    bool boothMatchShown;
+
+    /// The booth's screen for music (Swift TournamentHost.booth / HostLobbyView): the done tournament → CHAMPION; a match
+    /// from going live (its countdown included) through its result until NEXT MATCH calls the next → MATCH; else LOBBY
+    /// (registration, a called match, a new or cancelled tournament). The desktop view drops a played match from
+    /// "current" (phase null), so `shown` remembers it until a call or a tournament that isn't running. Reads the view
+    /// without allocating.
+    static int BoothMusic(System.Text.Json.Nodes.JsonNode? view, ref bool shown)
+    {
+        if (Is(view, "status", "done")) { shown = false; return SoundNative.BoothChampion; }
+        if (Is(view, "phase", "live")) shown = true;
+        else if (!Is(view, "status", "running") || Is(view, "phase", "called")) shown = false;
+        return shown ? SoundNative.BoothMatch : SoundNative.BoothLobby;
+    }
 
     static bool Is(System.Text.Json.Nodes.JsonNode? node, string key, string value)
     {
@@ -747,7 +783,7 @@ internal sealed partial class DesktopGame : Game
             RaidFighting: inRoom,
             Wing: wing,
             TourneyMatch: WatchingTournament || !spectating && tournamentPhase is TourneyPhase.Countdown or TourneyPhase.Live && outcome.Length == 0,
-            Booth: page == Page.Booth && session is TournamentBooth booth ? BoothMusic(booth.View) : SoundNative.BoothLobby);
+            Booth: page == Page.Booth && session is TournamentBooth booth ? BoothMusic(booth.View, ref boothMatchShown) : SoundNative.BoothLobby);
         var (context, w) = MusicFor(page, scene);
         if (context < 0 || (context == musicContext && w == musicWing)) return;
         musicContext = context;

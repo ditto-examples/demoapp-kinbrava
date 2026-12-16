@@ -366,6 +366,44 @@ internal sealed partial class DesktopGame
         MusicPerPage();
         ArenaAndTourneyStings();
         DuelHitPlaysItsSound();
+        CardDraws();
+        ArenaCountdownReady();
+    }
+
+    static void CardDraws()
+    {
+        var last = new HashSet<uint>();
+        Google.Protobuf.Collections.RepeatedField<uint> H(params uint[] ids) { var r = new Google.Protobuf.Collections.RepeatedField<uint>(); r.Add(ids); return r; }
+        void Want(string what, int got, int want)
+        {
+            if (got != want) throw new InvalidDataException($"cardDraws {what}: {got} draws, expected {want}");
+        }
+        // The duel (Swift DuelScene): only when the hands share a card, never for a whole new hand.
+        Want("duel first hand", HandDraws(last, H(1, 2, 3), wholeNewHandSilent: true), 0);
+        Want("duel one replaced", HandDraws(last, H(1, 2, 4), wholeNewHandSilent: true), 1);
+        Want("duel a whole new hand", HandDraws(last, H(5, 6, 7), wholeNewHandSilent: true), 0);
+        // The Raid (Swift PlayerView): every card that enters a hand that wasn't empty.
+        last.Clear();
+        Want("raid first hand", HandDraws(last, H(1, 2, 3), wholeNewHandSilent: false), 0);
+        Want("raid two replaced", HandDraws(last, H(1, 8, 9), wholeNewHandSilent: false), 2);
+        Want("raid a whole new hand", HandDraws(last, H(5, 6, 7), wholeNewHandSilent: false), 3);
+        Console.WriteLine("cardDraws: duel draws only beside a kept card (a whole new hand is silent); Raid draws each card entering a hand that wasn't empty");
+    }
+
+    static void ArenaCountdownReady()
+    {
+        bool counting = false;
+        uint match = (uint)ArenaNumbers.MatchMs;
+        var steps = new (bool Arena, uint MsLeft, bool Ready)[]
+        {
+            (true, match + 3000, true), (true, match + 2000, false), (true, match, false), (true, match - 1000, false),
+            (true, match + 3000, true), // a new match counts down again
+            (false, match + 3000, false),
+        };
+        for (int i = 0; i < steps.Length; i++)
+            if (ArenaCountdownEdge(ref counting, steps[i].Arena, steps[i].MsLeft) != steps[i].Ready)
+                throw new InvalidDataException($"arenaCountdownReady step {i}: ui.ready {!steps[i].Ready}, expected {steps[i].Ready}");
+        Console.WriteLine("arenaCountdownReady: ui.ready once as an Arena State starts counting down (msLeft above the match), again for the next match");
     }
 
     static void MusicPerPage()
@@ -390,12 +428,27 @@ internal sealed partial class DesktopGame
         Want("Booth done", Page.Booth, new(Booth: SoundNative.BoothChampion), SoundNative.MusicChampion);
         Want("Booth live", Page.Booth, new(Booth: SoundNative.BoothMatch), SoundNative.MusicTourneyMatch);
         Want("Booth registration", Page.Booth, new(Booth: SoundNative.BoothLobby), SoundNative.MusicTourneyLobby);
-        var done = System.Text.Json.Nodes.JsonNode.Parse("""{"status":"done","phase":"done"}""");
-        var live = System.Text.Json.Nodes.JsonNode.Parse("""{"status":"running","phase":"live"}""");
-        var registration = System.Text.Json.Nodes.JsonNode.Parse("""{"status":"registration"}""");
-        if (BoothMusic(done) != SoundNative.BoothChampion || BoothMusic(live) != SoundNative.BoothMatch ||
-            BoothMusic(registration) != SoundNative.BoothLobby || BoothMusic(null) != SoundNative.BoothLobby)
-            throw new InvalidDataException("musicPerPage: the booth's view does not read as champion, match and lobby");
+        // The booth's view through a tournament (Swift TournamentHost.booth: a match from its countdown through its result
+        // until NEXT MATCH; the desktop view drops a played match from "current", so its phase reads null until then).
+        static System.Text.Json.Nodes.JsonNode? View(string json) => System.Text.Json.Nodes.JsonNode.Parse(json);
+        bool shown = false;
+        foreach (var (what, view, want) in new (string, System.Text.Json.Nodes.JsonNode?, int)[]
+        {
+            ("no view", null, SoundNative.BoothLobby),
+            ("registration", View("""{"status":"registration"}"""), SoundNative.BoothLobby),
+            ("started, nothing called", View("""{"status":"running","phase":null}"""), SoundNative.BoothLobby),
+            ("called", View("""{"status":"running","phase":"called"}"""), SoundNative.BoothLobby),
+            ("live", View("""{"status":"running","phase":"live"}"""), SoundNative.BoothMatch),
+            ("result, before NEXT MATCH", View("""{"status":"running","phase":null}"""), SoundNative.BoothMatch),
+            ("NEXT MATCH", View("""{"status":"running","phase":"called"}"""), SoundNative.BoothLobby),
+            ("live again", View("""{"status":"running","phase":"live"}"""), SoundNative.BoothMatch),
+            ("the final played", View("""{"status":"done","phase":null}"""), SoundNative.BoothChampion),
+            ("cancelled", View("""{"status":"cancelled"}"""), SoundNative.BoothLobby),
+            ("a new tournament, nothing called", View("""{"status":"running","phase":null}"""), SoundNative.BoothLobby),
+        })
+            if (BoothMusic(view, ref shown) is var got && got != want)
+                throw new InvalidDataException($"musicPerPage booth {what}: {got}, expected {want}");
+        Want("Booth, a new tournament before its first call", Page.Booth, new(Booth: BoothMusic(View("""{"status":"running","phase":null}"""), ref shown)), SoundNative.MusicTourneyLobby);
         Console.WriteLine("musicPerPage: menu pages MENU, Settings keeps, Raid host/player RAID_WING crypt or MENU, Arena, Tournament lobby/match, Booth champion/match/lobby");
     }
 
