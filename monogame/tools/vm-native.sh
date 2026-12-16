@@ -60,9 +60,14 @@ cmake -S /cpp/rules -B /tmp/rrrules -DBUILD_SHARED_LIBS=ON -DRR_RULES_JNI=OFF -D
 cmake --build /tmp/rrrules --parallel 4
 rules=${fx/rrfx/rrrules}
 cp "/tmp/rrrules/$rules" "/output/$rules"
+cmake -S /cpp/sfx -B /tmp/rrsfx -DRRSFX_SHARED=ON -DCMAKE_BUILD_TYPE=Release "${cmake_args[@]}"
+cmake --build /tmp/rrsfx --parallel 4
+sfx=${fx/rrfx/rrsfx}
+cp "/tmp/rrsfx/$sfx" "/output/$sfx"
 if [[ $rid == linux-arm64 ]]; then
     ctest --test-dir /tmp/rrrules --output-on-failure
     ctest --test-dir /tmp/rrfx --output-on-failure
+    ctest --test-dir /tmp/rrsfx --output-on-failure
     cd /access
     CARGO_TARGET_DIR=/tool/accesskit cargo "+$toolchain" build --locked --release -j 4
     cp /tool/accesskit/release/libaccesskit.so /output/

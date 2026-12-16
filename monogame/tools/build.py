@@ -53,7 +53,7 @@ def sdk_checkout(local_source):
     return path
 
 
-def game_libraries(rid, stage, fx, rules):
+def game_libraries(rid, stage, fx, rules, sfx):
     system = rid.split("-")[0]
     suffix = {"win": ".dll", "linux": ".so", "osx": ".dylib"}[system]
     prefix = "" if system == "win" else "lib"
@@ -68,12 +68,17 @@ def game_libraries(rid, stage, fx, rules):
     run("cmake", "--build", rules, "--config", "Release", "--parallel")
     run("ctest", "--test-dir", rules, "-C", "Release", "--output-on-failure")
     shutil.copy2(next(rules.rglob(f"{prefix}rrrules{suffix}")), stage)
+    run("cmake", "-S", ROOT / "cpp/sfx", "-B", sfx, "-DRRSFX_SHARED=ON", "-DCMAKE_BUILD_TYPE=Release", *macos)
+    run("cmake", "--build", sfx, "--config", "Release", "--parallel")
+    run("ctest", "--test-dir", sfx, "-C", "Release", "--output-on-failure")
+    shutil.copy2(next(sfx.rglob(f"{prefix}rrsfx{suffix}")), stage)
 
 
 def native_libraries(source, rid):
     system = rid.split("-")[0]
     stage = BUILD / "desktop-native" / rid
-    game_libraries(rid, stage, BUILD / "desktop-fx" / rid, BUILD / "desktop-rules-native" / rid)
+    game_libraries(rid, stage, BUILD / "desktop-fx" / rid, BUILD / "desktop-rules-native" / rid,
+                   BUILD / "desktop-sfx" / rid)
     if system == "osx":
         run("make", "-C", "crates/dittoffi", "build-dotnet-mac-aarch64", cwd=source)
         ffi = source / "sdks/dotnet/Ditto/libs/darwin-aarch64/libdittoffi.dylib"
@@ -302,7 +307,7 @@ def main():
         native_libraries(source, args.rid)
     suffix = {"win": ".dll", "linux": ".so", "osx": ".dylib"}[args.rid.split("-")[0]]
     prefix = "" if args.rid.startswith("win") else "lib"
-    for name in ["rrfx", "rrrules", "dittoffi"]:
+    for name in ["rrfx", "rrrules", "rrsfx", "dittoffi"]:
         file = native / f"{prefix}{name}{suffix}"
         if not file.is_file():
             raise SystemExit(f"Missing target library {file}")

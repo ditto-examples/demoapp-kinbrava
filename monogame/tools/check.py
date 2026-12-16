@@ -12,7 +12,7 @@ def main():
     rid = host_rid()
     directory = BUILD / "desktop-check" / rid
     native = directory / "native"
-    game_libraries(rid, native, directory / "fx", directory / "rules")
+    game_libraries(rid, native, directory / "fx", directory / "rules", directory / "sfx")
     accesskit(native, rid, staged=False)
     game = directory / "game"
     run("dotnet", "publish", "Game/RuneRaid.csproj", "-c", "Release", "-r", rid,
@@ -20,7 +20,7 @@ def main():
         f"-p:DesktopCheckNativeDir={native}", cwd=ROOT / "monogame")
     binary = game / ("RuneRaid.exe" if os.name == "nt" else "RuneRaid")
     run(binary, "--check-fixtures", ROOT / "proto/fixtures")
-    for check in ["profile", "peer-rules", "event-rpc", "practice", "mesh-lines", "shell", "mesh-graph"]:
+    for check in ["profile", "peer-rules", "event-rpc", "practice", "mesh-lines", "shell", "mesh-graph", "sound"]:
         run(binary, f"--check-{check}")
     if options.graphics:
         for check in ["screen-layout", "duel-input", "duel-look", "raid-results", "raid-fight", "navigation", "splash", "shell-window", "mesh-view", "tournament-ui", "event-ui"]:
