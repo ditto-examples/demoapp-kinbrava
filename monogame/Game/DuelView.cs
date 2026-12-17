@@ -151,8 +151,10 @@ internal sealed partial class DesktopGame
     // Where each duel card was last drawn at rest: a card flight leaves from there, though its card may have left the hand.
     readonly Dictionary<uint, Rectangle> cardHomes = [];
 
-    // My card's hit or partner card was received: it flies to its target unless a drag let it go there (cpp/fx cardFlies),
-    // from where it rests in the hand. Swift DuelScene.startCardFlight, Cocos ArenaShellScene.startCardFlight.
+    // My card's hit or partner card was received: it flies to its target unless a drag let it go there or it is the same
+    // cast again (cpp/fx cardFlies, with the card's drag mark, used up here, and the last time this cast came), from where it
+    // is drawn in the hand (this view neither lifts nor scales a picked card: its rest box). Swift
+    // DuelScene.startCardFlight, Cocos ArenaShellScene.startCardFlight.
     void StartCardFlight(Envelope e)
     {
         int source, caster, target;
@@ -162,8 +164,12 @@ internal sealed partial class DesktopGame
         else if (e.TourneyAssist is { } assist) { source = 5; caster = (int)assist.CasterSlot; target = (int)assist.TargetSlot; card = assist.CardId; }
         else return;
         int mine = DuelObserver ? -1 : (int)slot;
-        bool fromDrag = card == lastCastCard && lastCastDragged && Environment.TickCount64 - lastCastAt <= DuelEffects.CastOriginKeepMs;
-        if (!fx.CardFlies(source, caster, mine, poison, fromDrag) || !cardHomes.TryGetValue(card, out var home)) return;
+        if (!fx.CardFlies(source, caster, mine, poison, -1, -1)) return; // only a cast of my card counts, and uses its mark up
+        long now = duelNow();
+        float mark = dragMarks.Remove(card, out long markedAt) ? now - markedAt : -1;
+        float since = sameCasts.TryGetValue((card, caster), out long last) && now >= last ? now - last : -1;
+        sameCasts[(card, caster)] = now;
+        if (!fx.CardFlies(source, caster, mine, poison, mark, since) || !cardHomes.TryGetValue(card, out var home)) return;
         fx.Fly(card, home, target);
     }
 

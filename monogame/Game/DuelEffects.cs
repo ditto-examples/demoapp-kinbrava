@@ -45,14 +45,16 @@ internal sealed unsafe partial class DuelEffects : IDisposable
     [LibraryImport("rrfx")] private static partial byte rrfx_drawable_at(nint engine, int index, out Drawable drawable);
     [LibraryImport("rrfx")] private static partial int rrfx_map(in Input input, Event* output, int cap);
     [LibraryImport("rrfx")] private static partial void rrfx_card_flight_at(float sx, float sy, float ex, float ey, float ageMs, int level, out CardFlight flight);
-    [LibraryImport("rrfx")] private static partial byte rrfx_card_flies(int source, int caster, int mySlot, byte poison, byte fromDrag, int level);
+    [LibraryImport("rrfx")] private static partial byte rrfx_card_flies(int source, int caster, int mySlot, byte poison, float dragMarkAgeMs,
+        float sinceSameCastMs, int level);
 
     // rrfx_card_flight { float x, y, scale, alpha, progress; bool done; }: 24 bytes.
     [StructLayout(LayoutKind.Sequential)]
     internal struct CardFlight { public float X, Y, Scale, Alpha, Progress; public byte Done; }
 
-    // rrfx.h: RRFX_MAX_CARD_FLIGHTS and RRFX_CAST_ORIGIN_KEEP_MS (C header constants, not symbols; DuelLookCheck pins them).
-    internal const int MaxCardFlights = 2, CastOriginKeepMs = 600;
+    // rrfx.h's RRFX_MAX_CARD_FLIGHTS, RRFX_CARD_FLIGHT_MS, RRFX_CAST_ORIGIN_KEEP_MS, RRFX_CAST_DRAG_MARK_KEEP_MS and
+    // RRFX_CARD_FLIGHT_REPEAT_MS (C header constants, not symbols): CardFlightCheck pins them against the header.
+    internal const int MaxCardFlights = 2, CardFlightMs = 240, CastOriginKeepMs = 600, CastDragMarkKeepMs = 3000, CardFlightRepeatMs = 100;
 
     // The card flights (cpp/fx cardFlightAt): my card cast without a drag flies from its hand spot to its target. A fixed
     // array made once; screen space (y down); Age in milliseconds, stepped with the effects.
@@ -156,10 +158,12 @@ internal sealed unsafe partial class DuelEffects : IDisposable
         }
     }
 
-    /// Whether a cast of `caster`'s card starts a flight (rrfx_card_flies: my card, not let go from a drag, full level).
-    /// `source` is RRFX_SOURCE_* (4 a TourneyHit, 5 a TourneyAssist); `mySlot` -1 while watching.
-    public bool CardFlies(int source, int caster, int mySlot, bool poison, bool fromDrag) =>
-        rrfx_card_flies(source, caster, mySlot, (byte)(poison ? 1 : 0), (byte)(fromDrag ? 1 : 0), reduced ? 1 : 0) != 0;
+    /// Whether a cast of `caster`'s card starts a flight (rrfx_card_flies: my card at the full level, not let go from a drag,
+    /// not the same cast again). `source` is RRFX_SOURCE_* (4 a TourneyHit, 5 a TourneyAssist); `mySlot` -1 while watching;
+    /// `dragMarkAgeMs` how long ago the card was let go from a drag (the mark my first input for it uses up), and
+    /// `sinceSameCastMs` since the last input of this card by this caster, both -1 for none.
+    public bool CardFlies(int source, int caster, int mySlot, bool poison, float dragMarkAgeMs, float sinceSameCastMs) =>
+        rrfx_card_flies(source, caster, mySlot, (byte)(poison ? 1 : 0), dragMarkAgeMs, sinceSameCastMs, reduced ? 1 : 0) != 0;
 
     /// Starts `card`'s flight from `home` (its rest box in the hand) to `target`'s anchor; a third takes the oldest's place.
     /// One flight per cast: a card that hits both opponents reports a hit each before the next step.
@@ -199,6 +203,15 @@ internal sealed unsafe partial class DuelEffects : IDisposable
         box = new Rectangle((int)MathF.Round(at.X) - w / 2, (int)MathF.Round(-at.Y) - h / 2, w, h);
         alpha = at.Alpha;
         return true;
+    }
+
+    /// Checks: the module's progress 0..1 of the flight in slot `index` (0 when that slot has none).
+    internal float FlightProgress(int index)
+    {
+        if (index < 0 || index >= flights.Length || !flights[index].Active) return 0;
+        ref readonly var f = ref flights[index];
+        rrfx_card_flight_at(f.From.X, -f.From.Y, f.To.X, -f.To.Y, f.AgeMs, reduced ? 1 : 0, out var at);
+        return at.Progress;
     }
 
     /// Checks: the flights in the air.

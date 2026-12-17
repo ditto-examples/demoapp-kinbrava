@@ -42,6 +42,7 @@ internal sealed partial class DesktopGame
         duelPress = null;
         lastOpponent = lastAimTarget = -1;
         nextDuelAim = 0;
+        dragMarks.Clear(); sameCasts.Clear();
         ResetDuelFeedback();
     }
 
@@ -78,17 +79,20 @@ internal sealed partial class DesktopGame
         }
     }
 
-    // My last cast (the card flight's rule): which card, whether a drag let it go at its target, when (TickCount64 ms).
-    uint lastCastCard;
-    bool lastCastDragged;
-    long lastCastAt;
+    // The card flight's drag marks: per card I let go from a drag, when (duelNow, ms). My first input for the card uses the
+    // mark up (it doesn't fly, however late the hit comes back), up to DuelEffects.CastDragMarkKeepMs; a tap drops it.
+    readonly Dictionary<uint, long> dragMarks = [];
+    // Per card and caster, when the last input of mine came (flown or not): the same cast within CardFlightRepeatMs once.
+    readonly Dictionary<(uint Card, int Caster), long> sameCasts = [];
+    // The card flight's clock (ms); checks set it.
+    internal Func<long> duelNow = static () => Environment.TickCount64;
 
     void CastDuelCard(uint card, int? drop = null, bool dragged = false)
     {
         if (!PlayingDuel || duel?.Hand.Contains(card) != true) return;
         int target = DuelTarget(card, drop);
         if (target < 0) { Notify("Not now"); return; }
-        lastCastCard = card; lastCastDragged = dragged; lastCastAt = Environment.TickCount64;
+        if (dragged) dragMarks[card] = duelNow(); else dragMarks.Remove(card);
         if (classes.Length == 4 && target / 2 != slot / 2) lastOpponent = target;
         selected = card;
         CastAt(target, true);

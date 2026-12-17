@@ -120,6 +120,25 @@ internal sealed partial class DesktopGame
             if (game.fx.Flying != 0) throw new InvalidDataException("A drag-released cast's card flew");
             game.Receive(new Envelope { TourneyHit = new TourneyHit { CasterSlot = 2, TargetSlot = 0, CardId = 105, Damage = 5 } });
             if (game.fx.Flying != 0) throw new InvalidDataException("An opponent's cast flew");
+            // The drag mark outlives the bolt origin's 600 ms: a drag-released cast whose hit comes back at 800 ms doesn't fly.
+            long clock = 10_000;
+            game.duelNow = () => clock;
+            Gesture(Card(201), game.heroTiles[2].Center, .6);
+            Expect(201, 2);
+            clock += 800;
+            game.Receive(new Envelope { TourneyHit = new TourneyHit { CasterSlot = 0, TargetSlot = 2, CardId = 201, Damage = 5 } });
+            if (game.fx.Flying != 0) throw new InvalidDataException("A drag-released cast flew when its hit came back at 800 ms");
+            // An "all" card's two hits in two frames: one flight (the same cast within 100 ms).
+            clock += 500;
+            Tap(201);
+            Expect(201, 2);
+            game.Receive(new Envelope { TourneyHit = new TourneyHit { CasterSlot = 0, TargetSlot = 2, CardId = 201, Damage = 5 } });
+            game.fx.Step(.016f);
+            clock += 16;
+            game.Receive(new Envelope { TourneyHit = new TourneyHit { CasterSlot = 0, TargetSlot = 3, CardId = 201, Damage = 5 } });
+            if (game.fx.Flying != 1) throw new InvalidDataException($"An all card's second hit flew again ({game.fx.Flying})");
+            game.fx.Step(.3f);
+            game.duelNow = static () => Environment.TickCount64;
             game.fx.Configure(game.reducedFx);
 
             game.page = Page.Tournament;
