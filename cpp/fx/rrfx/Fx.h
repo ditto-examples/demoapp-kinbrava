@@ -38,6 +38,12 @@ struct Input {
 
 enum class Kind { Cast, Hit, Heal, Shield, Block, KnockOut, NoPower, Poison, PowerGift };
 
+// Whether an input starts a card flight (cardFlightAt): a cast of one of my cards (ArenaCast, SelfCast, TourneyHit that
+// isn't a poison tick, TourneyAssist; caster == mySlot, mySlot >= 0) at the full level that wasn't released from a drag
+// (`fromDrag`: the renderer kept a drag-release origin for this card within kCastOriginKeepMs, as it does for the bolt).
+// Another hero's cast never flies: its cards are not shown.
+bool cardFlies(Source source, int caster, int mySlot, bool poison, bool fromDrag, Level level);
+
 // The engine's caps, and so the most drawables of each shape one frame can hold (a renderer's fixed pool is sized from
 // these through rrfx.h's RRFX_MAX_*): a bolt in flight is 6 discs; a burst at most 3 discs (a heal) and 1 ring; a pop 1 text.
 constexpr int kMaxBolts = 6, kMaxBursts = 8, kMaxPops = 10;

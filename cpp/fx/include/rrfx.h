@@ -108,6 +108,11 @@ static const int32_t RRFX_MAX_TEXTS = 10;
  * left the hand), in milliseconds. static_assert-ed in CApi.cpp. */
 static const int32_t RRFX_CAST_ORIGIN_KEEP_MS = 600;
 
+/* A cast card's flight (rrfx/Tracks.h): its length in milliseconds and how many fly at once (a third replaces the
+ * oldest). static_assert-ed in CApi.cpp. */
+static const int32_t RRFX_CARD_FLIGHT_MS = 240;
+static const int32_t RRFX_MAX_CARD_FLIGHTS = 2;
+
 /* Alphas (0..255) the bars and gauge are drawn with; static_assert-ed against rrfx/Palette.h in CApi.cpp. */
 static const int32_t RRFX_HP_TRACK_ALPHA = 220;     /* TRACK_DARK behind my HP bar */
 static const int32_t RRFX_POWER_TRACK_ALPHA = 235;  /* TRACK_DARK behind each power pip */
@@ -222,6 +227,19 @@ typedef struct rrfx_lift_track {
     float start, end, elapsed, duration;
 } rrfx_lift_track;
 float rrfx_lift_step(rrfx_lift_track* track, bool raised, float dt, int32_t level);
+/* A cast card's flight (rrfx::CardFlight): the face's centre (y-up), its scale (× the hand card's size), alpha 0..1,
+ * progress 0..1, and done (draw nothing). */
+typedef struct rrfx_card_flight {
+    float x, y, scale, alpha, progress;
+    bool done;
+} rrfx_card_flight;
+/* Where a flight from (sx, sy) to (ex, ey) is age_ms after it started (rrfx::cardFlightAt); always done when reduced.
+ * NULL out is fine. */
+void rrfx_card_flight_at(float sx, float sy, float ex, float ey, float age_ms, int32_t level, rrfx_card_flight* out);
+/* Whether an input starts a card flight (rrfx::cardFlies): a cast of my card (RRFX_SOURCE_ARENA_CAST, _SELF_CAST,
+ * _TOURNEY_HIT that is no poison tick, _TOURNEY_ASSIST; caster == my_slot >= 0) at the full level, not let go from a drag
+ * (from_drag: a drag-release origin kept for this card within RRFX_CAST_ORIGIN_KEEP_MS). An unknown source: false. */
+bool rrfx_card_flies(int32_t source, int32_t caster, int32_t my_slot, bool poison, bool from_drag, int32_t level);
 /* How far below a pop its shadow sits, in points (negative: down; × density on Cocos). */
 float rrfx_pop_shadow_dy(void);
 

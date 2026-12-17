@@ -337,3 +337,104 @@ TEST(trackReferencesStayValid) {
     CHECK_NEAR(hp0.shown(), 80, 1e-4);
     CHECK_NEAR(p0.shown(), 3, 1e-4);
 }
+
+// ---------- Card flight: a cast card not dragged there flies to its target ----------
+
+namespace {
+// The straight line's y at the flight's progress (the arc is measured against it).
+float lineY(float sy, float ey, float progress) { return sy + (ey - sy) * progress; }
+} // namespace
+
+TEST(cardFlightStartsAtTheCardAndEndsAtTheTarget) {
+    const CardFlight a = cardFlightAt(10, 20, 110, 420, 0, Level::Full);
+    CHECK_NEAR(a.x, 10, 1e-4);
+    CHECK_NEAR(a.y, 20, 1e-4);
+    CHECK_NEAR(a.scale, 1, 1e-4);
+    CHECK_NEAR(a.alpha, 1, 1e-4);
+    CHECK_NEAR(a.progress, 0, 1e-4);
+    CHECK(!a.done);
+    const CardFlight b = cardFlightAt(10, 20, 110, 420, static_cast<float>(kCardFlightMs), Level::Full);
+    CHECK_NEAR(b.x, 110, 1e-3);
+    CHECK_NEAR(b.y, 420, 1e-3);
+    CHECK_NEAR(b.scale, cardFlightEndScale, 1e-4);
+    CHECK_NEAR(b.alpha, 0, 1e-4);
+    CHECK_NEAR(b.progress, 1, 1e-4);
+    CHECK(b.done);
+    // Before the start reads as the start; after the end stays done.
+    const CardFlight early = cardFlightAt(10, 20, 110, 420, -50, Level::Full);
+    CHECK_NEAR(early.x, 10, 1e-4);
+    CHECK(!early.done);
+    CHECK(cardFlightAt(10, 20, 110, 420, 1000, Level::Full).done);
+}
+
+TEST(cardFlightNumbers) {
+    CHECK(kCardFlightMs == 240);
+    CHECK_NEAR(cardFlightEndScale, 0.35f, 1e-6);
+    CHECK_NEAR(cardFlightFadeFrom, 0.6f, 1e-6);
+    CHECK(kMaxCardFlights == 2);
+}
+
+TEST(cardFlightProgressRisesAndEasesOut) {
+    float last = -1, lastScale = 2;
+    for (int ms = 0; ms <= kCardFlightMs; ms += 8) {
+        const CardFlight f = cardFlightAt(0, 0, 0, 400, static_cast<float>(ms), Level::Full);
+        CHECK(f.progress > last);
+        CHECK(f.scale < lastScale);
+        CHECK(f.done == (ms >= kCardFlightMs));
+        last = f.progress;
+        lastScale = f.scale;
+    }
+    // Ease-out cubic: past a third of the way after a quarter of the time.
+    CHECK_NEAR(cardFlightAt(0, 0, 0, 400, kCardFlightMs * 0.25f, Level::Full).progress, easeOutCubic(0.25f), 1e-4);
+    CHECK(cardFlightAt(0, 0, 0, 400, kCardFlightMs * 0.25f, Level::Full).progress > 0.5f);
+}
+
+TEST(cardFlightArcsAboveTheStraightLine) {
+    // Up the screen (y-up), down to my own hero, and sideways: always above the line between the ends mid-flight.
+    const float half = kCardFlightMs * 0.5f;
+    const CardFlight up = cardFlightAt(100, 100, 100, 500, half, Level::Full);
+    CHECK(up.y > lineY(100, 500, up.progress) + 1);
+    CHECK_NEAR(up.x, 100, 1e-4);
+    const CardFlight down = cardFlightAt(100, 300, 140, 120, half, Level::Full);
+    CHECK(down.y > lineY(300, 120, down.progress) + 1);
+    const CardFlight side = cardFlightAt(0, 0, 300, 0, half, Level::Full);
+    CHECK(side.y > 1);
+    // A slight arc: its height is a part of the distance, none at the ends.
+    CHECK(side.y <= cardFlightArc * 300 + 1e-3);
+    CHECK_NEAR(cardFlightAt(0, 0, 300, 0, 0, Level::Full).y, 0, 1e-4);
+    CHECK_NEAR(cardFlightAt(0, 0, 300, 0, static_cast<float>(kCardFlightMs), Level::Full).y, 0, 1e-3);
+}
+
+TEST(cardFlightFadesOverItsLastPart) {
+    const float fadeStart = kCardFlightMs * cardFlightFadeFrom;
+    CHECK_NEAR(cardFlightAt(0, 0, 0, 400, fadeStart - 1, Level::Full).alpha, 1, 1e-4);
+    CHECK_NEAR(cardFlightAt(0, 0, 0, 400, fadeStart, Level::Full).alpha, 1, 1e-4);
+    const float mid = cardFlightAt(0, 0, 0, 400, (fadeStart + kCardFlightMs) / 2, Level::Full).alpha;
+    CHECK_NEAR(mid, 0.5f, 1e-3);
+    CHECK_NEAR(cardFlightAt(0, 0, 0, 400, kCardFlightMs - 0.001f, Level::Full).alpha, 0, 1e-3);
+}
+
+TEST(cardFlightNeverPlaysReduced) {
+    for (float ms : {0.0f, 100.0f, 240.0f}) {
+        const CardFlight f = cardFlightAt(10, 20, 110, 420, ms, Level::Reduced);
+        CHECK(f.done);
+        CHECK_NEAR(f.alpha, 0, 1e-6);
+    }
+}
+
+TEST(cardFliesOnlyForMyCastsNotDraggedThere) {
+    // My casts: an Arena cast, a self card, a tournament hit and a partner card fly unless a drag let them go there.
+    for (Source s : {Source::ArenaCast, Source::SelfCast, Source::TourneyHit, Source::TourneyAssist}) {
+        CHECK(cardFlies(s, 2, 2, false, false, Level::Full));
+        CHECK(!cardFlies(s, 2, 2, false, true, Level::Full));   // released from a drag: already there
+        CHECK(!cardFlies(s, 2, 2, false, false, Level::Reduced));
+        CHECK(!cardFlies(s, 3, 2, false, false, Level::Full));  // someone else's: their cards aren't shown
+    }
+    // Not a cast of a card: a hit report, NO POWER, a knockout, a poison tick.
+    CHECK(!cardFlies(Source::ArenaHit, 0, 0, false, false, Level::Full));
+    CHECK(!cardFlies(Source::NoPower, 0, 0, false, false, Level::Full));
+    CHECK(!cardFlies(Source::KnockOut, 0, 0, false, false, Level::Full));
+    CHECK(!cardFlies(Source::TourneyHit, 0, 0, true, false, Level::Full));
+    // Watching (no slot of mine).
+    CHECK(!cardFlies(Source::TourneyHit, 0, -1, false, false, Level::Full));
+}

@@ -164,4 +164,50 @@ float springBackFactor(float age) {
     return 1 - spring(age, returnPeriod, 0);
 }
 
+// ---------- Card flight ----------
+
+CardFlight cardFlightAt(float sx, float sy, float ex, float ey, float ageMs, Level level) {
+    CardFlight out;
+    if (level == Level::Reduced) {
+        out.x = ex;
+        out.y = ey;
+        out.scale = cardFlightEndScale;
+        out.alpha = 0;
+        out.progress = 1;
+        out.done = true;
+        return out;
+    }
+    const float t = clamp01(ageMs / static_cast<float>(kCardFlightMs));
+    const float p = easeOutCubic(t);
+    const float dx = ex - sx, dy = ey - sy;
+    // The arc: a bump of cardFlightArc × the distance at mid-way (4p(1 − p)), up the screen; none at either end.
+    const float arc = cardFlightArc * std::sqrt(dx * dx + dy * dy) * 4.0f * p * (1.0f - p);
+    out.x = sx + dx * p;
+    out.y = sy + dy * p + arc;
+    out.scale = 1.0f + (cardFlightEndScale - 1.0f) * p;
+    out.alpha = t <= cardFlightFadeFrom ? 1.0f : clamp01((1.0f - t) / (1.0f - cardFlightFadeFrom));
+    out.progress = p;
+    out.done = ageMs >= static_cast<float>(kCardFlightMs);
+    if (out.done) {
+        out.x = ex;
+        out.y = ey;
+        out.alpha = 0;
+    }
+    return out;
+}
+
+bool cardFlies(Source source, int caster, int mySlot, bool poison, bool fromDrag, Level level) {
+    if (level == Level::Reduced || fromDrag || mySlot < 0 || caster != mySlot) return false;
+    switch (source) {
+    case Source::ArenaCast:
+    case Source::SelfCast:
+    case Source::TourneyAssist:
+        return true;
+    case Source::TourneyHit:
+        return !poison;
+    default:
+        return false;
+    }
+}
+
 } // namespace rrfx

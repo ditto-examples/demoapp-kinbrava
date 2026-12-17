@@ -70,4 +70,23 @@ CardLift liftFor(float progress);
 // A dropped card's way home: its offset × this. 0 once the spring settled (age >= 0.3 s). Full level only.
 float springBackFactor(float age);
 
+// A cast card's flight (one of mine that wasn't dragged there: a tap, a press on the opponent, an auto-play cast, a self
+// or partner card): its face flies from its hand spot to the target hero's anchor (where the bolt aims), rising along a
+// slight arc, shrinking and fading as it arrives, on top of the bolt and the hit effects. Full level only.
+constexpr int kCardFlightMs = 240;           // the whole flight
+constexpr float cardFlightArc = 0.15f;       // the arc's height mid-flight, × the straight distance (y-up: above the line)
+constexpr float cardFlightEndScale = 0.35f;  // the face's scale on arrival (1 at the start)
+constexpr float cardFlightFadeFrom = 0.6f;   // the fade's start, a part of the flight's time: alpha 1 → 0 over the rest
+constexpr int kMaxCardFlights = 2;           // at once: a third replaces the oldest; a new hand or a reset clears them
+
+struct CardFlight {
+    float x = 0, y = 0;           // the face's centre, renderer space (y-up)
+    float scale = 1;              // × the card's size in the hand
+    float alpha = 1;              // 0..1
+    float progress = 0;           // 0..1 along the way (ease-out cubic of the time)
+    bool done = false;            // over: draw nothing (always, at the reduced level)
+};
+// Where a flight from (sx, sy) to (ex, ey) is `ageMs` milliseconds after it started.
+CardFlight cardFlightAt(float sx, float sy, float ex, float ey, float ageMs, Level level);
+
 } // namespace rrfx
