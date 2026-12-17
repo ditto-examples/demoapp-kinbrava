@@ -39,6 +39,10 @@ private:
         PlayingCard* face = nullptr;
         bool affordable = true;
         bool attack = true;
+        // Where placeCard last drew it (its centre, lift and spring-back included) and at what scale: a card flight leaves
+        // from there.
+        mutable cocos2d::Vec2 shown;
+        mutable float shownScale = 1.0f;
     };
 
     // A dropped card on its way home (rrfx::springBackFactor): which card, where it was let go, and since when.
@@ -172,8 +176,21 @@ private:
     std::string lastCastCardId;
     cocos2d::Vec2 lastCastOrigin;
     std::chrono::steady_clock::time_point lastCastOriginAt;
-    // Whether my last cast was let go from a drag (it is at its target already: no card flight).
+    // Whether my last cast was let go from a drag, and the card's scale where a tap cast it (a flight starts at it).
     bool lastCastDragged = false;
+    float lastCastScale = 1.0f;
+    // The drag marks: per card I let go from a drag, when. A card let go from a drag is at its target already: my first
+    // admitted input for it uses the mark up and doesn't fly, however late it comes back (rrfx::kCastDragMarkKeepMs at
+    // most). A tap of the card drops its mark.
+    std::unordered_map<std::string, std::chrono::steady_clock::time_point> dragMarks;
+    // Per card and caster, when my last admitted input of it came (flown or not): the same cast flies once within
+    // rrfx::kCardFlightRepeatMs (an "all" card's hits may straddle a frame or a batch).
+    struct SameCast {
+        std::string id;
+        int caster = -1;
+        std::chrono::steady_clock::time_point at;
+    };
+    std::vector<SameCast> sameCasts;
 
     // The card flights (cpp/fx cardFlies / cardFlightAt): my card cast without a drag flies from its hand spot to its target,
     // a copy of its face (the card's rendered texture) on a fixed pool of sprites made once in fxRoot, over the effects.
@@ -182,19 +199,21 @@ private:
         cocos2d::Sprite* sprite = nullptr;
         std::string id;
         cocos2d::Vec2 from, to;
+        float baseScale = 1.0f;  // the card's drawn scale where it left (a picked card is lifted and larger)
         float ageMs = 0.0f;
         bool active = false;
-        long long batch = 0;   // one flight per cast: an "all" card's two hits come in one batch
     };
     CardFlight cardFlights[rrfx::kMaxCardFlights];
-    long long flightBatch = 0;
     // The cards the last hand change took out of the hand (their face and home): a cast whose input comes after its card
     // left (an auto-play cast) flies from there, within kCastOriginKeepMs of retiredAt.
     struct RetiredCard {
         std::string id;
         cocos2d::RefPtr<cocos2d::Texture2D> texture;
         bool flipped = false;
+        bool opacityModifyRGB = false;
+        cocos2d::BlendFunc blend = cocos2d::BlendFunc::ALPHA_PREMULTIPLIED;
         cocos2d::Vec2 home;
+        float scale = 1.0f;
     };
     std::vector<RetiredCard> retiredCards;
     std::chrono::steady_clock::time_point retiredAt;
