@@ -34,3 +34,19 @@ struct ConfigLayoutTests {
         #expect(small.width == 460 && small.height == 600)
     }
 }
+
+/// System Configuration full screen on an iPad (2026-12-17).
+struct ConfigFullScreenColumnsTests {
+    @Test func anElevenInchIPadGetsThreeColumnsInLandscapeAndTwoInPortrait() {
+        #expect(ConfigLayout.fullScreenColumns(width: 1210 - 40) == 3)
+        #expect(ConfigLayout.fullScreenColumns(width: 834 - 40) == 2)
+        #expect(ConfigLayout.fullScreenColumns(width: 744 - 40) == 2) // iPad mini portrait
+        #expect(ConfigLayout.fullScreenColumns(width: 600) == 1)
+    }
+
+    @Test func largeTextTakesOneColumnAway() {
+        #expect(ConfigLayout.fullScreenColumns(width: 1170, largeText: true) == 2)
+        #expect(ConfigLayout.fullScreenColumns(width: 794, largeText: true) == 1)
+        #expect(ConfigLayout.fullScreenColumns(width: 500, largeText: true) == 1)
+    }
+}

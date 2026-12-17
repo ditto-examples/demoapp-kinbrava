@@ -12,6 +12,14 @@ public enum ConfigLayout {
     /// One column below 840 points of content width, two below 1350, three from there.
     public static func columns(width: Double) -> Int { width >= 1350 ? 3 : width >= 840 ? 2 : 1 }
 
+    /// Full screen (System Configuration on an iPad, 2026-12-17): narrower columns than the Mac sheet's, so an 11" iPad
+    /// gets three in landscape (1170 pt of content) and two in portrait (794 pt). At the accessibility text sizes one
+    /// column fewer, so the words keep room; it may scroll there.
+    public static func fullScreenColumns(width: Double, largeText: Bool = false) -> Int {
+        let columns = width >= 1080 ? 3 : width >= 680 ? 2 : 1
+        return max(1, columns - (largeText ? 1 : 0))
+    }
+
     /// Each section, in order, goes into the shortest column (the leftmost on a tie).
     public static func place(heights: [Double], columns: Int, spacing: Double) -> (slots: [(column: Int, y: Double)], height: Double) {
         var tops = Array(repeating: 0.0, count: max(1, columns))

@@ -12,4 +12,9 @@ public enum Tap {
     public static func sound(_ action: @escaping () -> Void) -> () -> Void {
         { play("ui.tap"); action() }
     }
+
+    /// `action`, preceded by one `ui.back`: a back button (`BackButton`, the phone's back arrow).
+    public static func back(_ action: @escaping () -> Void) -> () -> Void {
+        { play("ui.back"); action() }
+    }
 }
