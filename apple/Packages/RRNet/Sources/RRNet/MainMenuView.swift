@@ -83,7 +83,7 @@ private struct MenuButton: View {
     let action: () -> Void
 
     var body: some View {
-        Button(action: action) {
+        Button(action: Tap.sound(action)) {
             HStack(spacing: 12) {
                 // The art's slot is kept when the image is missing, so the titles stay in one column.
                 Group {
@@ -111,7 +111,6 @@ private struct MenuPress: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.scaleEffect(configuration.isPressed ? 0.97 : 1)
             .animation(.easeOut(duration: 0.1), value: configuration.isPressed)
-            .tapSound(configuration.isPressed)
     }
 }
 

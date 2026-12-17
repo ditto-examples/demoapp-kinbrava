@@ -79,6 +79,7 @@ public final class SoundPlayer {
     public func start() {
         guard !started else { return }
         started = true
+        Tap.play = { SoundPlayer.shared.cue($0) } // button clicks play on release (`Tap.sound`)
         #if os(iOS)
         if !offline {
             let session = AVAudioSession.sharedInstance()
