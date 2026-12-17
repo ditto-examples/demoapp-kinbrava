@@ -326,7 +326,6 @@ Loot exists only between rooms: a Treasure room's clear drops it, the phones sho
 - `MonsterDied {monsterIndex, byId, cause}`: at each kill, `cause` is `card`, `splash` or `poison`. A card kill's `MonsterDied` comes before the `CastLanded` of the same cast. On a clearing cast `Room::attack` calls `checkClear` before `CastLanded` is emitted, so the order is `MonsterDied` (card), [`Splash`, `MonsterDied` (splash)], `RoomCleared`, [`LootDropped`], `ResultsUpdated`, `RaidWon` (boss rooms), then `CastLanded`. This order is not pinned by a test.
 - `CastLanded {byId, cardWireId, element, attack, weaknessHit, kills, heal}`: once per card cast whose outcome is `OK`, after the card's effect. `element` is the card's or `none`; `attack` is true when the card targets a monster; `heal` is true when the card restores HP or revives (`partyHealPct`, `healCatch`, `revive`, `soloHealPct`, `selfHealPct`), attack cards that heal too. Interrupts and potions emit none (`AbilityInterrupted`, `ItemUsed`).
 
-
 The host turns them into messages (`Hurt`, with `ability` set for an `AbilityLanded` hit; `Targeted` for `AbilityTelegraph`; `CatchPrompt`, `Healed`, …) and animations (`TableHost.handleRuleEvents`).
 
 ### View

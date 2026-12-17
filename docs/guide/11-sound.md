@@ -148,12 +148,20 @@ Who feeds them:
   **Swift phone** (`TableClient`, RRFormat's `RaidSoundFeed` over the shared `PhoneRaid`): CastResult, Hurt, Targeted, Healed,
   ItemAwarded, PhaseChange, RoomResults and State, in the order they arrive.
 - **Cocos** (`SoundPlayer::raid`, `RaidPage`): Kotlin's `TableClient` runs one `RaidSoundFeed` (the shared `PhoneRaid` through `NativeSfx`,
-  JNI) and puts each moment on the snapshot with an increasing id; `RaidPage` plays the ids above its high-water mark,
-  primed per session, and Kotlin drops sounds older than 2 s from the snapshot.
+  JNI) and puts each moment on the snapshot with an increasing id; Kotlin drops sounds older than 2 s from the snapshot.
+  `RaidPage` plays the ids above its high-water mark, which lasts as long as the page. Each newly created page decides
+  on its first snapshot: mid-run (fight, room results or the run's end) it only primes the mark, so it plays nothing
+  old; in the lobby it plays, since the run's RUN_START can arrive while the lobby still shows. Kotlin empties the list on
+  every Welcome (before it marks the seat Connected), on LOBBY and on leaving, so a lobby snapshot holds nothing stale.
+  The page is rebuilt when the seat drops or the host's CTRL topic closes (`PlayerNavigation` builds RAID_TABLE only
+  while the table is Connected with CTRL open). So a Cocos phone plays Raid sounds only while the Raid page is mounted
+  (not over SETTINGS or another page); Swift's `TableClient` plays them on any screen.
 - **MonoGame host** (`RaidTable`): `RoomSounds`, filled from `RaidWire.Events` (every drained rules event), played in
   `DesktopGame` through `RaidHostSounds` (`RaidSounds.cs`); the host screen skips the player detector. **MonoGame player** (`MeshSession`, the practice
-  `RaidSession`): its feedback path (`ReceiveRaidFeedback`) feeds `PhoneRaid` for the player's own hero. A practice Raid
-  plays the player's moments only: the room's moments are discarded so nothing plays twice. Desktop bot casts are
+  `RaidSession`): its feedback path (`ReceiveRaidFeedback`) feeds `PhoneRaid` for the player's own hero; a State only
+  while seated (between a Welcome and a JoinRefused, Home or a new session), as Swift's `TableClient` does. A practice
+  Raid plays the player's moments only: a `RaidSession` computes host moments (`RaidWire.RoomEvent`) only with a table
+  configuration, so a practice room makes none and nothing plays twice. Desktop bot casts are
   remembered as a person's casts are, so their CastResult plays the hit moment (the Swift `routeBot` does the same).
 
 ## The three players
@@ -168,7 +176,7 @@ restarted after a configuration change or an interruption, paused in the backgro
 Calls before `start()`: the last music choice is kept and played at start; effects and cues are ignored. Both apps apply
 the saved settings (with the launch switches) **before** `start()`, so an `RR_SOUND=off` launch never starts a track.
 **Button taps** play on release: the cue is not in the button styles any more. `Tap.sound(_:)` (RRFormat `Tap.swift`)
-wraps the action of `PixelButton`, `MenuButton` and `TourneyActionButton`, so `ui.tap` plays when the button's action
+wraps the action of `PixelButton`, `MenuButton`, `TourneyActionButton` and `HostMenuButton`, so `ui.tap` plays when the button's action
 runs and a press dragged off a button never clicks. `Tap.play` is set in `SoundPlayer.start`; before that, taps are silent.
 
 **Cocos — `android-cocos/app/src/main/cpp/SoundPlayer.cpp`** (`SoundPlayer::shared()`, the Cocos thread). cocos2d-x
@@ -200,8 +208,11 @@ hash-checked Ogg files (`android/player-resources/assets/sound/*.ogg`, covered b
 ships them as Content, `Assets/Sound/<cue>.ogg`, so there is no third encoding target.
 - Effects, UI cues and stings are decoded once at start into 16-bit PCM `SoundEffect`s, so a hit never decodes. There
   are 6 one-shot voices; when all are busy the oldest is stopped and reused.
-- Music streams from a `VorbisReader` into 2 `DynamicSoundEffectInstance` voices (the crossfade), 4096-frame buffers (two
-  queued at start, one more on each `BufferNeeded`), looping by seeking to 0. Nothing allocates per buffer.
+- Music streams from a `VorbisReader` into 2 `DynamicSoundEffectInstance` voices (the crossfade), 16384-frame buffers
+  (about 370 ms each; two queued at start, topped up to 3 by `BufferNeeded` and `Update`, about 1.1 s queued), looping by
+  seeking to 0. Nothing allocates per buffer. A file that breaks while streaming (a read, seek or submit throws: a
+  corrupt or truncated Ogg) stops its voice; the cue is dropped and logged once to stderr, like a missing file, and never
+  throws into `Game.Tick`.
 - The Director is only touched from the game thread (the API calls and `Update`); `BufferNeeded` only feeds a voice
   under that voice's lock.
 - **Headless mode** (`device: false`, or no audio hardware at start, logged as `SOUND no audio device, headless`): the
@@ -250,7 +261,7 @@ live duel, no JSON parse per frame; id `tournament` = a tournament match).
 
 | Cue | When | Apple | Cocos | MonoGame |
 | --- | --- | --- | --- | --- |
-| `ui.tap` | any button press | `Tap.sound` around the actions of `PixelButton`, `MenuButton` and `TourneyActionButton` (on release), `ConfigPick` | `player::kit::pick` (every player-page action), `RaidPage::send` (every Raid button; not cards, targets or gestures), the mesh page, the settings sheet's dismiss | `PressButton` on the mouse-down dispatch (`Press()`); a card, target or gesture is not a button |
+| `ui.tap` | any button press | `Tap.sound` around the actions of `PixelButton`, `MenuButton`, `TourneyActionButton` and the iPad host menu's `HostMenuButton` (on release), `ConfigPick` | `player::kit::pick` (every player-page action), `RaidPage::send` (every Raid button; not cards, targets or gestures), the mesh page, the settings sheet's dismiss | `PressButton` on the mouse-down dispatch (`Press()`); a card, target or gesture is not a button |
 | `ui.back` | back | the header chevron | the action `back`; the system back when the app handled it | `BackChevron`, the Escape and B back |
 | `ui.join` | this phone takes a Raid seat (the Welcome edge) | `TableClient` | `PlayerNavigation` (the table state's seat edge) | the Raid join page leaving for the table (`MeshSession` seat) |
 | `ui.ready` | a duel's countdown starts (not when watching) | `ArenaClient`, `TourneyMatchClient` | `ArenaShellScene` (any COUNTDOWN edge, not `spectating`) | the Arena and tournament countdown edge (not when spectating) |
@@ -292,8 +303,9 @@ Launch switches, for one launch, never saved (bad values are logged as `sound sw
 
 MonoGame reads the Apple names from the environment. `RR_SOUND`, `RR_MUSIC` and `RR_SFX` go through the shared
 `rrsfx_parse_on` / `rrsfx_parse_pct` on every platform; the log switch does not: Swift (both apps) and MonoGame turn the log
-on only for exactly `RR_SOUND_LOG=1`, and Android reads the boolean extra `--ez soundLog`. Its bad values are logged as `sound switch ignored:
-RR_MUSIC=150`. The Apple and Android launches apply the same rule: the switches are read once at start, shown on the
+on only for exactly `RR_SOUND_LOG=1`, and Android reads the boolean extra `--ez soundLog`. A bad `RR_SOUND`, `RR_MUSIC`
+or `RR_SFX` value is logged and ignored on every platform: Swift and MonoGame log `sound switch ignored: RR_MUSIC=150`,
+Android `sound switch ignored: --ei music 150`. The Apple and Android launches apply the same rule: the switches are read once at start, shown on the
 SETTINGS rows and never written to the saved settings.
 
 ## The log
@@ -324,10 +336,13 @@ which runs it with the others) needs no window and no audio device:
   Ogg (a missing or undecodable cue fails the check); the music files share one format and length;
 - music starts looped and fades, SOUND OFF stops everything, a cue starts, Raid moments start their cues;
 - host events from real rules JSON and the phone detector's vectors give the expected moments (the C++ vectors, copied);
-- a practice room makes room sounds, the launch switches parse, a missing cue file is skipped;
-- where this machine has an audio device, a short silent pass through MonoGame audio (the voices run at volume 0);
+- a table room queues room sounds and a practice room none, the launch switches parse, a missing cue file is skipped
+  (the copies are symbolic links, or plain copies where links need a privilege);
+- where this machine has an audio device, a short silent pass through MonoGame audio (the voices run at volume 0, at
+  least 1 s of music is queued), and a corrupt music file is dropped without throwing;
 - `DesktopGame.CheckSoundRules`: card draws, the Arena countdown's `ui.ready`, the music per page, the Arena and
-  tournament stings (a match id plays once) and a duel hit's effect sounds with no extra `ui.card.cast`.
+  tournament stings (a match id plays once), a duel hit's effect sounds with no extra `ui.card.cast`, and a Raid State
+  reaching the detector only while seated.
 
 ## Adding a cue or a music context
 
