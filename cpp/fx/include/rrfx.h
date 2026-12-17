@@ -107,6 +107,11 @@ static const int32_t RRFX_MAX_TEXTS = 10;
 /* How long a renderer keeps the point where I let a card go, for my bolt's origin (the cast's input may come after the card
  * left the hand), in milliseconds. static_assert-ed in CApi.cpp. */
 static const int32_t RRFX_CAST_ORIGIN_KEEP_MS = 600;
+/* How long a renderer keeps the mark that I let a card go from a drag, at most: my first admitted input for that card
+ * uses it up (rrfx_card_flies); and how soon the same card by the same caster may fly again. Milliseconds;
+ * static_assert-ed in CApi.cpp. */
+static const int32_t RRFX_CAST_DRAG_MARK_KEEP_MS = 3000;
+static const int32_t RRFX_CARD_FLIGHT_REPEAT_MS = 100;
 
 /* A cast card's flight (rrfx/Tracks.h): its length in milliseconds and how many fly at once (a third replaces the
  * oldest). static_assert-ed in CApi.cpp. */
@@ -238,8 +243,12 @@ typedef struct rrfx_card_flight {
 void rrfx_card_flight_at(float sx, float sy, float ex, float ey, float age_ms, int32_t level, rrfx_card_flight* out);
 /* Whether an input starts a card flight (rrfx::cardFlies): a cast of my card (RRFX_SOURCE_ARENA_CAST, _SELF_CAST,
  * _TOURNEY_HIT that is no poison tick, _TOURNEY_ASSIST; caster == my_slot >= 0) at the full level, not let go from a drag
- * (from_drag: a drag-release origin kept for this card within RRFX_CAST_ORIGIN_KEEP_MS). An unknown source: false. */
-bool rrfx_card_flies(int32_t source, int32_t caster, int32_t my_slot, bool poison, bool from_drag, int32_t level);
+ * (drag_mark_age_ms: how long ago this card was let go from a drag, the mark kept until my first admitted input for the
+ * card uses it up; under RRFX_CAST_DRAG_MARK_KEEP_MS stops it) and not the same cast again (since_same_cast_ms: since the
+ * last admitted input of this card by this caster; under RRFX_CARD_FLIGHT_REPEAT_MS stops it). Negative: none. An
+ * unknown source: false. */
+bool rrfx_card_flies(int32_t source, int32_t caster, int32_t my_slot, bool poison, float drag_mark_age_ms,
+                     float since_same_cast_ms, int32_t level);
 /* How far below a pop its shadow sits, in points (negative: down; × density on Cocos). */
 float rrfx_pop_shadow_dy(void);
 

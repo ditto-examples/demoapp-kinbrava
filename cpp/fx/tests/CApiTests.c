@@ -330,12 +330,17 @@ void rrfx_c_test_card_flight(void) {
     C_CHECK(f.done && f.alpha == 0);
     rrfx_card_flight_at(10, 20, 110, 420, 0, RRFX_LEVEL_FULL, NULL); /* NULL out is fine */
 
-    C_CHECK(rrfx_card_flies(RRFX_SOURCE_ARENA_CAST, 0, 0, false, false, RRFX_LEVEL_FULL));
-    C_CHECK(rrfx_card_flies(RRFX_SOURCE_TOURNEY_ASSIST, 1, 1, false, false, RRFX_LEVEL_FULL));
-    C_CHECK(!rrfx_card_flies(RRFX_SOURCE_ARENA_CAST, 0, 0, false, true, RRFX_LEVEL_FULL));
-    C_CHECK(!rrfx_card_flies(RRFX_SOURCE_ARENA_CAST, 0, 0, false, false, RRFX_LEVEL_REDUCED));
-    C_CHECK(!rrfx_card_flies(RRFX_SOURCE_TOURNEY_HIT, 0, 0, true, false, RRFX_LEVEL_FULL));
-    C_CHECK(!rrfx_card_flies(RRFX_SOURCE_ARENA_HIT, 0, 0, false, false, RRFX_LEVEL_FULL));
-    C_CHECK(!rrfx_card_flies(RRFX_SOURCE_TOURNEY_HIT, 1, 0, false, false, RRFX_LEVEL_FULL));
-    C_CHECK(!rrfx_card_flies(99, 0, 0, false, false, RRFX_LEVEL_FULL));
+    C_CHECK(RRFX_CAST_DRAG_MARK_KEEP_MS == 3000 && RRFX_CARD_FLIGHT_REPEAT_MS == 100);
+    C_CHECK(rrfx_card_flies(RRFX_SOURCE_ARENA_CAST, 0, 0, false, -1, -1, RRFX_LEVEL_FULL));
+    C_CHECK(rrfx_card_flies(RRFX_SOURCE_TOURNEY_ASSIST, 1, 1, false, -1, -1, RRFX_LEVEL_FULL));
+    C_CHECK(!rrfx_card_flies(RRFX_SOURCE_ARENA_CAST, 0, 0, false, 0, -1, RRFX_LEVEL_FULL));
+    C_CHECK(!rrfx_card_flies(RRFX_SOURCE_TOURNEY_HIT, 0, 0, false, 800, -1, RRFX_LEVEL_FULL)); /* a drag mark at 800 ms */
+    C_CHECK(rrfx_card_flies(RRFX_SOURCE_TOURNEY_HIT, 0, 0, false, (float)RRFX_CAST_DRAG_MARK_KEEP_MS, -1, RRFX_LEVEL_FULL));
+    C_CHECK(!rrfx_card_flies(RRFX_SOURCE_TOURNEY_HIT, 0, 0, false, -1, 50, RRFX_LEVEL_FULL)); /* the same cast again */
+    C_CHECK(rrfx_card_flies(RRFX_SOURCE_TOURNEY_HIT, 0, 0, false, -1, (float)RRFX_CARD_FLIGHT_REPEAT_MS, RRFX_LEVEL_FULL));
+    C_CHECK(!rrfx_card_flies(RRFX_SOURCE_ARENA_CAST, 0, 0, false, -1, -1, RRFX_LEVEL_REDUCED));
+    C_CHECK(!rrfx_card_flies(RRFX_SOURCE_TOURNEY_HIT, 0, 0, true, -1, -1, RRFX_LEVEL_FULL));
+    C_CHECK(!rrfx_card_flies(RRFX_SOURCE_ARENA_HIT, 0, 0, false, -1, -1, RRFX_LEVEL_FULL));
+    C_CHECK(!rrfx_card_flies(RRFX_SOURCE_TOURNEY_HIT, 1, 0, false, -1, -1, RRFX_LEVEL_FULL));
+    C_CHECK(!rrfx_card_flies(99, 0, 0, false, -1, -1, RRFX_LEVEL_FULL));
 }

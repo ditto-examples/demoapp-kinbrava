@@ -22,6 +22,8 @@ using namespace rrfx;
 static_assert(static_cast<int>(Source::KnockOut) == RRFX_SOURCE_KNOCK_OUT, "RRFX_SOURCE_* follow rrfx::Source");
 static_assert(RRFX_MAX_DISCS == kMaxDiscs && RRFX_MAX_RINGS == kMaxRings && RRFX_MAX_TEXTS == kMaxTexts, "one source: rrfx/Fx.h");
 static_assert(RRFX_CAST_ORIGIN_KEEP_MS == kCastOriginKeepMs, "one source: rrfx/Fx.h");
+static_assert(RRFX_CAST_DRAG_MARK_KEEP_MS == kCastDragMarkKeepMs && RRFX_CARD_FLIGHT_REPEAT_MS == kCardFlightRepeatMs,
+              "one source: rrfx/Fx.h");
 static_assert(RRFX_CARD_FLIGHT_MS == kCardFlightMs && RRFX_MAX_CARD_FLIGHTS == kMaxCardFlights, "one source: rrfx/Tracks.h");
 static_assert(static_cast<int>(SelfEffect::Shield) == 2, "RRFX_SELF_* follow rrfx::SelfEffect");
 static_assert(static_cast<int>(Element::Poison) == 5, "RRFX_ELEMENT_* follow rrfx::Element");
@@ -262,9 +264,11 @@ void rrfx_card_flight_at(float sx, float sy, float ex, float ey, float age_ms, i
     out->done = f.done;
 }
 
-bool rrfx_card_flies(int32_t source, int32_t caster, int32_t my_slot, bool poison, bool from_drag, int32_t level) {
+bool rrfx_card_flies(int32_t source, int32_t caster, int32_t my_slot, bool poison, float drag_mark_age_ms,
+                     float since_same_cast_ms, int32_t level) {
     if (!inRange(source, RRFX_SOURCE_KNOCK_OUT)) return false;
-    return cardFlies(static_cast<Source>(source), caster, my_slot, poison, from_drag, levelOf(level));
+    return cardFlies(static_cast<Source>(source), caster, my_slot, poison, drag_mark_age_ms, since_same_cast_ms,
+                     levelOf(level));
 }
 
 float rrfx_pop_shadow_dy(void) { return palette::popShadowDy; }

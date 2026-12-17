@@ -423,18 +423,42 @@ TEST(cardFlightNeverPlaysReduced) {
 }
 
 TEST(cardFliesOnlyForMyCastsNotDraggedThere) {
+    const float none = -1;  // no drag mark for the card; no earlier input of the same card and caster
     // My casts: an Arena cast, a self card, a tournament hit and a partner card fly unless a drag let them go there.
     for (Source s : {Source::ArenaCast, Source::SelfCast, Source::TourneyHit, Source::TourneyAssist}) {
-        CHECK(cardFlies(s, 2, 2, false, false, Level::Full));
-        CHECK(!cardFlies(s, 2, 2, false, true, Level::Full));   // released from a drag: already there
-        CHECK(!cardFlies(s, 2, 2, false, false, Level::Reduced));
-        CHECK(!cardFlies(s, 3, 2, false, false, Level::Full));  // someone else's: their cards aren't shown
+        CHECK(cardFlies(s, 2, 2, false, none, none, Level::Full));
+        CHECK(!cardFlies(s, 2, 2, false, 0, none, Level::Full));   // released from a drag: already there
+        CHECK(!cardFlies(s, 2, 2, false, none, none, Level::Reduced));
+        CHECK(!cardFlies(s, 3, 2, false, none, none, Level::Full));  // someone else's: their cards aren't shown
     }
     // Not a cast of a card: a hit report, NO POWER, a knockout, a poison tick.
-    CHECK(!cardFlies(Source::ArenaHit, 0, 0, false, false, Level::Full));
-    CHECK(!cardFlies(Source::NoPower, 0, 0, false, false, Level::Full));
-    CHECK(!cardFlies(Source::KnockOut, 0, 0, false, false, Level::Full));
-    CHECK(!cardFlies(Source::TourneyHit, 0, 0, true, false, Level::Full));
+    CHECK(!cardFlies(Source::ArenaHit, 0, 0, false, none, none, Level::Full));
+    CHECK(!cardFlies(Source::NoPower, 0, 0, false, none, none, Level::Full));
+    CHECK(!cardFlies(Source::KnockOut, 0, 0, false, none, none, Level::Full));
+    CHECK(!cardFlies(Source::TourneyHit, 0, 0, true, none, none, Level::Full));
     // Watching (no slot of mine).
-    CHECK(!cardFlies(Source::TourneyHit, 0, -1, false, false, Level::Full));
+    CHECK(!cardFlies(Source::TourneyHit, 0, -1, false, none, none, Level::Full));
+}
+
+TEST(aDragMarkOutlivesTheBoltOriginUntilItsLimit) {
+    // A tournament hit comes back from the host, the desktop Arena's own hit with the opponent's answer: well past the
+    // bolt origin's kCastOriginKeepMs. A card let go from a drag still doesn't fly then.
+    CHECK(kCastDragMarkKeepMs == 3000);
+    CHECK(kCastDragMarkKeepMs > kCastOriginKeepMs);
+    CHECK(!cardFlies(Source::TourneyHit, 0, 0, false, 800, -1, Level::Full));
+    CHECK(!cardFlies(Source::ArenaCast, 0, 0, false, 800, -1, Level::Full));
+    CHECK(!cardFlies(Source::ArenaCast, 0, 0, false, kCastDragMarkKeepMs - 1, -1, Level::Full));
+    // A mark older than the limit is stale (a refused cast's): the card flies.
+    CHECK(cardFlies(Source::ArenaCast, 0, 0, false, kCastDragMarkKeepMs, -1, Level::Full));
+    CHECK(cardFlies(Source::ArenaCast, 0, 0, false, 5000, -1, Level::Full));
+}
+
+TEST(theSameCardAndCasterFlyOnceWithinTheRepeatWindow) {
+    // An "all" card reports a hit per opponent; the two may straddle a frame or a batch.
+    CHECK(kCardFlightRepeatMs == 100);
+    CHECK(!cardFlies(Source::TourneyHit, 0, 0, false, -1, 0, Level::Full));
+    CHECK(!cardFlies(Source::TourneyHit, 0, 0, false, -1, 40, Level::Full));
+    CHECK(!cardFlies(Source::ArenaCast, 0, 0, false, -1, kCardFlightRepeatMs - 1, Level::Full));
+    CHECK(cardFlies(Source::ArenaCast, 0, 0, false, -1, kCardFlightRepeatMs, Level::Full));
+    CHECK(cardFlies(Source::ArenaCast, 0, 0, false, -1, 900, Level::Full));
 }

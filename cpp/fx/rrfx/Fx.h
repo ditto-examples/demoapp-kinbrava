@@ -39,10 +39,16 @@ struct Input {
 enum class Kind { Cast, Hit, Heal, Shield, Block, KnockOut, NoPower, Poison, PowerGift };
 
 // Whether an input starts a card flight (cardFlightAt): a cast of one of my cards (ArenaCast, SelfCast, TourneyHit that
-// isn't a poison tick, TourneyAssist; caster == mySlot, mySlot >= 0) at the full level that wasn't released from a drag
-// (`fromDrag`: the renderer kept a drag-release origin for this card within kCastOriginKeepMs, as it does for the bolt).
+// isn't a poison tick, TourneyAssist; caster == mySlot, mySlot >= 0) at the full level, that
+// - wasn't released from a drag: `dragMarkAgeMs` is how long ago I let this card go from a drag (the renderer keeps one
+//   mark per card id until my first admitted input for that card uses it up), negative for none; a mark younger than
+//   kCastDragMarkKeepMs stops the flight (the input may come back from the host, or with the opponent's answer, well
+//   after the bolt origin's kCastOriginKeepMs);
+// - isn't the same cast again: `sinceSameCastMs` is how long ago this renderer last admitted an input of the same card by
+//   the same caster (flown or not), negative for none; within kCardFlightRepeatMs it doesn't fly again (an "all" card
+//   reports a hit per opponent, and the two may straddle a frame or a batch).
 // Another hero's cast never flies: its cards are not shown.
-bool cardFlies(Source source, int caster, int mySlot, bool poison, bool fromDrag, Level level);
+bool cardFlies(Source source, int caster, int mySlot, bool poison, float dragMarkAgeMs, float sinceSameCastMs, Level level);
 
 // The engine's caps, and so the most drawables of each shape one frame can hold (a renderer's fixed pool is sized from
 // these through rrfx.h's RRFX_MAX_*): a bolt in flight is 6 discs; a burst at most 3 discs (a heal) and 1 ring; a pop 1 text.
@@ -54,6 +60,11 @@ constexpr int kMaxTexts = kMaxPops;
 // How long a renderer keeps the point where I let a card go, for my bolt's origin: the cast's input may come after the
 // card left the hand (milliseconds).
 constexpr int kCastOriginKeepMs = 600;
+// How long a renderer keeps the mark that I let a card go from a drag, at most (cardFlies): it is used up by my first
+// admitted input for that card; this limit only drops a mark whose cast never came back (refused, or the match ended).
+constexpr int kCastDragMarkKeepMs = 3000;
+// How soon the same card by the same caster may fly again (cardFlies), in milliseconds.
+constexpr int kCardFlightRepeatMs = 100;
 
 struct Event {
     int64_t seq = 0;

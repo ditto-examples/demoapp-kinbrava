@@ -196,8 +196,10 @@ CardFlight cardFlightAt(float sx, float sy, float ex, float ey, float ageMs, Lev
     return out;
 }
 
-bool cardFlies(Source source, int caster, int mySlot, bool poison, bool fromDrag, Level level) {
-    if (level == Level::Reduced || fromDrag || mySlot < 0 || caster != mySlot) return false;
+bool cardFlies(Source source, int caster, int mySlot, bool poison, float dragMarkAgeMs, float sinceSameCastMs, Level level) {
+    const bool fromDrag = dragMarkAgeMs >= 0 && dragMarkAgeMs < static_cast<float>(kCastDragMarkKeepMs);
+    const bool again = sinceSameCastMs >= 0 && sinceSameCastMs < static_cast<float>(kCardFlightRepeatMs);
+    if (level == Level::Reduced || fromDrag || again || mySlot < 0 || caster != mySlot) return false;
     switch (source) {
     case Source::ArenaCast:
     case Source::SelfCast:
