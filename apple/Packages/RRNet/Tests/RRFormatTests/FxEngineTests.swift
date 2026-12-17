@@ -124,4 +124,45 @@ import Testing
         fx.push(next)
         #expect(heard.count == once)
     }
+
+    // ── Card flight: a cast card not dragged there flies to its target (the module's rule, through rrfx.h). ──
+
+    @Test func cardFlightBridgesTheModulesRule() {
+        let start = CGPoint(x: 10, y: 20), end = CGPoint(x: 110, y: 420)
+        let a = FxEngine.cardFlight(from: start, to: end, ageMs: 0, level: .full)
+        #expect(a.center == start && a.scale == 1 && a.alpha == 1 && !a.done)
+        let mid = FxEngine.cardFlight(from: start, to: end, ageMs: FxEngine.cardFlightDuration * 500, level: .full)
+        #expect(mid.center.y > start.y + (end.y - start.y) * mid.progress) // above the straight line
+        #expect(mid.scale < 1 && mid.scale > 0.35)
+        let b = FxEngine.cardFlight(from: start, to: end, ageMs: FxEngine.cardFlightDuration * 1000, level: .full)
+        #expect(b.done && b.alpha == 0 && abs(b.center.x - end.x) < 0.01 && abs(b.center.y - end.y) < 0.01)
+        #expect(FxEngine.cardFlight(from: start, to: end, ageMs: 0, level: .reduced).done)
+        #expect(FxEngine.cardFlightDuration == 0.24 && FxEngine.maxCardFlights == 2)
+    }
+
+    @Test func onlyMyUndraggedCastsFly() {
+        let cast = DuelFxInput(seq: 1, source: .arenaCast, caster: 0, target: 1, cardID: 4)
+        #expect(FxEngine.cardFlies(cast, mySlot: 0, fromDrag: false, level: .full))
+        #expect(!FxEngine.cardFlies(cast, mySlot: 0, fromDrag: true, level: .full))
+        #expect(!FxEngine.cardFlies(cast, mySlot: 0, fromDrag: false, level: .reduced))
+        #expect(!FxEngine.cardFlies(cast, mySlot: nil, fromDrag: false, level: .full))
+        #expect(!FxEngine.cardFlies(cast, mySlot: 1, fromDrag: false, level: .full))
+        #expect(FxEngine.cardFlies(DuelFxInput(seq: 2, source: .tourneyAssist, caster: 0, target: 1), mySlot: 0, fromDrag: false, level: .full))
+        #expect(!FxEngine.cardFlies(DuelFxInput(seq: 3, source: .tourneyHit, caster: 0, target: 2, poison: true), mySlot: 0, fromDrag: false,
+                                    level: .full))
+        #expect(!FxEngine.cardFlies(hit(4).with(source: .arenaHit), mySlot: 0, fromDrag: false, level: .full))
+    }
+
+    @Test func listPushHandsOutEachAdmittedInputOnce() {
+        let fx = engine()
+        var seen: [Int64] = []
+        fx.push([hit(1)], admitted: { seen.append($0.seq) }) // primes: nothing admitted
+        fx.push([hit(1), hit(2)], admitted: { seen.append($0.seq) })
+        fx.push([hit(1), hit(2)], admitted: { seen.append($0.seq) })
+        #expect(seen == [2])
+    }
+}
+
+private extension DuelFxInput {
+    func with(source: Source) -> DuelFxInput { var c = self; c.source = source; return c }
 }

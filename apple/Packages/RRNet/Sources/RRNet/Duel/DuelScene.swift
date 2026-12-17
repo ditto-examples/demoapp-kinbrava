@@ -370,6 +370,7 @@ final class DuelScene: SKScene {
 
     /// The hand: a row of up to four cards, 6 pt above and below; while watching, who is watched in its place.
     private func buildHand(_ g: Geometry) {
+        retireHand(handNodes, next: model.spectating ? [] : (model.me?.hand ?? []))
         handLayer.removeAllChildren()
         handNodes = []
         watchLabel = nil

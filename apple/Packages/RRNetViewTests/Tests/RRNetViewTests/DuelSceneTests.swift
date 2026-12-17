@@ -491,6 +491,94 @@ struct DuelSceneTests {
         _ = t
     }
 
+    // ── Card flight: a card of mine cast without a drag flies from its hand spot to its target (cpp/fx `cardFlightAt`). ──
+
+    /// The Arena's cast as `ArenaClient` makes it: the card leaves the hand and its bolt's input arrives at once.
+    private func castLeavesTheHand(_ d: FakeDuel) {
+        d.onCast = { card in
+            d.me = ArenaHeroSnapshot(hp: 250, maxHp: 300, powerMilli: 6_000, hand: d.me!.hand.filter { $0 != card.wireID }, weakness: .fire,
+                                     glowing: false, knockedOut: false, hpPerMille: 833)
+            d.fxInputs.append(DuelFxInput(seq: Int64(d.fxInputs.count + 1), source: .arenaCast, caster: 0, target: 1, cardID: card.wireID,
+                                          label: card.name, element: "fire"))
+        }
+    }
+
+    @Test func aTapCastCardFliesToItsTarget() throws {
+        let d = oneVOne()
+        let (scene, _, _) = host(d)
+        scene.effects.motion.override = false
+        castLeavesTheHand(d)
+        var t = run(scene, frames: 2, from: 0) // primes the input gate
+        let card = try center(scene, "hand.0"), o = try center(scene, "opponent.1")
+        scene.beginPress(at: card, at: 0); scene.endPress(at: card, at: 0.1) // picks Firebolt
+        scene.beginPress(at: o, at: 1); scene.endPress(at: o, at: 1.1)       // casts it on the opponent
+        #expect(d.casts.map(\.card) == [1])
+        t = run(scene, frames: 1, from: t)
+        #expect(scene.effects.flying == 1)
+        let flight = try #require(scene.effects.flights.first { $0.flying })
+        #expect(flight.cardID == 1)
+        // From the card I tapped to the opponent's portrait (the bolt's aim).
+        // (where it stands picked: lifted 14 pt)
+        #expect(hypot(flight.start.x - card.x, flight.start.y - card.y - 14) < 6, "\(flight.start) from \(card)")
+        let aim = try #require(scene.effects.anchors.first { $0.slot == 1 }?.center)
+        #expect(flight.end == aim)
+        t = run(scene, frames: 6, from: t) // 0.1 s: on its way up, smaller
+        #expect(flight.position.y > card.y + 40 && flight.xScale < 1)
+        t = run(scene, frames: 12, from: t) // 0.3 s: arrived and gone
+        #expect(scene.effects.flying == 0)
+        _ = t
+    }
+
+    @Test func aDragReleasedCastDoesNotFly() throws {
+        let d = oneVOne()
+        let (scene, _, _) = host(d)
+        scene.effects.motion.override = false
+        castLeavesTheHand(d)
+        var t = run(scene, frames: 2, from: 0)
+        let c = try center(scene, "hand.3")
+        drag(scene, from: c, to: CGPoint(x: c.x, y: c.y + 120))
+        #expect(d.casts.map(\.card) == [4])
+        t = run(scene, frames: 3, from: t)
+        var discs = 0
+        scene.effects.engine.frame { if $0.shape == .disc { discs += 1 } }
+        #expect(discs > 0) // the bolt flies as today
+        #expect(scene.effects.flying == 0)
+        _ = t
+    }
+
+    @Test func anAutoPlayCastFliesFromTheHandAndReducedDoesNot() throws {
+        // A cast I didn't touch (auto-play): no release point; the card already left the hand when its input is read.
+        let d = twoVTwo()
+        let (scene, _, _) = host(d)
+        scene.effects.motion.override = false
+        var t = run(scene, frames: 2, from: 0)
+        let heal = try center(scene, "hand.2")
+        let partner = try center(scene, "member.1")
+        d.me = ArenaHeroSnapshot(hp: 250, maxHp: 300, powerMilli: 8_000, hand: [1, 2, 4], weakness: .fire, glowing: false,
+                                 knockedOut: false, hpPerMille: 833)
+        d.fxInputs = [DuelFxInput(seq: 1, source: .tourneyAssist, caster: 0, target: 1, cardID: 3, label: "Heal", healed: 30)]
+        t = run(scene, frames: 1, from: t)
+        let flight = try #require(scene.effects.flights.first { $0.flying })
+        #expect(hypot(flight.start.x - heal.x, flight.start.y - heal.y) < 12, "\(flight.start) from \(heal)")
+        #expect(flight.end == scene.effects.anchors.first { $0.slot == 1 }?.center) // my partner
+        #expect(hypot(flight.end.x - partner.x, flight.end.y - partner.y) < 200)
+        t = run(scene, frames: 18, from: t)
+        #expect(scene.effects.flying == 0)
+        // An "all" card reports a hit on each opponent in one batch: one flight. Someone else's cast: none.
+        d.fxInputs += [DuelFxInput(seq: 2, source: .tourneyHit, caster: 0, target: 2, cardID: 1, amount: 5),
+                       DuelFxInput(seq: 3, source: .tourneyHit, caster: 0, target: 3, cardID: 1, amount: 5),
+                       DuelFxInput(seq: 4, source: .tourneyHit, caster: 2, target: 0, cardID: 2, amount: 5)]
+        t = run(scene, frames: 1, from: t)
+        #expect(scene.effects.flying == 1)
+        t = run(scene, frames: 18, from: t)
+        // Reduced: no flight, as before.
+        scene.effects.motion.override = true
+        d.fxInputs.append(DuelFxInput(seq: 5, source: .tourneyHit, caster: 0, target: 2, cardID: 4, amount: 5))
+        t = run(scene, frames: 2, from: t)
+        #expect(scene.effects.flying == 0)
+        _ = t
+    }
+
     /// Final review M4: the pool holds the module's worst frame (`RRFX_MAX_*`: six bolts of six discs and eight bursts of up
     /// to three discs at once), so a busy moment draws every disc the module asks for.
     @Test func poolHoldsTheModulesWorstFrame() throws {

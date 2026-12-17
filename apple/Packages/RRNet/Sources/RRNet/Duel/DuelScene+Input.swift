@@ -73,7 +73,7 @@ extension DuelScene {
         if let i = p.cardIndex, handNodes.indices.contains(i) {
             let card = handNodes[i].card
             // Where the card is let go: my bolt leaves from there, though a cast takes it out of the hand at once.
-            noteCastOrigin(index: i, translation: p.dragging ? p.translation : .zero)
+            noteCastOrigin(index: i, translation: p.dragging ? p.translation : .zero, dragged: p.dragging)
             if !p.dragging {
                 // A tap: 2v2 casts where `defaultTarget` says; 1v1 picks the card (again: puts it down).
                 if teamsNow != nil { m.cast(card); SoundPlayer.shared.cue("ui.card.cast") } else { selected = selected == card.wireID ? nil : card.wireID }
