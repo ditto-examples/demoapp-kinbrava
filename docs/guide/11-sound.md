@@ -126,10 +126,11 @@ seat 0's feedback.
 - **A reconnect replays no result.** On a re-Hello the host sends Welcome, then PhaseChange and any open RoomResults on
   `rr_ctrl`, while State comes on `rr_live`, so a State can prime the detector before the replay lands. Results therefore
   don't follow the prime gate. `RoomResults` plays ROOM_CLEARED only for a room whose start this connection saw happen:
-  after an earlier room, or room 0 after LOBBY. The first room of a reconnect is only recorded, so its replayed results
-  are silent. RESULTS plays its sting only after a ROOM or BOSS phase since the reset; a reconnect into the results gets
-  RESULTS as its first phase. A normal run sees LOBBY, then room 0, and plays every clear and the sting, State or not.
-  The cost: after a reconnect, the clear of the room it reconnected into is silent.
+  after an earlier room, or room 0 (with or without LOBBY first: a MonoGame host sends Welcome then ROOM 0). The first
+  room above 0 of a reconnect is only recorded, so its replayed results are silent. RESULTS plays its sting only after a ROOM or BOSS phase since the reset; a reconnect into the results gets
+  RESULTS as its first phase. A normal run sees room 0 first and plays every clear and the sting, State or not.
+  The costs: after a reconnect, the clear of the room above 0 it reconnected into is silent; a reconnect while room 0's
+  results are open replays ROOM_CLEARED, as it replays RUN_START.
 - **A late joiner or a reconnect plays no stale room.** The first room seen since a reset with an index above 0 only
   records the index, whichever of State and PhaseChange came first. A normal run sees room 0 first, so RUN_START still
   plays. The phones reset the detector on every Welcome (a reconnect gets one too), on LOBBY, on leaving, and when the

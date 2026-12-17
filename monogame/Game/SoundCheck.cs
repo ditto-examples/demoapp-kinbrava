@@ -206,6 +206,11 @@ internal static unsafe class SoundCheck
         Want("fastRun room 1", F(P(Phase.Room, 1, RoomKind.Normal)));
         Want("fastRun defeat", F(End(RaidOutcome.Defeat, 1)), (RaidRunLost, ElementNone, false));
 
+        // hostOrderWithoutLobby: a MonoGame host sends Welcome then ROOM 0, no LOBBY (R21)
+        F(welcome);
+        Want("hostOrder room 0", F(P(Phase.Room, 0, RoomKind.Normal)), (RaidRunStart, ElementNone, false));
+        Want("hostOrder results 0", F(Res(0)), (RaidRoomCleared, ElementNone, false));
+
         // reconnectReplaysNoResults: the host replays PhaseChange and the open RoomResults after the Welcome
         F(welcome); // while room 2's results are open
         Want("reconnect state first", F(S(false, HeroLife.Up, 0)));
@@ -216,7 +221,7 @@ internal static unsafe class SoundCheck
         F(welcome); // while room 0's results are open
         Want("reconnect room 0 state", F(S(false, HeroLife.Up, 0)));
         Want("reconnect replayed room 0", F(P(Phase.Room, 0, RoomKind.Normal)), (RaidRunStart, ElementNone, false)); // ruling R10
-        Want("reconnect replayed results 0", F(Res(0)));
+        Want("reconnect replayed results 0", F(Res(0)), (RaidRoomCleared, ElementNone, false)); // ruling R21
         F(welcome); // into the run's results
         Want("reconnect results state", F(S(false, HeroLife.Up, 0)));
         Want("reconnect replayed victory", F(End(RaidOutcome.Victory, 4)));
@@ -244,7 +249,7 @@ internal static unsafe class SoundCheck
         F(welcome);
         F(S(false, HeroLife.Up, 100));
         Want("my hero absent", F(new Envelope { State = new State() }));
-        Console.WriteLine("phoneFeedVectors: stateEdgesPlayOnce, myCastKillCreditsTheDeath, phaseRunStartAndBoss, reconnectStateBeforePhase, normalRunPlaysEveryResult, reconnectReplaysNoResults from Envelopes; guard, heal, loot, interrupt and absent-hero translation as Swift RaidSoundFeed");
+        Console.WriteLine("phoneFeedVectors: stateEdgesPlayOnce, myCastKillCreditsTheDeath, phaseRunStartAndBoss, reconnectStateBeforePhase, normalRunPlaysEveryResult, hostOrderWithoutLobby, reconnectReplaysNoResults from Envelopes; guard, heal, loot, interrupt and absent-hero translation as Swift RaidSoundFeed");
     }
 
     /// A table's room (a RaidSession with a table configuration, as RaidTable starts it) queues its rules events' host

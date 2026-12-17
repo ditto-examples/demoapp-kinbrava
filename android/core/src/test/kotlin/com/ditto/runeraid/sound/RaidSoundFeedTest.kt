@@ -215,6 +215,13 @@ class RaidSoundFeedTest {
         assertEquals(listOf(m(RUN_LOST)), phase(f, Phase.PHASE_RESULTS, 1, outcome = RaidOutcome.RAID_OUTCOME_DEFEAT))
     }
 
+    @Test fun hostOrderWithoutLobby() { // a MonoGame host: Welcome then ROOM 0, no LOBBY (R21)
+        val f = feed()
+        f.reset()
+        assertEquals(listOf(m(RUN_START)), phase(f, Phase.PHASE_ROOM, 0))
+        assertEquals(listOf(m(ROOM_CLEARED)), results(f, 0))
+    }
+
     @Test fun reconnectReplaysNoResults() {
         val f = feed()
         f.reset() // reconnect while room 2's results are open
@@ -226,7 +233,7 @@ class RaidSoundFeedTest {
         f.reset() // reconnect while room 0's results are open
         assertEquals(emptyList(), state(f, hp = listOf(0)))
         assertEquals(listOf(m(RUN_START)), phase(f, Phase.PHASE_ROOM, 0)) // replays (accepted, ruling R10)
-        assertEquals(emptyList(), results(f, 0))
+        assertEquals(listOf(m(ROOM_CLEARED)), results(f, 0)) // replays too (accepted, ruling R21)
         f.reset() // reconnect into the run's results
         assertEquals(emptyList(), state(f, hp = listOf(0)))
         assertEquals(emptyList(),

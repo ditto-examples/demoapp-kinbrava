@@ -80,7 +80,6 @@ RaidMoments PhoneRaid::phase(int phase, int roomIndex, int roomKind, int outcome
     RaidMoments m;
     if (phase == kPhaseLobby) {
         reset();
-        lobbySeen_ = true; // room 0 after this is a start this connection saw happen
         return m;
     }
     if (phase == kPhaseRoom || phase == kPhaseBoss) {
@@ -88,9 +87,10 @@ RaidMoments PhoneRaid::phase(int phase, int roomIndex, int roomKind, int outcome
         // The first room seen since a reset with index > 0 only records the index, whichever of State and PhaseChange
         // came first (State is on rr_live, PhaseChange on rr_ctrl: no order between them on a reconnect).
         const bool lateJoin = lastRoom_ < 0 && roomIndex > 0;
-        // A room whose start this connection saw happen: after an earlier room, or room 0 after the lobby. Only its
-        // RoomResults can be new; the first room of a reconnect may be one whose results are already open.
-        roomEdge_ = lastRoom_ >= 0 || (lobbySeen_ && roomIndex == 0) ? roomIndex : -1;
+        // A room whose start this connection saw happen: after an earlier room, or room 0 (with or without LOBBY first:
+        // a MonoGame host sends Welcome then ROOM 0; ruling R21). Only its RoomResults can be new; a reconnect's first
+        // room above 0 may be one whose results are already open.
+        roomEdge_ = lastRoom_ >= 0 || roomIndex == 0 ? roomIndex : -1;
         lastRoom_ = roomIndex;
         hpCount_ = -1; // the next State is the new room's baseline
         killCredit_ = 0;

@@ -65,8 +65,9 @@ constexpr int kMaxMonsters = 16; // State monsters beyond this are ignored
 //   RESULTS: VICTORY -> RUN_WON, DEFEAT -> RUN_LOST, once per run, and only after a ROOM/BOSS phase since the reset
 //   (a reconnect into the results gets RESULTS as its first phase: a replay, silent).
 // - results (RoomResults): ROOM_CLEARED once per room index, only for a room whose start this connection saw happen
-//   (after an earlier room, or room 0 after LOBBY). A reconnect's first room may already have its results open and
-//   the host replays them: silent, whether or not a State primed the detector first. Priming plays no part here.
+//   (after an earlier room, or room 0 with or without LOBBY). A reconnect's first room above 0 may already have its
+//   results open and the host replays them: silent, whether or not a State primed the detector first. Priming plays no
+//   part here. Accepted (R21): a reconnect while room 0's results are open replays ROOM_CLEARED, as RUN_START (R10).
 // - state: enraged false -> true ENRAGE; my life UP -> UNCONSCIOUS KNOCKED_OUT; a monster's hp > 0 -> 0
 //   MONSTER_DEATH unless my kill credit covers it.
 // Fixed storage, no allocation; one per phone; not thread-safe.
@@ -92,8 +93,7 @@ private:
     int hpCount_ = -1; // -1: no baseline (the next State sets one)
     int lastRoom_ = -1;
     int lastResults_ = -1;
-    int roomEdge_ = -1;      // the room whose start this connection saw happen; -1 none
-    bool lobbySeen_ = false; // LOBBY since the reset
+    int roomEdge_ = -1; // the room whose start this connection saw happen; -1 none
     bool runOver_ = false;
     int killCredit_ = 0;
     int64_t deaths_[kMaxDeaths] = {};

@@ -133,8 +133,8 @@ int32_t rrsfx_raid_phone_item(rrsfx_raid_phone* p, bool mine, rrsfx_raid_cue* ou
 /* PhaseChange: phase RRSFX_PROTO_PHASE_*, room_kind RoomKind, outcome RRSFX_PROTO_OUTCOME_* (RESULTS only). */
 int32_t rrsfx_raid_phone_phase(rrsfx_raid_phone* p, int32_t phase, int32_t room_index, int32_t room_kind, int32_t outcome,
                                rrsfx_raid_cue* out, int32_t cap);
-/* RoomResults: ROOM_CLEARED only for a room whose start this connection saw (after an earlier room, or room 0 after
- * LOBBY); a reconnect's replayed results play nothing. A RESULTS phase plays its sting only after a ROOM/BOSS phase. */
+/* RoomResults: ROOM_CLEARED only for a room whose start this connection saw (after an earlier room, or room 0); a
+ * reconnect's replayed results of a room above 0 play nothing. A RESULTS phase plays its sting only after a ROOM/BOSS phase. */
 int32_t rrsfx_raid_phone_results(rrsfx_raid_phone* p, int32_t room_index, rrsfx_raid_cue* out, int32_t cap);
 /* State: my hero's life RRSFX_PROTO_LIFE_*, one hp_pct per monster (NULL is 0 monsters; beyond 16 ignored). */
 int32_t rrsfx_raid_phone_state(rrsfx_raid_phone* p, bool enraged, int32_t my_life, const int32_t* monster_hp_pct,

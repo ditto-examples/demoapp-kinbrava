@@ -151,6 +151,14 @@ TEST(normalRunPlaysEveryResult) {
     CHECK(one(p.phase(kPhaseResults, 1, kNormal, kOutcomeDefeat), RaidKind::RunLost));
 }
 
+// A MonoGame host (RaidSession) sends Welcome then ROOM 0 with no LOBBY: room 0 still counts as a start seen (R21).
+TEST(hostOrderWithoutLobby) {
+    PhoneRaid p;
+    p.reset(); // the Welcome
+    CHECK(one(p.phase(kPhaseRoom, 0, kNormal, 0), RaidKind::RunStart));
+    CHECK(one(p.results(0), RaidKind::RoomCleared));
+}
+
 // A re-Welcome resets; the host replays PhaseChange and the open RoomResults on rr_ctrl while State comes on rr_live,
 // so a State can prime the detector first. A replayed result is stale: it plays nothing.
 TEST(reconnectReplaysNoResults) {
@@ -164,7 +172,7 @@ TEST(reconnectReplaysNoResults) {
     p.reset();                                       // reconnect while room 0's results are open
     CHECK(none(state(p, false, kLifeUp, {0})));
     CHECK(one(p.phase(kPhaseRoom, 0, kNormal, 0), RaidKind::RunStart)); // replays (accepted, ruling R10)
-    CHECK(none(p.results(0)));
+    CHECK(one(p.results(0), RaidKind::RoomCleared));                     // replays too (accepted, ruling R21)
     p.reset();                                       // reconnect into the run's results
     CHECK(none(state(p, false, kLifeUp, {0})));
     CHECK(none(p.phase(kPhaseResults, 4, kRoomKindBoss, kOutcomeVictory)));

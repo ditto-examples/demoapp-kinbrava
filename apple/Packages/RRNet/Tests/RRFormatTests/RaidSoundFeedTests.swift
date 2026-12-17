@@ -199,6 +199,13 @@ struct RaidSoundFeedTests {
         #expect(phase(f, .results, 1, outcome: .defeat) == [moment(RRSFX_RAID_RUN_LOST)])
     }
 
+    @Test func hostOrderWithoutLobby() { // a MonoGame host: Welcome then ROOM 0, no LOBBY (R21)
+        let f = RaidSoundFeed()
+        f.reset()
+        #expect(phase(f, .room, 0) == [moment(RRSFX_RAID_RUN_START)])
+        #expect(results(f, 0) == [moment(RRSFX_RAID_ROOM_CLEARED)])
+    }
+
     @Test func reconnectReplaysNoResults() {
         let f = RaidSoundFeed()
         f.reset() // reconnect while room 2's results are open
@@ -210,7 +217,7 @@ struct RaidSoundFeedTests {
         f.reset() // reconnect while room 0's results are open
         #expect(state(f, hp: [0]).isEmpty)
         #expect(phase(f, .room, 0) == [moment(RRSFX_RAID_RUN_START)]) // replays (accepted, ruling R10)
-        #expect(results(f, 0).isEmpty)
+        #expect(results(f, 0) == [moment(RRSFX_RAID_ROOM_CLEARED)]) // replays too (accepted, ruling R21)
         f.reset() // reconnect into the run's results
         #expect(state(f, hp: [0]).isEmpty)
         #expect(phase(f, .results, 4, kind: .boss, outcome: .victory).isEmpty)
