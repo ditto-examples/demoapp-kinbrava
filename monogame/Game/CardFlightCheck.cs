@@ -25,12 +25,17 @@ internal static class CardFlightCheck
         var home = new Rectangle(100, 600, 90, 130);
 
         // The C# copies of rrfx.h's constants: the header's values, and the module behaves by them.
-        var header = Header();
-        Expect(header["RRFX_MAX_CARD_FLIGHTS"] == DuelEffects.MaxCardFlights, "MaxCardFlights is rrfx.h's");
-        Expect(header["RRFX_CAST_ORIGIN_KEEP_MS"] == DuelEffects.CastOriginKeepMs, "CastOriginKeepMs is rrfx.h's");
-        Expect(header["RRFX_CAST_DRAG_MARK_KEEP_MS"] == DuelEffects.CastDragMarkKeepMs, "CastDragMarkKeepMs is rrfx.h's");
-        Expect(header["RRFX_CARD_FLIGHT_REPEAT_MS"] == DuelEffects.CardFlightRepeatMs, "CardFlightRepeatMs is rrfx.h's");
-        Expect(header["RRFX_CARD_FLIGHT_MS"] == DuelEffects.CardFlightMs, "CardFlightMs is rrfx.h's");
+        // Outside the repo (a published build elsewhere) the header isn't there: that comparison is skipped, with a note.
+        if (Header() is { } header)
+        {
+            Expect(header["RRFX_MAX_CARD_FLIGHTS"] == DuelEffects.MaxCardFlights, "MaxCardFlights is rrfx.h's");
+            Expect(header["RRFX_CAST_ORIGIN_KEEP_MS"] == DuelEffects.CastOriginKeepMs, "CastOriginKeepMs is rrfx.h's");
+            Expect(header["RRFX_CAST_DRAG_MARK_KEEP_MS"] == DuelEffects.CastDragMarkKeepMs, "CastDragMarkKeepMs is rrfx.h's");
+            Expect(header["RRFX_CARD_FLIGHT_REPEAT_MS"] == DuelEffects.CardFlightRepeatMs, "CardFlightRepeatMs is rrfx.h's");
+            Expect(header["RRFX_CARD_FLIGHT_MS"] == DuelEffects.CardFlightMs, "CardFlightMs is rrfx.h's");
+        }
+        else Console.WriteLine("cardFlight: cpp/fx/include/rrfx.h not found above " + AppContext.BaseDirectory +
+                               ": the header comparison is skipped; the behaviour checks still run");
         Expect(DuelEffects.CastDragMarkKeepMs > DuelEffects.CastOriginKeepMs, "a drag mark outlives the bolt origin");
 
         // Which casts fly: mine not let go from a drag (a TourneyHit 4, a TourneyAssist 5), at the full level.
@@ -81,11 +86,12 @@ internal static class CardFlightCheck
         fx.Fly(4, home, 1);
         fx.Reset();
         Expect(fx.Flying == 0, "a reset stops the flights");
-        Console.WriteLine("cardFlight: my undragged cast flies from its card to its target (arc, shrink, fade, 240 ms), at most two; drag (3 s mark), the same cast within 100 ms, others, poison and reduced fly nothing; constants match rrfx.h");
+        Console.WriteLine("cardFlight: my undragged cast flies from its card to its target (arc, shrink, fade, 240 ms), at most two; drag (3 s mark), the same cast within 100 ms, others, poison and reduced fly nothing; constants match rrfx.h where it is found");
     }
 
-    // rrfx.h's `static const int32_t RRFX_… = n;` lines, found from the binary's folder up to the repo's cpp/fx.
-    static Dictionary<string, int> Header()
+    // rrfx.h's `static const int32_t RRFX_… = n;` lines, found from the binary's folder up to the repo's cpp/fx; null when
+    // the binary isn't inside the repo.
+    static Dictionary<string, int>? Header()
     {
         for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir != null; dir = dir.Parent)
         {
@@ -97,6 +103,6 @@ internal static class CardFlightCheck
                 values[m.Groups[1].Value] = int.Parse(m.Groups[2].Value);
             return values;
         }
-        throw new InvalidDataException("cardFlight: cpp/fx/include/rrfx.h not found above " + AppContext.BaseDirectory);
+        return null;
     }
 }
