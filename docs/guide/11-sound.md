@@ -17,7 +17,7 @@ what happened (a screen, a tap, a duel effect)          the shared C++ Director 
   a Raid moment           → raid(RaidCue)          ─┘                                                   (MonoGame audio, NVorbis)
 ```
 
-**Every decision is the Director's** (`cpp/sfx/rrsfx/Director.h`, `src/Director.cpp`, 14 tests in `DirectorTests.cpp`),
+**Every decision is the Director's** (`cpp/sfx/rrsfx/Director.h`, `src/Director.cpp`, 18 tests in `DirectorTests.cpp`),
 so a fade, a duck or SOUND OFF behaves the same on every platform. The players only carry its commands out:
 
 - **Music runs only while audible.** When its gain would be 0 (SOUND OFF, Master or Music at 0, other audio playing) the
@@ -80,6 +80,10 @@ and the Director plays them. Two detectors in `cpp/sfx/rrsfx/Raid.h` produce the
 for a card that restores HP or revives (`partyHealPct`, `healCatch`, `revive`, `soloHealPct`, `selfHealPct` above 0),
 attack cards that heal included (Holy Nova). Interrupts and potions emit no `CastLanded`: they have
 `AbilityInterrupted` and `ItemUsed`.
+
+On a clearing cast the order is `MonsterDied` (card), [`Splash`, `MonsterDied` (splash)], `RoomCleared`, [`LootDropped`],
+`ResultsUpdated`, `RaidWon` (boss rooms), then `CastLanded`: `Room::attack` calls `checkClear` before the cast emits it. This
+order is not pinned by a test; the tables below do not depend on it.
 
 **The host plays the room.** Stateless: `hostMoments(HostEvent)` for every rules event of the room, host bots included.
 The host parses each event's JSON (`hostType` maps the rules' type name; the fields are in `Raid.h`) and never reads
@@ -174,7 +178,7 @@ false), so the player's own music keeps playing.
 
 **Other audio, followed live.** `MainActivity` registers an `AudioManager.AudioPlaybackCallback` in `onResume` and removes
 it in `onPause` (Cocos pauses its own players in the background). Each callback counts the active playbacks with usage
-media or game and subtracts the game's own, so other audio is playing when that count is above the game's own players.
+media or game. Other audio counts as playing when that count is above the game's own live players (`OtherAudioGate.observe(activeMedia, ownVoices)`); nothing is subtracted from the count.
 The pure `OtherAudioGate` (android/core, `OtherAudioGateTest`) holds a new reading for 1000 ms before it changes the
 value, and `MainActivity` looks once more 1050 ms later so a steady reading can commit. `onResume` seeds the gate with
 `reportOtherAudio` (`reset(value)`), so the first reading at launch or resume is the baseline.
@@ -279,14 +283,15 @@ Launch switches, for one launch, never saved (bad values are logged as `sound sw
 | `RR_SFX=<0-100>` | `--ei sfx <0-100>` | the Effects slider |
 | `RR_SOUND_LOG=1` | `--ez soundLog true` | log every command |
 
-MonoGame reads the Apple names from the environment (`RR_SOUND`, `RR_MUSIC`, `RR_SFX`, `RR_SOUND_LOG`) with the same
-rules, parsed by the shared `rrsfx_parse_on` / `rrsfx_parse_pct`. Its bad values are logged as `sound switch ignored:
+MonoGame reads the Apple names from the environment. `RR_SOUND`, `RR_MUSIC` and `RR_SFX` go through the shared
+`rrsfx_parse_on` / `rrsfx_parse_pct` on every platform; the log switch does not: Swift (both apps) and MonoGame turn the log
+on only for exactly `RR_SOUND_LOG=1`, and Android reads the boolean extra `--ez soundLog`. Its bad values are logged as `sound switch ignored:
 RR_MUSIC=150`. The Apple and Android launches apply the same rule: the switches are read once at start, shown on the
 SETTINGS rows and never written to the saved settings.
 
 ## The log
 
-With the log on, every Director command is one line, the same on both platforms:
+With the log on, every Director command is one line, the same on all three platforms:
 
 ```
 SOUND start v3 sfx.hit.fire g=0.26     (a voice starts: cue, gain)
@@ -344,7 +349,7 @@ which runs it with the others) needs no window and no audio device:
   SOUND OFF renders silence, a missing file is skipped, music starts; every cue has a file).
 - Kotlin: android/core `DeviceSettingsTest`, `TourneyResultStingTest`, `SoundRulesTest`, `RaidSoundFeedTest` (the same
   vectors as Swift), `OtherAudioGateTest`; android-cocos `CocosSoundTest` / `TournamentWiringTest`.
-- MonoGame: `--check-sound`, `--check-settings` (the SOUND rows and the per-field rule), `--check-practice` (practice
+- MonoGame: `--check-sound`, `--check-settings` (graphical, runs only with `check.py --graphics`: the SOUND rows and the per-field rule), `--check-practice` (practice
   Raid sounds).
 
 Known limits: [09 — "Game sound"](09-known-gaps.md#game-sound-2026-12-12).

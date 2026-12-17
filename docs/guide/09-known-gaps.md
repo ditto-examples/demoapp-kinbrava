@@ -444,10 +444,10 @@ Guide [11](11-sound.md); plans `docs/superpowers/plans/2026-12-09-game-sound-3-p
 - **Per-cue gains are still to be tuned by ear.** The catalog's `gainDb` values are the first pass; a listening pass on
   devices (lag, clicks, loop seams, loudness per cue) is outstanding.
 - **Desktop doesn't detect other apps' audio.** The MonoGame game plays on OpenAL's shared device and has no
-  other-audio signal, so its music never ducks for a podcast (Apple and Android follow it live).
+  other-audio signal, so its music keeps playing over a podcast (Apple and Android fade it out and stop it while other audio plays).
 - **`DOOR_CHOSEN` waits for doors.** `rrsfx::RaidKind::DoorChosen` maps to `ui.ready`, but no detector feeds it.
 - **Practice Raid loot never counts as mine on MonoGame.** The seat-0 id in the room is not the profile's id, so
   `LOOT_PICKUP` does not play for a practice drop. The "You got" line has the same gap.
 - **A Raid kill's credit does not expire in its room.** A CastResult kill that arrives more than 500 ms after the death
-  seen in State plays a second death sound and leaves one credit unused until the room changes.
+  seen in State plays a second death sound, and the leftover credit silently swallows the next unexplained monster death seen in State in that room, such as a teammate's kill, until the room changes.
 
