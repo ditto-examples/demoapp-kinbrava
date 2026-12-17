@@ -39,4 +39,15 @@ class OtherAudioGateTest {
         assertNull(gate.observe(2, 2, 2999))
         assertEquals(false, gate.observe(2, 2, 3000))
     }
+
+    @Test
+    fun resetSeedsTheSettledValue() {
+        val gate = OtherAudioGate()
+        gate.reset(true)
+        assertNull(gate.observe(3, 2, 0))
+        assertNull(gate.observe(2, 2, 100))
+        assertEquals(false, gate.observe(2, 2, 1100))
+        gate.reset(false)
+        assertNull(gate.observe(2, 2, 5000))
+    }
 }

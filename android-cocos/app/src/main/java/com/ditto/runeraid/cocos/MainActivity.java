@@ -185,8 +185,13 @@ public final class MainActivity extends Cocos2dxActivity {
      */
     private void reportOtherAudio() {
         AudioManager audio = (AudioManager) getSystemService(AUDIO_SERVICE);
-        CocosSound.INSTANCE.otherAudio(audio != null && audio.isMusicActive());
+        boolean playing = audio != null && audio.isMusicActive();
+        // The live gate starts from the same reading, so a later change is judged against what the Director was told.
+        otherAudioGate.reset(playing);
+        CocosSound.INSTANCE.otherAudio(playing);
     }
+
+    private boolean soundLogOn = false; // --ez soundLog true
 
     // Live follow of other apps' audio: count active media/game playbacks, minus the game's own voices, held 1 s by the
     // gate. Callbacks and the re-check run on the main thread. Only listens; never requests audio focus.
@@ -223,10 +228,10 @@ public final class MainActivity extends Cocos2dxActivity {
             if (usage == AudioAttributes.USAGE_MEDIA || usage == AudioAttributes.USAGE_GAME) media++;
         }
         int own = nativeSoundLiveVoices();
-        if (fromCallback) Log.i("RRSound", "other audio: media=" + media + " own=" + own);
+        if (fromCallback && soundLogOn) Log.i("RRSound", "other audio: media=" + media + " own=" + own);
         Boolean change = otherAudioGate.observe(media, own, SystemClock.elapsedRealtime());
         if (change != null) {
-            Log.i("RRSound", "other audio -> " + change);
+            if (soundLogOn) Log.i("RRSound", "other audio -> " + change);
             CocosSound.INSTANCE.otherAudio(change);
         }
         // A steady reading needs one more look after the hold, or it would never commit.
@@ -450,6 +455,7 @@ public final class MainActivity extends Cocos2dxActivity {
     }
 
     private void applyLaunchExtras(LaunchExtras extras) {
+        if (extras.getSoundLog()) soundLogOn = true;
         CocosReplayBridge.setEffectsChoice(extras.getEffects());
         CocosReplayBridge.applyLaunchExtras(extras);
         refreshGameMode();

@@ -10,6 +10,12 @@ class OtherAudioGate(private val holdMs: Long = 1000) {
     private var pending: Boolean? = null
     private var since = 0L
 
+    /** Sets the settled value from a reading taken outside the gate (launch / resume), dropping any pending change. */
+    fun reset(value: Boolean) {
+        current = value
+        pending = null
+    }
+
     /** True while a changed reading waits out its hold (the caller should look again). */
     val isPending: Boolean get() = pending != null
 

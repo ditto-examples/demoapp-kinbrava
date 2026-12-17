@@ -13,6 +13,7 @@
 #include <functional>
 #include <mutex>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 using cocos2d::AudioEngine;
@@ -38,6 +39,12 @@ int64_t nowMs() {
 
 std::string path(const char* id) { return std::string("sound/") + id + ".ogg"; }
 
+// Does cocos2d-x give this file a player of its own? Mirrors AudioPlayerProvider::isSmallFile (cocos/audio/android):
+// a .ogg of 128,000 bytes or more streams through its own UrlAudioPlayer; a smaller one is decoded and mixed by the
+// ONE shared PcmAudioService buffer-queue player. Of the installed set only the music.* files are large. Keep in step
+// with cocos2d-x if it is ever upgraded.
+bool hasOwnPlayer(long bytes) { return bytes >= 128000; }
+
 std::string jstr(JNIEnv* env, jstring s) {
     if (s == nullptr) return {};
     const char* c = env->GetStringUTFChars(s, nullptr);
@@ -51,6 +58,11 @@ struct SoundPlayer::Impl {
     rrsfx::Director director;
     std::unordered_map<int, int> voices; // Director voice → AudioEngine id
     bool started = false;
+    std::unordered_set<std::string> ownPlayerCues; // cue ids that hasOwnPlayer()
+    std::unordered_set<int> ownPlayerVoices;       // live Director voices playing such a cue
+
+    // The players the game itself holds: voices with their own player (the shared mixer is added by the JNI getter).
+    void publish() { liveVoices.store(static_cast<int>(ownPlayerVoices.size()), std::memory_order_relaxed); }
 };
 
 SoundPlayer::SoundPlayer() : impl_(new Impl()) {}
@@ -67,7 +79,10 @@ void SoundPlayer::start() {
     int n = 0;
     const rrsfx::Cue* cues = rrsfx::catalog(&n);
     for (int i = 0; i < n; ++i)
+    {
         if (cues[i].category != rrsfx::Category::Music) AudioEngine::preload(path(cues[i].id));
+        if (hasOwnPlayer(cocos2d::FileUtils::getInstance()->getFileSize(path(cues[i].id)))) impl_->ownPlayerCues.insert(cues[i].id);
+    }
     auto* scheduler = cocos2d::Director::getInstance()->getScheduler();
     scheduler->schedule([this](float) { tick(); }, this, 1.0f / 30.0f, false, "rrsound");
     tick();
@@ -129,11 +144,13 @@ void SoundPlayer::run() {
                 break;
             }
             voices[c.voice] = id;
+            if (impl_->ownPlayerCues.count(cue->id) != 0) impl_->ownPlayerVoices.insert(c.voice);
             if (!c.loop) {
                 const int voice = c.voice;
                 AudioEngine::setFinishCallback(id, [this, voice](int, const std::string&) {
                     impl_->voices.erase(voice);
-                    liveVoices.store(static_cast<int>(impl_->voices.size()), std::memory_order_relaxed);
+                    impl_->ownPlayerVoices.erase(voice);
+                    impl_->publish();
                 });
             }
             break;
@@ -148,16 +165,18 @@ void SoundPlayer::run() {
             if (it != voices.end()) {
                 AudioEngine::stop(it->second);
                 voices.erase(it);
+                impl_->ownPlayerVoices.erase(c.voice);
             }
             break;
         }
         case rrsfx::Op::StopAll:
             for (auto& v : voices) AudioEngine::stop(v.second);
             voices.clear();
+            impl_->ownPlayerVoices.clear();
             break;
         }
     }
-    liveVoices.store(static_cast<int>(impl_->voices.size()), std::memory_order_relaxed);
+    impl_->publish();
 }
 
 // ── JNI (static natives on MainActivity; CocosSound.kt) ─────────────────────────────────────────────────────────────
@@ -198,10 +217,10 @@ Java_com_ditto_runeraid_cocos_MainActivity_nativeSoundLog(JNIEnv*, jclass, jbool
     logOn.store(on == JNI_TRUE, std::memory_order_relaxed);
 }
 
-// The game's own live voices (one-shots and music not finished or stopped), so the playback callback can tell its own
-// media playbacks from another app's. Any thread. Plus one: once the engine runs, cocos2d-x's AudioEngine keeps its own
-// OpenSL buffer-queue player active as USAGE_MEDIA (seen in dumpsys audio on the emulator, started before any voice and
-// still active with none), and that one is ours too.
+// The game's own active media players, so the playback callback can tell them from another app's. Any thread. That is
+// the live voices with a player of their own (large files: the music), plus one once the engine runs: cocos2d-x keeps
+// ONE OpenSL buffer-queue player (the PcmAudioService mixer every small effect goes through) active as USAGE_MEDIA, seen
+// in dumpsys audio before any voice and with none. Overlapping effects add no players.
 extern "C" JNIEXPORT jint JNICALL
 Java_com_ditto_runeraid_cocos_MainActivity_nativeSoundLiveVoices(JNIEnv*, jclass) {
     return liveVoices.load(std::memory_order_relaxed) + (engineStarted.load(std::memory_order_relaxed) ? 1 : 0);
