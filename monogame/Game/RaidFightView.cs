@@ -79,8 +79,9 @@ internal sealed partial class DesktopGame
         // My own hero's sound moments (a seat at a table or the practice Raid); the host's screen plays the room instead.
         if (session is MeshSession or RaidSession)
         {
-            if (!ReferenceEquals(session, raidSoundSession)) { raidSounds.Reset(); raidSoundSession = session; }
-            sound?.Raid(raidSounds.Feed(e, slot, profile.Hello.Hello.PlayerId, RaidCastElement, Environment.TickCount64));
+            if (!ReferenceEquals(session, raidSoundSession)) { raidSounds.Reset(); raidSoundSession = session; raidSeated = false; }
+            if (RaidSoundFeeds(ref raidSeated, e))
+                sound?.Raid(raidSounds.Feed(e, slot, profile.Hello.Hello.PlayerId, RaidCastElement, Environment.TickCount64));
         }
         if (e.State != null) raidStateAt = Environment.TickCount64;
         if (e.Phase is { } p && (p.Phase == Phase.Lobby || p.RoomIndex != raidRoom))
@@ -141,6 +142,18 @@ internal sealed partial class DesktopGame
 
     readonly RaidPhoneSounds raidSounds = new();
     Session? raidSoundSession;
+    // Seated at this session's table: set by its Welcome, cleared by a JoinRefused, Home() and a new session.
+    bool raidSeated;
+
+    /// Whether this message goes to my Raid sound detector, as Swift's TableClient feeds State only `case .connected`: a
+    /// State only while seated (before a Welcome it may be another seat's view); every other message always. Updates
+    /// `seated` on a Welcome (seated) and a JoinRefused (not).
+    internal static bool RaidSoundFeeds(ref bool seated, Envelope e)
+    {
+        if (e.Welcome != null) seated = true;
+        if (e.JoinRefused != null) seated = false;
+        return e.State == null || seated;
+    }
 
     // My card's element for its CastResult; an interrupt, a potion or a cast this player didn't send has none.
     int? RaidCastElement(uint castId)

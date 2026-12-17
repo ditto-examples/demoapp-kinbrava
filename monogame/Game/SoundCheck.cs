@@ -27,10 +27,11 @@ internal static unsafe class SoundCheck
         RaidMomentStarts();
         HostEventsFromRulesJson();
         PhoneFeedVectors();
-        PracticeRoomMakesRoomSounds();
+        RoomSoundsOnlyAtATable();
         SwitchesParse();
         MissingCueIsSkipped();
         DeviceWhenPresent();
+        CorruptMusicIsDropped();
         DesktopGame.CheckSoundRules();
     }
 
@@ -246,28 +247,54 @@ internal static unsafe class SoundCheck
         Console.WriteLine("phoneFeedVectors: stateEdgesPlayOnce, myCastKillCreditsTheDeath, phaseRunStartAndBoss, reconnectStateBeforePhase, normalRunPlaysEveryResult, reconnectReplaysNoResults from Envelopes; guard, heal, loot, interrupt and absent-hero translation as Swift RaidSoundFeed");
     }
 
-    static void PracticeRoomMakesRoomSounds()
+    /// A table's room (a RaidSession with a table configuration, as RaidTable starts it) queues its rules events' host
+    /// moments for the host to play; a practice room queues none (its player path plays its hero's moments).
+    static void RoomSoundsOnlyAtATable()
     {
-        var session = new RaidSession(["mage", "warrior", "cleric", "rogue"], null);
-        bool runStart = false, landed = false;
-        var clock = System.Diagnostics.Stopwatch.StartNew();
+        static (bool RunStart, bool Landed, int Count, long Ms) Watch(RaidSession session, int forMs)
+        {
+            bool runStart = false, landed = false;
+            int count = 0;
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            try
+            {
+                while (!(runStart && landed) && clock.ElapsedMilliseconds < forMs)
+                {
+                    while (session.RoomSounds.TryDequeue(out var e))
+                    {
+                        count++;
+                        runStart |= e.Type == HostRoomStarted && e.RunStart != 0;
+                        landed |= e.Type == HostCastLanded;
+                    }
+                    while (session.Messages.TryDequeue(out _)) { }
+                    Thread.Sleep(50);
+                }
+            }
+            finally { session.Dispose(); }
+            return (runStart, landed, count, clock.ElapsedMilliseconds);
+        }
+        var folder = Directory.CreateTempSubdirectory("rr-sound-table-");
         try
         {
-            while (!(runStart && landed) && clock.ElapsedMilliseconds < 8000)
+            var config = new System.Text.Json.Nodes.JsonObject
             {
-                while (session.RoomSounds.TryDequeue(out var e))
-                {
-                    runStart |= e.Type == HostRoomStarted && e.RunStart != 0;
-                    landed |= e.Type == HostCastLanded;
-                }
-                while (session.Messages.TryDequeue(out _)) { }
-                Thread.Sleep(50);
-            }
+                ["runId"] = "sound-check", ["directory"] = folder.FullName, ["difficulty"] = "vote", ["office"] = false,
+                ["botSlots"] = new System.Text.Json.Nodes.JsonArray(0, 1),
+                ["votes"] = new System.Text.Json.Nodes.JsonArray("", ""),
+                ["botSkills"] = new System.Text.Json.Nodes.JsonArray("good", "good"),
+                ["seats"] = new System.Text.Json.Nodes.JsonArray(
+                    new System.Text.Json.Nodes.JsonObject { ["playerId"] = "seat-0", ["isBot"] = true },
+                    new System.Text.Json.Nodes.JsonObject { ["playerId"] = "seat-1", ["isBot"] = true }),
+            };
+            var table = Watch(new RaidSession(["mage", "warrior"], config.ToJsonString()), 8000);
+            if (!table.RunStart || !table.Landed)
+                throw new InvalidDataException($"roomSoundsOnlyAtATable: a table room made RoomStarted with runStart {table.RunStart}, a CastLanded {table.Landed} after {table.Ms} ms");
+            var practice = Watch(new RaidSession(["mage", "warrior", "cleric", "rogue"], null), 1500);
+            if (practice.Count != 0)
+                throw new InvalidDataException($"roomSoundsOnlyAtATable: a practice room queued {practice.Count} room moments");
+            Console.WriteLine($"roomSoundsOnlyAtATable: a table room's bots made a RoomStarted (runStart) and a CastLanded within {table.Ms} ms; a practice room queued none in {practice.Ms} ms");
         }
-        finally { session.Dispose(); }
-        if (!runStart || !landed)
-            throw new InvalidDataException($"practiceRoomMakesRoomSounds: RoomStarted with runStart {runStart}, a CastLanded {landed} after {clock.ElapsedMilliseconds} ms");
-        Console.WriteLine($"practiceRoomMakesRoomSounds: a practice room's bots made a RoomStarted (runStart) and a CastLanded within {clock.ElapsedMilliseconds} ms; Dispose ended it");
+        finally { folder.Delete(recursive: true); }
     }
 
     static void SwitchesParse()
@@ -296,7 +323,7 @@ internal static unsafe class SoundCheck
         {
             var sound = Directory.CreateDirectory(Path.Combine(copy.FullName, "Sound"));
             foreach (var file in Directory.GetFiles(Path.Combine(Assets, "Sound"), "*.ogg"))
-                if (Path.GetFileName(file) != "ui.tap.ogg") File.CreateSymbolicLink(Path.Combine(sound.FullName, Path.GetFileName(file)), file);
+                if (Path.GetFileName(file) != "ui.tap.ogg") LinkOrCopy(Path.Combine(sound.FullName, Path.GetFileName(file)), file);
             long now = 1000;
             using var player = new SoundPlayer(copy.FullName, device: false, log: true, clock: () => now, echo: false);
             if (player.Log.Count(l => l.Contains("ui.tap", StringComparison.Ordinal)) != 1 || !player.Log[0].Contains("ui.tap", StringComparison.Ordinal))
@@ -308,6 +335,60 @@ internal static unsafe class SoundCheck
             if (!player.Log.Any(l => l.StartsWith("SOUND start v", StringComparison.Ordinal) && l.Contains(" ui.back g=", StringComparison.Ordinal)))
                 throw new InvalidDataException($"missingCueIsSkipped: ui.back did not start: {string.Join(" | ", player.Log)}");
             Console.WriteLine($"missingCueIsSkipped: \"{player.Log[0]}\" once at construction; ui.tap is skipped, ui.back starts");
+        }
+        finally { copy.Delete(recursive: true); }
+    }
+
+    /// A symbolic link to `target` at `link`; a copy where links need a privilege (Windows without Developer Mode).
+    static void LinkOrCopy(string link, string target)
+    {
+        try { File.CreateSymbolicLink(link, target); }
+        catch (Exception e) when (e is UnauthorizedAccessException or IOException) { File.Copy(target, link); }
+    }
+
+    /// A music file that opens but breaks while streaming (its first 8 KiB, then garbage: NVorbis throws when it seeks back
+    /// to loop) never throws out of the player: the track stops, the cue is dropped and logged once.
+    static void CorruptMusicIsDropped()
+    {
+        var copy = Directory.CreateTempSubdirectory("rr-sound-corrupt-");
+        try
+        {
+            var sound = Directory.CreateDirectory(Path.Combine(copy.FullName, "Sound"));
+            foreach (var file in Directory.GetFiles(Path.Combine(Assets, "Sound"), "*.ogg"))
+                if (Path.GetFileName(file) != "music.menu.ogg") LinkOrCopy(Path.Combine(sound.FullName, Path.GetFileName(file)), file);
+            var bytes = File.ReadAllBytes(Path.Combine(Assets, "Sound", "music.menu.ogg"));
+            var random = new Random(7);
+            for (int i = 8192; i < bytes.Length; i++) bytes[i] = (byte)random.Next(256);
+            File.WriteAllBytes(Path.Combine(sound.FullName, "music.menu.ogg"), bytes);
+            using var player = new SoundPlayer(copy.FullName, device: true, log: true, echo: false);
+            if (!player.HasDevice)
+            {
+                Console.WriteLine("corruptMusicIsDropped: no audio device: not exercised");
+                return;
+            }
+            player.DeviceVolume = 0;
+            player.Apply(SoundSettings.Default);
+            try
+            {
+                player.Music(MusicMenu, null);
+                for (var until = Environment.TickCount64 + 300; Environment.TickCount64 < until; Thread.Sleep(5))
+                {
+                    FrameworkDispatcher.Update();
+                    player.Update();
+                }
+                player.Music(MusicArena, null);
+                player.Music(MusicMenu, null); // dropped: starts nothing, logs nothing more
+                player.Update();
+            }
+            catch (Exception e)
+            {
+                throw new InvalidDataException($"corruptMusicIsDropped: a corrupt music file threw {e.GetType().Name}: {e.Message}", e);
+            }
+            var problems = player.Log.Where(l => l.Contains("music.menu", StringComparison.Ordinal) && !l.StartsWith("SOUND start", StringComparison.Ordinal)
+                && !l.StartsWith("SOUND gain", StringComparison.Ordinal) && !l.StartsWith("SOUND stop", StringComparison.Ordinal)).ToList();
+            if (problems.Count != 1)
+                throw new InvalidDataException($"corruptMusicIsDropped: logged [{string.Join(" | ", problems)}], expected one line");
+            Console.WriteLine($"corruptMusicIsDropped: \"{problems[0]}\" once; nothing thrown, the next start of music.menu is skipped");
         }
         finally { copy.Delete(recursive: true); }
     }
@@ -334,10 +415,13 @@ internal static unsafe class SoundCheck
             Thread.Sleep(5);
         }
         var needed = player.BuffersNeeded;
+        player.Update(); // tops the voice up to 3 buffers
+        var queued = player.MusicQueuedSeconds;
         player.Apply(SoundSettings.Default with { On = false });
+        if (queued < 1.0) throw new InvalidDataException($"deviceWhenPresent: {queued:0.00} s of music queued, expected at least 1 s");
         if (needed == 0) throw new InvalidDataException("deviceWhenPresent: music started but no BufferNeeded within 200 ms");
         Has(player, "deviceWhenPresent", "SOUND stopAll v-1 g=0.00");
-        Console.WriteLine($"deviceWhenPresent: ui.tap played and music.menu streamed silently ({needed} BufferNeeded within 200 ms), then stopAll");
+        Console.WriteLine($"deviceWhenPresent: ui.tap played and music.menu streamed silently ({needed} BufferNeeded within 200 ms, {queued:0.00} s queued), then stopAll");
     }
 
     static void StructsMatchTheCHeader()
@@ -547,6 +631,25 @@ internal sealed partial class DesktopGame
         DuelHitPlaysItsSound();
         CardDraws();
         ArenaCountdownReady();
+        RaidStateWaitsForASeat();
+    }
+
+    static void RaidStateWaitsForASeat()
+    {
+        bool seated = false;
+        var state = new Envelope { State = new State() };
+        void Want(string what, Envelope e, bool feeds)
+        {
+            if (RaidSoundFeeds(ref seated, e) != feeds)
+                throw new InvalidDataException($"raidStateWaitsForASeat {what}: fed {!feeds}, expected {feeds}");
+        }
+        Want("State before a Welcome", state, false);
+        Want("a Phase before a Welcome", new Envelope { Phase = new PhaseChange { Phase = Phase.Lobby } }, true);
+        Want("the Welcome", new Envelope { Welcome = new Welcome { Slot = 1 } }, true);
+        Want("State once seated", state, true);
+        Want("JoinRefused", new Envelope { JoinRefused = new JoinRefused { Reason = JoinRefusal.TableFull } }, true);
+        Want("State after a refusal", state, false);
+        Console.WriteLine("raidStateWaitsForASeat: State feeds my sounds only between a Welcome and a JoinRefused (Swift's guard case .connected); messages always");
     }
 
     static void CardDraws()

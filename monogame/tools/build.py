@@ -26,8 +26,13 @@ DOTNET_VERSION = "11.0.101"
 DOTNET_DIR = BUILD / f"dotnet-{DOTNET_VERSION}"
 
 
+def _windows():
+    """Whether this is Windows; one place, so tests can take the Windows branch without patching os.name."""
+    return os.name == "nt"
+
+
 def _dotnet_name():
-    return "dotnet.exe" if os.name == "nt" else "dotnet"
+    return "dotnet.exe" if _windows() else "dotnet"
 
 
 def known_dotnet_roots():
@@ -82,7 +87,7 @@ def ensure_dotnet(runner=subprocess, fetch=urllib.request.urlopen):
             continue
         try:
             DOTNET_DIR.parent.mkdir(parents=True, exist_ok=True)
-            if os.name == "nt":
+            if _windows():
                 runner.run(["cmd", "/c", "mklink", "/J", str(DOTNET_DIR), str(root)], check=True, capture_output=True)
             else:
                 DOTNET_DIR.symlink_to(root, target_is_directory=True)
@@ -92,7 +97,7 @@ def ensure_dotnet(runner=subprocess, fetch=urllib.request.urlopen):
             return ready()
         if _is_link(DOTNET_DIR):
             _remove_link(DOTNET_DIR)
-    windows = os.name == "nt"
+    windows = _windows()
     name = "dotnet-install.ps1" if windows else "dotnet-install.sh"
     script = BUILD / name
     try:

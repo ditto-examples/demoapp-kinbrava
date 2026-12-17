@@ -17,8 +17,9 @@ internal sealed class RaidSession : RulesSession
     readonly string[] ids;
     readonly JsonObject? config;
     readonly long startedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-    // The room's sound moments, one per rules event that has any (host bots included), filled on the worker thread. A
-    // table host plays them (RaidTable.RoomSounds); a practice room's are discarded: its player path plays its hero's.
+    // The room's sound moments, one per rules event that has any (host bots included), filled on the worker thread, only
+    // for a table (a configuration): its host plays them (RaidTable.RoomSounds). A practice room makes none: its player
+    // path plays its hero's moments.
     internal readonly ConcurrentQueue<SoundNative.HostEvent> RoomSounds = new();
 
     internal RaidSession(string[] classes, string? configuration)
@@ -30,11 +31,12 @@ internal sealed class RaidSession : RulesSession
         room = new RaidRoom(seed);
         bots = new RaidPlayerBot?[classes.Length];
         wire = new RaidWire(room, ids, Deliver);
-        wire.RoomEvent = e =>
-        {
-            var sound = RaidHostSounds.From(e);
-            if (sound.Type >= 0) RoomSounds.Enqueue(sound);
-        };
+        if (config != null)
+            wire.RoomEvent = e =>
+            {
+                var sound = RaidHostSounds.From(e);
+                if (sound.Type >= 0) RoomSounds.Enqueue(sound);
+            };
         try
         {
             var botSeats = config == null ? Enumerable.Range(1, classes.Length - 1).ToHashSet() :

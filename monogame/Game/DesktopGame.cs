@@ -254,7 +254,7 @@ internal sealed partial class DesktopGame : Game
         shutdown.Retire(events); events = null;
         shutdown.Retire(session);
         session = null;
-        raidSounds.Reset(); raidSoundSession = null;
+        raidSounds.Reset(); raidSoundSession = null; raidSeated = false;
         raid = null; phase = null; results = null; duel = null; prompt = null;
         outcome = notice = "";
         editing = false; slot = selected = 0;
@@ -403,8 +403,6 @@ internal sealed partial class DesktopGame : Game
                 // The host plays the room (every rules event, host bots included); never seat 0's feedback.
                 while (table.RoomSounds.TryDequeue(out var room)) sound?.Raid(RaidHostSounds.Moments(room));
             }
-            // A practice room's player path plays its hero's moments; the room's would play them twice.
-            else if (session is RaidSession practice) practice.RoomSounds.Clear();
             while (session.Messages.TryDequeue(out var e)) Receive(e);
             if (prompt != null && Environment.TickCount64 - catchStart >= prompt.WindowMs)
                 AnswerCatch(prompt.CatchId, Environment.TickCount64);

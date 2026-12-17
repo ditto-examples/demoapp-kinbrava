@@ -14,15 +14,20 @@ namespace RuneRaid;
 /// - 6 one-shot voices (`SoundEffectInstance`) for effects, UI and stings; every such cue is decoded once here into a
 ///   16-bit PCM `SoundEffect`, so a hit never decodes. When all 6 are busy the oldest is stopped and reused.
 /// - 2 music voices for crossfades: each streams its track from a `VorbisReader` into a `DynamicSoundEffectInstance`,
-///   4096-frame buffers (two queued at start, one more per `BufferNeeded`), looping by seeking back to 0. Each voice
-///   keeps its own float and byte buffers, reused for every buffer it submits.
+///   16384-frame buffers (about 370 ms each at 44.1 kHz; two queued at start, topped up to 3 by `BufferNeeded` and
+///   `Update`, so about 1.1 s is queued), looping by seeking back to 0. Each voice keeps its own float and byte buffers,
+///   reused for every buffer it submits. Decoding runs on the game thread in `Update` / `BufferNeeded`, never in a duel
+///   event. A file that breaks while streaming (a read, seek or submit throws) stops its voice, and the cue is dropped
+///   and logged once, like a missing file.
 /// - Headless (`device: false`, or no audio hardware): the Director still runs and the commands are logged; nothing plays.
 /// - The Director is touched only from the calling (game) thread: the API calls and `Update`. `BufferNeeded` (raised by
 ///   MonoGame's `FrameworkDispatcher.Update`, which `Game.Tick` calls) only feeds a voice, under that voice's lock.
 /// - Desktop audio is OpenAL's shared device: no exclusive mode, no other-app detection.
 internal sealed class SoundPlayer : IDisposable
 {
-    const int Frames = 4096;
+    const int Frames = 4096;       // one-shot decode chunk
+    const int MusicFrames = 16384; // one music buffer
+    const int MusicBuffers = 3;    // music buffers kept queued
     const int LogCap = 512;
 
     readonly string assets;
@@ -41,6 +46,7 @@ internal sealed class SoundPlayer : IDisposable
     sealed class Track
     {
         public int Voice = -1;
+        public int Cue = -1;
         public VorbisReader? Reader;
         public DynamicSoundEffectInstance? Instance;
         public int Rate, Channels;
@@ -92,6 +98,20 @@ internal sealed class SoundPlayer : IDisposable
     /// Checks: scales every device volume (0 = run the voices silently).
     internal float DeviceVolume { get; set; } = 1f;
 
+    /// Checks: the most music queued on a playing voice, in seconds (its pending buffers × `MusicFrames` / rate).
+    internal double MusicQueuedSeconds
+    {
+        get
+        {
+            double most = 0;
+            foreach (var t in tracks)
+                lock (t)
+                    if (t.Instance is { State: SoundState.Playing } d && t.Rate > 0)
+                        most = Math.Max(most, d.PendingBufferCount * (double)MusicFrames / t.Rate);
+            return most;
+        }
+    }
+
     /// Checks: how many times MonoGame raised `BufferNeeded` on a music voice.
     internal int BuffersNeeded => Volatile.Read(ref buffersNeeded);
 
@@ -117,15 +137,17 @@ internal sealed class SoundPlayer : IDisposable
         Pump();
     }
 
-    /// Each frame: ticks the Director while a fade or duck runs, carries out its commands, and tops up a music voice that
-    /// has fewer than 2 buffers queued.
+    /// Each frame: ticks the Director while a fade or duck runs, carries out its commands, and tops up a music voice to
+    /// `MusicBuffers` queued.
     internal void Update()
     {
         if (director.Busy) director.Tick(clock());
         Pump();
         if (!HasDevice) return;
         foreach (var t in tracks)
-            if (t.Instance is { State: SoundState.Playing, PendingBufferCount: < 2 }) Feed(t);
+            for (int i = 0; i < MusicBuffers && t.Reader is not null &&
+                            t.Instance is { State: SoundState.Playing, PendingBufferCount: < MusicBuffers }; i++)
+                Feed(t);
     }
 
     /// Window deactivated: nothing changes today (the desktop keeps playing). Kept for parity with the phones' hooks.
@@ -258,37 +280,54 @@ internal sealed class SoundPlayer : IDisposable
                     Interlocked.Increment(ref buffersNeeded);
                     Feed(t);
                 };
-                t.Floats = new float[Frames * t.Channels];
-                t.Bytes = new byte[Frames * t.Channels * sizeof(short)];
+                t.Floats = new float[MusicFrames * t.Channels];
+                t.Bytes = new byte[MusicFrames * t.Channels * sizeof(short)];
             }
             t.Voice = voice;
+            t.Cue = cue;
             t.Reader = reader;
             t.Instance.Volume = Volume(gain);
             Feed(t);
             Feed(t);
-            t.Instance.Play();
+            if (t.Reader is not null) t.Instance.Play(); // else the file broke in the first buffers: dropped
         }
     }
 
-    /// One 4096-frame buffer from the voice's reader; at the end of the track it seeks back to 0 (a gapless loop).
-    static void Feed(Track t)
+    /// One 16384-frame buffer from the voice's reader; at the end of the track it seeks back to 0 (a gapless loop). A read,
+    /// seek or submit that throws (a corrupt or truncated file) stops the voice and drops the cue: logged once, never
+    /// thrown into `Game.Tick`.
+    void Feed(Track t)
     {
         lock (t)
         {
             if (t.Reader is not { } reader || t.Instance is not { } instance) return;
-            int want = t.Floats.Length, got = 0;
-            bool rewound = false;
-            while (got < want)
+            try
             {
-                int n = reader.ReadSamples(t.Floats, got, want - got);
-                if (n > 0) { got += n; rewound = false; continue; }
-                if (rewound) break; // an empty track: never spin
-                reader.SamplePosition = 0;
-                rewound = true;
+                int want = t.Floats.Length, got = 0;
+                bool rewound = false;
+                while (got < want)
+                {
+                    int n = reader.ReadSamples(t.Floats, got, want - got);
+                    if (n > 0) { got += n; rewound = false; continue; }
+                    if (rewound) break; // an empty track: never spin
+                    reader.SamplePosition = 0;
+                    rewound = true;
+                }
+                if (got == 0) return;
+                ToPcm16(t.Floats.AsSpan(0, got), MemoryMarshal.Cast<byte, short>(t.Bytes.AsSpan()));
+                instance.SubmitBuffer(t.Bytes, 0, got * sizeof(short));
             }
-            if (got == 0) return;
-            ToPcm16(t.Floats.AsSpan(0, got), MemoryMarshal.Cast<byte, short>(t.Bytes.AsSpan()));
-            instance.SubmitBuffer(t.Bytes, 0, got * sizeof(short));
+            catch (Exception e) when (e is not OutOfMemoryException)
+            {
+                int cue = t.Cue;
+                reader.Dispose();
+                t.Reader = null;
+                t.Voice = -1;
+                t.Cue = -1;
+                instance.Stop();
+                if (cue >= 0 && !missing.Contains(cue))
+                    Problem($"SOUND could not stream {CueIds[cue]}: {e.Message}", cue);
+            }
         }
     }
 
@@ -297,6 +336,7 @@ internal sealed class SoundPlayer : IDisposable
         lock (t)
         {
             t.Voice = -1;
+            t.Cue = -1;
             t.Instance?.Stop();
             t.Reader?.Dispose();
             t.Reader = null;

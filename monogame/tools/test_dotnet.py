@@ -20,8 +20,18 @@ def make_sdk(root, *versions):
     return root
 
 
+def make_junction(link, target):
+    """What `mklink /J link target` leaves behind. Windows makes a real junction (no privilege needed, as with mklink);
+    elsewhere, where only the tests take build's Windows branch, a directory symlink stands in."""
+    if os.name == "nt":
+        import _winapi
+        _winapi.CreateJunction(str(target), str(link))
+    else:
+        Path(link).symlink_to(target, target_is_directory=True)
+
+
 class FakeRunner:
-    """Records every call; `on_install` plays the installer."""
+    """Records every call; plays `mklink /J`; `on_install` plays the installer."""
 
     def __init__(self, on_install=None):
         self.on_install = on_install
@@ -30,6 +40,8 @@ class FakeRunner:
     def run(self, args, **kwargs):
         args = [str(a) for a in args]
         self.calls.append(args)
+        if args[:4] == ["cmd", "/c", "mklink", "/J"]:
+            make_junction(args[4], args[5])
         if self.on_install and ("--install-dir" in args or "-InstallDir" in args):
             self.on_install(args)
         return SimpleNamespace(returncode=0, stdout="", stderr="")
@@ -96,6 +108,17 @@ class EnsureDotnetTests(unittest.TestCase):
         self.assertEqual(self.dir / NAME, found)
         self.assertEqual(host.resolve(), self.dir.resolve())
 
+    def test_windowsLinksAHostSdkWithAJunction(self):
+        host = make_sdk(self.root / "host", "11.0.101")
+        runner = FakeRunner()
+        with mock.patch.object(build, "known_dotnet_roots", return_value=[host]), \
+                mock.patch.object(build, "_windows", return_value=True), \
+                mock.patch.object(build, "_dotnet_name", return_value=NAME):
+            found = build.ensure_dotnet(runner=runner, fetch=self.no_fetch)
+        self.assertEqual([["cmd", "/c", "mklink", "/J", str(self.dir), str(host)]], runner.calls)
+        self.assertEqual(self.dir / NAME, found)
+        self.assertEqual(host.resolve(), self.dir.resolve())
+
     def test_ignoresAHostSdkWithAnotherVersion(self):
         host = make_sdk(self.root / "host", "10.0.102")
         runner = FakeRunner(lambda args: make_sdk(self.dir, "11.0.101"))
@@ -120,7 +143,7 @@ class EnsureDotnetTests(unittest.TestCase):
     def test_windowsInstallUsesThePowerShellFlags(self):
         runner = FakeRunner(lambda args: make_sdk(self.dir, "11.0.101"))
         with mock.patch.object(build, "known_dotnet_roots", return_value=[]), \
-                mock.patch.object(build.os, "name", "nt"), \
+                mock.patch.object(build, "_windows", return_value=True), \
                 mock.patch.object(build, "_dotnet_name", return_value=NAME):
             build.ensure_dotnet(runner=runner, fetch=self.fetch)
         script = str(self.build / "dotnet-install.ps1")
