@@ -286,6 +286,11 @@ class RaidSoundFeedTest {
     }
 
     /** close() frees the detector once; a closed feed is silent (never a crash), and a second close is harmless. */
+    @Test fun nullTriplesAreNoMoment() {
+        assertEquals(emptyList(), RaidSoundFeed.moments(null))
+        assertEquals(listOf(m(ROOM_CLEARED)), RaidSoundFeed.moments(intArrayOf(ROOM_CLEARED, 0, 0)))
+    }
+
     @Test fun closedFeedIsSilent() {
         val f = RaidSoundFeed()
         f.close()

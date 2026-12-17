@@ -39,7 +39,7 @@ object SoundRules {
     const val WORD_EFFECTS = 5
     const val WORD_FOOTER = 6
 
-    private val defaults = NativeSfx.defaults()
+    private val defaults = checkNotNull(NativeSfx.defaults()) { "rrsfx defaults: the JVM could not allocate" }
     /** SOUND defaults (percent) and the slider step. */
     val DEFAULT_MASTER: Int = defaults[0]
     val DEFAULT_MUSIC: Int = defaults[1]

@@ -1283,16 +1283,19 @@ void RaidPage::apply(const rapidjson::Document& data) {
             break;
         }
     }
-    // My hero's Raid moments (game sound plan 4), oldest first, ids growing for the life of the Kotlin process. The page's
-    // first snapshot only primes the mark, so a page made mid-run (a relaunch, back from settings) plays nothing old; the
-    // mark is kept across stages (the lobby empties the list, the ids keep growing).
+    // My hero's Raid moments (game sound plan 4), oldest first, ids growing for the life of the Kotlin process. A page
+    // whose first snapshot is mid-run (fight, room results or the run's end: a relaunch, back from settings, a rebuilt
+    // page) only primes the mark there, so it plays nothing old. A first snapshot in the lobby plays: the run's RUN_START
+    // can land on it while the lobby still shows (Kotlin hears the PhaseChange before it sets the room), and a lobby list
+    // holds nothing stale (Kotlin empties it on every Welcome, on LOBBY and on leaving). The mark is kept across stages.
     if (data.HasMember("sounds") && data["sounds"].IsArray()) {
+        const bool play = soundsPrimed || stage == "lobby";
         for (const auto& sound : data["sounds"].GetArray()) {
             const int id = sound["id"].GetInt();
             if (id <= lastSound)
                 continue;
             lastSound = id;
-            if (soundsPrimed)
+            if (play)
                 SoundPlayer::shared().raid(sound["kind"].GetInt(), sound["element"].GetInt(), sound["weakness"].GetBool());
         }
         soundsPrimed = true;

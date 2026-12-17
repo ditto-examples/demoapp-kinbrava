@@ -210,6 +210,9 @@ public final class MainActivity extends Cocos2dxActivity {
             }
         };
         audio.registerAudioPlaybackCallback(playbackCallback, playbackHandler);
+        // One reading from the real counts now: the isMusicActive() seed counts the game's own players too, so without
+        // this a wrong seed would hold until the next playback change. The gate's 1 s hold still applies.
+        observePlayback(false);
     }
 
     private void stopPlaybackWatch() {

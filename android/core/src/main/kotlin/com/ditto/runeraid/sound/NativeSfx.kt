@@ -33,20 +33,21 @@ object NativeSfx {
     external fun word(which: Int): String
     /** "MASTER · 80%". */
     external fun row(name: String, pct: Int): String
-    /** `[master, music, effects, step]`. */
-    external fun defaults(): IntArray
+    /** `[master, music, effects, step]`. Null only if the JVM could not allocate the array (SfxJni's `ints`). */
+    external fun defaults(): IntArray?
 
+    // The phone* results are flat moment triples (SfxJni's `triples`); null only if the JVM could not allocate the array.
     external fun phoneNew(): Long
     external fun phoneFree(h: Long)
     external fun phoneReset(h: Long)
-    external fun phoneCast(h: Long, outcome: Int, element: Int, weakness: Boolean, damage: Int, kills: Int, nowMs: Long): IntArray
-    external fun phoneHurt(h: Long, damage: Int, protectedHit: Boolean): IntArray
-    external fun phoneTargeted(h: Long): IntArray
-    external fun phoneHealed(h: Long, mine: Boolean, amount: Int): IntArray
-    external fun phoneItem(h: Long, mine: Boolean): IntArray
-    external fun phasePhone(h: Long, phase: Int, roomIndex: Int, roomKind: Int, outcome: Int): IntArray
-    external fun phoneResults(h: Long, roomIndex: Int): IntArray
-    external fun phoneState(h: Long, enraged: Boolean, myLife: Int, hpPct: IntArray, nowMs: Long): IntArray
+    external fun phoneCast(h: Long, outcome: Int, element: Int, weakness: Boolean, damage: Int, kills: Int, nowMs: Long): IntArray?
+    external fun phoneHurt(h: Long, damage: Int, protectedHit: Boolean): IntArray?
+    external fun phoneTargeted(h: Long): IntArray?
+    external fun phoneHealed(h: Long, mine: Boolean, amount: Int): IntArray?
+    external fun phoneItem(h: Long, mine: Boolean): IntArray?
+    external fun phasePhone(h: Long, phase: Int, roomIndex: Int, roomKind: Int, outcome: Int): IntArray?
+    external fun phoneResults(h: Long, roomIndex: Int): IntArray?
+    external fun phoneState(h: Long, enraged: Boolean, myLife: Int, hpPct: IntArray, nowMs: Long): IntArray?
     /** Every `RRSFX_PROTO_*` in header order, for the pin test against the Wire enums. */
-    external fun protoNumbers(): IntArray
+    external fun protoNumbers(): IntArray?
 }

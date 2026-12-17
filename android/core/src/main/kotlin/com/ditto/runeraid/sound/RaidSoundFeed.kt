@@ -103,8 +103,9 @@ class RaidSoundFeed : AutoCloseable {
         /** A card's element as the detector takes it (`RRFX_ELEMENT_*`); no element (support cards) is 0. */
         fun element(e: Element?): Int = NativeSfx.elementFrom(e?.name?.lowercase() ?: "none")
 
-        private fun moments(triples: IntArray): List<RaidMoment> {
-            if (triples.isEmpty()) return emptyList()
+        /** The JNI's flat `[kind, element, weakness]` triples; null (the JVM could not allocate) is no moment. */
+        internal fun moments(triples: IntArray?): List<RaidMoment> {
+            if (triples == null || triples.isEmpty()) return emptyList()
             return List(triples.size / 3) { i -> RaidMoment(triples[i * 3], triples[i * 3 + 1], triples[i * 3 + 2] != 0) }
         }
     }

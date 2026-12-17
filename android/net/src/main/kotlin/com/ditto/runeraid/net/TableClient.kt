@@ -195,10 +195,12 @@ class TableClient(
                 val fromHost = message.peerKey == _state.value.hostPeerKey
                 val welcome = e.welcome
                 if (welcome != null) {
-                    _state.update { it.copy(phase = TablePhase.Connected(welcome.slot)) }
                     // Every Welcome (a new host or a reconnect to the same one) starts my sounds over: the detector's
                     // late-joiner rule only guards after a reset, so a kept detector would play what happened during the gap.
-                    soundFeed { reset() }
+                    // The list goes too, before Connected builds the Raid page, so a sound heard before the gap never
+                    // reaches a page (RaidPage plays a first snapshot that shows the lobby).
+                    synchronized(raidSounds) { clearSounds(); raidSounds.reset() }
+                    _state.update { it.copy(phase = TablePhase.Connected(welcome.slot)) }
                     // A new session: the host's replayed results say whether it has our CONTINUE.
                     synchronized(continueGate) { continueGate.onWelcome() }
                     syncContinue()
