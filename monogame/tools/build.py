@@ -40,49 +40,64 @@ def known_dotnet_roots():
     return roots
 
 
-def _dotnet_version(runner, executable):
-    try:
-        done = runner.run([str(executable), "--version"], capture_output=True, text=True)
-    except OSError:
-        return None
-    return done.stdout.strip() if done.returncode == 0 else None
+def _has_sdk(root):
+    """True when root holds the pinned SDK. Checked by directory, not by `dotnet --version`: that prints the
+    newest SDK when the root holds several 11.x ones and global.json (in monogame/) does not apply."""
+    return (root / "sdk" / DOTNET_VERSION).is_dir() and (root / _dotnet_name()).is_file()
+
+
+def _is_link(path):
+    is_junction = getattr(os.path, "isjunction", lambda _: False)
+    return os.path.islink(path) or is_junction(path)
+
+
+def _remove_link(path):
+    """Remove a symlink or junction without touching its target."""
+    if os.path.islink(path):
+        os.unlink(path)
+    else:
+        os.rmdir(path)
 
 
 def ensure_dotnet(runner=subprocess, fetch=urllib.request.urlopen):
     """Return the pinned .NET SDK's dotnet: the local one, a host SDK linked in, or a fresh install."""
+    os.environ["DOTNET_CLI_TELEMETRY_OPTOUT"] = "1"
     executable = DOTNET_DIR / _dotnet_name()
 
     def ready():
         os.environ["DOTNET_ROOT"] = str(DOTNET_DIR)
-        os.environ["DOTNET_CLI_TELEMETRY_OPTOUT"] = "1"
         return executable
 
-    if _dotnet_version(runner, executable) == DOTNET_VERSION:
+    if _has_sdk(DOTNET_DIR):
         return ready()
+    # A stale link must go before anything is linked or installed, or the installer would write through it
+    # into a host SDK.
+    if _is_link(DOTNET_DIR):
+        try:
+            _remove_link(DOTNET_DIR)
+        except OSError as error:
+            raise SystemExit(f"ensure_dotnet: removing the stale link {DOTNET_DIR} failed: {error}")
     for root in known_dotnet_roots():
-        if not (root / "sdk" / DOTNET_VERSION).is_dir():
+        if DOTNET_DIR.exists() or not _has_sdk(root):
             continue
         try:
-            if DOTNET_DIR.is_symlink():
-                DOTNET_DIR.unlink()
-            if DOTNET_DIR.exists():
-                continue  # a real directory without the SDK: leave it to the install step
             DOTNET_DIR.parent.mkdir(parents=True, exist_ok=True)
             if os.name == "nt":
                 runner.run(["cmd", "/c", "mklink", "/J", str(DOTNET_DIR), str(root)], check=True, capture_output=True)
             else:
                 DOTNET_DIR.symlink_to(root, target_is_directory=True)
-        except (OSError, subprocess.CalledProcessError) as error:
-            raise SystemExit(f"ensure_dotnet: linking {root} as {DOTNET_DIR} failed: {error}")
-        if _dotnet_version(runner, executable) == DOTNET_VERSION:
+        except (OSError, subprocess.CalledProcessError):
+            continue
+        if _has_sdk(DOTNET_DIR):
             return ready()
-        raise SystemExit(f"ensure_dotnet: linked {root} but {executable} --version is not {DOTNET_VERSION}")
+        if _is_link(DOTNET_DIR):
+            _remove_link(DOTNET_DIR)
     windows = os.name == "nt"
     name = "dotnet-install.ps1" if windows else "dotnet-install.sh"
     script = BUILD / name
     try:
         request = urllib.request.Request(f"https://dot.net/v1/{name}", headers={"User-Agent": "runeraid-build"})
-        with fetch(request) as response:
+        with fetch(request, timeout=60) as response:
             body = response.read()
         BUILD.mkdir(parents=True, exist_ok=True)
         script.write_bytes(body)
@@ -91,16 +106,15 @@ def ensure_dotnet(runner=subprocess, fetch=urllib.request.urlopen):
         raise SystemExit(f"ensure_dotnet: downloading https://dot.net/v1/{name} failed: {error}")
     if windows:
         command = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script),
-                   "--version", DOTNET_VERSION, "--install-dir", str(DOTNET_DIR), "--no-path"]
+                   "-Version", DOTNET_VERSION, "-InstallDir", str(DOTNET_DIR), "-NoPath"]
     else:
         command = ["bash", str(script), "--version", DOTNET_VERSION, "--install-dir", str(DOTNET_DIR), "--no-path"]
     try:
         runner.run(command, check=True)
     except (OSError, subprocess.CalledProcessError) as error:
         raise SystemExit(f"ensure_dotnet: running {name} failed: {error}")
-    found = _dotnet_version(runner, executable)
-    if found != DOTNET_VERSION:
-        raise SystemExit(f"ensure_dotnet: after install, {executable} --version is {found!r}, not {DOTNET_VERSION}")
+    if not _has_sdk(DOTNET_DIR):
+        raise SystemExit(f"ensure_dotnet: after install, {DOTNET_DIR} has no sdk/{DOTNET_VERSION} and {_dotnet_name()}")
     return ready()
 
 
