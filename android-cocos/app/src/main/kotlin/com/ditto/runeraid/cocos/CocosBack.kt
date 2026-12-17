@@ -5,11 +5,32 @@ import org.json.JSONObject
 
 /**
  * The Cocos player's standard back button (2026-12-17: "only back buttons", no CLOSE): every page that can be left
- * carries `"back": {"word", "spoken"}`, which C++ draws top left as `‹ WORD` in gold (`player::kit::backButton`,
- * PlayerWidgets.h) with the `ui.back` cue. The word names the page [PlayerNavigation.back] really returns to, so the
- * button and the system Back gesture go to the same place.
+ * carries `"back": {"shown", "word", "spoken"}`, which C++ draws top left as `‹ WORD` in gold (`player::kit::backButton`,
+ * PlayerWidgets.h) with the `ui.back` cue. The word names the page [PlayerNavigation.back] really returns to ([target]
+ * is the one rule for both), so the button and the system Back gesture go to the same place; where Back is blocked
+ * ([shown] false) no button is drawn. The Tournament page sends its own `back` (CocosTournamentScreen, Decision 5).
  */
 internal object CocosBack {
+    /** Where each page's Back returns: PlayerNavigation's remembered return pages. */
+    data class Returns(
+        val board: String = "MENU",
+        val lobby: String = "MENU",
+        val overlay: String = "MENU",
+        val presence: String = "MENU",
+    )
+
+    /** The page Back goes to from [page]. */
+    fun target(page: String, returns: Returns): String = when (page) {
+        "CODES", "LEADERBOARDS" -> returns.board
+        "HERO" -> returns.lobby
+        "SETTINGS" -> returns.overlay
+        "PRESENCE" -> returns.presence
+        else -> "MENU"
+    }
+
+    /** Back does nothing on [page]: the Raid page while the table is connected (LEAVE is the way out). */
+    fun blocked(page: String, raidConnected: Boolean): Boolean = page == "RAID" && raidConnected
+
     /**
      * The place for a return [target] page: the Main screen, SETTINGS, or a mode's page, which is the GAME while a Raid
      * room shows ([raidInRoom]) or a match sits under SETTINGS ([overMatch]), else that mode's LOBBY.
@@ -22,7 +43,17 @@ internal object CocosBack {
         else -> BackPlace.LOBBY
     }
 
-    /** The page JSON's `back` object; [spoken] overrides TalkBack's label (watching: "Stop watching"). */
-    fun json(place: BackPlace, spoken: String = place.spoken): JSONObject =
-        JSONObject().put("word", place.title).put("spoken", spoken)
+    /** The page JSON's `back` object; [spoken] overrides TalkBack's label. */
+    fun json(place: BackPlace, spoken: String = place.spoken, shown: Boolean = true): JSONObject =
+        JSONObject().put("shown", shown).put("word", place.title).put("spoken", spoken)
+
+    /** [page]'s `back` object ([PlayerNavigation]'s `backJson`). */
+    fun forPage(page: String, returns: Returns, raidConnected: Boolean = false, raidInRoom: Boolean = false,
+                overMatch: Boolean = false): JSONObject =
+        json(place(target(page, returns), raidInRoom, overMatch = page == "SETTINGS" && overMatch),
+            shown = !blocked(page, raidConnected))
+
+    /** TalkBack while watching: what Back does, then where the page stays ("Stop watching, back to the tournament"). */
+    fun watchingSpoken(stopWatching: String): String =
+        "$stopWatching, ${BackPlace.TOURNAMENT.spoken.replaceFirstChar { it.lowercase() }}"
 }

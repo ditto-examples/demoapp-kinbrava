@@ -173,7 +173,7 @@ void MeshPage::rebuildHeader() {
     box(header, Rect(0, 0, w, hh), panel, panel, 1 / density, 0);
     // The standard back button, top left (2026-12-17: it replaced CLOSE at the right). It leaves the graph at once
     // ("mesh/close"); the system Back closes an open card, the search or the focus first, as before.
-    const float backH = std::max(40.f, 28 * font);
+    const float backH = 40; // the standard back row (PlayerWidgets.h)
     const float lead = 6 + player::kit::backButton(header, 6, hh - 26 * font + backH / 2, font, backWord,
                                                    backSpoken, [] { player::kit::pick("mesh/close"); });
     if (auto art = Sprite::create("icons/presence.png")) {
@@ -299,10 +299,12 @@ void MeshPage::apply(const rapidjson::Document& data) {
     const bool hasBack = data.HasMember("back") && data["back"].IsObject();
     const std::string word = hasBack ? data["back"]["word"].GetString() : "MENU";
     const std::string spoken = hasBack ? data["back"]["spoken"].GetString() : "Back to the menu";
+    // The header (and its back word) is rebuilt only while the search is not being edited; a word that changed meanwhile
+    // stays pending (not stored) and is drawn by the next apply after editing ends (fix round 1).
     const bool backChanged = word != backWord || spoken != backSpoken;
-    backWord = word;
-    backSpoken = spoken;
     if (backChanged && !resized && search && !editing) {
+        backWord = word;
+        backSpoken = spoken;
         rebuildHeader();
     }
     if (resized) {
@@ -310,8 +312,11 @@ void MeshPage::apply(const rapidjson::Document& data) {
         canvas->setContentSize(Size(view.width, std::max(1.f, view.height - 89 * font)));
         header->setPositionY(canvas->getContentSize().height);
         // Keep the edit box alive during IME-induced height changes.
-        if (!search || backChanged || std::abs(search->getContentSize().width / density - (view.width - 96)) > 1) {
+        const bool widthChanged = search && std::abs(search->getContentSize().width / density - (view.width - 96)) > 1;
+        if (!search || (backChanged && !editing) || widthChanged) {
             editing = false;
+            backWord = word;
+            backSpoken = spoken;
             rebuildHeader();
         }
     }

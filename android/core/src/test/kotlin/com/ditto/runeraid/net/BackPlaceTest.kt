@@ -15,10 +15,4 @@ class BackPlaceTest {
         assertEquals("Back to the settings", BackPlace.SETTINGS.spoken)
         assertTrue(BackPlace.entries.all { it.title != "CLOSE" && it.spoken.startsWith("Back to the ") })
     }
-
-    @Test fun thePhoneNamesWhereItReturns() {
-        assertEquals(BackPlace.MENU, BackPlace.phone(menu = true, inRoom = false))
-        assertEquals(BackPlace.LOBBY, BackPlace.phone(menu = false, inRoom = false))
-        assertEquals(BackPlace.GAME, BackPlace.phone(menu = false, inRoom = true))
-    }
 }

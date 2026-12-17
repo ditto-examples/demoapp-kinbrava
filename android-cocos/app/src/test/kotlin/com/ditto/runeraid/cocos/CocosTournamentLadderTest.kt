@@ -236,7 +236,8 @@ class CocosTournamentLadderTest {
         // The header's back button stops watching: shown, "‹ TOURNAMENT", and spoken so (2026-12-17).
         assertTrue(connecting["back"]!!.jsonObject.flag("shown"))
         assertEquals("TOURNAMENT", connecting["back"]!!.jsonObject.str("word"))
-        assertEquals(x.stopWatchingLabel, connecting["back"]!!.jsonObject.str("spoken"))
+        // TalkBack names what Back does and the word it shows (fix round 1).
+        assertEquals("${x.stopWatchingLabel}, back to the tournament", connecting["back"]!!.jsonObject.str("spoken"))
         // Full (the client says hello again every 15 s): the orange full line.
         val full = card(page(TourneyMatchView(running = true, step = TourneyMatchStep.WatchFull, watching = true)))
         assertEquals(x.watchFull, lines(full).first().str("text"))

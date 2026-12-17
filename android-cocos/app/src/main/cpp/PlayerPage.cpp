@@ -220,23 +220,50 @@ Label* leftText(Node* parent, const std::string& value, float size, const Color4
     return line;
 }
 
+namespace {
+// The back button's row: 40 points, its word capped at 1.4× (as the chevron), so a large font never pushes the header off
+// the screen; the tap target is 48 points, 4 above and 4 below the row (the content below starts 10 or more lower).
+constexpr float backRowHeight = 40, backHitHeight = 48;
+float backTextSize(float font) { return 15 * std::min(font, 1.4f); }
+float backChevron(float font) { return 7 * std::min(font, 1.4f); }
+float textWidth(const std::string& text, float size) {
+    auto scratch = Node::create(); // never added to the scene: measuring only
+    return label(scratch, text, size, gold)->getBoundingBox().size.width;
+}
+float backWidth(const std::string& word, float font) {
+    return 4 + backChevron(font) + 8 + textWidth(word, backTextSize(font)) + 6;
+}
+struct BackWords {
+    bool shown = true;
+    std::string word = "MENU", spoken = "Back to the menu";
+};
+BackWords backWords(const rapidjson::Value* back) {
+    BackWords words;
+    if (back == nullptr || !back->IsObject()) return words;
+    if (back->HasMember("shown")) words.shown = (*back)["shown"].GetBool();
+    if (back->HasMember("word")) words.word = (*back)["word"].GetString();
+    if (back->HasMember("spoken")) words.spoken = (*back)["spoken"].GetString();
+    return words;
+}
+} // namespace
+
 float backButton(Node* parent, float x, float top, float font, const std::string& word, const std::string& spoken,
                  std::function<void()> tap) {
-    const float height = std::max(40.f, 28 * font), chevron = 7 * std::min(font, 1.4f);
+    const float chevron = backChevron(font), mid = backHitHeight / 2;
     auto hit = Button::create();
     hit->ignoreContentAdaptWithSize(false);
     hit->setPropagateTouchEvents(true);
-    auto title = label(hit, word, 15 * font, gold);
+    auto title = label(hit, word, backTextSize(font), gold);
     title->setAnchorPoint(Vec2(0, .5f));
     const float textX = 4 + chevron + 8;
-    title->setPosition(Vec2(textX, height / 2));
+    title->setPosition(Vec2(textX, mid));
     const float width = textX + title->getBoundingBox().size.width + 6;
     auto arrow = DrawNode::create(2.5f);
-    arrow->drawLine(Vec2(4 + chevron, height / 2 + chevron), Vec2(4, height / 2), Color4F(gold));
-    arrow->drawLine(Vec2(4, height / 2), Vec2(4 + chevron, height / 2 - chevron), Color4F(gold));
+    arrow->drawLine(Vec2(4 + chevron, mid + chevron), Vec2(4, mid), Color4F(gold));
+    arrow->drawLine(Vec2(4, mid), Vec2(4 + chevron, mid - chevron), Color4F(gold));
     hit->addChild(arrow);
-    hit->setContentSize(Size(width, height));
-    hit->setPosition(Vec2(x + width / 2, top - height / 2));
+    hit->setContentSize(Size(width, backHitHeight));
+    hit->setPosition(Vec2(x + width / 2, top - backRowHeight / 2));
     parent->addChild(hit, 2);
     auto press = tap ? std::move(tap) : std::function<void()>([] { pick("back"); });
     sceneaccess::control(hit, "back", spoken, press, true, false);
@@ -246,27 +273,51 @@ float backButton(Node* parent, float x, float top, float font, const std::string
 
 float backButton(Node* parent, float x, float top, float font, const rapidjson::Value* back,
                  std::function<void()> tap) {
-    const bool given = back != nullptr && back->IsObject() && back->HasMember("word");
-    return backButton(parent, x, top, font, given ? (*back)["word"].GetString() : "MENU",
-                      given ? (*back)["spoken"].GetString() : "Back to the menu", std::move(tap));
+    const auto words = backWords(back);
+    if (!words.shown) return 0;
+    return backButton(parent, x, top, font, words.word, words.spoken, std::move(tap));
 }
 
-void joinHeader(Node* parent, float width, float top, float font, const std::string& title,
-                const rapidjson::Value* back, bool showBack) {
-    // The brand and the mode follow the back button (the old arrow took the first 40 points).
-    const float shift = showBack ? std::max(40.f, backButton(parent, 0, top, font, back) + 4) - 40 : 0;
+bool backShown(const rapidjson::Value* back) { return backWords(back).shown; }
+
+float joinHeader(Node* parent, float width, float top, float font, const std::string& title,
+                 const rapidjson::Value* back) {
+    const auto words = backWords(back);
+    // The brand follows the back button (the old bare arrow took the first 40 points).
+    const float shift = words.shown ? std::max(40.f, backWidth(words.word, font) + 4) - 40 : 0;
+    if (words.shown) backButton(parent, 0, top, font, words.word, words.spoken);
+    // Too narrow for the stacked wordmark (a long back word on a cover screen): the emblem alone.
+    const bool wordmark = 182 + shift <= width;
     auto brand = player::brandTarget(playerAction("titleTap"));
-    brand->setContentSize(Size(134, 36));
-    brand->setPosition(Vec2(115 + shift, top - 20));
+    brand->setContentSize(Size(wordmark ? 134 : 36, 36));
+    brand->setPosition(Vec2((wordmark ? 115 : 63) + shift, top - 20));
     parent->addChild(brand, 1);
     if (auto emblem = picture(parent, "branding/emblem.png", 30, 36))
         emblem->setPosition(Vec2(63 + shift, top - 20));
-    if (auto word = picture(parent, "branding/wordmark-stacked.png", 100, 36))
-        word->setPosition(Vec2(132 + shift, top - 20));
-    auto mode = label(parent, title, 15 * font, gold);
-    mode->setAnchorPoint(Vec2(0, .5f));
-    mode->setPosition(Vec2(190 + shift, top - 20));
-    fit(mode, std::max(1.f, width - 190 - shift));
+    if (wordmark)
+        if (auto word = picture(parent, "branding/wordmark-stacked.png", 100, 36))
+            word->setPosition(Vec2(132 + shift, top - 20));
+    // The mode: in the row when it fits (shrunk to 80 % at most), else on its own lines under the row, wrapped, at full
+    // size: never shrunk below a readable size (fix round 1).
+    const float modeX = (wordmark ? 190 : 86) + shift, room = width - modeX, size = 15 * font;
+    auto mode = label(parent, title, size, gold);
+    const float natural = mode->getBoundingBox().size.width;
+    if (natural * .8f <= room) {
+        mode->setAnchorPoint(Vec2(0, .5f));
+        mode->setPosition(Vec2(modeX, top - 20));
+        fit(mode, room);
+        return backRowHeight;
+    }
+    // Wrapped by its dimensions (a system-font label, for the "·", ignores a maximum line width).
+    mode->setAnchorPoint(Vec2(0, 1));
+    mode->setDimensions(std::max(1.f, width) / mode->getScale(), 0);
+    mode->setPosition(Vec2(0, top - backRowHeight - 6));
+    return backRowHeight + 6 + mode->getBoundingBox().size.height;
+}
+
+float joinHeaderHeight(float width, float font, const std::string& title, const rapidjson::Value* back) {
+    // Measured by laying it out on a node that never joins the scene (no TalkBack items: they are collected from the scene).
+    return joinHeader(Node::create(), width, 0, font, title, back);
 }
 
 namespace {
@@ -480,7 +531,7 @@ void arenaLobby(Node* page, const rapidjson::Value& lobby, const std::string& ti
     auto header = Node::create();
     page->addChild(header);
     header->setPosition(Vec2(x, y + h));
-    joinHeader(header, w, 0, font, title, back);
+    const float headerHeight = joinHeader(header, w, 0, font, title, back);
 
     auto body = ui::Layout::create();
     float top = 0;
@@ -553,7 +604,7 @@ void arenaLobby(Node* page, const rapidjson::Value& lobby, const std::string& ti
         top -= height + 12;
     }
     notice(lobby["error"].GetString());
-    auto area = scroll(page, x, y, Size(w, std::max(1.f, h - 50)), -top, offset);
+    auto area = scroll(page, x, y, Size(w, std::max(1.f, h - headerHeight - 10)), -top, offset);
     area->getInnerContainer()->addChild(body);
     body->setPositionY(area->getInnerContainerSize().height);
 }
@@ -563,14 +614,15 @@ void raidJoin(Node* page, const rapidjson::Value& join, const rapidjson::Value* 
     const float col = shortWindow ? (w - 16) / 2 : w;
     auto card = hostCard(join, col, font);
     auto shelf = heroShelf(join["heroes"], col, font, previousStrip);
-    const float cardBottom = 52 + card->getContentSize().height;
+    const float headerHeight = joinHeaderHeight(col, font, "RAID · WITH A HOST", back);
+    const float cardBottom = headerHeight + 12 + card->getContentSize().height;
     const float shelfHeight = shelf->getContentSize().height;
     auto left = scroll(page, x, y, Size(col, h), cardBottom + (shortWindow ? 12 : shelfHeight + 24), offset);
     float top = left->getInnerContainerSize().height;
     auto content = left->getInnerContainer();
     joinHeader(content, col, top, font, "RAID · WITH A HOST", back);
     content->addChild(card);
-    card->setPosition(Vec2(0, top - 52));
+    card->setPosition(Vec2(0, top - headerHeight - 12));
     if (shortWindow) {
         auto right = scroll(page, x + col + 16, y, Size(col, h), shelfHeight + 12, 0);
         right->setName("shelf-scroll");
@@ -600,7 +652,7 @@ void spellbook(Node* page, const rapidjson::Document& data, float x, float y, fl
     const float faceHeight = (diameter + 8) * ((faces + 4) / 5);
     const bool canDelete = data["canDelete"].GetBool();
     // The standard back button above the book, top left (2026-12-17; it replaced the close button under SAVE).
-    const float backRow = std::max(40.f, 28 * font) + 8;
+    const float backRow = backRowHeight + 8;
     backButton(page, x, y + h, font, data.HasMember("back") ? &data["back"] : nullptr);
     h = std::max(1.f, h - backRow);
     const float need = 100 + heading + 154 * font + ((classes + 1) / 2) * (classHeight + 10) + faceHeight +
@@ -724,8 +776,7 @@ struct StatsText {
 float statsHeader(Node* content, const char* title, const rapidjson::Value* back, float width, float top, float header,
                   float font, float density) {
     const StatsText text{content, font, density};
-    const float backHeight = std::max(40.f, 28 * font);
-    const float backWidth = backButton(content, 0, top - std::max(0.f, header - backHeight) / 2, font, back);
+    const float backWidth = backButton(content, 0, top - std::max(0.f, header - backRowHeight) / 2, font, back);
     const float left = backWidth + 12;
     text(title, left, top - header, std::max(1.f, width - left), header, 24, gold);
     return top - header - 12;
@@ -1217,8 +1268,9 @@ Node* makePage(const rapidjson::Document& data, Node* previous) {
     else
         need += 8;
     float col = menu && shortWindow ? (w - 24) / 2 : w;
-    // Off the Main screen: the standard back button top left, over the page (2026-12-17).
-    const float backRow = menu ? 0 : std::max(40.f, 28 * font) + 8;
+    // Off the Main screen: the standard back button top left, over the page (2026-12-17); none where Back is blocked
+    // (the Raid page reconnecting to its table: LEAVE is the way out).
+    const float backRow = menu || !backShown(back) ? 0 : backRowHeight + 8;
     if (!menu) backButton(page, x, y + h, font, back);
     auto area = scroll(page, x + (menu && shortWindow ? col + 24 : 0), y, Size(col, std::max(1.f, h - backRow)), need,
                        offset);

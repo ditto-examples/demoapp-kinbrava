@@ -39,6 +39,8 @@ private:
     cocos2d::ui::Layout* body = nullptr;
     cocos2d::RefPtr<cocos2d::ui::Layout> pending;
     cocos2d::Rect frame;
+    /** The area under the grabber that the pinned header and the scrolling sections share. */
+    cocos2d::Rect scrollArea;
     SafeAreaInsets safe;
     cocos2d::Size screen;
     float density = 0, fraction = 1, contentX = 0, contentTop = 20;

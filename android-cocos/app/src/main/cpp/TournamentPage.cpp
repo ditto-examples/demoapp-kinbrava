@@ -344,11 +344,10 @@ void tournamentPage(Node* page, const rapidjson::Value& lobby, const std::string
     auto header = Node::create();
     page->addChild(header);
     header->setPosition(Vec2(x, y + h));
-    // Decision 5: no back button during my duel; while watching it reads "‹ TOURNAMENT", spoken "Stop watching" (Back
-    // stops watching); else the standard "‹ MENU" (2026-12-17).
+    // Decision 5: no back button during my duel; while watching it reads "‹ TOURNAMENT", spoken "Stop watching, back
+    // to the tournament" (Back stops watching); else the standard "‹ MENU" (2026-12-17).
     const rapidjson::Value* back = lobby.HasMember("back") ? &lobby["back"] : nullptr;
-    const bool showBack = back == nullptr || (*back)["shown"].GetBool();
-    joinHeader(header, w, 0, font, title, back, showBack);
+    const float headerHeight = joinHeader(header, w, 0, font, title, back);
 
     auto body = ui::Layout::create();
     float top = 0;
@@ -409,7 +408,7 @@ void tournamentPage(Node* page, const rapidjson::Value& lobby, const std::string
         }
         top -= 12;
     }
-    auto area = scroll(page, x, y, Size(w, std::max(1.f, h - 50)), -top, offset);
+    auto area = scroll(page, x, y, Size(w, std::max(1.f, h - headerHeight - 10)), -top, offset);
     area->getInnerContainer()->addChild(body);
     body->setPositionY(area->getInnerContainerSize().height);
 }

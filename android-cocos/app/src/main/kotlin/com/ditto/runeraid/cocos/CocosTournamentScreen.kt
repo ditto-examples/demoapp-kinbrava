@@ -38,7 +38,7 @@ import kotlinx.serialization.json.put
  * `{"view":…, "duel":…, "back":{"shown","word","spoken"}, "blocks":[…]}`. `view`: `lobby` (registration or ladder), `watch`
  * (watching; `duel` true from the watched countdown to its result, which Task 5 draws as the read-only duel) or `duel`
  * (my countdown or live duel: no blocks, `CocosTournamentDuel` draws the duel over the page). `back` `{shown word spoken}`: the
- * header's standard back button (hidden during my duel, Decision 5; "‹ TOURNAMENT", spoken "Stop watching", while watching). Each block is a `kind`:
+ * header's standard back button (hidden during my duel, Decision 5; "‹ TOURNAMENT", spoken "Stop watching, back to the tournament", while watching). Each block is a `kind`:
  * - `shelf` `heroes` (the YOUR HEROES shelf, PlayerNavigation's hero JSON; hidden once a ladder exists or my match runs);
  * - `heading` / `empty` `text`;
  * - `card` `id title place line selected greyed enabled action` (`tourney/select/<id>`);
@@ -101,11 +101,11 @@ internal object CocosTournamentScreen {
         put("duel", view == "duel" || (watching && match.watchShowsDuel))
         put("back", buildJsonObject {
             // Decision 5: no way back during my countdown or live duel; while watching the back button stops watching
-            // and the Tournament page stays ("‹ TOURNAMENT", TalkBack "Stop watching"); else "‹ MENU" (2026-12-17).
+            // and the Tournament page stays ("‹ TOURNAMENT", TalkBack "Stop watching, back to the tournament"); else "‹ MENU" (2026-12-17).
             put("shown", view != "duel")
             val place = if (watching) BackPlace.TOURNAMENT else BackPlace.MENU
             put("word", place.title)
-            put("spoken", if (watching) x.stopWatchingLabel else place.spoken)
+            put("spoken", if (watching) CocosBack.watchingSpoken(x.stopWatchingLabel) else place.spoken)
         })
         put("blocks", buildJsonArray {
             val b = Blocks(this)

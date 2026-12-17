@@ -274,7 +274,7 @@ internal class PlayerNavigation(
         }
         if (page == "PRESENCE" && mesh?.back() == true) { publish(); return true }
         if (page == "RAID") {
-            if (table.state.value.phase is TablePhase.Connected) return true
+            if (CocosBack.blocked(page, table.state.value.phase is TablePhase.Connected)) return true
             if (table.state.value.phase != TablePhase.Idle) table.leave()
         }
         if (page == "SETTINGS") saveSettings()
@@ -287,20 +287,20 @@ internal class PlayerNavigation(
         return true
     }
 
-    /** The page [back] returns to from this one (and its button's word, [backJson]). */
-    private fun backTarget(): String = when (page) {
-        "CODES", "LEADERBOARDS" -> boardReturn
-        "HERO" -> lobby
-        "SETTINGS" -> overlayReturn
-        "PRESENCE" -> presenceReturn
-        else -> "MENU"
-    }
+    private fun backReturns() = CocosBack.Returns(board = boardReturn, lobby = lobby, overlay = overlayReturn, presence = presenceReturn)
 
-    /** This page's back button (`back` in its JSON): the word for where [back] goes (2026-12-17, [CocosBack]). */
+    /** The page [back] returns to from this one (and its button's word, [backJson]). */
+    private fun backTarget(): String = CocosBack.target(page, backReturns())
+
+    /**
+     * This page's back button (`back` in its JSON): the word for where [back] goes, hidden where [back] is blocked
+     * (2026-12-17, [CocosBack.forPage]).
+     */
     private fun backJson(): JSONObject {
         val state = table.state.value
-        val inRoom = state.phase is TablePhase.Connected && (state.inRaid || state.results != null)
-        return CocosBack.json(CocosBack.place(backTarget(), raidInRoom = inRoom, overMatch = page == "SETTINGS" && settingsOverMatch))
+        val connected = state.phase is TablePhase.Connected
+        return CocosBack.forPage(page, backReturns(), raidConnected = connected,
+            raidInRoom = connected && (state.inRaid || state.results != null), overMatch = settingsOverMatch)
     }
 
     /** [snapshot] with this page's back button. */

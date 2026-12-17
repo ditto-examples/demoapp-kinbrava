@@ -5,7 +5,8 @@ package com.ditto.runeraid.net
  * menu"). Every screen the Cocos player leaves (SETTINGS, MY CODES, LEADERBOARD, the mesh graph, the spellbook and the
  * lobbies) goes back with one of these (2026-12-17: one standard back button, no CLOSE).
  *
- * Swift twin: `BackPlace` (RRFormat), same words for the five shared places. [SETTINGS] is the Cocos player's own: its
+ * Swift twin: `BackPlace` (RRFormat), same words for the five shared places (where a page goes back to is the Cocos
+ * player's `CocosBack`, so Swift's `BackPlace.phone` has no twin here). [SETTINGS] is the Cocos player's own: its
  * MY CODES, LEADERBOARD and mesh graph open over SETTINGS and go back to it, where the Swift phone closes SETTINGS first.
  */
 enum class BackPlace(
@@ -27,9 +28,4 @@ enum class BackPlace(
 
     /** The accessibility label. */
     val spoken: String get() = "Back to the ${title.lowercase()}"
-
-    companion object {
-        /** A phone: the Main screen, a Raid room (fight or results), or any lobby (Swift `BackPlace.phone`). */
-        fun phone(menu: Boolean, inRoom: Boolean): BackPlace = if (menu) MENU else if (inRoom) GAME else LOBBY
-    }
 }
