@@ -142,15 +142,22 @@ import Testing
 
     @Test func onlyMyUndraggedCastsFly() {
         let cast = DuelFxInput(seq: 1, source: .arenaCast, caster: 0, target: 1, cardID: 4)
-        #expect(FxEngine.cardFlies(cast, mySlot: 0, fromDrag: false, level: .full))
-        #expect(!FxEngine.cardFlies(cast, mySlot: 0, fromDrag: true, level: .full))
-        #expect(!FxEngine.cardFlies(cast, mySlot: 0, fromDrag: false, level: .reduced))
-        #expect(!FxEngine.cardFlies(cast, mySlot: nil, fromDrag: false, level: .full))
-        #expect(!FxEngine.cardFlies(cast, mySlot: 1, fromDrag: false, level: .full))
-        #expect(FxEngine.cardFlies(DuelFxInput(seq: 2, source: .tourneyAssist, caster: 0, target: 1), mySlot: 0, fromDrag: false, level: .full))
-        #expect(!FxEngine.cardFlies(DuelFxInput(seq: 3, source: .tourneyHit, caster: 0, target: 2, poison: true), mySlot: 0, fromDrag: false,
-                                    level: .full))
-        #expect(!FxEngine.cardFlies(hit(4).with(source: .arenaHit), mySlot: 0, fromDrag: false, level: .full))
+        func flies(_ input: DuelFxInput, _ mine: Int?, mark: Double? = nil, since: Double? = nil, _ level: FxLevel = .full) -> Bool {
+            FxEngine.cardFlies(input, mySlot: mine, dragMarkAgeMs: mark, sinceSameCastMs: since, level: level)
+        }
+        #expect(flies(cast, 0))
+        #expect(!flies(cast, 0, mark: 0))
+        #expect(!flies(cast, 0, mark: 800)) // a drag mark outlives the bolt origin's 600 ms
+        #expect(flies(cast, 0, mark: FxEngine.castDragMarkKeep * 1000)) // a stale mark
+        #expect(!flies(cast, 0, since: 50))  // the same cast again
+        #expect(flies(cast, 0, since: FxEngine.cardFlightRepeat * 1000))
+        #expect(!flies(cast, 0, .reduced))
+        #expect(!flies(cast, nil))
+        #expect(!flies(cast, 1))
+        #expect(flies(DuelFxInput(seq: 2, source: .tourneyAssist, caster: 0, target: 1), 0))
+        #expect(!flies(DuelFxInput(seq: 3, source: .tourneyHit, caster: 0, target: 2, poison: true), 0))
+        #expect(!flies(hit(4).with(source: .arenaHit), 0))
+        #expect(FxEngine.castDragMarkKeep == 3 && FxEngine.cardFlightRepeat == 0.1)
     }
 
     @Test func listPushHandsOutEachAdmittedInputOnce() {

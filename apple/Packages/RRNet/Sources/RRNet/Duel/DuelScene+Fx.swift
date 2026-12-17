@@ -20,10 +20,18 @@ final class DuelSceneFx: FxHost {
     var shimmerPrimed = false
     /// Where I let my last card go (its centre, engine space), its size, whether a drag let it go there, and the engine's
     /// clock then: my bolt leaves from there for `FxEngine.castOriginKeep`, though the card already left the hand (Final
-    /// review M1; Cocos's `lastCastOrigin`). A card let go from a drag is already at its target: it doesn't fly.
+    /// review M1; Cocos's `lastCastOrigin`); a card I tapped flies from there.
     var lastCast: (cardID: UInt32, origin: CGPoint, size: CGSize, dragged: Bool, clock: Double)?
+    /// The drag marks: per card I let go from a drag, the engine's clock then. A card let go from a drag is already at its
+    /// target: my first admitted input for it uses the mark up and doesn't fly, however late it comes back (a tournament hit
+    /// waits for the host), up to `FxEngine.castDragMarkKeep`. A tap of the card drops its mark.
+    var dragMarks: [(cardID: UInt32, clock: Double)] = []
+    /// Per card and caster, the engine's clock of the last admitted input of mine (flown or not): the same cast within
+    /// `FxEngine.cardFlightRepeat` doesn't fly again (an "all" card's hits may straddle a frame).
+    var sameCasts: [(cardID: UInt32, caster: Int, clock: Double)] = []
     /// The card flights (`FxEngine.cardFlight`): a card of mine cast without a drag flies from its hand spot to its target,
-    /// over the effects. A fixed pool of `FxEngine.maxCardFlights` nodes, made once (a third flight takes the oldest's).
+    /// over the effects. A fixed pool of `FxEngine.maxCardFlights` nodes, made once (a third flight takes the oldest's);
+    /// each keeps the card faces it built, one per card id.
     let flights: [CardFlightNode]
     /// The hand the last rebuild replaced (each card's centre in engine space and size) and the engine's clock then: a cast
     /// whose input comes after its card left the hand (an auto-play cast) flies from there, within `castOriginKeep`.
@@ -49,6 +57,7 @@ final class DuelSceneFx: FxHost {
     override func reset() {
         super.reset()
         power = [:]; handRect = nil; spring = nil; lastCast = nil
+        dragMarks = []; sameCasts = []
         shimmerKey = nil; shimmerPrimed = false
         stopFlights()
         retiredHand = []
@@ -56,16 +65,43 @@ final class DuelSceneFx: FxHost {
 
     func stopFlights() { for f in flights { f.stop() } }
 
+    /// Sets (a drag let `cardID` go) or drops (a tap) the card's drag mark at `clock`.
+    func markDrag(_ cardID: UInt32, dragged: Bool, clock: Double) {
+        dragMarks.removeAll { $0.cardID == cardID }
+        if dragged { dragMarks.append((cardID, clock)) }
+    }
+
+    /// My admitted input of `cardID` by `caster` at `clock`: uses the card's drag mark up and notes the cast; returns how
+    /// long ago (ms) the mark was set and the same cast was last seen, nil for none (`FxEngine.cardFlies`).
+    func takeCast(_ cardID: UInt32, caster: Int, clock: Double) -> (markMs: Double?, sinceMs: Double?) {
+        var mark: Double?
+        if let i = dragMarks.firstIndex(where: { $0.cardID == cardID }) {
+            mark = (clock - dragMarks[i].clock) * 1000
+            dragMarks.remove(at: i)
+        }
+        var since: Double?
+        if let i = sameCasts.firstIndex(where: { $0.cardID == cardID && $0.caster == caster }) {
+            since = (clock - sameCasts[i].clock) * 1000
+            sameCasts[i].clock = clock
+        } else {
+            sameCasts.append((cardID, caster, clock))
+        }
+        return (mark, since)
+    }
+
     /// Tests: the flights in the air.
     var flying: Int { flights.filter(\.flying).count }
 }
 
-/// One pooled card flight: a copy of the cast card's face (a `HandCardNode`, built only when the card or its size differs
-/// from the one this node last flew), moved, scaled and faded each frame from the module's `FxEngine.cardFlight`. Its
-/// origin is the card's centre. Decorative: not a VoiceOver element (the scene's elements are `DuelAccessibility`'s).
+/// One pooled card flight: a copy of the cast card's face (a `HandCardNode`, built the first time this node flies that card
+/// at that size and kept, hidden, for the next time; a new size or text scale builds them again), moved, scaled and faded
+/// each frame from the module's `FxEngine.cardFlight`. Its origin is the card's centre. Decorative: not a VoiceOver element
+/// (the scene's elements are `DuelAccessibility`'s).
 @MainActor
 final class CardFlightNode: SKNode {
     private(set) var face: HandCardNode?
+    private var faces: [UInt32: HandCardNode] = [:]
+    private var faceSize = CGSize.zero
     private var faceScale: CGFloat = 0
     private(set) var cardID: UInt32 = 0
     private(set) var startClock: Double = 0
@@ -83,14 +119,25 @@ final class CardFlightNode: SKNode {
 
     /// Starts a flight of `card` (`size`, drawn at the fight's `textScale`) from `from` to `to` (engine space) at `clock`.
     func launch(card: RaidCard, size: CGSize, textScale: CGFloat, from: CGPoint, to: CGPoint, clock: Double) {
-        if face?.card.wireID != card.wireID || face?.size != size || faceScale != textScale {
-            face?.removeFromParent()
-            let f = HandCardNode(card: card, size: size, scale: textScale)
-            f.position = CGPoint(x: 0, y: -size.height / 2) // a hand card's position is its bottom centre
-            addOrdered(f)
-            face = f
+        if faceSize != size || faceScale != textScale {
+            for f in faces.values { f.removeFromParent() }
+            faces.removeAll()
+            face = nil
+            faceSize = size
             faceScale = textScale
         }
+        let next: HandCardNode
+        if let f = faces[card.wireID] {
+            next = f
+        } else {
+            next = HandCardNode(card: card, size: size, scale: textScale)
+            next.position = CGPoint(x: 0, y: -size.height / 2) // a hand card's position is its bottom centre
+            addOrdered(next)
+            faces[card.wireID] = next
+        }
+        if face !== next { face?.isHidden = true }
+        next.isHidden = false
+        face = next
         cardID = card.wireID
         start = from; end = to; startClock = clock
         position = from
@@ -166,7 +213,7 @@ extension DuelScene {
                 return last.origin
             }
             return self.handCardCenter(input.cardID)
-        }, admitted: { [weak self] input in self?.startCardFlight(input, mine: mine) })
+        }, admitted: { [weak self] input in self?.startCardFlight(input, mine: m.spectating ? nil : mine) })
 
         // The result shimmer once a watched match has its result, over the Message card (full level only, the module's rule).
         let winner = m.spectating && m.watchWinner ? m.watchWinnerKey : nil
@@ -203,7 +250,8 @@ extension DuelScene {
     }
 
     /// The hand card at `index` is about to be cast (or may be): keep where it stands, moved by `translation` (screen sense)
-    /// while `dragged`, as my bolt's origin (`lastCast`). A card let go from a drag doesn't fly; any other does from here.
+    /// while `dragged`, as my bolt's origin (`lastCast`). A card let go from a drag doesn't fly (its drag mark, kept until its
+    /// input comes); any other does from here.
     func noteCastOrigin(index: Int, translation: CGVector = .zero, dragged: Bool = false) {
         guard handNodes.indices.contains(index) else { return }
         let node = handNodes[index]
@@ -213,33 +261,39 @@ extension DuelScene {
         let s = (node.parent ?? self).convert(p, to: self)
         effects.lastCast = (node.card.wireID, CGPoint(x: s.x - content.position.x, y: s.y - content.position.y), node.size, dragged,
                             effects.engine.clock)
+        effects.markDrag(node.card.wireID, dragged: dragged, clock: effects.engine.clock)
     }
 
-    /// The hand is about to be rebuilt: keep where each card stands (a cast whose input comes after its card left flies from
-    /// there), and a whole new hand (no card in common: a new match) stops the flights.
+    /// The hand is about to be rebuilt (a hand change, or the whole scene: call it before the nodes are removed): keep where
+    /// each card that leaves stood (a cast whose input comes after its card left flies from there), only when a card left
+    /// (a relayout or a draw keeps the last list), and a whole new hand (no card in common: a new match) stops the flights.
     func retireHand(_ nodes: [HandCardNode], next: [UInt32]) {
         guard !nodes.isEmpty else { return }
         let fx = effects
+        if !nodes.contains(where: { next.contains($0.card.wireID) }) { fx.stopFlights() }
+        guard nodes.contains(where: { !next.contains($0.card.wireID) }) else { return }
         fx.retiredHand.removeAll(keepingCapacity: true)
-        for node in nodes {
+        for node in nodes where !next.contains(node.card.wireID) {
             let p = node.convert(CGPoint(x: 0, y: node.size.height / 2), to: self)
             fx.retiredHand.append((node.card.wireID, CGPoint(x: p.x - content.position.x, y: p.y - content.position.y), node.size))
         }
         fx.retiredAt = fx.engine.clock
-        if !nodes.contains(where: { next.contains($0.card.wireID) }) { fx.stopFlights() }
     }
 
-    /// My card's input was admitted: it flies to its target unless a drag let it go there (the module's `cardFlies`), from
-    /// where I let it go (a tap, a press on the opponent, a screen reader's action), else from where it stands in the hand,
-    /// else from where it stood in the hand just replaced (an auto-play cast). One flight per cast: a card that hits both
-    /// opponents reports a hit each in one batch.
+    /// My card's input was admitted: it flies to its target unless a drag let it go there or it is the same cast again (the
+    /// module's `cardFlies`, with the card's drag mark, used up here, and the last time this cast was seen), from where I let
+    /// it go (a tap, a press on the opponent, a screen reader's action), else from where it stands in the hand, else from
+    /// where it stood in the hand just replaced (an auto-play cast). `mine` is nil while watching.
     private func startCardFlight(_ input: DuelFxInput, mine: Int?) {
         let fx = effects
         let clock = fx.engine.clock
+        // Only a cast of my card counts (and uses its mark up); a reduced level flies nothing.
+        guard FxEngine.cardFlies(input, mySlot: mine, level: fx.engine.level) else { return }
+        let seen = fx.takeCast(input.cardID, caster: input.caster, clock: clock)
+        guard FxEngine.cardFlies(input, mySlot: mine, dragMarkAgeMs: seen.markMs, sinceSameCastMs: seen.sinceMs,
+                                 level: fx.engine.level) else { return }
         var kept = fx.lastCast
-        if let k = kept, k.cardID != input.cardID || clock - k.clock > FxEngine.castOriginKeep { kept = nil }
-        guard FxEngine.cardFlies(input, mySlot: mine, fromDrag: kept?.dragged == true, level: fx.engine.level) else { return }
-        if fx.flights.contains(where: { $0.flying && $0.cardID == input.cardID && $0.startClock == clock }) { return }
+        if let k = kept, k.dragged || k.cardID != input.cardID || clock - k.clock > FxEngine.castOriginKeep { kept = nil }
         guard let end = fx.anchors.first(where: { $0.slot == input.target })?.center,
               let card = model.catalogCards?.card(input.cardID) else { return }
         let home: (center: CGPoint, size: CGSize)

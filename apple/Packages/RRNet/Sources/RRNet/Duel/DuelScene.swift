@@ -244,6 +244,7 @@ final class DuelScene: SKScene {
 
     /// Builds every node for the current size and model.
     private func rebuild() {
+        retireHand(handNodes, next: model.spectating ? [] : (model.me?.hand ?? []))
         content.removeAllChildren()
         opponentNodes = []; handNodes = []; memberNodes = []; heroFrames = [:]
         messageNode = nil; clockNode = nil; watchLabel = nil; backdropNode = nil

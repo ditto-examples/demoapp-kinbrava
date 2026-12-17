@@ -292,12 +292,22 @@ public final class FxEngine {
     }
 
     /// Whether `input` starts a card flight (`rrfx_card_flies`): a cast of my card (`mySlot`; nil while watching) at the full
-    /// level that wasn't let go from a drag (`fromDrag`: a drag-release origin kept for that card within `castOriginKeep`).
-    public static func cardFlies(_ input: DuelFxInput, mySlot: Int?, fromDrag: Bool, level: FxLevel) -> Bool {
+    /// level, not let go from a drag (`dragMarkAgeMs`: how long ago this card was let go from a drag, a mark kept until my
+    /// first admitted input for the card uses it up; under `castDragMarkKeep` stops it) and not the same cast again
+    /// (`sinceSameCastMs`: since the last admitted input of this card by this caster; under `cardFlightRepeat` stops it).
+    /// nil: none.
+    public static func cardFlies(_ input: DuelFxInput, mySlot: Int?, dragMarkAgeMs: Double? = nil, sinceSameCastMs: Double? = nil,
+                                 level: FxLevel) -> Bool {
         guard let mine = mySlot else { return false }
-        return rrfx_card_flies(source(input.source), Int32(clamping: input.caster), Int32(clamping: mine), input.poison, fromDrag,
+        return rrfx_card_flies(source(input.source), Int32(clamping: input.caster), Int32(clamping: mine), input.poison,
+                               Float(dragMarkAgeMs ?? -1), Float(sinceSameCastMs ?? -1),
                                level == .reduced ? RRFX_LEVEL_REDUCED : RRFX_LEVEL_FULL)
     }
+
+    /// How long a drag mark is kept at most (seconds; my first admitted input for the card uses it up), and how soon the same
+    /// card by the same caster may fly again (seconds).
+    public static let castDragMarkKeep = TimeInterval(RRFX_CAST_DRAG_MARK_KEEP_MS) / 1000
+    public static let cardFlightRepeat = TimeInterval(RRFX_CARD_FLIGHT_REPEAT_MS) / 1000
 
     /// A card flight's length (seconds) and how many fly at once (a third replaces the oldest).
     public static let cardFlightDuration = TimeInterval(RRFX_CARD_FLIGHT_MS) / 1000

@@ -579,6 +579,91 @@ struct DuelSceneTests {
         _ = t
     }
 
+    /// Fix round 1, I1: a tournament hit comes back from the host well after the bolt origin's 600 ms; a card I let go from
+    /// a drag still doesn't fly then. The mark is used up: the next tap cast of the same card flies.
+    @Test func aDragReleasedCastWhoseHitComesBackLateDoesNotFly() throws {
+        let d = twoVTwo()
+        let (scene, _, _) = host(d)
+        scene.effects.motion.override = false
+        var t = run(scene, frames: 2, from: 0)
+        let c = try center(scene, "hand.0"), vex = try center(scene, "opponent.2")
+        drag(scene, from: c, to: vex)
+        #expect(d.casts.map(\.card) == [1])
+        t = run(scene, frames: 48, from: t) // 0.8 s: the host's answer
+        d.fxInputs = [DuelFxInput(seq: 1, source: .tourneyHit, caster: 0, target: 2, cardID: 1, amount: 5)]
+        t = run(scene, frames: 1, from: t)
+        #expect(scene.effects.flying == 0)
+        t = run(scene, frames: 18, from: t)
+        // A tap cast of the same card: the mark is gone, it flies.
+        scene.noteCastOrigin(cardID: 1)
+        d.fxInputs.append(DuelFxInput(seq: 2, source: .tourneyHit, caster: 0, target: 2, cardID: 1, amount: 5))
+        t = run(scene, frames: 1, from: t)
+        #expect(scene.effects.flying == 1)
+        _ = t
+    }
+
+    /// Fix round 1, M6: an "all" card's two hits may straddle a frame: still one flight.
+    @Test func anAllCardsHitsInTwoFramesFlyOnce() throws {
+        let d = twoVTwo()
+        let (scene, _, _) = host(d)
+        scene.effects.motion.override = false
+        var t = run(scene, frames: 2, from: 0)
+        d.fxInputs = [DuelFxInput(seq: 1, source: .tourneyHit, caster: 0, target: 2, cardID: 1, amount: 5)]
+        t = run(scene, frames: 1, from: t)
+        #expect(scene.effects.flying == 1)
+        d.fxInputs.append(DuelFxInput(seq: 2, source: .tourneyHit, caster: 0, target: 3, cardID: 1, amount: 5))
+        t = run(scene, frames: 2, from: t)
+        #expect(scene.effects.flying == 1)
+        _ = t
+    }
+
+    /// Fix round 1, M1: watching, nobody's card flies (the watched hero's slot is not mine).
+    @Test func watchingFliesNothing() throws {
+        let d = twoVTwo()
+        d.spectating = true
+        let (scene, _, _) = host(d, watchRow: "Watching")
+        scene.effects.motion.override = false
+        var t = run(scene, frames: 2, from: 0)
+        d.fxInputs = [DuelFxInput(seq: 1, source: .tourneyHit, caster: 0, target: 2, cardID: 1, amount: 5)]
+        t = run(scene, frames: 1, from: t)
+        #expect(scene.effects.flying == 0)
+        _ = t
+    }
+
+    /// Fix round 1, M4: the retired hand is kept only when a card left it, so a relayout (a rotation) leaves no stale points.
+    @Test func aRelayoutKeepsNoRetiredHand() throws {
+        let d = oneVOne()
+        let (scene, _, _) = host(d)
+        scene.effects.motion.override = false
+        castLeavesTheHand(d)
+        var t = run(scene, frames: 2, from: 0)
+        scene.layout(size: CGSize(width: 780, height: 390), fontScale: 1)
+        scene.refresh()
+        t = run(scene, frames: 1, from: t)
+        #expect(scene.effects.retiredHand.isEmpty)
+        // A card that left: kept, alone.
+        let c = try center(scene, "hand.3")
+        drag(scene, from: c, to: CGPoint(x: c.x, y: c.y + 120))
+        t = run(scene, frames: 1, from: t)
+        #expect(scene.effects.retiredHand.map(\.cardID) == [4])
+        _ = t
+    }
+
+    /// Fix round 1, M7: a flight node keeps each card's face it built: a card that flies again reuses it.
+    @Test func aFlightNodeCachesFacesByCard() throws {
+        let node = CardFlightNode()
+        let size = CGSize(width: 80, height: 110)
+        node.launch(card: Self.cards[0], size: size, textScale: 1, from: .zero, to: CGPoint(x: 0, y: 100), clock: 0)
+        let firebolt = try #require(node.face)
+        node.launch(card: Self.cards[1], size: size, textScale: 1, from: .zero, to: CGPoint(x: 0, y: 100), clock: 1)
+        #expect(node.face !== firebolt && firebolt.isHidden)
+        node.launch(card: Self.cards[0], size: size, textScale: 1, from: .zero, to: CGPoint(x: 0, y: 100), clock: 2)
+        #expect(node.face === firebolt && !firebolt.isHidden)
+        // A new size builds again.
+        node.launch(card: Self.cards[0], size: CGSize(width: 60, height: 90), textScale: 1, from: .zero, to: .zero, clock: 3)
+        #expect(node.face !== firebolt)
+    }
+
     /// Final review M4: the pool holds the module's worst frame (`RRFX_MAX_*`: six bolts of six discs and eight bursts of up
     /// to three discs at once), so a busy moment draws every disc the module asks for.
     @Test func poolHoldsTheModulesWorstFrame() throws {
