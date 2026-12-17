@@ -5,9 +5,14 @@ import android.content.Intent;
 import android.content.pm.ActivityInfo;
 import android.graphics.Color;
 import android.graphics.drawable.ColorDrawable;
+import android.media.AudioAttributes;
 import android.media.AudioManager;
+import android.media.AudioPlaybackConfiguration;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
 import android.text.Editable;
 import android.text.InputFilter;
 import android.text.InputType;
@@ -23,6 +28,7 @@ import android.widget.EditText;
 import android.widget.LinearLayout;
 
 import com.ditto.runeraid.net.GameModeKind;
+import com.ditto.runeraid.sound.OtherAudioGate;
 import org.cocos2dx.lib.Cocos2dxActivity;
 
 import java.util.ArrayList;
@@ -57,6 +63,7 @@ public final class MainActivity extends Cocos2dxActivity {
     public static native void nativeSoundCue(String id);
     public static native void nativeSoundOtherAudio(boolean playing);
     public static native void nativeSoundLog(boolean on);
+    public static native int nativeSoundLiveVoices();
 
     /** Let Android's Activity handle KEYCODE_BACK so back-unwind works across all screens and overlays. */
     @Override
@@ -168,6 +175,7 @@ public final class MainActivity extends Cocos2dxActivity {
         CocosReplayBridge.attach(this);
         updateReplayViewport();
         reportOtherAudio();
+        startPlaybackWatch();
     }
 
     /**
@@ -178,6 +186,52 @@ public final class MainActivity extends Cocos2dxActivity {
     private void reportOtherAudio() {
         AudioManager audio = (AudioManager) getSystemService(AUDIO_SERVICE);
         CocosSound.INSTANCE.otherAudio(audio != null && audio.isMusicActive());
+    }
+
+    // Live follow of other apps' audio: count active media/game playbacks, minus the game's own voices, held 1 s by the
+    // gate. Callbacks and the re-check run on the main thread. Only listens; never requests audio focus.
+    private final OtherAudioGate otherAudioGate = new OtherAudioGate(1000);
+    private final Handler playbackHandler = new Handler(Looper.getMainLooper());
+    private AudioManager.AudioPlaybackCallback playbackCallback;
+    private final Runnable playbackRecheck = () -> observePlayback(false);
+
+    private void startPlaybackWatch() {
+        AudioManager audio = (AudioManager) getSystemService(AUDIO_SERVICE);
+        if (audio == null || playbackCallback != null) return;
+        playbackCallback = new AudioManager.AudioPlaybackCallback() {
+            @Override
+            public void onPlaybackConfigChanged(List<AudioPlaybackConfiguration> configs) {
+                observePlayback(true);
+            }
+        };
+        audio.registerAudioPlaybackCallback(playbackCallback, playbackHandler);
+    }
+
+    private void stopPlaybackWatch() {
+        playbackHandler.removeCallbacks(playbackRecheck);
+        AudioManager audio = (AudioManager) getSystemService(AUDIO_SERVICE);
+        if (audio != null && playbackCallback != null) audio.unregisterAudioPlaybackCallback(playbackCallback);
+        playbackCallback = null;
+    }
+
+    private void observePlayback(boolean fromCallback) {
+        AudioManager audio = (AudioManager) getSystemService(AUDIO_SERVICE);
+        if (audio == null || playbackCallback == null) return;
+        int media = 0;
+        for (AudioPlaybackConfiguration c : audio.getActivePlaybackConfigurations()) {
+            int usage = c.getAudioAttributes().getUsage();
+            if (usage == AudioAttributes.USAGE_MEDIA || usage == AudioAttributes.USAGE_GAME) media++;
+        }
+        int own = nativeSoundLiveVoices();
+        if (fromCallback) Log.i("RRSound", "other audio: media=" + media + " own=" + own);
+        Boolean change = otherAudioGate.observe(media, own, SystemClock.elapsedRealtime());
+        if (change != null) {
+            Log.i("RRSound", "other audio -> " + change);
+            CocosSound.INSTANCE.otherAudio(change);
+        }
+        // A steady reading needs one more look after the hold, or it would never commit.
+        playbackHandler.removeCallbacks(playbackRecheck);
+        if (otherAudioGate.isPending()) playbackHandler.postDelayed(playbackRecheck, 1050);
     }
 
     @Override
@@ -193,6 +247,7 @@ public final class MainActivity extends Cocos2dxActivity {
         if (accessibility != null) accessibility.setResumed(false);
         CocosReplayBridge.setPlayerVisible(false);
         CocosReplayBridge.endAim();
+        stopPlaybackWatch();
         super.onPause();
     }
 

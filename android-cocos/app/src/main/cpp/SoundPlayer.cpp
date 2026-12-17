@@ -22,6 +22,9 @@ namespace {
 std::mutex inboxMutex;
 std::vector<std::function<void(rrsfx::Director&, int64_t)>> inbox;
 std::atomic<bool> logOn{false};
+// Mirror of the live voice count (one-shots and music still playing), readable from any thread.
+std::atomic<int> liveVoices{0};
+std::atomic<bool> engineStarted{false};
 
 void post(std::function<void(rrsfx::Director&, int64_t)> f) {
     std::lock_guard<std::mutex> lock(inboxMutex);
@@ -60,6 +63,7 @@ SoundPlayer& SoundPlayer::shared() {
 void SoundPlayer::start() {
     if (impl_->started) return;
     impl_->started = true;
+    engineStarted.store(true, std::memory_order_relaxed);
     int n = 0;
     const rrsfx::Cue* cues = rrsfx::catalog(&n);
     for (int i = 0; i < n; ++i)
@@ -127,7 +131,10 @@ void SoundPlayer::run() {
             voices[c.voice] = id;
             if (!c.loop) {
                 const int voice = c.voice;
-                AudioEngine::setFinishCallback(id, [this, voice](int, const std::string&) { impl_->voices.erase(voice); });
+                AudioEngine::setFinishCallback(id, [this, voice](int, const std::string&) {
+                    impl_->voices.erase(voice);
+                    liveVoices.store(static_cast<int>(impl_->voices.size()), std::memory_order_relaxed);
+                });
             }
             break;
         }
@@ -150,6 +157,7 @@ void SoundPlayer::run() {
             break;
         }
     }
+    liveVoices.store(static_cast<int>(impl_->voices.size()), std::memory_order_relaxed);
 }
 
 // ── JNI (static natives on MainActivity; CocosSound.kt) ─────────────────────────────────────────────────────────────
@@ -188,4 +196,13 @@ Java_com_ditto_runeraid_cocos_MainActivity_nativeSoundOtherAudio(JNIEnv*, jclass
 extern "C" JNIEXPORT void JNICALL
 Java_com_ditto_runeraid_cocos_MainActivity_nativeSoundLog(JNIEnv*, jclass, jboolean on) {
     logOn.store(on == JNI_TRUE, std::memory_order_relaxed);
+}
+
+// The game's own live voices (one-shots and music not finished or stopped), so the playback callback can tell its own
+// media playbacks from another app's. Any thread. Plus one: once the engine runs, cocos2d-x's AudioEngine keeps its own
+// OpenSL buffer-queue player active as USAGE_MEDIA (seen in dumpsys audio on the emulator, started before any voice and
+// still active with none), and that one is ours too.
+extern "C" JNIEXPORT jint JNICALL
+Java_com_ditto_runeraid_cocos_MainActivity_nativeSoundLiveVoices(JNIEnv*, jclass) {
+    return liveVoices.load(std::memory_order_relaxed) + (engineStarted.load(std::memory_order_relaxed) ? 1 : 0);
 }
