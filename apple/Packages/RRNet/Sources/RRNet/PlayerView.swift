@@ -186,11 +186,11 @@ public struct PlayerView: View {
         .statsCover(isPresented: $showBoard) { LeaderboardView(status: status, event: client.eventName, back: back) { showBoard = false } }
         #if os(iOS)
         .fullScreenCover(item: $book) { page in
-            SpellbookView(roster: roster, catalog: client.catalog, editing: page.hero) { book = nil }
+            SpellbookView(roster: roster, catalog: client.catalog, editing: page.hero, back: back) { book = nil }
         }
         #else
         .sheet(item: $book) { page in
-            SpellbookView(roster: roster, catalog: client.catalog, editing: page.hero) { book = nil }
+            SpellbookView(roster: roster, catalog: client.catalog, editing: page.hero, back: back) { book = nil }
                 .frame(minWidth: 420, minHeight: 700)
         }
         #endif
@@ -370,8 +370,11 @@ public struct PlayerView: View {
                 .fixedSize()
                 .onTapGesture { titleTapped() }
             if let mode = screen.header {
+                // Wraps rather than truncates beside the back button at large text (up to 4 lines), as on the Cocos player.
                 Text(mode).font(.px(.callout, .bold)).foregroundStyle(Palette.gold)
-                    .lineLimit(2).minimumScaleFactor(0.7)
+                    .lineLimit(4).minimumScaleFactor(0.7)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .layoutPriority(1)
                     .accessibilityAddTraits(.isHeader)
             }
             if let bot = client.bot { BotBadge(level: bot.level) { showConfig = true } }

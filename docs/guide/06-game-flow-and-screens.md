@@ -431,7 +431,7 @@ Switching to reduced mid-match clears the bolts, bursts and shake at once, lands
 
 ### Spellbook (create or edit a hero)
 
-A parchment page: "A NEW HERO" or "THE BOOK OF <NAME>", a name field (cleaned on every keystroke by `PlayerNames.clean`; `PlayerNames.problem` shows "Give your hero a name" / "Pick a different name"; otherwise "Up to 12 letters. Everyone at the table sees it."), class emblems with name and role (from the balance classes), the portrait gallery ("FACE · <name>"), SAVE and DELETE when editing and you have more than one hero; the Swift apps close it with CLOSE THE BOOK, the Cocos player leaves the book with the standard back button above it (‹ LOBBY, or ‹ MENU after CLEAR PLAYERS). Saving selects the hero.
+A parchment page: "A NEW HERO" or "THE BOOK OF <NAME>", a name field (cleaned on every keystroke by `PlayerNames.clean`; `PlayerNames.problem` shows "Give your hero a name" / "Pick a different name"; otherwise "Up to 12 letters. Everyone at the table sees it."), class emblems with name and role (from the balance classes), the portrait gallery ("FACE · <name>"), SAVE and DELETE when editing and you have more than one hero. Both apps leave the book with the standard back button above it, top left (‹ LOBBY, or ‹ MENU after CLEAR PLAYERS; Swift `SpellbookView(back:)`, Escape and VoiceOver's escape too); there is no CLOSE THE BOOK. Saving selects the hero.
 
 Code: `SpellbookView` (`CharacterViews.swift`; full-screen cover on iOS, sheet on Mac), `SpellbookScreen` (`CharacterScreens.kt`).
 

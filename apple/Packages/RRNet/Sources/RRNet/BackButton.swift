@@ -29,8 +29,12 @@ struct BackButton: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        // The word's text scale stops at xxxLarge (as the Cocos button's cap), so a header beside it keeps room to wrap;
+        // VoiceOver and Large Content still read the whole label.
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .fixedSize()
         .accessibilityLabel(spoken ?? place.spoken)
+        .accessibilityShowsLargeContentViewer()
         .modifier(CancelShortcut(on: escape))
     }
 }

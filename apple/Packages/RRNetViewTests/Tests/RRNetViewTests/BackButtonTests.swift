@@ -78,6 +78,16 @@ struct BackButtonTests {
         #expect(log == ["apply"])
     }
 
+    /// The spellbook leaves with the standard back button: "‹ LOBBY" by default (the hero shelf), the place given otherwise.
+    @Test func theSpellbookGoesBackWithTheBackButton() {
+        let log = Box()
+        let book = SpellbookView(roster: CharacterRoster(), catalog: nil, editing: nil) { log.items.append("close") }
+        #expect(book.backButton.place == .lobby)
+        withSpy(log) { book.backButton.pressed() }
+        #expect(log.items == ["ui.back", "close"])
+        #expect(SpellbookView(roster: CharacterRoster(), catalog: nil, editing: nil, back: .menu) {}.backButton.place.title == "MENU")
+    }
+
     /// The button lays out as a small chevron and word (the "‹ MENU" style), whatever it is offered.
     @Test func theButtonIsCompact() {
         let size = NSHostingController(rootView: BackButton(place: .menu) {}).sizeThatFits(in: CGSize(width: 1000, height: 1000))
@@ -85,7 +95,7 @@ struct BackButtonTests {
         #expect(size.width > 40 && size.width < 160, "\(size)")
     }
 
-    /// No dismiss control in RRNet is a CLOSE button any more (CLOSE THE BOOK, the spellbook's own word, stays).
+    /// No dismiss control in RRNet is a CLOSE button any more, the spellbook's old CLOSE THE BOOK included.
     @Test func noScreenIsDismissedWithClose() throws {
         let sources = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -97,7 +107,7 @@ struct BackButtonTests {
         for file in files {
             let text = try String(contentsOf: file, encoding: .utf8)
             for (n, line) in text.split(separator: "\n", omittingEmptySubsequences: false).enumerated()
-            where line.contains("Button(\"CLOSE\"") || line.contains("accessibilityLabel(\"Close the ") {
+            where line.contains("Button(\"CLOSE\"") || line.contains("\"CLOSE THE BOOK\"") || line.contains("accessibilityLabel(\"Close the ") {
                 offenders.append("\(file.lastPathComponent):\(n + 1): \(line.trimmingCharacters(in: .whitespaces))")
             }
         }
