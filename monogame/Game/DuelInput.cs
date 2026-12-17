@@ -78,11 +78,17 @@ internal sealed partial class DesktopGame
         }
     }
 
-    void CastDuelCard(uint card, int? drop = null)
+    // My last cast (the card flight's rule): which card, whether a drag let it go at its target, when (TickCount64 ms).
+    uint lastCastCard;
+    bool lastCastDragged;
+    long lastCastAt;
+
+    void CastDuelCard(uint card, int? drop = null, bool dragged = false)
     {
         if (!PlayingDuel || duel?.Hand.Contains(card) != true) return;
         int target = DuelTarget(card, drop);
         if (target < 0) { Notify("Not now"); return; }
+        lastCastCard = card; lastCastDragged = dragged; lastCastAt = Environment.TickCount64;
         if (classes.Length == 4 && target / 2 != slot / 2) lastOpponent = target;
         selected = card;
         CastAt(target, true);
@@ -148,8 +154,8 @@ internal sealed partial class DesktopGame
             if (!press.Dragging && selected != 0 && over == press.Hero) CastDuelCard(selected);
         }
         else if (!press.Dragging) TapDuelCard(press.Card);
-        else if (classes.Length == 4 && over >= 0) CastDuelCard(press.Card, over);
-        else if (press.Flung || (classes.Length == 2 && over == ((int)slot ^ 1))) CastDuelCard(press.Card);
+        else if (classes.Length == 4 && over >= 0) CastDuelCard(press.Card, over, dragged: true);
+        else if (press.Flung || (classes.Length == 2 && over == ((int)slot ^ 1))) CastDuelCard(press.Card, dragged: true);
         // A drag let go with no cast: the card goes back (a cast played ui.card.cast in CastAt).
         if (press.Card != 0 && press.Dragging && castId == casts) sound?.Cue("ui.card.return");
         EndDuelAim();

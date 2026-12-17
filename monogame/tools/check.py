@@ -23,7 +23,7 @@ def main():
         f"-p:DesktopCheckNativeDir={native}", cwd=ROOT / "monogame")
     binary = game / ("RuneRaid.exe" if os.name == "nt" else "RuneRaid")
     run(binary, "--check-fixtures", ROOT / "proto/fixtures")
-    for check in ["profile", "peer-rules", "event-rpc", "practice", "mesh-lines", "shell", "mesh-graph", "sound"]:
+    for check in ["profile", "peer-rules", "event-rpc", "practice", "mesh-lines", "shell", "mesh-graph", "sound", "card-flight"]:
         run(binary, f"--check-{check}")
     if options.graphics:
         for check in ["screen-layout", "duel-input", "duel-look", "raid-results", "raid-fight", "navigation", "splash", "shell-window", "mesh-view", "tournament-ui", "event-ui", "settings"]:

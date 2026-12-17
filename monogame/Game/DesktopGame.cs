@@ -520,6 +520,7 @@ internal sealed partial class DesktopGame : Game
         }
         NoteDuelFeedback(e);
         fx.Push(e, catalog);
+        StartCardFlight(e);
     }
 
     protected override bool BeginDraw()
@@ -615,21 +616,22 @@ internal sealed partial class DesktopGame : Game
         return texture;
     }
 
-    void Art(string id, Rectangle box, bool crop = false, Rectangle? source = null)
+    void Art(string id, Rectangle box, bool crop = false, Rectangle? source = null, Color? tint = null)
     {
         if (Texture(id) is not { } texture) return;
-        if (source != null) { batch.Draw(texture, box, source, Color.White); return; }
+        var color = tint ?? Color.White;
+        if (source != null) { batch.Draw(texture, box, source, color); return; }
         if (crop)
         {
             float factor = Math.Max((float)box.Width / texture.Width, (float)box.Height / texture.Height);
             int w = Math.Max(1, (int)(box.Width / factor)), h = Math.Max(1, (int)(box.Height / factor));
-            batch.Draw(texture, box, new Rectangle((texture.Width - w) / 2, (texture.Height - h) / 2, w, h), Color.White);
+            batch.Draw(texture, box, new Rectangle((texture.Width - w) / 2, (texture.Height - h) / 2, w, h), color);
         }
         else
         {
             float factor = Math.Min((float)box.Width / texture.Width, (float)box.Height / texture.Height);
             int w = (int)(texture.Width * factor), h = (int)(texture.Height * factor);
-            batch.Draw(texture, new Rectangle(box.Center.X - w / 2, box.Center.Y - h / 2, w, h), Color.White);
+            batch.Draw(texture, new Rectangle(box.Center.X - w / 2, box.Center.Y - h / 2, w, h), color);
         }
     }
     void Button(Rectangle box, string text, Action click, bool accent = false)
@@ -674,6 +676,13 @@ internal sealed partial class DesktopGame : Game
 
     void NoteHand(Google.Protobuf.Collections.RepeatedField<uint> hand, bool wholeNewHandSilent)
     {
+        // A whole new hand (a new match) ends the card flights.
+        if (wholeNewHandSilent && lastHand.Count > 0)
+        {
+            bool shared = false;
+            for (int i = 0; i < hand.Count && !shared; i++) shared = lastHand.Contains(hand[i]);
+            if (!shared) fx.StopFlights();
+        }
         for (int n = HandDraws(lastHand, hand, wholeNewHandSilent); n > 0; n--) sound?.Cue("ui.card.draw");
     }
 

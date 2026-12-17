@@ -103,12 +103,31 @@ internal sealed partial class DesktopGame
             Expect(406, 1);
             Tap(105);
             Quiet();
+
+            // The card flight (cpp/fx cardFlies): my tapped cast flies once its hit comes back; a drag-released one doesn't.
+            Setup(4);
+            game.fx.Configure(false);
+            Tap(201);
+            Expect(201, 2);
+            game.Receive(new Envelope { TourneyHit = new TourneyHit { CasterSlot = 0, TargetSlot = 2, CardId = 201, Damage = 5 } });
+            if (game.fx.Flying != 1) throw new InvalidDataException("A tapped cast's card did not fly");
+            game.Draw(new GameTime());
+            game.fx.Step(.3f);
+            if (game.fx.Flying != 0) throw new InvalidDataException("A card flight outlived its 240 ms");
+            Gesture(Card(201), game.heroTiles[3].Center, .6);
+            Expect(201, 3);
+            game.Receive(new Envelope { TourneyHit = new TourneyHit { CasterSlot = 0, TargetSlot = 3, CardId = 201, Damage = 5 } });
+            if (game.fx.Flying != 0) throw new InvalidDataException("A drag-released cast's card flew");
+            game.Receive(new Envelope { TourneyHit = new TourneyHit { CasterSlot = 2, TargetSlot = 0, CardId = 105, Damage = 5 } });
+            if (game.fx.Flying != 0) throw new InvalidDataException("An opponent's cast flew");
+            game.fx.Configure(game.reducedFx);
+
             game.page = Page.Tournament;
             game.spectating = true;
             if (game.HandleDuelPointer(Card(201), ButtonState.Released, ButtonState.Pressed, now))
                 throw new InvalidDataException("Spectator captured duel input");
             Quiet();
-            Console.WriteLine("Duel tap, toggle, drop, flick, target memory, support/revive and spectator checks passed.");
+            Console.WriteLine("Duel tap, toggle, drop, flick, target memory, support/revive, card flight and spectator checks passed.");
         }
         finally { folder.Delete(true); }
     }
