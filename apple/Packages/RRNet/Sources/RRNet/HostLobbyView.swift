@@ -82,7 +82,8 @@ public struct HostLobbyView: View {
             default: break
             }
         }
-        .sheet(isPresented: $showNetwork) {
+        // Full screen on an iPad (every section in view), a sheet the window's size on a Mac (`configCover`).
+        .configCover(isPresented: $showNetwork) {
             HostConfigSheet(table: table, bootstrap: bootstrap,
                             raidPaused: table.pauseLine,
                             onOpenMesh: { showNetwork = false; later { showMesh = true } },
@@ -90,6 +91,7 @@ public struct HostLobbyView: View {
                             onOpenLeaderboard: { showNetwork = false; later { showBoard = true } },
                             onOpenClaim: { showNetwork = false; later { showClaim = true } },
                             botRecords: botRecords,
+                            back: back,
                             onClose: { showNetwork = false })
                 #if os(macOS)
                 .frame(width: ConfigLayout.sheetSize(window: windowSize).width, height: ConfigLayout.sheetSize(window: windowSize).height)
@@ -98,18 +100,21 @@ public struct HostLobbyView: View {
         // The secret entry: `adam_fish` + the search icon makes the next run Ditto Office (lobby only).
         // From the menu too: a run that will be Ditto Office opens RAID, once the graph has closed (so a refused switch can
         // say why in the alert).
-        .meshGraphCover(isPresented: $showMesh, ditto: bootstrap.ditto) { query in
+        .meshGraphCover(isPresented: $showMesh, ditto: bootstrap.ditto, back: back) { query in
             guard table.secretSearch(query) else { return false }
             later { enter(.raid) }
             return true
         }
         .statsCover(isPresented: $showBoard) {
-            LeaderboardView(status: bootstrap.status, event: TableEvent(table.settings.effective.event).eventName, host: true) { showBoard = false }
+            LeaderboardView(status: bootstrap.status, event: TableEvent(table.settings.effective.event).eventName, host: true, back: back) { showBoard = false }
         }
-        .statsCover(isPresented: $showClaim) { ClaimView(status: bootstrap.status, ditto: { [bootstrap] in bootstrap.ditto }) { showClaim = false } }
+        .statsCover(isPresented: $showClaim) { ClaimView(status: bootstrap.status, ditto: { [bootstrap] in bootstrap.ditto }, back: back) { showClaim = false } }
         // Game sound: the music for what the booth shows (`MusicRule.host`).
         .onChange(of: music, initial: true) { _, m in SoundPlayer.shared.music(m) }
     }
+
+    /// Where a screen opened over this one goes back to: the menu, or the table screen in its mode ("‹ RAID").
+    private var back: BackPlace { .host(menu: showMenu, tournament: tournament?.mode == .tournament) }
 
     /// The host's music: the menu track on the menu; in PVP TOURNAMENT mode the booth's screen (the champion's done view,
     /// a match, or registration and the bracket); otherwise a running Raid room's wing, or the menu track (lobby, results).
@@ -324,16 +329,7 @@ struct HostMainView: View {
     private var header: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Button(action: onMenu) {
-                    HStack(spacing: 4) {
-                        Image(systemName: "chevron.left").font(.px(.callout, .bold))
-                        Text("MENU").font(.px(.callout, .bold))
-                    }
-                    .foregroundStyle(Palette.gold)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Back to the menu")
+                BackButton(place: .menu, action: onMenu)
                 Spacer()
                 MeshGraphButton { showMesh = true }
                 CogButton { showNetwork = true }

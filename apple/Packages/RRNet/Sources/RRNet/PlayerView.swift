@@ -153,13 +153,15 @@ public struct PlayerView: View {
         }
         .font(.px(.body)) // default for text without its own font
         .onGeometryChange(for: CGSize.self) { $0.size } action: { windowSize = $0 }
-        .sheet(isPresented: $showConfig) {
+        // Full screen on an iPad, a sheet on an iPhone and a Mac (`configCover`).
+        .configCover(isPresented: $showConfig) {
             PlayerConfigSheet(client: client, status: status, peer: networkPeer.peer, peerRole: networkPeer.role,
                               onStartBot: { startBot($0) },
                               onClearPlayers: { showConfig = false; clearPlayers() },
                               onOpenMesh: { showConfig = false; Task { @MainActor in try? await Task.sleep(nanoseconds: 400_000_000); showMesh = true } },
                               onOpenCodes: { showConfig = false; Task { @MainActor in try? await Task.sleep(nanoseconds: 400_000_000); showCodes = true } },
                               onOpenLeaderboard: { showConfig = false; Task { @MainActor in try? await Task.sleep(nanoseconds: 400_000_000); showBoard = true } },
+                              back: back,
                               onClose: { showConfig = false })
                 .presentationDetents([.large])
                 .presentationDragIndicator(.visible)
@@ -180,9 +182,9 @@ public struct PlayerView: View {
             UIApplication.shared.isIdleTimerDisabled = place != .menu
             #endif
         }
-        .meshGraphCover(isPresented: $showMesh, ditto: bootstrap?.ditto)
-        .statsCover(isPresented: $showCodes) { MyCodesView(status: status, heroId: roster.selectedID) { showCodes = false } }
-        .statsCover(isPresented: $showBoard) { LeaderboardView(status: status, event: client.eventName) { showBoard = false } }
+        .meshGraphCover(isPresented: $showMesh, ditto: bootstrap?.ditto, back: back)
+        .statsCover(isPresented: $showCodes) { MyCodesView(status: status, heroId: roster.selectedID, back: back) { showCodes = false } }
+        .statsCover(isPresented: $showBoard) { LeaderboardView(status: status, event: client.eventName, back: back) { showBoard = false } }
         #if os(iOS)
         .fullScreenCover(item: $book) { page in
             SpellbookView(roster: roster, catalog: client.catalog, editing: page.hero) { book = nil }
@@ -1149,6 +1151,9 @@ public struct PlayerView: View {
 
     /// The Main screen is on screen.
     private var atMenu: Bool { screen == .menu }
+
+    /// Where SETTINGS, MY CODES, the LEADERBOARD and the mesh graph go back to ("‹ MENU", "‹ LOBBY", "‹ GAME").
+    private var back: BackPlace { .phone(menu: atMenu, inRoom: connected && inRoom) }
 
     /// The Arena is on screen (its lobby, a match or the mock).
     private var arenaMode: Bool { screen == .arena }

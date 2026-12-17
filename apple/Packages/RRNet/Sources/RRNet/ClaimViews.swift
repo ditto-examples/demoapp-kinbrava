@@ -14,6 +14,7 @@ struct ClaimView: View {
     let status: DittoStatus
     /// Read when marking (the screen can open before Ditto has started).
     let ditto: () -> Ditto?
+    let back: BackPlace
     let onClose: () -> Void
 
     enum Mode: String, CaseIterable { case scan = "SCAN", code = "ENTER CODE", search = "SEARCH" }
@@ -41,8 +42,8 @@ struct ClaimView: View {
         }
     }
 
-    init(status: DittoStatus, ditto: @escaping () -> Ditto?, onClose: @escaping () -> Void) {
-        self.status = status; self.ditto = ditto; self.onClose = onClose
+    init(status: DittoStatus, ditto: @escaping () -> Ditto?, back: BackPlace = .menu, onClose: @escaping () -> Void) {
+        self.status = status; self.ditto = ditto; self.back = back; self.onClose = onClose
         #if os(iOS)
         _mode = State(initialValue: ProcessInfo.processInfo.environment["RR_CLAIM_MODE"].flatMap { Mode(rawValue: $0) }
                       ?? (QRScanner.available ? .scan : .code))
@@ -66,7 +67,7 @@ struct ClaimView: View {
     }
 
     var body: some View {
-        StatsScreen(title: "CLAIM A PRIZE", onClose: onClose) {
+        StatsScreen(title: "CLAIM A PRIZE", back: back, onClose: onClose) {
             HStack(spacing: 8) {
                 ForEach(modes, id: \.self) { m in ConfigPick(selected: mode == m, title: m.rawValue) { mode = m } }
             }

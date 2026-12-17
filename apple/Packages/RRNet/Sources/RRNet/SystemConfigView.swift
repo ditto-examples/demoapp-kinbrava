@@ -115,21 +115,26 @@ struct ConfigTextField: View {
     }
 }
 
-/// The screen's frame: title, the sections, CLOSE. On a Mac the sheet takes the window (`ConfigLayout`), the
-/// sections flow into columns and CLOSE sits in a title bar that never scrolls away; a phone keeps one column
-/// with CLOSE under the last section.
+/// The screen's frame: the back button, the title and the sections, in a top bar that never scrolls away
+/// (2026-12-17: one standard back button). On a Mac the sheet takes the window (`ConfigLayout`) and the sections flow
+/// into columns; on an iPad the screen is full screen (`ConfigPresentation`) and the sections flow into narrower
+/// columns (`ConfigLayout.fullScreenColumns`: three in landscape, two in portrait); an iPhone's sheet keeps one column.
 struct ConfigScreen<Content: View>: View {
     let status: DittoStatus
+    /// Where the back button returns to (it says "‹ MENU", …).
+    let back: BackPlace
     let onClose: () -> Void
-    /// Runs when the screen goes away however it was dismissed (CLOSE, a drag, a tap outside).
+    /// Runs when the screen goes away however it was dismissed (the back button, a drag, a tap outside).
     let onDismiss: () -> Void
     @ViewBuilder let content: () -> Content
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         frame
             .onDisappear(perform: onDismiss)
-            .background(Palette.background)
+            .background(Palette.background.ignoresSafeArea())
             .font(.px(.body))
+            .accessibilityAction(.escape, onClose)
     }
 
     private var title: some View {
@@ -142,42 +147,60 @@ struct ConfigScreen<Content: View>: View {
         Text("Ditto \(status.sdkVersion)").font(.px(.caption2)).foregroundStyle(Palette.muted)
     }
 
+    /// Top leading in the top bar (internal for `BackButtonTests`).
+    var backButton: BackButton { BackButton(place: back, escape: true, action: onClose) }
+
+    /// One row when it fits (‹ MENU, the title, the version); else the back button and version over the title.
+    private var topBar: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .center, spacing: 16) {
+                backButton
+                title.fixedSize()
+                Spacer(minLength: 8)
+                version.fixedSize()
+            }
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    backButton
+                    Spacer(minLength: 8)
+                    version
+                }
+                title
+            }
+        }
+    }
+
     #if os(macOS)
     private var frame: some View {
         VStack(spacing: 0) {
-            HStack(alignment: .center, spacing: 16) {
-                title
-                Spacer()
-                version
-                PixelButton("CLOSE", icon: "checkmark", compact: true, action: onClose)
-                    .fixedSize()
-                    .keyboardShortcut(.cancelAction)
-            }
-            .padding(.horizontal, 20).padding(.top, 16).padding(.bottom, 10)
+            topBar
+                .padding(.horizontal, 20).padding(.top, 16).padding(.bottom, 10)
             ScrollView {
-                ConfigColumns(spacing: 14) { content() }
+                ConfigColumns(spacing: 14, columns: { ConfigLayout.columns(width: $0) }) { content() }
                     .padding(.horizontal, 20).padding(.bottom, 20)
             }
         }
     }
     #else
     private var frame: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                HStack(alignment: .firstTextBaseline) {
-                    title
-                    Spacer()
-                    version
+        let full = ConfigPresentation.fullScreen
+        let largeText = typeSize.isAccessibilitySize
+        return VStack(spacing: 0) {
+            topBar
+                .clearsWindowControls()
+                .padding(.horizontal, 20).padding(.top, full ? 4 : 20).padding(.bottom, full ? 8 : 10)
+                .frame(maxWidth: full ? .infinity : 720)
+            ScrollView {
+                ConfigColumns(spacing: 14, columns: full ? { ConfigLayout.fullScreenColumns(width: $0, largeText: largeText) } : { _ in 1 }) {
+                    content()
                 }
-                content()
-                PixelButton("CLOSE", icon: "checkmark", action: onClose)
-                    .padding(.top, 4)
+                .padding(.horizontal, 20).padding(.bottom, full ? 12 : 20)
+                .frame(maxWidth: full ? .infinity : 720)
+                .frame(maxWidth: .infinity)
             }
-            .padding(20)
-            .frame(maxWidth: 720)
-            .frame(maxWidth: .infinity)
+            .scrollBounceBehavior(.basedOnSize)
+            .scrollDismissesKeyboard(.interactively)
         }
-        .scrollDismissesKeyboard(.interactively)
     }
     #endif
 }
@@ -185,9 +208,11 @@ struct ConfigScreen<Content: View>: View {
 /// The sections in columns, each into the shortest one (`ConfigLayout`), as many as the width allows.
 struct ConfigColumns: Layout {
     var spacing: Double
+    /// How many columns a width takes: the Mac sheet's rule unless the screen says otherwise.
+    var columns: (Double) -> Int = { ConfigLayout.columns(width: $0) }
 
     private func arrange(_ width: Double, _ subviews: Subviews) -> (columnWidth: Double, slots: [(column: Int, y: Double)], height: Double) {
-        let columns = ConfigLayout.columns(width: width)
+        let columns = self.columns(width)
         let columnWidth = (width - Double(columns - 1) * spacing) / Double(columns)
         let heights = subviews.map { Double($0.sizeThatFits(ProposedViewSize(width: columnWidth, height: nil)).height) }
         let placed = ConfigLayout.place(heights: heights, columns: columns, spacing: spacing)
@@ -310,7 +335,7 @@ struct SoundSection: View {
 
 /// The phone's System Configuration: Network, Player (human or bot), Event, CLEAR PLAYERS FROM DEVICE,
 /// and the extras. It replaces the old network sheet and the hidden BOT MODE sheet (5 taps on the title
-/// still open it). Radios and the event name apply on CLOSE; bot mode and clearing apply at once.
+/// still open it). Radios and the event name apply on the way back; bot mode and clearing apply at once.
 struct PlayerConfigSheet: View {
     let client: TableClient
     let status: DittoStatus
@@ -322,6 +347,8 @@ struct PlayerConfigSheet: View {
     let onOpenMesh: () -> Void
     let onOpenCodes: () -> Void
     let onOpenLeaderboard: () -> Void
+    /// Where the back button returns to (the Main screen, a lobby, the fight).
+    let back: BackPlace
     let onClose: () -> Void
 
     @State private var choice: TransportSet
@@ -338,10 +365,10 @@ struct PlayerConfigSheet: View {
 
     init(client: TableClient, status: DittoStatus, peer: HubPeer?, peerRole: String, onStartBot: @escaping (BotSettings) -> Void,
          onClearPlayers: @escaping () -> Void, onOpenMesh: @escaping () -> Void, onOpenCodes: @escaping () -> Void,
-         onOpenLeaderboard: @escaping () -> Void, onClose: @escaping () -> Void) {
+         onOpenLeaderboard: @escaping () -> Void, back: BackPlace = .menu, onClose: @escaping () -> Void) {
         self.client = client; self.status = status; self.peer = peer; self.peerRole = peerRole
         self.onStartBot = onStartBot; self.onClearPlayers = onClearPlayers; self.onOpenMesh = onOpenMesh
-        self.onOpenCodes = onOpenCodes; self.onOpenLeaderboard = onOpenLeaderboard; self.onClose = onClose
+        self.onOpenCodes = onOpenCodes; self.onOpenLeaderboard = onOpenLeaderboard; self.back = back; self.onClose = onClose
         opened = status.transportSet
         _choice = State(initialValue: status.transportSet)
         _event = State(initialValue: client.settings.effective.event)
@@ -355,12 +382,12 @@ struct PlayerConfigSheet: View {
     }
 
     var body: some View {
-        ConfigScreen(status: status, onClose: close, onDismiss: apply) {
+        ConfigScreen(status: status, back: back, onClose: close, onDismiss: apply) {
             ConfigSection(title: "NETWORK") {
                 Text("Choose which radios this device uses to find other players. Turn some off to see how each one performs.")
                     .font(.px(.footnote)).foregroundStyle(Palette.muted)
                 if client.transportsSetByHost {
-                    Text("The host switched the whole table to \(status.transportSet.label). Your choice applies when you close this.")
+                    Text("The host switched the whole table to \(status.transportSet.label). Your choice applies when you go back.")
                         .font(.px(.caption, .bold)).foregroundStyle(Palette.warn)
                 }
                 TransportToggles(status: status, choice: $choice)
@@ -463,7 +490,7 @@ struct PlayerConfigSheet: View {
         onClose()
     }
 
-    /// CLOSE, or the sheet dragged away: the radios (if changed) and the event are saved and applied, once.
+    /// The back button, or the sheet dragged away: the radios (if changed) and the event are saved and applied, once.
     private func apply() {
         guard !applied else { return }
         applied = true
@@ -488,6 +515,8 @@ struct HostConfigSheet: View {
     /// The shared `raidPaused` line while the Raid table takes no new seats (PVP TOURNAMENT): shown in place of the
     /// JOIN CODE, as on the main view, so staff never hand out a code that is refused (fix5 M7). nil shows the code.
     let raidPaused: String?
+    /// Where the back button returns to: the menu, or the table screen (RAID / TOURNAMENT).
+    let back: BackPlace
     let onClose: () -> Void
 
     @State private var choice: TransportSet
@@ -497,10 +526,10 @@ struct HostConfigSheet: View {
 
     init(table: TableHost, bootstrap: DittoBootstrap, raidPaused: String? = nil, onOpenMesh: @escaping () -> Void,
          onOpenInspector: @escaping () -> Void, onOpenLeaderboard: @escaping () -> Void, onOpenClaim: @escaping () -> Void,
-         botRecords: BotRecordsRemoval? = nil, onClose: @escaping () -> Void) {
+         botRecords: BotRecordsRemoval? = nil, back: BackPlace = .menu, onClose: @escaping () -> Void) {
         self.table = table; self.bootstrap = bootstrap; self.raidPaused = raidPaused
         self.onOpenMesh = onOpenMesh; self.onOpenInspector = onOpenInspector
-        self.onOpenLeaderboard = onOpenLeaderboard; self.onOpenClaim = onOpenClaim; self.botRecords = botRecords; self.onClose = onClose
+        self.onOpenLeaderboard = onOpenLeaderboard; self.onOpenClaim = onOpenClaim; self.botRecords = botRecords; self.back = back; self.onClose = onClose
         opened = bootstrap.status.transportSet
         _choice = State(initialValue: bootstrap.status.transportSet)
         _event = State(initialValue: table.settings.effective.event)
@@ -509,12 +538,12 @@ struct HostConfigSheet: View {
     private var choiceNow: DifficultyChoice { table.settings.effective.difficulty }
 
     var body: some View {
-        ConfigScreen(status: bootstrap.status, onClose: close, onDismiss: apply) {
+        ConfigScreen(status: bootstrap.status, back: back, onClose: close, onDismiss: apply) {
             ConfigSection(title: "NETWORK") {
                 Text("Choose which radios this host uses to find players. Turn some off to see how each one performs.")
                     .font(.px(.footnote)).foregroundStyle(Palette.muted)
                 if table.touring {
-                    Text("The transport tour is running (the whole table changes every \(TableHost.secondsPerMode) s); closing with a change stops it.")
+                    Text("The transport tour is running (the whole table changes every \(TableHost.secondsPerMode) s); going back with a change stops it.")
                         .font(.px(.caption, .bold)).foregroundStyle(Palette.warn)
                 } else if let mode = table.tableTransports {
                     Text("Whole table: \(mode.label)").font(.px(.caption, .bold)).foregroundStyle(Palette.muted)
@@ -586,7 +615,7 @@ struct HostConfigSheet: View {
         onClose()
     }
 
-    /// CLOSE, or the sheet dismissed another way (a tap outside it on iPad): the radios (if changed) and the
+    /// The back button, or the sheet dismissed another way (a drag or a tap outside it on an iPhone or a Mac): the radios (if changed) and the
     /// event are saved and applied, once.
     private func apply() {
         guard !applied else { return }
