@@ -11,10 +11,15 @@ import UIKit
 struct BackButton: View {
     let place: BackPlace
     var escape = false
+    /// VoiceOver's words when they differ from `place.spoken` (the phone's "Stop watching").
+    var spoken: String? = nil
     let action: () -> Void
 
+    /// What a tap runs: `ui.back`, then the action (the body's button runs exactly this; tests call it).
+    var pressed: () -> Void { Tap.back(action) }
+
     var body: some View {
-        Button(action: Tap.back(action)) {
+        Button(action: pressed) {
             HStack(spacing: 4) {
                 Image(systemName: "chevron.left").font(.px(.callout, .bold))
                 Text(place.title).font(.px(.callout, .bold)).lineLimit(1)
@@ -25,7 +30,7 @@ struct BackButton: View {
         }
         .buttonStyle(.plain)
         .fixedSize()
-        .accessibilityLabel(place.spoken)
+        .accessibilityLabel(spoken ?? place.spoken)
         .modifier(CancelShortcut(on: escape))
     }
 }
@@ -50,7 +55,37 @@ enum ConfigPresentation {
     }
 }
 
+/// The way out of System Configuration (both sheets): the back button applies the radios and the event, then closes;
+/// a sheet dismissed another way (an iPhone's drag down) applies them when it disappears. Either way, once.
+@MainActor
+final class ConfigExit {
+    private(set) var applied = false
+
+    /// The back button (or Escape): apply, then close.
+    func back(apply: () -> Void, close: () -> Void) {
+        dismissed(apply: apply)
+        close()
+    }
+
+    /// The screen went away (after the back button, or dragged away): apply if not done yet.
+    func dismissed(apply: () -> Void) {
+        guard !applied else { return }
+        applied = true
+        apply()
+    }
+}
+
 extension View {
+    /// The phone's settings sheet chrome on an iPhone (detents, the drag indicator); nothing in an iPad's full screen.
+    @ViewBuilder
+    func configSheetChrome() -> some View {
+        if ConfigPresentation.fullScreen {
+            self
+        } else {
+            presentationDetents([.large]).presentationDragIndicator(.visible)
+        }
+    }
+
     /// Presents System Configuration: a full-screen cover on an iPad, otherwise a sheet (`sheet` adds the sheet's own
     /// modifiers: the Mac's size, the phone's detents).
     @ViewBuilder

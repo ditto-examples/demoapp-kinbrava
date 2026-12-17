@@ -124,7 +124,8 @@ struct ConfigScreen<Content: View>: View {
     /// Where the back button returns to (it says "‹ MENU", …).
     let back: BackPlace
     let onClose: () -> Void
-    /// Runs when the screen goes away however it was dismissed (the back button, a drag, a tap outside).
+    /// Runs when the screen goes away however it was dismissed (the back button, a drag down on an iPhone, or one of its
+    /// buttons that opens another screen: MESH GRAPH, LEADERBOARD, …).
     let onDismiss: () -> Void
     @ViewBuilder let content: () -> Content
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -360,7 +361,7 @@ struct PlayerConfigSheet: View {
     @State private var nearest: Bool
     @State private var code: String
     @State private var confirmClear = false
-    @State private var applied = false
+    @State private var exit = ConfigExit()
     @State private var effects: EffectsChoice
 
     init(client: TableClient, status: DittoStatus, peer: HubPeer?, peerRole: String, onStartBot: @escaping (BotSettings) -> Void,
@@ -382,7 +383,7 @@ struct PlayerConfigSheet: View {
     }
 
     var body: some View {
-        ConfigScreen(status: status, back: back, onClose: close, onDismiss: apply) {
+        ConfigScreen(status: status, back: back, onClose: backPressed, onDismiss: { exit.dismissed(apply: apply) }) {
             ConfigSection(title: "NETWORK") {
                 Text("Choose which radios this device uses to find other players. Turn some off to see how each one performs.")
                     .font(.px(.footnote)).foregroundStyle(Palette.muted)
@@ -479,21 +480,18 @@ struct PlayerConfigSheet: View {
                 .font(.px(.caption2)).foregroundStyle(Palette.muted)
             PixelButton(client.bot == nil ? "START BOT" : "RESTART BOT", icon: "play.fill", compact: true) {
                 onStartBot(BotSettings(level: level, classID: classID, joinCode: nearest ? nil : code))
-                close()
+                backPressed()
             }
             .disabled(!nearest && code.count != 4)
         }
     }
 
-    private func close() {
-        apply()
-        onClose()
-    }
+    /// The back button (and START BOT): the radios and the event are applied (`ConfigExit`, once), then the screen closes.
+    func backPressed() { exit.back(apply: apply, close: onClose) }
 
-    /// The back button, or the sheet dragged away: the radios (if changed) and the event are saved and applied, once.
+    /// The radios (if changed) and the event are saved and applied; `ConfigExit` runs it once, on the back button, when
+    /// the iPhone's sheet is dragged down, or when the screen goes away for another screen (MESH GRAPH, MY CODES, …).
     private func apply() {
-        guard !applied else { return }
-        applied = true
         if choice != opened { client.setLocalTransports(choice) } // saves and updates the Ditto transport config
         client.setEvent(event)
     }
@@ -522,7 +520,7 @@ struct HostConfigSheet: View {
     @State private var choice: TransportSet
     private let opened: TransportSet
     @State private var event: EventSettings
-    @State private var applied = false
+    @State private var exit = ConfigExit()
 
     init(table: TableHost, bootstrap: DittoBootstrap, raidPaused: String? = nil, onOpenMesh: @escaping () -> Void,
          onOpenInspector: @escaping () -> Void, onOpenLeaderboard: @escaping () -> Void, onOpenClaim: @escaping () -> Void,
@@ -538,7 +536,7 @@ struct HostConfigSheet: View {
     private var choiceNow: DifficultyChoice { table.settings.effective.difficulty }
 
     var body: some View {
-        ConfigScreen(status: bootstrap.status, back: back, onClose: close, onDismiss: apply) {
+        ConfigScreen(status: bootstrap.status, back: back, onClose: backPressed, onDismiss: { exit.dismissed(apply: apply) }) {
             ConfigSection(title: "NETWORK") {
                 Text("Choose which radios this host uses to find players. Turn some off to see how each one performs.")
                     .font(.px(.footnote)).foregroundStyle(Palette.muted)
@@ -610,16 +608,13 @@ struct HostConfigSheet: View {
         return "Players vote on their phones; the majority wins, a tie goes to the easier. Now: \(table.difficulty.title)."
     }
 
-    private func close() {
-        apply()
-        onClose()
-    }
+    /// The back button: the radios and the event are applied (`ConfigExit`, once), then the screen closes.
+    func backPressed() { exit.back(apply: apply, close: onClose) }
 
-    /// The back button, or the sheet dismissed another way (a drag or a tap outside it on an iPhone or a Mac): the radios (if changed) and the
-    /// event are saved and applied, once.
+    /// The radios (if changed) and the event are saved and applied; `ConfigExit` runs it once, on the back button (and
+    /// Escape, which presses it) or when the screen goes away for another screen (MESH GRAPH, LEADERBOARD, CLAIM, LOGS).
+    /// Neither the iPad's full screen nor the Mac's sheet can be dismissed by a tap outside.
     private func apply() {
-        guard !applied else { return }
-        applied = true
         if choice != opened {
             table.setTour(false, bootstrap: bootstrap)
             choice.save()

@@ -306,21 +306,23 @@ struct StatsScreen<Content: View>: View {
     @ViewBuilder let content: () -> Content
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
-                HStack(spacing: 16) {
-                    backButton
-                    Text(title).font(.px(size: 24, .heavy)).foregroundStyle(Palette.gold)
-                        .lineLimit(1).minimumScaleFactor(0.6)
-                        .accessibilityAddTraits(.isHeader)
-                    Spacer(minLength: 0)
-                }
-                .clearsWindowControls()
-                content()
+        VStack(spacing: 0) {
+            // The top bar never scrolls away and starts at the screen's leading edge, as System Configuration's.
+            HStack(spacing: 16) {
+                backButton
+                Text(title).font(.px(size: 24, .heavy)).foregroundStyle(Palette.gold)
+                    .lineLimit(1).minimumScaleFactor(0.6)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 0)
             }
-            .padding(16)
-            .frame(maxWidth: wide ? 1200 : 720)
-            .frame(maxWidth: .infinity)
+            .clearsWindowControls()
+            .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 4)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) { content() }
+                    .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 16)
+                    .frame(maxWidth: wide ? 1200 : 720)
+                    .frame(maxWidth: .infinity)
+            }
         }
         .scrollDismissesKeyboard(.interactively)
         .background(Palette.background.ignoresSafeArea())
@@ -329,7 +331,7 @@ struct StatsScreen<Content: View>: View {
         .accessibilityAction(.escape, onClose)
     }
 
-    /// Top leading, before the title (internal for `BackButtonTests`).
+    /// Top leading, before the title, in the fixed top bar (internal for `BackButtonTests`).
     var backButton: BackButton { BackButton(place: back, escape: true, action: onClose) }
 }
 

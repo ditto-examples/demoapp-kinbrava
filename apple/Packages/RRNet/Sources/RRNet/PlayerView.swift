@@ -163,8 +163,7 @@ public struct PlayerView: View {
                               onOpenLeaderboard: { showConfig = false; Task { @MainActor in try? await Task.sleep(nanoseconds: 400_000_000); showBoard = true } },
                               back: back,
                               onClose: { showConfig = false })
-                .presentationDetents([.large])
-                .presentationDragIndicator(.visible)
+                .configSheetChrome() // detents and the drag indicator: the iPhone's sheet only
                 .presentationBackground(Palette.background)
                 #if os(macOS)
                 .frame(width: ConfigLayout.sheetSize(window: windowSize).width, height: ConfigLayout.sheetSize(window: windowSize).height)
@@ -359,16 +358,13 @@ public struct PlayerView: View {
             if MainMenu.canGoBack(screen: screen, seated: seated, inMatch: inMatch, inTourneyDuel: inTourneyDuel) {
                 // Still looking for the table or connecting: going back gives that up.
                 // Phase 5: watching, Back stops watching and shows the ladder (Decision 7: never blocked).
-                Button {
-                    SoundPlayer.shared.cue("ui.back")
+                // The standard back button (2026-12-17, as the Cocos player): "‹ MENU"; while watching "‹ TOURNAMENT",
+                // which stops watching (VoiceOver: the shared "Stop watching" words).
+                let watching = tournamentMode && tournament.watching
+                BackButton(place: watching ? .tournament : .menu, spoken: watching ? tournament.text?.stopWatchingLabel : nil) {
                     if tournamentMode, tournament.watching { tournament.stopWatching(); return }
                     if atTable { client.leave() }; chosen = .menu
-                } label: {
-                    Image(systemName: "chevron.left").font(.px(size: 20, .bold)).foregroundStyle(Palette.gold)
-                        .frame(width: 40, height: 40).contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel(tournamentMode && tournament.watching ? (tournament.text?.stopWatchingLabel ?? "") : "Back to the main screen")
             }
             GameBrand()
                 .fixedSize()
@@ -1153,7 +1149,10 @@ public struct PlayerView: View {
     private var atMenu: Bool { screen == .menu }
 
     /// Where SETTINGS, MY CODES, the LEADERBOARD and the mesh graph go back to ("‹ MENU", "‹ LOBBY", "‹ GAME").
-    private var back: BackPlace { .phone(menu: atMenu, inRoom: connected && inRoom) }
+    /// A match under SETTINGS (an Arena match, my tournament duel or one I watch) is the game too, as a Raid room.
+    private var back: BackPlace {
+        .phone(menu: atMenu, inRoom: (connected && inRoom) || (arenaMode && inMatch) || (tournamentMode && (inTourneyDuel || tournament.watching)))
+    }
 
     /// The Arena is on screen (its lobby, a match or the mock).
     private var arenaMode: Bool { screen == .arena }
