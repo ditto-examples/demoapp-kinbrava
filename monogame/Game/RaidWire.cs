@@ -8,6 +8,8 @@ namespace RuneRaid;
 internal sealed class RaidWire(RaidRoom room, string[] ids, Action<int,Envelope,long> send)
 {
     uint stateTick;
+    // Every drained rules event, before it is projected (the host's room sounds, RaidSession.RoomSounds).
+    internal Action<JsonObject>? RoomEvent;
     readonly HashSet<uint> slams = GameBalance.Data["abilities"]!.AsArray()
         .Where(a => (string?)a!["kind"] == "slam").Select(a => (uint)a!["wireId"]!).ToHashSet();
 
@@ -102,6 +104,7 @@ internal sealed class RaidWire(RaidRoom room, string[] ids, Action<int,Envelope,
         var events = List(room.Call(new { op = "drainEvents" }));
         foreach (var e in events.OfType<JsonObject>())
         {
+            RoomEvent?.Invoke(e);
             switch ((string?)e["type"])
             {
                 case "MonsterAttack": Hurt(e, now, 0); break;

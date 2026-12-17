@@ -76,6 +76,12 @@ internal sealed partial class DesktopGame
     // (TableClient's Hurt, Healed, ItemAwarded and CastResult lines).
     void ReceiveRaidFeedback(Envelope e)
     {
+        // My own hero's sound moments (a seat at a table or the practice Raid); the host's screen plays the room instead.
+        if (session is MeshSession or RaidSession)
+        {
+            if (!ReferenceEquals(session, raidSoundSession)) { raidSounds.Reset(); raidSoundSession = session; }
+            sound?.Raid(raidSounds.Feed(e, slot, profile.Hello.Hello.PlayerId, RaidCastElement, Environment.TickCount64));
+        }
         if (e.State != null) raidStateAt = Environment.TickCount64;
         if (e.Phase is { } p && (p.Phase == Phase.Lobby || p.RoomIndex != raidRoom))
         {
@@ -131,6 +137,17 @@ internal sealed partial class DesktopGame
             };
             raidLineColor = result.Combo ? FightIce : result.Outcome == CastOutcome.Ok ? FightHoly : FightWarn;
         }
+    }
+
+    readonly RaidPhoneSounds raidSounds = new();
+    Session? raidSoundSession;
+
+    // My card's element for its CastResult; an interrupt, a potion or a cast this player didn't send has none.
+    int? RaidCastElement(uint castId)
+    {
+        var pending = raidCasts.GetValueOrDefault(castId);
+        if (pending.Interrupt || !catalog.IsCard(pending.Card)) return null;
+        return SoundNative.rrsfx_element_from(catalog.Element(pending.Card) is { Length: > 0 } element ? element : "none");
     }
 
     static string ComboTitle(Combo combo) => combo switch

@@ -227,6 +227,7 @@ internal sealed partial class DesktopGame : Game
         catch (Exception e) { Console.Error.WriteLine($"Could not finish clearing players: {e}"); }
         fx?.Dispose();
         stings.Dispose();
+        raidSounds.Dispose();
         sound?.Dispose();
         foreach (var t in textures.Values) t.Dispose();
         clipRasterizer.Dispose();
@@ -253,6 +254,7 @@ internal sealed partial class DesktopGame : Game
         shutdown.Retire(events); events = null;
         shutdown.Retire(session);
         session = null;
+        raidSounds.Reset(); raidSoundSession = null;
         raid = null; phase = null; results = null; duel = null; prompt = null;
         outcome = notice = "";
         editing = false; slot = selected = 0;
@@ -395,7 +397,14 @@ internal sealed partial class DesktopGame : Game
         }
         if (session != null)
         {
-            if (session is RaidTable table) table.Poll();
+            if (session is RaidTable table)
+            {
+                table.Poll();
+                // The host plays the room (every rules event, host bots included); never seat 0's feedback.
+                while (table.RoomSounds.TryDequeue(out var room)) sound?.Raid(RaidHostSounds.Moments(room));
+            }
+            // A practice room's player path plays its hero's moments; the room's would play them twice.
+            else if (session is RaidSession practice) practice.RoomSounds.Clear();
             while (session.Messages.TryDequeue(out var e)) Receive(e);
             if (prompt != null && Environment.TickCount64 - catchStart >= prompt.WindowMs)
                 AnswerCatch(prompt.CatchId, Environment.TickCount64);
@@ -411,6 +420,9 @@ internal sealed partial class DesktopGame : Game
                 else if (session != null) { session.Send(move); sent = true; }
                 // The bot's drop sounds as a person's would (Swift TableClient's bot cast).
                 if (sent && (move.Cast != null || move.TourneyCast != null)) sound?.Cue("ui.card.cast");
+                // Remembered as a person's cast is, so its CastResult names the card and plays its moment.
+                if (sent && events == null && session is MeshSession && move.Cast is { } botCast)
+                    raidCasts[botCast.CastId] = botCast.CardId == catalog.Interrupt ? (0, true) : (botCast.CardId, false);
             }
         fx.Step((float)time.ElapsedGameTime.TotalSeconds);
         MusicNow();

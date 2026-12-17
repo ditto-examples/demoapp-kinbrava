@@ -264,6 +264,8 @@ internal sealed class Catalog
     }
     public string Name(uint id) => items.GetValueOrDefault(id)?["name"]?.ToString() ?? id.ToString();
     public bool IsAttack(uint id) => attacks.Contains(id);
+    // A card (not a loot item or the interrupt): every card has a summary.
+    public bool IsCard(uint id) => summaries.ContainsKey(id);
     public string Art(uint id) => items.GetValueOrDefault(id)?["id"]?.ToString() ?? "";
     public int Cost(uint id) => (int?)items.GetValueOrDefault(id)?["cost"] ?? 0;
     public string Element(uint id) => items.GetValueOrDefault(id)?["element"]?.ToString() ?? "";

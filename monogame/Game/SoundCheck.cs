@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Runtime.InteropServices;
+using Google.Protobuf;
 using Microsoft.Xna.Framework;
 using NVorbis;
 using Runeraid.V1;
@@ -24,6 +25,9 @@ internal static unsafe class SoundCheck
         SoundOffStopsAll();
         CueStarts();
         RaidMomentStarts();
+        HostEventsFromRulesJson();
+        PhoneFeedVectors();
+        PracticeRoomMakesRoomSounds();
         SwitchesParse();
         MissingCueIsSkipped();
         DeviceWhenPresent();
@@ -91,6 +95,133 @@ internal static unsafe class SoundCheck
             if (!player.Log.Any(l => l.StartsWith("SOUND start v", StringComparison.Ordinal) && l.Contains($" {id} g=", StringComparison.Ordinal)))
                 throw new InvalidDataException($"raidMomentStarts: no {id} start in {string.Join(" | ", player.Log)}");
         Console.WriteLine("raidMomentStarts: CAST_HIT fire with weakness starts sfx.hit.fire and sfx.hit.weakness");
+    }
+
+    /// These moments, in order: (kind, element, weakness).
+    static void Want(string what, RaidCue[] got, params (int Kind, int Element, bool Weakness)[] expected)
+    {
+        string Show(IEnumerable<(int, int, bool)> m) => "[" + string.Join(", ", m) + "]";
+        var actual = got.Select(c => (c.Kind, c.Element, c.Weakness != 0)).ToArray();
+        if (!actual.SequenceEqual(expected))
+            throw new InvalidDataException($"{what}: moments {Show(actual)}, expected {Show(expected)}");
+    }
+
+    static void HostEventsFromRulesJson()
+    {
+        static RaidCue[] Rules(string json) => RaidHostSounds.Moments(RaidHostSounds.From(System.Text.Json.Nodes.JsonNode.Parse(json)!.AsObject()));
+        Want("RoomStarted run start, boss", Rules("""{"type":"RoomStarted","roomIndex":0,"kind":"boss","wing":"crypt","runStart":true}"""),
+            (RaidRunStart, ElementNone, false), (RaidBossEnter, ElementNone, false));
+        Want("RoomStarted normal", Rules("""{"type":"RoomStarted","roomIndex":1,"kind":"normal","wing":"crypt","runStart":false}"""));
+        Want("CastLanded fire weakness", Rules("""{"type":"CastLanded","byId":"a","cardWireId":201,"element":"fire","attack":true,"weaknessHit":true,"kills":0,"heal":false}"""),
+            (RaidCastHit, ElementFire, true));
+        Want("CastLanded ice kill", Rules("""{"type":"CastLanded","byId":"a","cardWireId":202,"element":"ice","attack":true,"weaknessHit":false,"kills":1,"heal":false}"""),
+            (RaidCastKill, ElementIce, false));
+        Want("CastLanded heal", Rules("""{"type":"CastLanded","byId":"a","cardWireId":301,"element":"holy","attack":false,"weaknessHit":false,"kills":0,"heal":true}"""),
+            (RaidCastHeal, ElementNone, false));
+        Want("MonsterDied card", Rules("""{"type":"MonsterDied","monsterIndex":0,"byId":"a","cause":"card"}"""));
+        Want("MonsterDied splash", Rules("""{"type":"MonsterDied","monsterIndex":0,"byId":"a","cause":"splash"}"""), (RaidMonsterDeath, ElementNone, false));
+        Want("MonsterAttack blocked", Rules("""{"type":"MonsterAttack","monsterIndex":0,"targetId":"a","damage":0,"blocked":true,"dodged":false,"guardId":null,"knockedDown":false}"""),
+            (RaidCastBlocked, ElementNone, false));
+        Want("MonsterAttack guarded", Rules("""{"type":"MonsterAttack","monsterIndex":0,"targetId":"a","damage":9,"blocked":false,"dodged":false,"guardId":"b","knockedDown":false}"""),
+            (RaidCastBlocked, ElementNone, false));
+        Want("MonsterAttack hit", Rules("""{"type":"MonsterAttack","monsterIndex":0,"targetId":"a","damage":9,"blocked":false,"dodged":false,"guardId":null,"knockedDown":false}"""),
+            (RaidHitOnMe, ElementNone, false));
+        Want("Healed PERFECT", Rules("""{"type":"Healed","fromId":"a","toId":"b","amount":9,"quality":"PERFECT"}"""), (RaidCastHeal, ElementNone, false));
+        Want("Healed no catch", Rules("""{"type":"Healed","fromId":"a","toId":"b","amount":9,"quality":null}"""));
+        Want("RaidWon", Rules("""{"type":"RaidWon","score":10}"""), (RaidRunWon, ElementNone, false));
+        Want("Splash", Rules("""{"type":"Splash","monsterIndex":0,"damage":3,"byId":"a"}"""));
+        Console.WriteLine("hostEventsFromRulesJson: RoomStarted → RUN_START + BOSS_ENTER, CastLanded fire weakness → CAST_HIT, MonsterDied card → none, MonsterAttack blocked or guarded → CAST_BLOCKED, Healed PERFECT → CAST_HEAL");
+    }
+
+    static void PhoneFeedVectors()
+    {
+        const int fire = ElementFire, ice = ElementIce;
+        var me = ByteString.CopyFromUtf8("me");
+        using var feed = new RaidPhoneSounds();
+        long now = 0;
+        Func<uint, int?> element = _ => fire;
+        RaidCue[] F(Envelope e) => feed.Feed(e, 0, me, element, now);
+        static Envelope S(bool enraged, HeroLife life, params uint[] hp)
+        {
+            var s = new State { Enraged = enraged };
+            s.Heroes.Add(new HeroState { Slot = 0, Life = life });
+            foreach (var h in hp) s.Monsters.Add(new MonsterState { HpPct = h });
+            return new Envelope { State = s };
+        }
+        static Envelope P(Phase phase, uint index, RoomKind kind) => new() { Phase = new PhaseChange { Phase = phase, RoomIndex = index, RoomKind = kind } };
+        var welcome = new Envelope { Welcome = new Welcome { Slot = 0, PlayerCount = 4 } };
+
+        // stateEdgesPlayOnce
+        Want("stateEdgesPlayOnce prime", F(S(false, HeroLife.Up, 100, 100)));
+        Want("stateEdgesPlayOnce edges", F(S(true, HeroLife.Unconscious, 0, 100)),
+            (RaidEnrage, ElementNone, false), (RaidKnockedOut, ElementNone, false), (RaidMonsterDeath, ElementNone, false));
+        Want("stateEdgesPlayOnce again", F(S(true, HeroLife.Unconscious, 0, 100)));
+
+        // myCastKillCreditsTheDeath (a Welcome resets, as a new detector)
+        Want("welcome", F(welcome));
+        now = 0; Want("myCastKill prime", F(S(false, HeroLife.Up, 100, 100)));
+        now = 10; Want("myCastKill cast", F(new Envelope { CastResult = new CastResult { CastId = 1, Outcome = CastOutcome.Ok, Damage = 40, Kills = 1, Kill = true } }),
+            (RaidCastKill, fire, false));
+        now = 100; Want("myCastKill the death", F(S(false, HeroLife.Up, 0, 100)));
+
+        // phaseRunStartAndBoss
+        F(welcome); now = 0;
+        Want("phaseRunStartAndBoss room 0", F(P(Phase.Room, 0, RoomKind.Normal)), (RaidRunStart, ElementNone, false));
+        Want("phaseRunStartAndBoss room 0 again", F(P(Phase.Room, 0, RoomKind.Normal)));
+        Want("phaseRunStartAndBoss state", F(S(false, HeroLife.Up, 100)));
+        Want("phaseRunStartAndBoss boss 3", F(P(Phase.Boss, 3, RoomKind.Boss)), (RaidBossEnter, ElementNone, false));
+        Want("phaseRunStartAndBoss an older index", F(P(Phase.Room, 0, RoomKind.Normal)));
+
+        // reconnectStateBeforePhase: a Welcome from the same host resets too
+        F(welcome);
+        Want("reconnectStateBeforePhase state", F(S(false, HeroLife.Up, 100)));
+        Want("reconnectStateBeforePhase boss 4", F(P(Phase.Boss, 4, RoomKind.Boss)));
+        Want("reconnectStateBeforePhase room 5", F(P(Phase.Room, 5, RoomKind.Normal)));
+        Want("reconnectStateBeforePhase boss 6", F(P(Phase.Boss, 6, RoomKind.Boss)), (RaidBossEnter, ElementNone, false));
+
+        // The translation (Swift RaidSoundFeed): guard_slot is slot + 1; a guard that is me is a hit on me.
+        Hurt Hit(uint guard) => new() { Damage = 9, GuardSlot = guard };
+        Want("Hurt guarded by another", feed.Feed(new Envelope { Hurt = Hit(2) }, 0, me, element, now), (RaidCastBlocked, ElementNone, false));
+        Want("Hurt guarded by me", feed.Feed(new Envelope { Hurt = Hit(1) }, 0, me, element, now), (RaidHitOnMe, ElementNone, false));
+        Want("Hurt dodged", feed.Feed(new Envelope { Hurt = new Hurt { Dodged = true } }, 0, me, element, now), (RaidCastBlocked, ElementNone, false));
+        Want("Targeted", F(new Envelope { Targeted = new Targeted { MonsterIndex = 0 } }), (RaidTargeted, ElementNone, false));
+        Want("Healed from me", F(new Envelope { Healed = new Healed { FromSlot = 0, ToSlot = 2, Amount = 5 } }), (RaidCastHeal, ElementNone, false));
+        Want("Healed to me", feed.Feed(new Envelope { Healed = new Healed { FromSlot = 1, ToSlot = 2, Amount = 5 } }, 2, me, element, now), (RaidCastHeal, ElementNone, false));
+        Want("Healed others", F(new Envelope { Healed = new Healed { FromSlot = 1, ToSlot = 2, Amount = 5 } }));
+        Want("ItemAwarded mine", F(new Envelope { ItemAwarded = new ItemAwarded { PlayerId = me } }), (RaidLootPickup, ElementNone, false));
+        Want("ItemAwarded others", F(new Envelope { ItemAwarded = new ItemAwarded { PlayerId = ByteString.CopyFromUtf8("you") } }));
+        Want("CastResult interrupt (no element)", feed.Feed(new Envelope { CastResult = new CastResult { Outcome = CastOutcome.NoPower } }, 0, me, _ => null, now));
+        Want("CastResult ice weakness", feed.Feed(new Envelope { CastResult = new CastResult { Outcome = CastOutcome.Ok, Damage = 9, Weakness = true } }, 0, me, _ => ice, now),
+            (RaidCastHit, ice, true));
+        // An absent hero's life is 0, not a knock-out.
+        F(welcome);
+        F(S(false, HeroLife.Up, 100));
+        Want("my hero absent", F(new Envelope { State = new State() }));
+        Console.WriteLine("phoneFeedVectors: stateEdgesPlayOnce, myCastKillCreditsTheDeath, phaseRunStartAndBoss, reconnectStateBeforePhase from Envelopes; guard, heal, loot, interrupt and absent-hero translation as Swift RaidSoundFeed");
+    }
+
+    static void PracticeRoomMakesRoomSounds()
+    {
+        var session = new RaidSession(["mage", "warrior", "cleric", "rogue"], null);
+        bool runStart = false, landed = false;
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        try
+        {
+            while (!(runStart && landed) && clock.ElapsedMilliseconds < 8000)
+            {
+                while (session.RoomSounds.TryDequeue(out var e))
+                {
+                    runStart |= e.Type == HostRoomStarted && e.RunStart != 0;
+                    landed |= e.Type == HostCastLanded;
+                }
+                while (session.Messages.TryDequeue(out _)) { }
+                Thread.Sleep(50);
+            }
+        }
+        finally { session.Dispose(); }
+        if (!runStart || !landed)
+            throw new InvalidDataException($"practiceRoomMakesRoomSounds: RoomStarted with runStart {runStart}, a CastLanded {landed} after {clock.ElapsedMilliseconds} ms");
+        Console.WriteLine($"practiceRoomMakesRoomSounds: a practice room's bots made a RoomStarted (runStart) and a CastLanded within {clock.ElapsedMilliseconds} ms; Dispose ended it");
     }
 
     static void SwitchesParse()
