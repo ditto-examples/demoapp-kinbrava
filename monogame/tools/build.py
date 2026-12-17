@@ -22,6 +22,88 @@ BUILD = ROOT / "build"
 SDK_REVISION = "09b4c4869dc354a147081a5664524f43d2d0c82e"
 
 
+DOTNET_VERSION = "11.0.101"
+DOTNET_DIR = BUILD / f"dotnet-{DOTNET_VERSION}"
+
+
+def _dotnet_name():
+    return "dotnet.exe" if os.name == "nt" else "dotnet"
+
+
+def known_dotnet_roots():
+    roots = [Path.home() / ".dotnet", Path("/usr/local/share/dotnet"), Path("/usr/share/dotnet")]
+    if os.environ.get("ProgramFiles"):
+        roots.append(Path(os.environ["ProgramFiles"]) / "dotnet")
+    on_path = shutil.which("dotnet")
+    if on_path:
+        roots.append(Path(on_path).resolve().parent)
+    return roots
+
+
+def _dotnet_version(runner, executable):
+    try:
+        done = runner.run([str(executable), "--version"], capture_output=True, text=True)
+    except OSError:
+        return None
+    return done.stdout.strip() if done.returncode == 0 else None
+
+
+def ensure_dotnet(runner=subprocess, fetch=urllib.request.urlopen):
+    """Return the pinned .NET SDK's dotnet: the local one, a host SDK linked in, or a fresh install."""
+    executable = DOTNET_DIR / _dotnet_name()
+
+    def ready():
+        os.environ["DOTNET_ROOT"] = str(DOTNET_DIR)
+        os.environ["DOTNET_CLI_TELEMETRY_OPTOUT"] = "1"
+        return executable
+
+    if _dotnet_version(runner, executable) == DOTNET_VERSION:
+        return ready()
+    for root in known_dotnet_roots():
+        if not (root / "sdk" / DOTNET_VERSION).is_dir():
+            continue
+        try:
+            if DOTNET_DIR.is_symlink():
+                DOTNET_DIR.unlink()
+            if DOTNET_DIR.exists():
+                continue  # a real directory without the SDK: leave it to the install step
+            DOTNET_DIR.parent.mkdir(parents=True, exist_ok=True)
+            if os.name == "nt":
+                runner.run(["cmd", "/c", "mklink", "/J", str(DOTNET_DIR), str(root)], check=True, capture_output=True)
+            else:
+                DOTNET_DIR.symlink_to(root, target_is_directory=True)
+        except (OSError, subprocess.CalledProcessError) as error:
+            raise SystemExit(f"ensure_dotnet: linking {root} as {DOTNET_DIR} failed: {error}")
+        if _dotnet_version(runner, executable) == DOTNET_VERSION:
+            return ready()
+        raise SystemExit(f"ensure_dotnet: linked {root} but {executable} --version is not {DOTNET_VERSION}")
+    windows = os.name == "nt"
+    name = "dotnet-install.ps1" if windows else "dotnet-install.sh"
+    script = BUILD / name
+    try:
+        request = urllib.request.Request(f"https://dot.net/v1/{name}", headers={"User-Agent": "runeraid-build"})
+        with fetch(request) as response:
+            body = response.read()
+        BUILD.mkdir(parents=True, exist_ok=True)
+        script.write_bytes(body)
+        script.chmod(0o755)
+    except OSError as error:
+        raise SystemExit(f"ensure_dotnet: downloading https://dot.net/v1/{name} failed: {error}")
+    if windows:
+        command = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script),
+                   "--version", DOTNET_VERSION, "--install-dir", str(DOTNET_DIR), "--no-path"]
+    else:
+        command = ["bash", str(script), "--version", DOTNET_VERSION, "--install-dir", str(DOTNET_DIR), "--no-path"]
+    try:
+        runner.run(command, check=True)
+    except (OSError, subprocess.CalledProcessError) as error:
+        raise SystemExit(f"ensure_dotnet: running {name} failed: {error}")
+    found = _dotnet_version(runner, executable)
+    if found != DOTNET_VERSION:
+        raise SystemExit(f"ensure_dotnet: after install, {executable} --version is {found!r}, not {DOTNET_VERSION}")
+    return ready()
+
+
 def run(*args, cwd=ROOT, **kwargs):
     subprocess.run([str(arg) for arg in args], cwd=cwd, check=True, **kwargs)
 
@@ -317,7 +399,7 @@ def main():
     # Stage an entire depot so a failed publish preserves the last working build.
     with tempfile.TemporaryDirectory(prefix=f".{args.rid}-", dir=dest.parent) as temp:
         stage = Path(temp) / "game"
-        run("dotnet", "publish", "Game/RuneRaid.csproj", "-c", "Release", "-r", args.rid,
+        run(ensure_dotnet(), "publish", "Game/RuneRaid.csproj", "-c", "Release", "-r", args.rid,
             "--self-contained", "-o", stage, cwd=ROOT / "monogame")
         if args.rid == "win-x64":
             windows_runtime(stage)
