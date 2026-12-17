@@ -28,7 +28,7 @@ Things the code does differently from the design docs, or leftovers found while 
 - **No whole-table transport picker.** The spec says the host "keeps its table-wide transport switch", but the UI has had none since it was removed earlier; NETWORK shows the whole-table mode and the tour state only. `TableHost.setTableTransports` / `RR_TOUR` remain for test runs.
 - **Event is a label.** Records now carry it (`runs.eventName`, `arenaResults.eventName`); see "Event stats" below. `ClaimCodeHistory` and `ClaimBook` are real now, and CLEAR PLAYERS clears them.
 - **CLEAR PLAYERS mid-raid:** the phone leaves, but as for any leaver the host keeps that hero's seat (away, in the bubble) until Back to lobby; in the lobby the seat frees after 5 s. The cleared phone has a fresh player id, so it can't reclaim that seat.
-- **Closing applies.** Radios and the event apply however the screen closes (CLOSE, a drag down, a tap outside on iPad); there is no cancel. On Android a rotation or fold with the screen open applies them too (the screen stays open).
+- **Closing applies.** Radios and the event apply however the screen closes (the back button, Escape, a drag down on an iPhone, or a button that opens another screen; the iPad's SETTINGS is full screen and the Mac's a sheet, neither closes on a tap outside); there is no cancel. On Android a rotation or fold with the screen open applies them too (the screen stays open).
 - **Host bot pickers** (class, skill) in `HostBotsSection` are system menu pickers, not Pixelify (unchanged; now also shown in System Configuration).
 - The physical iPad's System Configuration can't be tapped from the Mac; lab runs set its difficulty and event with `RR_DIFFICULTY` / `RR_EVENT` / `RR_TABLE_LABEL` (same code path, not saved).
 
