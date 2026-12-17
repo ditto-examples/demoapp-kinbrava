@@ -602,6 +602,43 @@ struct DuelSceneTests {
         _ = t
     }
 
+    /// Fix round 2: a drag that springs back casts nothing and leaves no drag mark, so a later auto-play cast of that card
+    /// flies.
+    @Test func aSpringBackDragLeavesNoMark() throws {
+        let d = oneVOne()
+        let (scene, _, _) = host(d)
+        scene.effects.motion.override = false
+        var t = run(scene, frames: 2, from: 0)
+        let c = try center(scene, "hand.3")
+        drag(scene, from: c, to: CGPoint(x: c.x, y: c.y + 30)) // under the cast line, slowly: back to the hand
+        #expect(d.casts.isEmpty)
+        t = run(scene, frames: 2, from: t)
+        d.fxInputs = [DuelFxInput(seq: 1, source: .arenaCast, caster: 0, target: 1, cardID: 4, label: "Smite", element: "holy")]
+        t = run(scene, frames: 1, from: t)
+        #expect(scene.effects.flying == 1)
+        _ = t
+    }
+
+    /// Fix round 2: a 1v1 tap that only picks a card leaves that card's pending drag mark alone: its hit, still on its way,
+    /// doesn't fly.
+    @Test func aSelectOnlyTapKeepsAPendingDragMark() throws {
+        let d = oneVOne()
+        let (scene, _, _) = host(d)
+        scene.effects.motion.override = false
+        var t = run(scene, frames: 2, from: 0)
+        let c = try center(scene, "hand.3")
+        drag(scene, from: c, to: CGPoint(x: c.x, y: c.y + 120))
+        #expect(d.casts.map(\.card) == [4])
+        t = run(scene, frames: 12, from: t)
+        let home = try center(scene, "hand.3")
+        scene.beginPress(at: home, at: 10); scene.endPress(at: home, at: 10.1) // picks Smite, casts nothing
+        #expect(d.casts.count == 1)
+        d.fxInputs = [DuelFxInput(seq: 1, source: .arenaCast, caster: 0, target: 1, cardID: 4, label: "Smite", element: "holy")]
+        t = run(scene, frames: 1, from: t)
+        #expect(scene.effects.flying == 0)
+        _ = t
+    }
+
     /// Fix round 1, M6: an "all" card's two hits may straddle a frame: still one flight.
     @Test func anAllCardsHitsInTwoFramesFlyOnce() throws {
         let d = twoVTwo()

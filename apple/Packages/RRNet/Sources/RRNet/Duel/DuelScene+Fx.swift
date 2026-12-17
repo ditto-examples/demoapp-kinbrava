@@ -250,8 +250,9 @@ extension DuelScene {
     }
 
     /// The hand card at `index` is about to be cast (or may be): keep where it stands, moved by `translation` (screen sense)
-    /// while `dragged`, as my bolt's origin (`lastCast`). A card let go from a drag doesn't fly (its drag mark, kept until its
-    /// input comes); any other does from here.
+    /// while `dragged`, as my bolt's origin (`lastCast`). It leaves the drag marks alone: the caller sets one only for a
+    /// drag that casts (`markDrag`), and a cast by tap drops it (`noteCastOrigin(cardID:)`); a tap that only picks a card
+    /// touches neither.
     func noteCastOrigin(index: Int, translation: CGVector = .zero, dragged: Bool = false) {
         guard handNodes.indices.contains(index) else { return }
         let node = handNodes[index]
@@ -261,7 +262,6 @@ extension DuelScene {
         let s = (node.parent ?? self).convert(p, to: self)
         effects.lastCast = (node.card.wireID, CGPoint(x: s.x - content.position.x, y: s.y - content.position.y), node.size, dragged,
                             effects.engine.clock)
-        effects.markDrag(node.card.wireID, dragged: dragged, clock: effects.engine.clock)
     }
 
     /// The hand is about to be rebuilt (a hand change, or the whole scene: call it before the nodes are removed): keep where
@@ -310,9 +310,11 @@ extension DuelScene {
         slot.launch(card: card, size: home.size, textScale: fightTextScale, from: home.center, to: end, clock: clock)
     }
 
-    /// `noteCastOrigin` for the hand card `cardID` where it rests (a tap or a screen reader's action).
+    /// `noteCastOrigin` for the hand card `cardID` where it rests, as it is cast by a tap or a screen reader's action: the
+    /// card's drag mark goes (this cast was no drag).
     func noteCastOrigin(cardID: UInt32) {
         if let i = handNodes.firstIndex(where: { $0.card.wireID == cardID }) { noteCastOrigin(index: i) }
+        effects.markDrag(cardID, dragged: false, clock: effects.engine.clock)
     }
 
     /// The centre of the hand card `cardID` as it stands now (the Arena cast's bolt leaves from it).

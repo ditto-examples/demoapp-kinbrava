@@ -76,7 +76,13 @@ extension DuelScene {
             noteCastOrigin(index: i, translation: p.dragging ? p.translation : .zero, dragged: p.dragging)
             if !p.dragging {
                 // A tap: 2v2 casts where `defaultTarget` says; 1v1 picks the card (again: puts it down).
-                if teamsNow != nil { m.cast(card); SoundPlayer.shared.cue("ui.card.cast") } else { selected = selected == card.wireID ? nil : card.wireID }
+                // Only a cast drops the card's drag mark; picking a card leaves it (its dragged cast may still be on its way).
+                if teamsNow != nil {
+                    effects.markDrag(card.wireID, dragged: false, clock: effects.engine.clock)
+                    m.cast(card); SoundPlayer.shared.cue("ui.card.cast")
+                } else {
+                    selected = selected == card.wireID ? nil : card.wireID
+                }
             } else {
                 let t = CGVector(dx: point.x - p.start.x, dy: -(point.y - p.start.y))
                 let flung = DuelDragRule.flung(translation: t, velocity: velocity(p.samples + [(time, point)]))
@@ -84,11 +90,17 @@ extension DuelScene {
                 if teamsNow != nil {
                     // Dropped on a hero: cast there (one it may not land on says "not now"); else dragged up or flicked
                     // onto no hero: where a tap would go.
-                    if let slot = heroSlot(at: point) { m.cast(card, at: slot); cast = true } else if flung { m.cast(card); cast = true }
+                    // (`cast`: only what the client sends, so a "not now" leaves no drag mark.)
+                    if let slot = heroSlot(at: point) {
+                        cast = m.canTarget(card: card.wireID, slot: slot)
+                        m.cast(card, at: slot)
+                    } else if flung { m.cast(card); cast = true }
                 } else if heroSlot(at: point) == m.opponentSlot || flung {
                     m.cast(card)
                     cast = true
                 }
+                // A card let go on its target by a drag doesn't fly: its mark lasts until its input (a spring-back leaves none).
+                if cast { effects.markDrag(card.wireID, dragged: true, clock: effects.engine.clock) }
                 SoundPlayer.shared.cue(cast ? "ui.card.cast" : "ui.card.return")
                 m.endAim()
                 springBack(index: i, translation: p.translation)
