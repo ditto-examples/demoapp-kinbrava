@@ -724,13 +724,15 @@ public final class TableHost {
             e.heal = heal
         case let .monsterDied(_, _, cause):
             e.type = RRSFX_HOST_MONSTER_DIED
-            e.cause_card = cause == "card"
+            e.cause_cast = cause != "poison" // a card or splash kill is in the cast's kills (its CAST_KILL)
         case let .monsterAttack(_, _, damage, blocked, dodged, guardID, _):
             e.type = RRSFX_HOST_MONSTER_ATTACK
             e.damage = Int32(clamping: damage)
             e.protected_hit = blocked || dodged || guardID != nil
         case .abilityTelegraph: e.type = RRSFX_HOST_ABILITY_TELEGRAPH
-        case .abilityLanded: e.type = RRSFX_HOST_ABILITY_LANDED
+        case let .abilityLanded(_, _, hits):
+            e.type = RRSFX_HOST_ABILITY_LANDED
+            e.hits = Int32(clamping: hits.count) // 0: a heal or a fizzled charge, no hit sound
         case .abilityInterrupted: e.type = RRSFX_HOST_ABILITY_INTERRUPTED
         case let .healed(_, _, _, quality):
             e.type = RRSFX_HOST_HEALED

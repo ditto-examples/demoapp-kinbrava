@@ -156,7 +156,7 @@ TEST(stingDucksMusicThenRestores) {
     d.tick(t + dur);
     cs = d.drain();
     g = find(cs, Op::Gain, mv);
-    if (g) CHECK_NEAR(g->gain, T * k, 1e-5);
+    CHECK(g == nullptr); // the duck holds at T * k until the sting ends: no gain change
     d.tick(t + dur + 100);
     cs = d.drain();
     g = find(cs, Op::Gain, mv);
@@ -369,11 +369,18 @@ TEST(raidStingDucksMusic) {
     d.tick(t + dur);
     cs = d.drain();
     g = find(cs, Op::Gain, mv);
-    if (g) CHECK_NEAR(g->gain, T * k, 1e-5);
+    CHECK(g == nullptr); // the duck holds at T * k until the sting ends: no gain change
     d.tick(t + dur + 100);
     cs = d.drain();
     g = find(cs, Op::Gain, mv);
     CHECK(g != nullptr);
+    if (g) CHECK_NEAR(g->gain, T * (k + 1) / 2, 1e-4);
+    d.tick(t + dur + 200);
+    cs = d.drain();
+    g = find(cs, Op::Gain, mv);
+    CHECK(g != nullptr);
+    if (g) CHECK_NEAR(g->gain, T, 1e-5);
+    CHECK(!d.busy());
 }
 
 TEST(raidSoundOffPlaysNothing) {

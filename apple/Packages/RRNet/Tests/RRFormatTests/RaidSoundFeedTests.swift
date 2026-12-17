@@ -169,28 +169,78 @@ struct RaidSoundFeedTests {
     @Test func resultsOncePerRoom() {
         let f = RaidSoundFeed()
         f.reset()
-        #expect(results(f, 0).isEmpty) // not primed
-        #expect(state(f, hp: [100]).isEmpty)
+        #expect(results(f, 0).isEmpty) // no room seen start in this connection
+        #expect(phase(f, .lobby).isEmpty)
+        #expect(phase(f, .room, 0) == [moment(RRSFX_RAID_RUN_START)])
+        #expect(phase(f, .room, 1).isEmpty)
         #expect(results(f, 1) == [moment(RRSFX_RAID_ROOM_CLEARED)])
         #expect(results(f, 1).isEmpty)
+    }
+
+    @Test func normalRunPlaysEveryResult() {
+        let f = RaidSoundFeed()
+        f.reset()
+        #expect(phase(f, .lobby).isEmpty)
+        #expect(state(f, hp: [100]).isEmpty)
+        #expect(phase(f, .room, 0) == [moment(RRSFX_RAID_RUN_START)])
+        #expect(results(f, 0) == [moment(RRSFX_RAID_ROOM_CLEARED)]) // the first room's clear
+        #expect(results(f, 0).isEmpty) // sent again (someone continued)
+        #expect(phase(f, .room, 1).isEmpty)
+        #expect(results(f, 1) == [moment(RRSFX_RAID_ROOM_CLEARED)])
+        #expect(phase(f, .boss, 2, kind: .boss) == [moment(RRSFX_RAID_BOSS_ENTER)])
+        #expect(results(f, 2) == [moment(RRSFX_RAID_ROOM_CLEARED)])
+        #expect(phase(f, .results, 2, kind: .boss, outcome: .victory) == [moment(RRSFX_RAID_RUN_WON)])
+        // A fast run: room 0 clears and the party falls in room 1 before any State has arrived.
+        f.reset()
+        #expect(phase(f, .lobby).isEmpty)
+        #expect(phase(f, .room, 0) == [moment(RRSFX_RAID_RUN_START)])
+        #expect(results(f, 0) == [moment(RRSFX_RAID_ROOM_CLEARED)])
+        #expect(phase(f, .room, 1).isEmpty)
+        #expect(phase(f, .results, 1, outcome: .defeat) == [moment(RRSFX_RAID_RUN_LOST)])
+    }
+
+    @Test func reconnectReplaysNoResults() {
+        let f = RaidSoundFeed()
+        f.reset() // reconnect while room 2's results are open
+        #expect(state(f, hp: [0]).isEmpty) // State lands before the replay
+        #expect(phase(f, .room, 2).isEmpty) // the replayed PhaseChange
+        #expect(results(f, 2).isEmpty) // the replayed RoomResults
+        #expect(phase(f, .room, 3).isEmpty)
+        #expect(results(f, 3) == [moment(RRSFX_RAID_ROOM_CLEARED)]) // a room this connection saw start
+        f.reset() // reconnect while room 0's results are open
+        #expect(state(f, hp: [0]).isEmpty)
+        #expect(phase(f, .room, 0) == [moment(RRSFX_RAID_RUN_START)]) // replays (accepted, ruling R10)
+        #expect(results(f, 0).isEmpty)
+        f.reset() // reconnect into the run's results
+        #expect(state(f, hp: [0]).isEmpty)
+        #expect(phase(f, .results, 4, kind: .boss, outcome: .victory).isEmpty)
+        #expect(results(f, 4).isEmpty)
+        f.reset() // reconnect mid-room, then the party really falls
+        #expect(state(f, hp: [100]).isEmpty)
+        #expect(phase(f, .room, 2).isEmpty)
+        #expect(phase(f, .results, 2, outcome: .defeat) == [moment(RRSFX_RAID_RUN_LOST)])
     }
 
     @Test func runEnd() {
         let f = RaidSoundFeed()
         #expect(state(f, hp: [100]).isEmpty)
+        #expect(phase(f, .room, 1).isEmpty)
         #expect(phase(f, .results, outcome: .victory) == [moment(RRSFX_RAID_RUN_WON)])
         #expect(phase(f, .results, outcome: .victory).isEmpty)
         f.reset()
         #expect(state(f, hp: [100]).isEmpty)
+        #expect(phase(f, .room, 1).isEmpty)
         #expect(phase(f, .results, outcome: .defeat) == [moment(RRSFX_RAID_RUN_LOST)])
         f.reset()
         #expect(state(f, hp: [100]).isEmpty)
+        #expect(phase(f, .room, 1).isEmpty)
         #expect(phase(f, .results, outcome: .ended).isEmpty)
     }
 
     @Test func lobbyResets() {
         let f = RaidSoundFeed()
         #expect(state(f, hp: [100]).isEmpty)
+        #expect(phase(f, .room, 1).isEmpty)
         #expect(phase(f, .results, outcome: .victory) == [moment(RRSFX_RAID_RUN_WON)])
         #expect(phase(f, .lobby).isEmpty)
         #expect(phase(f, .room, 0) == [moment(RRSFX_RAID_RUN_START)])
@@ -217,6 +267,18 @@ struct RaidSoundFeedTests {
         s.monsters = [RRMonsterState()]
         #expect(f.state(s, mySlot: 3, nowMs: 0).isEmpty)
         #expect(f.state(s, mySlot: 3, nowMs: 10).isEmpty)
+    }
+
+    @Test func hostSplashDeathAndHeal() {
+        var died = rrsfx_host_event()
+        died.type = RaidHostSound.type("MonsterDied")
+        died.cause_cast = true // TableHost: every cause but "poison" is in the cast's kills
+        #expect(RaidHostSound.moments(died).isEmpty)
+        var landed = rrsfx_host_event()
+        landed.type = RaidHostSound.type("AbilityLanded")
+        #expect(RaidHostSound.moments(landed).isEmpty) // a monster's heal: no hero struck
+        landed.hits = 1
+        #expect(RaidHostSound.moments(landed) == [moment(RRSFX_RAID_MONSTER_ABILITY)])
     }
 
     @Test func hostCastLandedFireWeakness() {

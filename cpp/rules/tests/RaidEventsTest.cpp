@@ -159,12 +159,13 @@ void castLandedCarriesWeaknessAndNoKill() {
   room.startRoom(0);
   room.drain();
   auto result = castFirstAttack(room, "a", 0);
-  auto landed = ofType(room.drain(), "CastLanded");
+  auto events = room.drain(); // one drain: the death check below reads the cast's own events
+  auto landed = ofType(events, "CastLanded");
   check(landed.size() == 1, "One CastLanded per cast");
   check(landed[0].at("kills") == 0 &&
             landed[0].at("weaknessHit") == result.value("weaknessHit", false),
         "No kill and the cast result's weakness");
-  check(ofType(room.drain(), "MonsterDied").empty(), "No death on a full monster");
+  check(ofType(events, "MonsterDied").empty(), "No death on a full monster");
 }
 void supportCastLandedIsHealOrNot() {
   Room room;

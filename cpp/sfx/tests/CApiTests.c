@@ -188,7 +188,10 @@ void rrsfx_c_test_raid_phone(void) {
     C_CHECK(rrsfx_raid_phone_targeted(p, out, 4) == 1 && out[0].kind == RRSFX_RAID_TARGETED);
     C_CHECK(rrsfx_raid_phone_healed(p, true, 5, out, 4) == 1 && out[0].kind == RRSFX_RAID_CAST_HEAL);
     C_CHECK(rrsfx_raid_phone_item(p, true, out, 4) == 1 && out[0].kind == RRSFX_RAID_LOOT_PICKUP);
-    C_CHECK(rrsfx_raid_phone_results(p, 1, out, 4) == 1 && out[0].kind == RRSFX_RAID_ROOM_CLEARED);
+    C_CHECK(rrsfx_raid_phone_results(p, 1, out, 4) == 0); /* no room seen start in this connection: a replay */
+    C_CHECK(rrsfx_raid_phone_phase(p, RRSFX_PROTO_PHASE_ROOM, 2, 1, 0, out, 4) == 0); /* the first room seen: late */
+    C_CHECK(rrsfx_raid_phone_phase(p, RRSFX_PROTO_PHASE_ROOM, 3, 1, 0, out, 4) == 0);
+    C_CHECK(rrsfx_raid_phone_results(p, 3, out, 4) == 1 && out[0].kind == RRSFX_RAID_ROOM_CLEARED);
     /* cap 1 returns the total: a run start in the boss room (index 0) is two moments */
     rrsfx_raid_phone_reset(p);
     memset(out, 0, sizeof out);

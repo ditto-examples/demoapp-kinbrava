@@ -38,14 +38,16 @@ RaidMoments hostMoments(const HostEvent& e) {
         }
         break;
     case static_cast<int>(HostType::MonsterDied):
-        if (!e.causeCard) add(m, RaidKind::MonsterDeath); // a card kill: CastLanded's CAST_KILL has the death
+        if (!e.causeCast) add(m, RaidKind::MonsterDeath); // a cast's kill (card or splash): its CAST_KILL has the death
         break;
     case static_cast<int>(HostType::MonsterAttack):
         if (e.protectedHit) add(m, RaidKind::CastBlocked);
         else if (e.damage > 0) add(m, RaidKind::HitOnMe);
         break;
     case static_cast<int>(HostType::AbilityTelegraph): add(m, RaidKind::Targeted); break;
-    case static_cast<int>(HostType::AbilityLanded): add(m, RaidKind::MonsterAbility); break;
+    case static_cast<int>(HostType::AbilityLanded):
+        if (e.hits > 0) add(m, RaidKind::MonsterAbility); // a heal or a fizzled charge struck nobody
+        break;
     case static_cast<int>(HostType::AbilityInterrupted): add(m, RaidKind::CastBlocked); break;
     case static_cast<int>(HostType::Healed):
         if (e.caught) add(m, RaidKind::CastHeal); // otherwise the cast already played

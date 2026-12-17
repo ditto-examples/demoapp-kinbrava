@@ -25,15 +25,18 @@ enum class HostType {
 int hostType(std::string_view rulesEventType);
 
 // The fields each type reads: RoomStarted (runStart, boss = kind "boss"); CastLanded (element, weakness, kills, attack,
-// heal); MonsterDied (causeCard); MonsterAttack (damage, protectedHit = blocked, dodged or a guard took it);
-// Healed (caught = quality CAUGHT or PERFECT).
+// heal); MonsterDied (causeCast = a death the cast's CastLanded kills already count: the hosts set it for every cause
+// but "poison", since a card kill and a Steam Burst splash kill are both in the cast's kills); MonsterAttack (damage,
+// protectedHit = blocked, dodged or a guard took it); AbilityLanded (hits = heroes struck; 0 for a monster's heal or a
+// charge whose target left); Healed (caught = quality CAUGHT or PERFECT).
 struct HostEvent {
     int type = -1;
     int element = 0;
     int kills = 0;
     int damage = 0;
     bool weakness = false, attack = false, heal = false, runStart = false, boss = false, protectedHit = false,
-         caught = false, causeCard = false;
+         caught = false, causeCast = false;
+    int hits = 0;
 };
 
 RaidMoments hostMoments(const HostEvent& e);
@@ -59,8 +62,11 @@ constexpr int kMaxMonsters = 16; // State monsters beyond this are ignored
 // - phase: LOBBY resets. ROOM/BOSS with a newer room index: RUN_START (index 0) and/or BOSS_ENTER (kind or phase
 //   BOSS), and the monster baseline starts again. The first room seen since a reset with index > 0 only records the
 //   index, whichever of State and PhaseChange came first (a late joiner or a reconnect: no stale room sound).
-//   RESULTS: VICTORY -> RUN_WON, DEFEAT -> RUN_LOST, once per run, once primed.
-// - results (RoomResults): ROOM_CLEARED once per room index, once primed.
+//   RESULTS: VICTORY -> RUN_WON, DEFEAT -> RUN_LOST, once per run, and only after a ROOM/BOSS phase since the reset
+//   (a reconnect into the results gets RESULTS as its first phase: a replay, silent).
+// - results (RoomResults): ROOM_CLEARED once per room index, only for a room whose start this connection saw happen
+//   (after an earlier room, or room 0 after LOBBY). A reconnect's first room may already have its results open and
+//   the host replays them: silent, whether or not a State primed the detector first. Priming plays no part here.
 // - state: enraged false -> true ENRAGE; my life UP -> UNCONSCIOUS KNOCKED_OUT; a monster's hp > 0 -> 0
 //   MONSTER_DEATH unless my kill credit covers it.
 // Fixed storage, no allocation; one per phone; not thread-safe.
@@ -86,6 +92,8 @@ private:
     int hpCount_ = -1; // -1: no baseline (the next State sets one)
     int lastRoom_ = -1;
     int lastResults_ = -1;
+    int roomEdge_ = -1;      // the room whose start this connection saw happen; -1 none
+    bool lobbySeen_ = false; // LOBBY since the reset
     bool runOver_ = false;
     int killCredit_ = 0;
     int64_t deaths_[kMaxDeaths] = {};

@@ -80,6 +80,7 @@ RaidMoments PhoneRaid::phase(int phase, int roomIndex, int roomKind, int outcome
     RaidMoments m;
     if (phase == kPhaseLobby) {
         reset();
+        lobbySeen_ = true; // room 0 after this is a start this connection saw happen
         return m;
     }
     if (phase == kPhaseRoom || phase == kPhaseBoss) {
@@ -87,6 +88,9 @@ RaidMoments PhoneRaid::phase(int phase, int roomIndex, int roomKind, int outcome
         // The first room seen since a reset with index > 0 only records the index, whichever of State and PhaseChange
         // came first (State is on rr_live, PhaseChange on rr_ctrl: no order between them on a reconnect).
         const bool lateJoin = lastRoom_ < 0 && roomIndex > 0;
+        // A room whose start this connection saw happen: after an earlier room, or room 0 after the lobby. Only its
+        // RoomResults can be new; the first room of a reconnect may be one whose results are already open.
+        roomEdge_ = lastRoom_ >= 0 || (lobbySeen_ && roomIndex == 0) ? roomIndex : -1;
         lastRoom_ = roomIndex;
         hpCount_ = -1; // the next State is the new room's baseline
         killCredit_ = 0;
@@ -97,8 +101,9 @@ RaidMoments PhoneRaid::phase(int phase, int roomIndex, int roomKind, int outcome
         return m;
     }
     if (phase == kPhaseResults) {
-        const bool play = primed_ && !runOver_;
-        runOver_ = true; // once per run, even before priming (a rejoin into the results plays nothing later)
+        // New only if this connection saw a room before it: a reconnect into the results replays RESULTS first.
+        const bool play = lastRoom_ >= 0 && !runOver_;
+        runOver_ = true; // once per run (a rejoin into the results plays nothing later)
         if (!play) return m;
         if (outcome == kOutcomeVictory) add(m, RaidKind::RunWon);
         else if (outcome == kOutcomeDefeat) add(m, RaidKind::RunLost);
@@ -110,7 +115,7 @@ RaidMoments PhoneRaid::results(int roomIndex) {
     RaidMoments m;
     if (roomIndex <= lastResults_) return m;
     lastResults_ = roomIndex;
-    if (primed_) add(m, RaidKind::RoomCleared);
+    if (roomIndex == roomEdge_) add(m, RaidKind::RoomCleared); // else a replay of results already open at connect
     return m;
 }
 

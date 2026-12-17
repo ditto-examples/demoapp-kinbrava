@@ -152,7 +152,8 @@ int32_t rrsfx_raid_host(const rrsfx_host_event* e, rrsfx_raid_cue* out, int32_t 
     h.boss = e->boss;
     h.protectedHit = e->protected_hit;
     h.caught = e->caught;
-    h.causeCard = e->cause_card;
+    h.causeCast = e->cause_cast;
+    h.hits = e->hits;
     return copyOut(hostMoments(h), out, cap);
 }
 

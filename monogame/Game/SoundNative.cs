@@ -11,7 +11,7 @@ namespace RuneRaid;
 //   rrsfx_command     { int32 op, voice, cue; float gain; bool loop; }                                 → Command, 20 bytes
 //   rrsfx_raid_cue    { int32 kind, element; bool weakness; }                                          → RaidCue, 12 bytes
 //   rrsfx_host_event  { int32 type, element, kills, damage; bool weakness, attack, heal, run_start, boss,
-//                       protected_hit, caught, cause_card; }                                           → HostEvent, 24 bytes
+//                       protected_hit, caught, cause_cast; int32 hits; }                               → HostEvent, 28 bytes
 internal static unsafe partial class SoundNative
 {
     const string Lib = "rrsfx";
@@ -28,7 +28,8 @@ internal static unsafe partial class SoundNative
     internal struct HostEvent
     {
         public int Type, Element, Kills, Damage;
-        public byte Weakness, Attack, Heal, RunStart, Boss, ProtectedHit, Caught, CauseCard;
+        public byte Weakness, Attack, Heal, RunStart, Boss, ProtectedHit, Caught, CauseCast;
+        public int Hits;
     }
 
     // Cue categories (RRSFX_CATEGORY_*).

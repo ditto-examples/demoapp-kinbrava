@@ -93,9 +93,9 @@ seat 0's feedback.
 | --- | --- |
 | `RoomStarted` | `runStart` → RUN_START; room kind `boss` → BOSS_ENTER (both are possible) |
 | `CastLanded` | attack: kills > 0 → CAST_KILL(element), else CAST_HIT(element, weakness). Support: heal → CAST_HEAL, else OWN_CAST |
-| `MonsterDied` | cause `card` → none (the CAST_KILL has the death); `splash`, `poison` → MONSTER_DEATH |
+| `MonsterDied` | cause `card` or `splash` → none (both are in the cast's `CastLanded` kills, so its CAST_KILL has the death; the hosts set `cause_cast` for every cause but `poison`); `poison` → MONSTER_DEATH |
 | `MonsterAttack` | blocked, dodged or a guard took it → CAST_BLOCKED; else damage > 0 → HIT_ON_ME; else none |
-| `AbilityTelegraph` / `AbilityLanded` / `AbilityInterrupted` | TARGETED / MONSTER_ABILITY / CAST_BLOCKED |
+| `AbilityTelegraph` / `AbilityLanded` / `AbilityInterrupted` | TARGETED / MONSTER_ABILITY when it struck a hero (`hits`, the event's `hits` length, above 0; a monster's heal or a charge whose target left plays nothing) / CAST_BLOCKED |
 | `Healed` | quality CAUGHT or PERFECT → CAST_HEAL; anything else none (the cast already played) |
 | `HeroDown` / `ItemUsed` / `LootClaimed` / `RoomCleared` | KNOCKED_OUT / OWN_CAST / LOOT_PICKUP / ROOM_CLEARED |
 | `Enraged`, `PhaseTwo` / `MonsterRecovered` | ENRAGE / CAST_HEAL |
@@ -115,14 +115,21 @@ seat 0's feedback.
 | `ItemAwarded` mine | LOOT_PICKUP |
 | `PhaseChange` LOBBY | resets the detector |
 | `PhaseChange` ROOM or BOSS, a room index above the last seen | RUN_START (index 0) and/or BOSS_ENTER (kind BOSS or phase BOSS); the monster baseline starts again |
-| `PhaseChange` RESULTS | VICTORY → RUN_WON, DEFEAT → RUN_LOST, once per run; ENDED plays nothing |
-| `RoomResults` | ROOM_CLEARED, once per room index |
+| `PhaseChange` RESULTS | VICTORY → RUN_WON, DEFEAT → RUN_LOST, once per run, after a ROOM or BOSS phase since the reset; ENDED plays nothing |
+| `RoomResults` | ROOM_CLEARED, once per room index, for a room whose start this connection saw |
 | `State`, `enraged` false → true | ENRAGE |
 | `State`, my hero UP → UNCONSCIOUS | KNOCKED_OUT |
 | `State`, a monster's `hp_pct` above 0 → 0 | MONSTER_DEATH, unless my own kill credit covers it |
 
-- **The prime gate.** State edges and the result moments need a baseline. The first State after a reset only primes the
-  gate (it plays no ENRAGE, KNOCKED_OUT or death), and RESULTS and `RoomResults` play nothing until primed.
+- **The prime gate.** State edges need a baseline. The first State after a reset only primes the gate (it plays no
+  ENRAGE, KNOCKED_OUT or death).
+- **A reconnect replays no result.** On a re-Hello the host sends Welcome, then PhaseChange and any open RoomResults on
+  `rr_ctrl`, while State comes on `rr_live`, so a State can prime the detector before the replay lands. Results therefore
+  don't follow the prime gate. `RoomResults` plays ROOM_CLEARED only for a room whose start this connection saw happen:
+  after an earlier room, or room 0 after LOBBY. The first room of a reconnect is only recorded, so its replayed results
+  are silent. RESULTS plays its sting only after a ROOM or BOSS phase since the reset; a reconnect into the results gets
+  RESULTS as its first phase. A normal run sees LOBBY, then room 0, and plays every clear and the sting, State or not.
+  The cost: after a reconnect, the clear of the room it reconnected into is silent.
 - **A late joiner or a reconnect plays no stale room.** The first room seen since a reset with an index above 0 only
   records the index, whichever of State and PhaseChange came first. A normal run sees room 0 first, so RUN_START still
   plays. The phones reset the detector on every Welcome (a reconnect gets one too), on LOBBY, on leaving, and when the

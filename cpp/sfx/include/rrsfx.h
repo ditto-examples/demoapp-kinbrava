@@ -80,14 +80,16 @@ static const int32_t RRSFX_HOST_RAID_LOST = 16;
 static const int32_t RRSFX_RAID_MAX_CUES = 8;
 
 /* One rules event as the host reads it from the drained JSON (rrsfx::HostEvent); each type reads only its fields:
- * RoomStarted run_start, boss; CastLanded element, weakness, kills, attack, heal; MonsterDied cause_card;
- * MonsterAttack damage, protected_hit; Healed caught. */
+ * RoomStarted run_start, boss; CastLanded element, weakness, kills, attack, heal; MonsterDied cause_cast (a death the
+ * cast's CastLanded kills already count: every cause but "poison"); MonsterAttack damage, protected_hit; AbilityLanded
+ * hits (the heroes it struck: the event's "hits" array length; 0 = a heal or a fizzled charge, no moment); Healed caught. */
 typedef struct rrsfx_host_event {
     int32_t type; /* RRSFX_HOST_* */
     int32_t element;
     int32_t kills;
     int32_t damage;
-    bool weakness, attack, heal, run_start, boss, protected_hit, caught, cause_card;
+    bool weakness, attack, heal, run_start, boss, protected_hit, caught, cause_cast;
+    int32_t hits;
 } rrsfx_host_event;
 
 /* The phone's Raid moments (rrsfx::PhoneRaid): one phone's feedback messages and State edges -> cues for its own hero.
@@ -131,7 +133,8 @@ int32_t rrsfx_raid_phone_item(rrsfx_raid_phone* p, bool mine, rrsfx_raid_cue* ou
 /* PhaseChange: phase RRSFX_PROTO_PHASE_*, room_kind RoomKind, outcome RRSFX_PROTO_OUTCOME_* (RESULTS only). */
 int32_t rrsfx_raid_phone_phase(rrsfx_raid_phone* p, int32_t phase, int32_t room_index, int32_t room_kind, int32_t outcome,
                                rrsfx_raid_cue* out, int32_t cap);
-/* RoomResults. */
+/* RoomResults: ROOM_CLEARED only for a room whose start this connection saw (after an earlier room, or room 0 after
+ * LOBBY); a reconnect's replayed results play nothing. A RESULTS phase plays its sting only after a ROOM/BOSS phase. */
 int32_t rrsfx_raid_phone_results(rrsfx_raid_phone* p, int32_t room_index, rrsfx_raid_cue* out, int32_t cap);
 /* State: my hero's life RRSFX_PROTO_LIFE_*, one hp_pct per monster (NULL is 0 monsters; beyond 16 ignored). */
 int32_t rrsfx_raid_phone_state(rrsfx_raid_phone* p, bool enraged, int32_t my_life, const int32_t* monster_hp_pct,

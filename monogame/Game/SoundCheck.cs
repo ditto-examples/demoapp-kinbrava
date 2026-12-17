@@ -119,7 +119,12 @@ internal static unsafe class SoundCheck
         Want("CastLanded heal", Rules("""{"type":"CastLanded","byId":"a","cardWireId":301,"element":"holy","attack":false,"weaknessHit":false,"kills":0,"heal":true}"""),
             (RaidCastHeal, ElementNone, false));
         Want("MonsterDied card", Rules("""{"type":"MonsterDied","monsterIndex":0,"byId":"a","cause":"card"}"""));
-        Want("MonsterDied splash", Rules("""{"type":"MonsterDied","monsterIndex":0,"byId":"a","cause":"splash"}"""), (RaidMonsterDeath, ElementNone, false));
+        // A Steam Burst splash kill is in the cast's CastLanded kills (its CAST_KILL): no second death. Poison is no cast's.
+        Want("MonsterDied splash", Rules("""{"type":"MonsterDied","monsterIndex":0,"byId":"a","cause":"splash"}"""));
+        Want("MonsterDied poison", Rules("""{"type":"MonsterDied","monsterIndex":0,"byId":"a","cause":"poison"}"""), (RaidMonsterDeath, ElementNone, false));
+        Want("AbilityLanded slam", Rules("""{"type":"AbilityLanded","monsterIndex":0,"abilityWireId":3,"hits":[{"targetId":"a","damage":9}]}"""),
+            (RaidMonsterAbility, ElementNone, false));
+        Want("AbilityLanded heal", Rules("""{"type":"AbilityLanded","monsterIndex":0,"abilityWireId":4,"hits":[]}"""));
         Want("MonsterAttack blocked", Rules("""{"type":"MonsterAttack","monsterIndex":0,"targetId":"a","damage":0,"blocked":true,"dodged":false,"guardId":null,"knockedDown":false}"""),
             (RaidCastBlocked, ElementNone, false));
         Want("MonsterAttack guarded", Rules("""{"type":"MonsterAttack","monsterIndex":0,"targetId":"a","damage":9,"blocked":false,"dodged":false,"guardId":"b","knockedDown":false}"""),
@@ -130,7 +135,7 @@ internal static unsafe class SoundCheck
         Want("Healed no catch", Rules("""{"type":"Healed","fromId":"a","toId":"b","amount":9,"quality":null}"""));
         Want("RaidWon", Rules("""{"type":"RaidWon","score":10}"""), (RaidRunWon, ElementNone, false));
         Want("Splash", Rules("""{"type":"Splash","monsterIndex":0,"damage":3,"byId":"a"}"""));
-        Console.WriteLine("hostEventsFromRulesJson: RoomStarted → RUN_START + BOSS_ENTER, CastLanded fire weakness → CAST_HIT, MonsterDied card → none, MonsterAttack blocked or guarded → CAST_BLOCKED, Healed PERFECT → CAST_HEAL");
+        Console.WriteLine("hostEventsFromRulesJson: RoomStarted → RUN_START + BOSS_ENTER, CastLanded fire weakness → CAST_HIT, MonsterDied card or splash → none, poison → MONSTER_DEATH, AbilityLanded with no hits → none, MonsterAttack blocked or guarded → CAST_BLOCKED, Healed PERFECT → CAST_HEAL");
     }
 
     static void PhoneFeedVectors()
@@ -149,6 +154,8 @@ internal static unsafe class SoundCheck
             return new Envelope { State = s };
         }
         static Envelope P(Phase phase, uint index, RoomKind kind) => new() { Phase = new PhaseChange { Phase = phase, RoomIndex = index, RoomKind = kind } };
+        static Envelope End(RaidOutcome outcome, uint index) => new() { Phase = new PhaseChange { Phase = Phase.Results, RoomIndex = index, Outcome = outcome } };
+        static Envelope Res(uint index) => new() { RoomResults = new RoomResults { RoomIndex = index } };
         var welcome = new Envelope { Welcome = new Welcome { Slot = 0, PlayerCount = 4 } };
 
         // stateEdgesPlayOnce
@@ -179,6 +186,45 @@ internal static unsafe class SoundCheck
         Want("reconnectStateBeforePhase room 5", F(P(Phase.Room, 5, RoomKind.Normal)));
         Want("reconnectStateBeforePhase boss 6", F(P(Phase.Boss, 6, RoomKind.Boss)), (RaidBossEnter, ElementNone, false));
 
+        // normalRunPlaysEveryResult: every clear and the sting, the first room's clear included, State or not
+        F(welcome);
+        Want("normalRun lobby", F(P(Phase.Lobby, 0, RoomKind.Unspecified)));
+        Want("normalRun state", F(S(false, HeroLife.Up, 100)));
+        Want("normalRun room 0", F(P(Phase.Room, 0, RoomKind.Normal)), (RaidRunStart, ElementNone, false));
+        Want("normalRun results 0", F(Res(0)), (RaidRoomCleared, ElementNone, false));
+        Want("normalRun results 0 again", F(Res(0)));
+        Want("normalRun room 1", F(P(Phase.Room, 1, RoomKind.Normal)));
+        Want("normalRun results 1", F(Res(1)), (RaidRoomCleared, ElementNone, false));
+        Want("normalRun boss 2", F(P(Phase.Boss, 2, RoomKind.Boss)), (RaidBossEnter, ElementNone, false));
+        Want("normalRun results 2", F(Res(2)), (RaidRoomCleared, ElementNone, false));
+        Want("normalRun victory", F(End(RaidOutcome.Victory, 2)), (RaidRunWon, ElementNone, false));
+        F(welcome); // a fast run: room 0 clears and the party falls in room 1 before any State
+        Want("fastRun lobby", F(P(Phase.Lobby, 0, RoomKind.Unspecified)));
+        Want("fastRun room 0", F(P(Phase.Room, 0, RoomKind.Normal)), (RaidRunStart, ElementNone, false));
+        Want("fastRun results 0", F(Res(0)), (RaidRoomCleared, ElementNone, false));
+        Want("fastRun room 1", F(P(Phase.Room, 1, RoomKind.Normal)));
+        Want("fastRun defeat", F(End(RaidOutcome.Defeat, 1)), (RaidRunLost, ElementNone, false));
+
+        // reconnectReplaysNoResults: the host replays PhaseChange and the open RoomResults after the Welcome
+        F(welcome); // while room 2's results are open
+        Want("reconnect state first", F(S(false, HeroLife.Up, 0)));
+        Want("reconnect replayed room 2", F(P(Phase.Room, 2, RoomKind.Normal)));
+        Want("reconnect replayed results 2", F(Res(2)));
+        Want("reconnect room 3", F(P(Phase.Room, 3, RoomKind.Normal)));
+        Want("reconnect results 3", F(Res(3)), (RaidRoomCleared, ElementNone, false));
+        F(welcome); // while room 0's results are open
+        Want("reconnect room 0 state", F(S(false, HeroLife.Up, 0)));
+        Want("reconnect replayed room 0", F(P(Phase.Room, 0, RoomKind.Normal)), (RaidRunStart, ElementNone, false)); // ruling R10
+        Want("reconnect replayed results 0", F(Res(0)));
+        F(welcome); // into the run's results
+        Want("reconnect results state", F(S(false, HeroLife.Up, 0)));
+        Want("reconnect replayed victory", F(End(RaidOutcome.Victory, 4)));
+        Want("reconnect replayed results 4", F(Res(4)));
+        F(welcome); // mid-room, then the party really falls
+        Want("reconnect mid-room state", F(S(false, HeroLife.Up, 100)));
+        Want("reconnect mid-room room 2", F(P(Phase.Room, 2, RoomKind.Normal)));
+        Want("reconnect mid-room defeat", F(End(RaidOutcome.Defeat, 2)), (RaidRunLost, ElementNone, false));
+
         // The translation (Swift RaidSoundFeed): guard_slot is slot + 1; a guard that is me is a hit on me.
         Hurt Hit(uint guard) => new() { Damage = 9, GuardSlot = guard };
         Want("Hurt guarded by another", feed.Feed(new Envelope { Hurt = Hit(2) }, 0, me, element, now), (RaidCastBlocked, ElementNone, false));
@@ -197,7 +243,7 @@ internal static unsafe class SoundCheck
         F(welcome);
         F(S(false, HeroLife.Up, 100));
         Want("my hero absent", F(new Envelope { State = new State() }));
-        Console.WriteLine("phoneFeedVectors: stateEdgesPlayOnce, myCastKillCreditsTheDeath, phaseRunStartAndBoss, reconnectStateBeforePhase from Envelopes; guard, heal, loot, interrupt and absent-hero translation as Swift RaidSoundFeed");
+        Console.WriteLine("phoneFeedVectors: stateEdgesPlayOnce, myCastKillCreditsTheDeath, phaseRunStartAndBoss, reconnectStateBeforePhase, normalRunPlaysEveryResult, reconnectReplaysNoResults from Envelopes; guard, heal, loot, interrupt and absent-hero translation as Swift RaidSoundFeed");
     }
 
     static void PracticeRoomMakesRoomSounds()
@@ -302,7 +348,7 @@ internal static unsafe class SoundCheck
         Size<Play>(8);
         Size<Command>(20);
         Size<RaidCue>(12);
-        Size<HostEvent>(24);
+        Size<HostEvent>(28);
         var menu = rrsfx_cue_index("music.menu");
         var cue = CueAt(menu);
         if (Marshal.PtrToStringUTF8(cue.Id) != "music.menu" || cue.Category != CategoryMusic || cue.Loop != 1 || cue.DurationMs <= 0)
@@ -328,8 +374,10 @@ internal static unsafe class SoundCheck
         // Every other host field in its place: each one alone flips the moment.
         Host("MonsterAttack damage", new HostEvent { Type = HostMonsterAttack, Damage = 5 }, RaidHitOnMe);
         Host("MonsterAttack protected_hit", new HostEvent { Type = HostMonsterAttack, Damage = 5, ProtectedHit = 1 }, RaidCastBlocked);
-        Host("MonsterDied cause_card", new HostEvent { Type = HostMonsterDied, CauseCard = 1 });
-        Host("MonsterDied splash", new HostEvent { Type = HostMonsterDied }, RaidMonsterDeath);
+        Host("MonsterDied cause_cast", new HostEvent { Type = HostMonsterDied, CauseCast = 1 });
+        Host("MonsterDied poison", new HostEvent { Type = HostMonsterDied }, RaidMonsterDeath);
+        Host("AbilityLanded hits", new HostEvent { Type = HostAbilityLanded, Hits = 1 }, RaidMonsterAbility);
+        Host("AbilityLanded no hits", new HostEvent { Type = HostAbilityLanded });
         Host("Healed caught", new HostEvent { Type = HostHealed, Caught = 1 }, RaidCastHeal);
         Host("Healed missed", new HostEvent { Type = HostHealed });
         Host("CastLanded kills", new HostEvent { Type = HostCastLanded, Attack = 1, Kills = 2, Element = ElementPoison }, RaidCastKill);
@@ -340,7 +388,7 @@ internal static unsafe class SoundCheck
             throw new InvalidDataException("rrsfx_play does not read back as the header lays it out");
         if (Row(Word(WordMaster), 80) != "MASTER · 80%")
             throw new InvalidDataException($"rrsfx_row: \"{Row(Word(WordMaster), 80)}\"");
-        Console.WriteLine("structsMatchTheCHeader: Cue 24, Play 8, Command 20, RaidCue 12, HostEvent 24 bytes; each reads back from rrsfx");
+        Console.WriteLine("structsMatchTheCHeader: Cue 24, Play 8, Command 20, RaidCue 12, HostEvent 28 bytes; each reads back from rrsfx");
     }
 
     static void Host(string what, HostEvent e, params int[] kinds)

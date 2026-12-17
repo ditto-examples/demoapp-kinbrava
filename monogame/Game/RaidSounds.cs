@@ -34,7 +34,10 @@ internal static unsafe class RaidHostSounds
                 h.Heal = Flag(e, "heal");
                 break;
             case HostMonsterDied:
-                h.CauseCard = B(SafeJson.String(e, "cause") == "card");
+                h.CauseCast = B(SafeJson.String(e, "cause") != "poison"); // a card or splash kill is in the cast's kills
+                break;
+            case HostAbilityLanded:
+                h.Hits = (SafeJson.Field(e, "hits") as JsonArray)?.Count ?? 0; // 0: a heal or a fizzled charge, no hit sound
                 break;
             case HostMonsterAttack:
                 h.Damage = Int(e, "damage");

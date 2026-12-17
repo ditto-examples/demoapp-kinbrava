@@ -120,28 +120,81 @@ TEST(reconnectStateBeforePhase) {
 TEST(resultsOncePerRoom) {
     PhoneRaid p;
     p.reset();
-    CHECK(none(p.results(0))); // not primed
-    CHECK(none(state(p, false, kLifeUp, {100})));
+    CHECK(none(p.results(0))); // no room seen start in this connection
+    CHECK(none(p.phase(kPhaseLobby, 0, 0, 0)));
+    CHECK(one(p.phase(kPhaseRoom, 0, kNormal, 0), RaidKind::RunStart));
+    CHECK(none(p.phase(kPhaseRoom, 1, kNormal, 0)));
     CHECK(one(p.results(1), RaidKind::RoomCleared));
     CHECK(none(p.results(1)));
+}
+
+// A normal run plays every clear and the sting, the first room's clear included, State or not.
+TEST(normalRunPlaysEveryResult) {
+    PhoneRaid p;
+    p.reset();
+    CHECK(none(p.phase(kPhaseLobby, 0, 0, 0)));
+    CHECK(none(state(p, false, kLifeUp, {100})));
+    CHECK(one(p.phase(kPhaseRoom, 0, kNormal, 0), RaidKind::RunStart));
+    CHECK(one(p.results(0), RaidKind::RoomCleared)); // the first room's clear
+    CHECK(none(p.results(0)));                       // sent again (someone continued)
+    CHECK(none(p.phase(kPhaseRoom, 1, kNormal, 0)));
+    CHECK(one(p.results(1), RaidKind::RoomCleared));
+    CHECK(one(p.phase(kPhaseBoss, 2, kRoomKindBoss, 0), RaidKind::BossEnter));
+    CHECK(one(p.results(2), RaidKind::RoomCleared));
+    CHECK(one(p.phase(kPhaseResults, 2, kRoomKindBoss, kOutcomeVictory), RaidKind::RunWon));
+    // A fast run: room 0 clears and the party falls in room 1 before any State has arrived.
+    p.reset();
+    CHECK(none(p.phase(kPhaseLobby, 0, 0, 0)));
+    CHECK(one(p.phase(kPhaseRoom, 0, kNormal, 0), RaidKind::RunStart));
+    CHECK(one(p.results(0), RaidKind::RoomCleared));
+    CHECK(none(p.phase(kPhaseRoom, 1, kNormal, 0)));
+    CHECK(one(p.phase(kPhaseResults, 1, kNormal, kOutcomeDefeat), RaidKind::RunLost));
+}
+
+// A re-Welcome resets; the host replays PhaseChange and the open RoomResults on rr_ctrl while State comes on rr_live,
+// so a State can prime the detector first. A replayed result is stale: it plays nothing.
+TEST(reconnectReplaysNoResults) {
+    PhoneRaid p;
+    p.reset();                                       // reconnect while room 2's results are open
+    CHECK(none(state(p, false, kLifeUp, {0})));      // State lands before the replay
+    CHECK(none(p.phase(kPhaseRoom, 2, kNormal, 0))); // the replayed PhaseChange
+    CHECK(none(p.results(2)));                       // the replayed RoomResults
+    CHECK(none(p.phase(kPhaseRoom, 3, kNormal, 0)));
+    CHECK(one(p.results(3), RaidKind::RoomCleared)); // a room this connection saw start
+    p.reset();                                       // reconnect while room 0's results are open
+    CHECK(none(state(p, false, kLifeUp, {0})));
+    CHECK(one(p.phase(kPhaseRoom, 0, kNormal, 0), RaidKind::RunStart)); // replays (accepted, ruling R10)
+    CHECK(none(p.results(0)));
+    p.reset();                                       // reconnect into the run's results
+    CHECK(none(state(p, false, kLifeUp, {0})));
+    CHECK(none(p.phase(kPhaseResults, 4, kRoomKindBoss, kOutcomeVictory)));
+    CHECK(none(p.results(4)));
+    p.reset();                                       // reconnect mid-room, then the party really falls
+    CHECK(none(state(p, false, kLifeUp, {100})));
+    CHECK(none(p.phase(kPhaseRoom, 2, kNormal, 0)));
+    CHECK(one(p.phase(kPhaseResults, 2, kNormal, kOutcomeDefeat), RaidKind::RunLost));
 }
 
 TEST(runEnd) {
     PhoneRaid p;
     CHECK(none(state(p, false, kLifeUp, {100})));
+    CHECK(none(p.phase(kPhaseRoom, 1, kNormal, 0)));
     CHECK(one(p.phase(kPhaseResults, 0, 0, kOutcomeVictory), RaidKind::RunWon));
     CHECK(none(p.phase(kPhaseResults, 0, 0, kOutcomeVictory)));
     p.reset();
     CHECK(none(state(p, false, kLifeUp, {100})));
+    CHECK(none(p.phase(kPhaseRoom, 1, kNormal, 0)));
     CHECK(one(p.phase(kPhaseResults, 0, 0, kOutcomeDefeat), RaidKind::RunLost));
     p.reset();
     CHECK(none(state(p, false, kLifeUp, {100})));
+    CHECK(none(p.phase(kPhaseRoom, 1, kNormal, 0)));
     CHECK(none(p.phase(kPhaseResults, 0, 0, kOutcomeEnded)));
 }
 
 TEST(lobbyResets) {
     PhoneRaid p;
     CHECK(none(state(p, false, kLifeUp, {100})));
+    CHECK(none(p.phase(kPhaseRoom, 1, kNormal, 0)));
     CHECK(one(p.phase(kPhaseResults, 0, 0, kOutcomeVictory), RaidKind::RunWon));
     CHECK(none(p.phase(kPhaseLobby, 0, 0, 0)));
     CHECK(one(p.phase(kPhaseRoom, 0, kNormal, 0), RaidKind::RunStart));

@@ -171,6 +171,7 @@ class SoundRulesTest {
         assertTrue(h != 0L)
         try {
             // A run's first room → RUN_START (15); the first State only primes; then ENRAGE (12), KNOCKED_OUT (14), MONSTER_DEATH (9).
+            assertContentEquals(intArrayOf(), NativeSfx.phasePhone(h, 1, 0, 0, 0)) // LOBBY: room 0 is a start seen
             assertContentEquals(intArrayOf(15, 0, 0), NativeSfx.phasePhone(h, 2, 0, 1, 0))
             assertContentEquals(intArrayOf(), NativeSfx.phoneState(h, false, 1, intArrayOf(100, 100), 1000L))
             assertContentEquals(intArrayOf(12, 0, 0, 14, 0, 0, 9, 0, 0), NativeSfx.phoneState(h, true, 2, intArrayOf(0, 100), 1100L))

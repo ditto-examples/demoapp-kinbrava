@@ -184,28 +184,80 @@ class RaidSoundFeedTest {
     @Test fun resultsOncePerRoom() {
         val f = feed()
         f.reset()
-        assertEquals(emptyList(), results(f, 0)) // not primed
-        assertEquals(emptyList(), state(f, hp = listOf(100)))
+        assertEquals(emptyList(), results(f, 0)) // no room seen start in this connection
+        assertEquals(emptyList(), phase(f, Phase.PHASE_LOBBY))
+        assertEquals(listOf(m(RUN_START)), phase(f, Phase.PHASE_ROOM, 0))
+        assertEquals(emptyList(), phase(f, Phase.PHASE_ROOM, 1))
         assertEquals(listOf(m(ROOM_CLEARED)), results(f, 1))
         assertEquals(emptyList(), results(f, 1))
+    }
+
+    @Test fun normalRunPlaysEveryResult() {
+        val f = feed()
+        f.reset()
+        assertEquals(emptyList(), phase(f, Phase.PHASE_LOBBY))
+        assertEquals(emptyList(), state(f, hp = listOf(100)))
+        assertEquals(listOf(m(RUN_START)), phase(f, Phase.PHASE_ROOM, 0))
+        assertEquals(listOf(m(ROOM_CLEARED)), results(f, 0)) // the first room's clear
+        assertEquals(emptyList(), results(f, 0)) // sent again (someone continued)
+        assertEquals(emptyList(), phase(f, Phase.PHASE_ROOM, 1))
+        assertEquals(listOf(m(ROOM_CLEARED)), results(f, 1))
+        assertEquals(listOf(m(BOSS_ENTER)), phase(f, Phase.PHASE_BOSS, 2, kind = RoomKind.ROOM_KIND_BOSS))
+        assertEquals(listOf(m(ROOM_CLEARED)), results(f, 2))
+        assertEquals(listOf(m(RUN_WON)),
+            phase(f, Phase.PHASE_RESULTS, 2, kind = RoomKind.ROOM_KIND_BOSS, outcome = RaidOutcome.RAID_OUTCOME_VICTORY))
+        // A fast run: room 0 clears and the party falls in room 1 before any State has arrived.
+        f.reset()
+        assertEquals(emptyList(), phase(f, Phase.PHASE_LOBBY))
+        assertEquals(listOf(m(RUN_START)), phase(f, Phase.PHASE_ROOM, 0))
+        assertEquals(listOf(m(ROOM_CLEARED)), results(f, 0))
+        assertEquals(emptyList(), phase(f, Phase.PHASE_ROOM, 1))
+        assertEquals(listOf(m(RUN_LOST)), phase(f, Phase.PHASE_RESULTS, 1, outcome = RaidOutcome.RAID_OUTCOME_DEFEAT))
+    }
+
+    @Test fun reconnectReplaysNoResults() {
+        val f = feed()
+        f.reset() // reconnect while room 2's results are open
+        assertEquals(emptyList(), state(f, hp = listOf(0))) // State lands before the replay
+        assertEquals(emptyList(), phase(f, Phase.PHASE_ROOM, 2)) // the replayed PhaseChange
+        assertEquals(emptyList(), results(f, 2)) // the replayed RoomResults
+        assertEquals(emptyList(), phase(f, Phase.PHASE_ROOM, 3))
+        assertEquals(listOf(m(ROOM_CLEARED)), results(f, 3)) // a room this connection saw start
+        f.reset() // reconnect while room 0's results are open
+        assertEquals(emptyList(), state(f, hp = listOf(0)))
+        assertEquals(listOf(m(RUN_START)), phase(f, Phase.PHASE_ROOM, 0)) // replays (accepted, ruling R10)
+        assertEquals(emptyList(), results(f, 0))
+        f.reset() // reconnect into the run's results
+        assertEquals(emptyList(), state(f, hp = listOf(0)))
+        assertEquals(emptyList(),
+            phase(f, Phase.PHASE_RESULTS, 4, kind = RoomKind.ROOM_KIND_BOSS, outcome = RaidOutcome.RAID_OUTCOME_VICTORY))
+        assertEquals(emptyList(), results(f, 4))
+        f.reset() // reconnect mid-room, then the party really falls
+        assertEquals(emptyList(), state(f, hp = listOf(100)))
+        assertEquals(emptyList(), phase(f, Phase.PHASE_ROOM, 2))
+        assertEquals(listOf(m(RUN_LOST)), phase(f, Phase.PHASE_RESULTS, 2, outcome = RaidOutcome.RAID_OUTCOME_DEFEAT))
     }
 
     @Test fun runEnd() {
         val f = feed()
         assertEquals(emptyList(), state(f, hp = listOf(100)))
+        assertEquals(emptyList(), phase(f, Phase.PHASE_ROOM, 1))
         assertEquals(listOf(m(RUN_WON)), phase(f, Phase.PHASE_RESULTS, outcome = RaidOutcome.RAID_OUTCOME_VICTORY))
         assertEquals(emptyList(), phase(f, Phase.PHASE_RESULTS, outcome = RaidOutcome.RAID_OUTCOME_VICTORY))
         f.reset()
         assertEquals(emptyList(), state(f, hp = listOf(100)))
+        assertEquals(emptyList(), phase(f, Phase.PHASE_ROOM, 1))
         assertEquals(listOf(m(RUN_LOST)), phase(f, Phase.PHASE_RESULTS, outcome = RaidOutcome.RAID_OUTCOME_DEFEAT))
         f.reset()
         assertEquals(emptyList(), state(f, hp = listOf(100)))
+        assertEquals(emptyList(), phase(f, Phase.PHASE_ROOM, 1))
         assertEquals(emptyList(), phase(f, Phase.PHASE_RESULTS, outcome = RaidOutcome.RAID_OUTCOME_ENDED))
     }
 
     @Test fun lobbyResets() {
         val f = feed()
         assertEquals(emptyList(), state(f, hp = listOf(100)))
+        assertEquals(emptyList(), phase(f, Phase.PHASE_ROOM, 1))
         assertEquals(listOf(m(RUN_WON)), phase(f, Phase.PHASE_RESULTS, outcome = RaidOutcome.RAID_OUTCOME_VICTORY))
         assertEquals(emptyList(), phase(f, Phase.PHASE_LOBBY))
         assertEquals(listOf(m(RUN_START)), phase(f, Phase.PHASE_ROOM, 0))

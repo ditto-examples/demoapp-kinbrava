@@ -54,9 +54,10 @@ constexpr int kSliderStep = 10;
 int sliderStep(int value, int delta);
 bool pctValid(int value); // 0..100
 
-// A launch switch: "on" / "off" in any case, spaces around trimmed → 1 / 0, anything else -1.
+// A launch switch: "on" / "off" in any case, ASCII whitespace around trimmed (space, tab, LF, VT, FF, CR) → 1 / 0,
+// anything else -1.
 int parseOn(std::string_view raw);
-// A launch switch integer: 0..100 after trimming spaces → the number, anything else -1.
+// A launch switch integer: 0..100 after trimming ASCII whitespace as parseOn → the number, anything else -1.
 int parsePct(std::string_view raw);
 
 // A sting will be heard: SOUND on and Master and Music above 0 (stings follow Master x Music).
