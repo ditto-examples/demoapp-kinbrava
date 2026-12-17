@@ -107,13 +107,13 @@ struct HostMenuView: View {
     }
 }
 
-/// One menu button: the pixel button frame, the item's art (or its symbol), the title in gold.
+/// One menu button: the pixel button frame, the item's art (or its symbol), the title in gold. Clicks `ui.tap` on release.
 private struct HostMenuButton: View {
     let item: HostMenuItem
     let action: () -> Void
 
     var body: some View {
-        Button(action: action) {
+        Button(action: Tap.sound(action)) {
             HStack(spacing: 14) {
                 Group {
                     if let art = UIArt.icon(item.icon) {
