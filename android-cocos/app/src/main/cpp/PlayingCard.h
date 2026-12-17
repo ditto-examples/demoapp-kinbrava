@@ -15,6 +15,9 @@ class PlayingCard final : public cocos2d::Node {
     CREATE_FUNC(PlayingCard);
     void layout(const PlayingCardContent& card, int hint, cocos2d::Size size, float density, float font, bool shortCard);
     void appearance(bool affordable, bool down, float lift);
+    // The rendered face (its texture holds the card with an equal margin on every side, one texel per screen pixel), for a
+    // card flight's copy; nullptr before layout.
+    cocos2d::Sprite* faceSprite() const { return face ? face->getSprite() : nullptr; }
 
   private:
     cocos2d::RenderTexture* face = nullptr;

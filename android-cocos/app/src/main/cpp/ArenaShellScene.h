@@ -172,6 +172,37 @@ private:
     std::string lastCastCardId;
     cocos2d::Vec2 lastCastOrigin;
     std::chrono::steady_clock::time_point lastCastOriginAt;
+    // Whether my last cast was let go from a drag (it is at its target already: no card flight).
+    bool lastCastDragged = false;
+
+    // The card flights (cpp/fx cardFlies / cardFlightAt): my card cast without a drag flies from its hand spot to its target,
+    // a copy of its face (the card's rendered texture) on a fixed pool of sprites made once in fxRoot, over the effects.
+    // Decorative: no TalkBack item.
+    struct CardFlight {
+        cocos2d::Sprite* sprite = nullptr;
+        std::string id;
+        cocos2d::Vec2 from, to;
+        float ageMs = 0.0f;
+        bool active = false;
+        long long batch = 0;   // one flight per cast: an "all" card's two hits come in one batch
+    };
+    CardFlight cardFlights[rrfx::kMaxCardFlights];
+    long long flightBatch = 0;
+    // The cards the last hand change took out of the hand (their face and home): a cast whose input comes after its card
+    // left (an auto-play cast) flies from there, within kCastOriginKeepMs of retiredAt.
+    struct RetiredCard {
+        std::string id;
+        cocos2d::RefPtr<cocos2d::Texture2D> texture;
+        bool flipped = false;
+        cocos2d::Vec2 home;
+    };
+    std::vector<RetiredCard> retiredCards;
+    std::chrono::steady_clock::time_point retiredAt;
+    bool fxWatching = false;
+    void startCardFlight(rrfx::Source source, int caster, int target, bool poison, const std::string& cardId);
+    void stepCardFlights(float dt);
+    void stopCardFlights();
+    bool anchorOf(int slot, cocos2d::Vec2& out) const;
 
     struct PendingRenderSample {
         std::chrono::steady_clock::time_point enqueuedAt;
