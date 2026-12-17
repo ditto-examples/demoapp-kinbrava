@@ -41,8 +41,10 @@ match. TalkBack exposes the sheet controls while the form is open.
 
 ## Sound
 
-Every screen has its music and every button, card and duel effect its sound, on both apps; SETTINGS has a SOUND section
-(ON/OFF, Master, Music, Effects). Which screen plays what, the cues and the switches: [11 — Game sound](11-sound.md).
+Every screen has its music and every button, card, duel effect and Raid moment (a hit, a kill, a room cleared, the run won
+or lost) its sound, on the Apple apps, the Cocos player and the MonoGame desktop game; SETTINGS has a SOUND section (ON/OFF,
+Master, Music, Effects). Which screen plays what, the Raid moments, the cues and the switches:
+[11 — Game sound](11-sound.md).
 
 ## Who decides what
 
@@ -307,7 +309,7 @@ Plan `docs/superpowers/plans/2026-12-01-pvp-tournament-phase-7.md`. Every word i
 
 **Host: the booth view** (`HostDuelView`, the host detail view of a running tournament). From the countdown to the result it shows the match big: the stage art across the top with its name, a banner on the art ("Starting in 3", the m:ss clock while live, "{name} wins", the replay line), the two heroes side by side (portrait ringed in the weakness colour, name, class, HP bar and numbers, status words; the winner gold, the loser dimmed) and the last three hit lines. While a match is only called, and between matches, it shows the bracket. Once the tournament is done the champion screen shows until NEW TOURNAMENT, CANCEL or RAID. Since the booth plan it also has ping graphs and the watcher strip (next section); since the SpriteKit duel plan the live match is a SpriteKit scene with hit effects ("The duel scene and hit effects").
 
-**YOU'RE UP alert.** When YOU'RE UP appears for a new match id, the phone vibrates once and plays the system notification sound (Apple: warning haptic and system sound 1007, a beep on the Mac; Android: a 300 ms vibration and the notification ringtone). Once per match id; a REPLAY does not alert again. Only while the Tournament screen is open.
+**YOU'RE UP alert.** When YOU'RE UP appears for a new match id, the phone vibrates once and plays the `sting.youre_up` sound when it will be heard (SOUND on, Master and Music above 0; Android also needs the media volume above 0), and otherwise the system notification sound (Apple: warning haptic and system sound 1007, a beep on the Mac; Android: a 300 ms vibration and the notification ringtone). The desktop game plays the sting under the same rule (otherwise a synthesized chime) and requests controller vibration. Once per match id; a REPLAY does not alert again. Only while the Tournament screen is open.
 
 **Launch switches:** `RR_TOURNEY_WATCH=1` / `--ez tourneyWatch true` (press WATCH whenever it shows), host `RR_TOURNEY_WATCH_CAP=<n>` (guide 02). Phase 6's host switches (`RR_TOURNEY=resume`, `RR_TOURNEY_NOSHOW`, `RR_TOURNEY_FORFEIT`, `RR_TOURNEY_RESTART`, `RR_TOURNEY_CORRECT`, `RR_TOURNEY_SLOW_WRITES`) are in guide 02.
 

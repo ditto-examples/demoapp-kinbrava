@@ -438,17 +438,16 @@ Plan `docs/superpowers/plans/2026-12-03-pvp-tournament-cocos-parity.md`, reports
 
 ## Game sound (2026-12-12)
 
-Guide [11](11-sound.md); plan `docs/superpowers/plans/2026-12-09-game-sound-3-players-and-settings.md`.
+Guide [11](11-sound.md); plans `docs/superpowers/plans/2026-12-09-game-sound-3-players-and-settings.md` and
+`docs/superpowers/plans/2026-12-16-game-sound-4-raid-and-monogame.md`.
 
-- **Raid combat sounds are not wired.** The Raid plays its wing music, card and button sounds; the heroes' casts, hits and
-  the monsters' moments are game-sound plan 4 (`rrsfx::mapRaid` exists, nothing calls it yet).
-- **Android "other audio" is asked only on resume** (`AudioManager.isMusicActive()` in `MainActivity.onResume`, which
-  also runs at launch). A podcast started while the game is in front is not noticed until the next resume, and a very
-  quick pause and resume could still count the game's own stream. Apple follows the silence hint live.
 - **Per-cue gains are still to be tuned by ear.** The catalog's `gainDb` values are the first pass; a listening pass on
   devices (lag, clicks, loop seams, loudness per cue) is outstanding.
-- **A cast can click twice.** Casting my own card plays `ui.card.cast` from the scene, and the duel's Cast effect event
-  maps to `ui.card.cast` too, so the two can stack within a few milliseconds (the limiter allows 3 per cue).
-- **Bot casts at a Raid table are silent for cards:** only screen casts play `ui.card.cast` (plan 4 decides the rest).
-- **Swift taps click on touch-down** (the button styles' pressed edge), so a press dragged off a button still clicks.
+- **Desktop doesn't detect other apps' audio.** The MonoGame game plays on OpenAL's shared device and has no
+  other-audio signal, so its music never ducks for a podcast (Apple and Android follow it live).
+- **`DOOR_CHOSEN` waits for doors.** `rrsfx::RaidKind::DoorChosen` maps to `ui.ready`, but no detector feeds it.
+- **Practice Raid loot never counts as mine on MonoGame.** The seat-0 id in the room is not the profile's id, so
+  `LOOT_PICKUP` does not play for a practice drop. The "You got" line has the same gap.
+- **A Raid kill's credit does not expire in its room.** A CastResult kill that arrives more than 500 ms after the death
+  seen in State plays a second death sound and leaves one credit unused until the room changes.
 

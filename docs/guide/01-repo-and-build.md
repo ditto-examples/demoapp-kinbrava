@@ -114,6 +114,16 @@ It runs 16 steps in order and prints PASS or FAIL for each. It doesn't stop at t
 | 11–13 | `host-ios-simulator`, `host-ios-device`, `host-macos` | `xcodebuild … -scheme RuneRaidHost` |
 | 14–16 | `player-ios-simulator`, `player-ios-device`, `player-macos` | `xcodebuild … -scheme RuneRaidPlayer` |
 
+The .NET SDK for step 8 needs no setup on a fresh clone. `monogame/tools/build.py` calls `ensure_dotnet()` and runs every
+`dotnet` command from the path it returns. In order: it uses `build/dotnet-11.0.101` when that holds `sdk/11.0.101` and
+the `dotnet` executable; otherwise it links the first known SDK root that has `sdk/11.0.101` (`~/.dotnet`,
+`/usr/local/share/dotnet`, `/usr/share/dotnet`, `%ProgramFiles%\dotnet`, or the folder of the `dotnet` on `PATH`) to that
+directory (a symlink, a junction on Windows); otherwise it downloads the official `dotnet-install.sh` (`dotnet-install.ps1`
+on Windows) from `https://dot.net/v1/` and installs 11.0.101 into `build/dotnet-11.0.101`. A stale link there is removed
+first, so the installer never writes into a host SDK. `monogame/global.json` pins `11.0.101` with `rollForward:
+latestFeature`, so at build time a newer 11.0.x feature band found in a linked root may be picked instead; the pin means
+"the 11.0 band, 101 or later".
+
 The bootstrap is `python3 android-cocos/tools/bootstrap.py --kotlin-only --android-x86-64`. CI runs the same C++ tests (both modules, with the catalog check) in its `apple` job, after the RRProto tests.
 
 Apple steps use `-configuration Debug -skipPackagePluginValidation -derivedDataPath build/DerivedData -allowProvisioningUpdates ARCHS=arm64` and the generic destinations `generic/platform=iOS Simulator`, `generic/platform=iOS`, `generic/platform=macOS`.

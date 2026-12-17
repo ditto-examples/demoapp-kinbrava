@@ -9,6 +9,16 @@ The MonoGame game code runs in C# and C++. The desktop app calls the native rule
 
 The Kotlin Multiplatform `shared/` module, its `:shared:*` Gradle tasks (`jvmTest`, `macosArm64Test`, `simulate`, `simulateArena`) and the `RRShared` framework are gone. Older entries below that name them are history. Today: rules in `cpp/rules` and `cpp/claims`, tests `./gradlew :android:core:test` and the `cpp-rules-test` step of `tools/build-all.sh`, simulators `./gradlew :android:core:simulate` and `:android:core:simulateArena`.
 
+## Game sound (branch `game-sound`, 2026-12-16; plans `docs/superpowers/plans/2026-12-09-game-sound-3-players-and-settings.md` and `docs/superpowers/plans/2026-12-16-game-sound-4-raid-and-monogame.md`)
+
+Game sound is complete on the Apple apps, the Cocos player and the MonoGame desktop game, apart from the tuning: music per screen, button, card, duel and Raid sounds, stings, SOUND settings and the `RR_SOUND*` switches. Guide [11](guide/11-sound.md) is the reference.
+
+- **Shared rules:** the music per screen, stings, SOUND defaults, switch parsing and words moved into `cpp/sfx/rrsfx/Rules.h`; the Raid moments are `Raid.h` (`hostMoments`, `PhoneRaid`), fed by the new rules events `RoomStarted`, `MonsterDied`, `CastLanded`. Swift, Kotlin and C# are facades. Kotlin reaches `cpp/sfx` through JNI in `librrrules`.
+- **Players:** Apple (Raid host plays the room, each phone its own hero; taps play on release), Cocos (per-phone moments on the snapshot; other audio followed live through an `AudioPlaybackCallback` and `OtherAudioGate`, still no audio focus) and MonoGame (`SoundPlayer.cs`, NVorbis, headless mode, `--check-sound`).
+- **Settings:** SOUND launch switches are never saved on any app; a SETTINGS change applies per field over them.
+- **Build:** `monogame/tools/build.py` finds, links or installs the pinned .NET 11.0.101 SDK on a fresh clone.
+- **Still to do:** per-cue gain tuning and a listening pass on devices; `DOOR_CHOSEN` has no input yet; the desktop game does not detect other apps' audio. See guide 09, "Game sound".
+
 ## SpriteKit duel and PvP hit effects (built 2026-12-04 to 12-05; branch `pvp-tournament-rules`, uncommitted; `docs/superpowers/plans/2026-12-04-spritekit-duel-and-hit-effects.md`, reports `.superpowers/sdd/2026-12-04-spritekit-duel-and-hit-effects/`)
 
 Project 1 of 6 in moving the Apple apps to SpriteKit (spec `docs/superpowers/specs/2026-12-04-spritekit-duel-and-hit-effects-design.md`), and the "PvP hit effects" phase after phase 7.

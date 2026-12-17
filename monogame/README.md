@@ -16,7 +16,7 @@ Hero profiles, prize codes and the Ditto store live under the user's local appli
 
 ## Build from source
 
-Install the .NET 11.0.101 SDK or a later stable .NET 11 feature band, Python 3, Git, CMake and a C++ compiler. The private Ditto checkout also needs its pinned Rust toolchain, native build prerequisites and access to its Cargo dependencies. The wrapper restores NuGet packages and downloads the pinned AccessKit C release. The Windows package includes the app-local Microsoft C runtime required by AccessKit. Run from the root on the target OS and architecture.
+Install Python 3, Git, CMake and a C++ compiler. The wrapper finds the .NET 11.0.101 SDK itself: it uses `build/dotnet-11.0.101`, else links an installed SDK root that has `sdk/11.0.101` (`~/.dotnet`, `/usr/local/share/dotnet`, `/usr/share/dotnet`, `%ProgramFiles%\dotnet`, or the folder of the `dotnet` on `PATH`), else downloads Microsoft's `dotnet-install.sh` (`dotnet-install.ps1` on Windows) and installs it there. `global.json` allows a later 11.0 feature band. The private Ditto checkout also needs its pinned Rust toolchain, native build prerequisites and access to its Cargo dependencies. The wrapper restores NuGet packages and downloads the pinned AccessKit C release. The Windows package includes the app-local Microsoft C runtime required by AccessKit. Run from the root on the target OS and architecture.
 
 ```sh
 python3 monogame/tools/build.py --ditto-repo ~/Developer/ditto
@@ -34,6 +34,13 @@ python3 monogame/tools/build.py --rid linux-x64 --vm-native --archive
 ```
 
 For subsequent managed-only changes, `--staged-native` reuses the libraries in `build/desktop-native/<rid>/`. The wrapper checks the native Ditto library’s SHA-256 against the recorded source build for the pinned SDK. Rebuild native libraries once after an SDK update.
+
+## Sound
+
+The game has music, button, card, duel and Raid sounds, and SETTINGS has a SOUND section (ON/OFF, Master, Music, Effects). The
+sound rules are the shared C++ `rrsfx` library, which the build ships beside the binary. The cues are the same Ogg files the Android player uses, decoded with NVorbis; effects are decoded once at start and music is streamed. Audio uses MonoGame's OpenAL device, so it plays along with other programs, and the game does not detect their audio. With no audio device the game still runs and the sound checks pass.
+
+For one launch, set `RR_SOUND=off|on`, `RR_MUSIC=<0-100>` or `RR_SFX=<0-100>`; they are never saved, and a SETTINGS change wins for its own field. `RR_SOUND_LOG=1` prints every sound command (`SOUND start v3 sfx.hit.fire g=0.26`). Details: [guide 11](../docs/guide/11-sound.md).
 
 ## Verification
 
@@ -55,6 +62,7 @@ Run the following from a published Linux directory. Use `RuneRaid.exe` on Window
 ./RuneRaid --check-arena-result
 ./RuneRaid --check-tournament 1v1
 ./RuneRaid --check-tournament 2v2
+./RuneRaid --check-sound          # headless; sound rules, every cue's Ogg, the player's command log, Raid moments
 ./RuneRaid --check-settings       # graphical; settings controls, persistence, and compact layout
 ./RuneRaid --check-presence       # graphical; opens Presence Viewer using the packaged configuration
 ./RuneRaid --check-mesh-graph     # Presence viewer rings, names, edges, search and focus (Apple MeshGraphModel)

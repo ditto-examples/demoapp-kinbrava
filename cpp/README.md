@@ -13,7 +13,12 @@ cmake -S cpp/fx -B build/cpp-fx -DCMAKE_BUILD_TYPE=Debug && cmake --build build/
 ```
 
 - `sfx/`: the sound rules (`rrsfx`). No audio I/O: it decides which sound plays and how loud, and the players (game-sound plan 3) play the file named by the cue id. The cue catalog (`src/CatalogData.inc`, **generated** by `tools/audio/gen_catalog.py` from the approved `audio/<set>/<set>.json`; never edit it), the effect mapping (`mapFx`: an `rrfx` event's kind and element → up to 2 cues; the kind numbers are pinned against `rrfx::Kind` by a test that links both, `rrsfx` itself never links `rrfx`), the Raid moments (`mapRaid`, `RaidKind`), music per context and per wing (`musicFor`; every wing in `balance/balance.json` must have a `music.wing.<id>` cue, a test fails otherwise), the voice limiter (`Limiter`: 6 voices, 3 of one cue, 40 ms gap; music and stings not counted) and the slider gain (`linearGain`: a slider at p % is (p/100)²). C++ API in `sfx/rrsfx/Sfx.h`, C API in `sfx/include/rrsfx.h`. `rrfx_map` (in `fx/include/rrfx.h`) hands a player the effect events to map.
-  - Android: added with `add_subdirectory` after `cpp/fx`. Apple: the SwiftPM C target `RRSfx` (`Sources/RRSfx` is a directory symlink to `cpp/sfx`), C header only.
+  - The **Director** (`rrsfx/Director.h`) decides every music, fade, duck and SOUND OFF command; the players only carry them out.
+  - The **shared sound rules** (`rrsfx/Rules.h`): music per screen (`musicForPlayer`, `musicForHost`), the Arena and tournament stings, the SOUND defaults, slider step, launch-switch parsing, `stingAudible` and the SOUND words. Swift, Kotlin and C# are thin facades over them.
+  - The **Raid detectors** (`rrsfx/Raid.h`): `hostMoments` (one rules event of the room to moments, stateless) and `PhoneRaid` (one phone's messages and State edges to moments for its own hero: the prime gate, no stale room on a reconnect, kill credit). Guide 11, "Raid moments".
+  - Android: added with `add_subdirectory` after `cpp/fx` (the Cocos library). Kotlin's rules reach it through `jni/SfxJni.cpp`, compiled into `librrrules` (`cpp/rules/CMakeLists.txt`, `ANDROID` or `RR_RULES_JNI`); `rrsfx` is built position-independent for that.
+  - Apple: the SwiftPM C target `RRSfx` (`Sources/RRSfx` is a directory symlink to `cpp/sfx`), C header only; the `jni` directory is excluded.
+  - MonoGame: `-DRRSFX_SHARED=ON` builds the shared library (`monogame/tools/build.py`); C# calls `rrsfx.h` through P/Invoke.
   - Tests (`rrsfx_tests`; build-all step `cpp-sfx-test`, which first runs `uv run tools/audio/gen_catalog.py --check`; CI's apple job):
 
 ```sh
