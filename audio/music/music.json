@@ -145,8 +145,8 @@
     {
       "id": "wing_castle_chapel_crypt",
       "cue": "music.wing.castle_chapel_crypt",
-      "bpm": 144,
-      "prompt": "Modern 16-bit JRPG battle theme, instrumental video game music, fast and upbeat. Driving pulse-wave bass and energetic chiptune drums with a rolling snare, a bold minor-key square-wave lead melody, dramatic pipe organ stabs and tolling bells for a haunted crypt, SNES-style strings and brass, intense dungeon fight energy, heroic and exciting, punchy modern production with retro 8-bit synths, loopable.",
+      "bpm": 150,
+      "prompt": "Fast driving gothic rock and orchestra 16-bit video game battle theme, instrumental, exciting and energetic. A cool fast pipe organ lead line in a minor key, crunchy rock electric guitar riffs, pounding rock drums and galloping bass, soaring orchestral strings and brass stabs, timpani hits, a dark choir, retro 16-bit SNES chiptune synths layered in, tolling bells, eerie and creepy, fighting the undead in a haunted chapel crypt beneath the vampire count's castle, punchy modern production, loopable.",
       "takes": [
         {
           "n": 1,
@@ -162,12 +162,267 @@
           "prompt": "Modern 16-bit JRPG battle theme, instrumental video game music, fast and upbeat. Driving pulse-wave bass and energetic chiptune drums with a rolling snare, a bold minor-key square-wave lead melody, dramatic pipe organ stabs and tolling bells for a haunted crypt, SNES-style strings and brass, intense dungeon fight energy, heroic and exciting, punchy modern production with retro 8-bit synths, loopable.",
           "seconds": 120,
           "bpm": 144
+        },
+        {
+          "n": 2,
+          "seed": 1403018250,
+          "engine": "acestep",
+          "made": "2026-12-17",
+          "prompt": "Gothic horror 16-bit JRPG battle theme, instrumental video game music, creepy and driving. A sinister minor-key pipe organ playing a slow dread-filled melody, dissonant organ chords, tolling funeral bells, whispering ghostly choir, low pulse-wave bass and ritual chiptune drums, a haunted chapel crypt full of the undead beneath a vampire's castle, scary and dark, punchy modern production with retro 8-bit synths, loopable.",
+          "seconds": 120,
+          "bpm": 108,
+          "preview": {
+            "seconds": 117.0,
+            "peak_db": -5.27,
+            "lufs": -18.01,
+            "silent": false
+          }
+        },
+        {
+          "n": 3,
+          "seed": 1819189331,
+          "engine": "acestep",
+          "made": "2026-12-17",
+          "prompt": "Gothic horror 16-bit JRPG battle theme, instrumental video game music, creepy and driving. A sinister minor-key pipe organ playing a slow dread-filled melody, dissonant organ chords, tolling funeral bells, whispering ghostly choir, low pulse-wave bass and ritual chiptune drums, a haunted chapel crypt full of the undead beneath a vampire's castle, scary and dark, punchy modern production with retro 8-bit synths, loopable.",
+          "seconds": 120,
+          "bpm": 108,
+          "preview": {
+            "seconds": 117.0,
+            "peak_db": -5.45,
+            "lufs": -18.0,
+            "silent": false
+          }
+        },
+        {
+          "n": 4,
+          "seed": 202424485,
+          "engine": "acestep",
+          "made": "2026-12-17",
+          "prompt": "Gothic horror 16-bit JRPG battle theme, instrumental video game music, creepy and driving. A sinister minor-key pipe organ playing a slow dread-filled melody, dissonant organ chords, tolling funeral bells, whispering ghostly choir, low pulse-wave bass and ritual chiptune drums, a haunted chapel crypt full of the undead beneath a vampire's castle, scary and dark, punchy modern production with retro 8-bit synths, loopable.",
+          "seconds": 120,
+          "bpm": 108,
+          "preview": {
+            "seconds": 117.0,
+            "peak_db": -5.12,
+            "lufs": -18.01,
+            "silent": false
+          }
+        },
+        {
+          "n": 5,
+          "seed": 1722391952,
+          "engine": "acestep",
+          "made": "2026-12-17",
+          "prompt": "Gothic horror 16-bit JRPG battle theme, instrumental video game music, creepy and driving. A sinister minor-key pipe organ playing a slow dread-filled melody, dissonant organ chords, tolling funeral bells, whispering ghostly choir, low pulse-wave bass and ritual chiptune drums, a haunted chapel crypt full of the undead beneath a vampire's castle, scary and dark, punchy modern production with retro 8-bit synths, loopable.",
+          "seconds": 120,
+          "bpm": 108,
+          "preview": {
+            "seconds": 117.0,
+            "peak_db": -4.33,
+            "lufs": -17.99,
+            "silent": false
+          }
+        },
+        {
+          "n": 6,
+          "seed": 802143452,
+          "engine": "acestep",
+          "made": "2026-12-17",
+          "prompt": "Gothic horror pipe organ battle music in the style of Bach's Toccata and Fugue in D minor BWV 565, a haunted vampire castle, eerie, creepy and scary horror music, instrumental video game music. A sinister cathedral pipe organ in D minor, ominous toccata flourishes and chilling descending runs with mordents, dissonant diminished organ chords over a deep rumbling pedal bass, slow tolling funeral bells, unsettling whispers and a wailing ghostly choir, creaking coffins, low eerie drones, fighting the undead in a haunted chapel crypt beneath a vampire's castle, dark cavernous crypt reverb, loopable.",
+          "seconds": 120,
+          "bpm": 108,
+          "preview": {
+            "seconds": 117.0,
+            "peak_db": -3.15,
+            "lufs": -18.0,
+            "silent": false
+          }
+        },
+        {
+          "n": 7,
+          "seed": 1035980122,
+          "engine": "acestep",
+          "made": "2026-12-17",
+          "prompt": "Gothic horror pipe organ battle music in the style of Bach's Toccata and Fugue in D minor BWV 565, a haunted vampire castle, eerie, creepy and scary horror music, instrumental video game music. A sinister cathedral pipe organ in D minor, ominous toccata flourishes and chilling descending runs with mordents, dissonant diminished organ chords over a deep rumbling pedal bass, slow tolling funeral bells, unsettling whispers and a wailing ghostly choir, creaking coffins, low eerie drones, fighting the undead in a haunted chapel crypt beneath a vampire's castle, dark cavernous crypt reverb, loopable.",
+          "seconds": 120,
+          "bpm": 108,
+          "preview": {
+            "seconds": 117.0,
+            "peak_db": -4.18,
+            "lufs": -17.99,
+            "silent": false
+          }
+        },
+        {
+          "n": 8,
+          "seed": 1698527149,
+          "engine": "acestep",
+          "made": "2026-12-17",
+          "prompt": "Gothic horror pipe organ battle music in the style of Bach's Toccata and Fugue in D minor BWV 565, a haunted vampire castle, eerie, creepy and scary horror music, instrumental video game music. A sinister cathedral pipe organ in D minor, ominous toccata flourishes and chilling descending runs with mordents, dissonant diminished organ chords over a deep rumbling pedal bass, slow tolling funeral bells, unsettling whispers and a wailing ghostly choir, creaking coffins, low eerie drones, fighting the undead in a haunted chapel crypt beneath a vampire's castle, dark cavernous crypt reverb, loopable.",
+          "seconds": 120,
+          "bpm": 108,
+          "preview": {
+            "seconds": 117.0,
+            "peak_db": -4.43,
+            "lufs": -18.01,
+            "silent": false
+          }
+        },
+        {
+          "n": 9,
+          "seed": 355812765,
+          "engine": "acestep",
+          "made": "2026-12-17",
+          "prompt": "Gothic horror pipe organ battle music in the style of Bach's Toccata and Fugue in D minor BWV 565, a haunted vampire castle, eerie, creepy and scary horror music, instrumental video game music. A sinister cathedral pipe organ in D minor, ominous toccata flourishes and chilling descending runs with mordents, dissonant diminished organ chords over a deep rumbling pedal bass, slow tolling funeral bells, unsettling whispers and a wailing ghostly choir, creaking coffins, low eerie drones, fighting the undead in a haunted chapel crypt beneath a vampire's castle, dark cavernous crypt reverb, loopable.",
+          "seconds": 120,
+          "bpm": 108,
+          "preview": {
+            "seconds": 117.0,
+            "peak_db": -2.75,
+            "lufs": -18.0,
+            "silent": false
+          }
+        },
+        {
+          "n": 10,
+          "seed": 2015924228,
+          "engine": "acestep",
+          "made": "2026-12-17",
+          "prompt": "pipe organ lead, church organ, tolling bells, harpsichord, gothic baroque action game music, retro 16-bit console soundtrack, dark minor key, eerie and creepy, steady driving bass and drums, vampire hunter descending into a haunted chapel crypt full of the undead, scary, instrumental, loopable",
+          "seconds": 120,
+          "bpm": 120,
+          "preview": {
+            "seconds": 117.0,
+            "peak_db": -4.37,
+            "lufs": -18.0,
+            "silent": false
+          }
+        },
+        {
+          "n": 11,
+          "seed": 695576373,
+          "engine": "acestep",
+          "made": "2026-12-17",
+          "prompt": "pipe organ lead, church organ, tolling bells, harpsichord, gothic baroque action game music, retro 16-bit console soundtrack, dark minor key, eerie and creepy, steady driving bass and drums, vampire hunter descending into a haunted chapel crypt full of the undead, scary, instrumental, loopable",
+          "seconds": 120,
+          "bpm": 120,
+          "preview": {
+            "seconds": 117.0,
+            "peak_db": -4.44,
+            "lufs": -18.0,
+            "silent": false
+          }
+        },
+        {
+          "n": 12,
+          "seed": 389487446,
+          "engine": "acestep",
+          "made": "2026-12-17",
+          "prompt": "pipe organ lead, church organ, tolling bells, harpsichord, gothic baroque action game music, retro 16-bit console soundtrack, dark minor key, eerie and creepy, steady driving bass and drums, vampire hunter descending into a haunted chapel crypt full of the undead, scary, instrumental, loopable",
+          "seconds": 120,
+          "bpm": 120,
+          "preview": {
+            "seconds": 117.0,
+            "peak_db": -3.78,
+            "lufs": -18.0,
+            "silent": false
+          }
+        },
+        {
+          "n": 13,
+          "seed": 414175226,
+          "engine": "acestep",
+          "made": "2026-12-17",
+          "prompt": "pipe organ lead, church organ, tolling bells, harpsichord, gothic baroque action game music, retro 16-bit console soundtrack, dark minor key, eerie and creepy, steady driving bass and drums, vampire hunter descending into a haunted chapel crypt full of the undead, scary, instrumental, loopable",
+          "seconds": 120,
+          "bpm": 120,
+          "preview": {
+            "seconds": 117.0,
+            "peak_db": -4.63,
+            "lufs": -18.0,
+            "silent": false
+          }
+        },
+        {
+          "n": 14,
+          "seed": 965471615,
+          "engine": "acestep",
+          "made": "2026-12-17",
+          "prompt": "Epic gothic horror 16-bit JRPG battle theme, instrumental video game music, fast, intense and eerie. A thundering cathedral pipe organ playing a menacing minor-key toccata, full organ chords and roaring pedal bass, a dark choir chanting, tolling funeral bells, timpani and pounding chiptune drums, galloping pulse-wave bass, fighting the undead in a haunted chapel crypt beneath the vampire count's castle, creepy, scary and frightening, punchy modern production with retro 8-bit synths, loopable.",
+          "seconds": 120,
+          "bpm": 144,
+          "preview": {
+            "seconds": 117.0,
+            "peak_db": -4.9,
+            "lufs": -18.01,
+            "silent": false
+          }
+        },
+        {
+          "n": 18,
+          "seed": 224342849,
+          "engine": "acestep",
+          "made": "2026-12-17",
+          "prompt": "Fast driving gothic rock and orchestra 16-bit video game battle theme, instrumental, exciting and energetic. A cool fast pipe organ lead line in a minor key, crunchy rock electric guitar riffs, pounding rock drums and galloping bass, soaring orchestral strings and brass stabs, timpani hits, a dark choir, retro 16-bit SNES chiptune synths layered in, tolling bells, eerie and creepy, fighting the undead in a haunted chapel crypt beneath the vampire count's castle, punchy modern production, loopable.",
+          "seconds": 120,
+          "bpm": 150,
+          "preview": {
+            "seconds": 117.0,
+            "peak_db": -5.31,
+            "lufs": -18.0,
+            "silent": false
+          }
+        },
+        {
+          "n": 19,
+          "seed": 386249008,
+          "engine": "acestep",
+          "made": "2026-12-17",
+          "prompt": "Fast driving gothic rock and orchestra 16-bit video game battle theme, instrumental, exciting and energetic. A cool fast pipe organ lead line in a minor key, crunchy rock electric guitar riffs, pounding rock drums and galloping bass, soaring orchestral strings and brass stabs, timpani hits, a dark choir, retro 16-bit SNES chiptune synths layered in, tolling bells, eerie and creepy, fighting the undead in a haunted chapel crypt beneath the vampire count's castle, punchy modern production, loopable.",
+          "seconds": 120,
+          "bpm": 150,
+          "preview": {
+            "seconds": 117.0,
+            "peak_db": -4.43,
+            "lufs": -18.0,
+            "silent": false
+          }
+        },
+        {
+          "n": 20,
+          "seed": 1435249214,
+          "engine": "acestep",
+          "made": "2026-12-17",
+          "prompt": "Fast driving gothic rock and orchestra 16-bit video game battle theme, instrumental, exciting and energetic. A cool fast pipe organ lead line in a minor key, crunchy rock electric guitar riffs, pounding rock drums and galloping bass, soaring orchestral strings and brass stabs, timpani hits, a dark choir, retro 16-bit SNES chiptune synths layered in, tolling bells, eerie and creepy, fighting the undead in a haunted chapel crypt beneath the vampire count's castle, punchy modern production, loopable.",
+          "seconds": 120,
+          "bpm": 150,
+          "preview": {
+            "seconds": 117.0,
+            "peak_db": -2.29,
+            "lufs": -18.0,
+            "silent": false
+          }
+        },
+        {
+          "n": 21,
+          "seed": 720440081,
+          "engine": "acestep",
+          "made": "2026-12-17",
+          "prompt": "Fast driving gothic rock and orchestra 16-bit video game battle theme, instrumental, exciting and energetic. A cool fast pipe organ lead line in a minor key, crunchy rock electric guitar riffs, pounding rock drums and galloping bass, soaring orchestral strings and brass stabs, timpani hits, a dark choir, retro 16-bit SNES chiptune synths layered in, tolling bells, eerie and creepy, fighting the undead in a haunted chapel crypt beneath the vampire count's castle, punchy modern production, loopable.",
+          "seconds": 120,
+          "bpm": 150,
+          "preview": {
+            "seconds": 117.0,
+            "peak_db": -6.11,
+            "lufs": -18.01,
+            "silent": false
+          }
         }
       ],
       "status": "approved",
-      "approvedTake": 1,
-      "note": "Crypt take 8, chosen by the user for Chapel Crypt",
-      "approvedSha256": "5d1efe10383829fd8086a74eaa8bd022f16c8ea60840f752e5b4db30e8d33cd2"
+      "approvedTake": 21,
+      "note": "Take 21 chosen by the user 2026-12-17: rock + orchestra + organ + 16-bit, after wing_castle_throne_room take 7.",
+      "approvedSha256": "b2f10c04bd2274a8451fca54ceb550ac7964c2344d4ef0b3467846593ae1517c"
     },
     {
       "id": "arena",
@@ -435,9 +690,9 @@
         }
       ],
       "status": "approved",
-      "approvedTake": 1,
-      "note": "",
-      "approvedSha256": "561edf6087c46b7ad4e17b2a0b32d407ee330fc967608c1d8a005b3990e8cb0b"
+      "approvedTake": 3,
+      "note": "Take 3 chosen by the user 2026-12-17.",
+      "approvedSha256": "201ba73deb8d6899a442d7f07a0d6f349476b5feefc31e03f27224638e4f2c34"
     },
     {
       "id": "wing_lava_forge",
@@ -556,8 +811,8 @@
     {
       "id": "wing_castle_great_hall",
       "cue": "music.wing.castle_great_hall",
-      "bpm": 144,
-      "prompt": "Modern 16-bit JRPG battle theme, instrumental video game music, fast and upbeat. Marching pulse-wave bass and snare-driven chiptune drums, a noble heroic square-wave lead, SNES fanfare brass, harpsichord runs and strings, a sword fight in a grand castle hall, bold and regal, punchy modern production with retro 8-bit synths, loopable.",
+      "bpm": 150,
+      "prompt": "Fast driving gothic rock and orchestra 16-bit video game battle theme, instrumental, exciting and energetic. A cool fast pipe organ lead line in a minor key, crunchy rock electric guitar riffs, pounding rock drums and galloping bass, soaring orchestral strings and brass stabs, timpani hits, a dark choir, retro 16-bit SNES chiptune synths layered in, heroic and dark, storming the great hall of the vampire count's castle, punchy modern production, loopable.",
       "takes": [
         {
           "n": 1,
@@ -603,18 +858,198 @@
           "prompt": "Modern 16-bit JRPG battle theme, instrumental video game music, fast and upbeat. Marching pulse-wave bass and snare-driven chiptune drums, a noble heroic square-wave lead, SNES fanfare brass, harpsichord runs and strings, a sword fight in a grand castle hall, bold and regal, punchy modern production with retro 8-bit synths, loopable.",
           "seconds": 120,
           "bpm": 144
+        },
+        {
+          "n": 4,
+          "seed": 475939934,
+          "engine": "acestep",
+          "made": "2026-12-17",
+          "prompt": "Gothic horror 16-bit JRPG battle theme, instrumental video game music, tense and driving. A haunting minor-key pipe organ melody, deep church organ pedal bass, eerie harpsichord arpeggios, ghostly choir pads, low pulse-wave bass and steady chiptune drums, fighting in the shadowed great hall of a vampire count's castle, dark, spooky and dramatic, punchy modern production with retro 8-bit synths, loopable.",
+          "seconds": 120,
+          "bpm": 126,
+          "preview": {
+            "seconds": 117.0,
+            "peak_db": -5.42,
+            "lufs": -18.01,
+            "silent": false
+          }
+        },
+        {
+          "n": 5,
+          "seed": 1058748996,
+          "engine": "acestep",
+          "made": "2026-12-17",
+          "prompt": "Gothic horror 16-bit JRPG battle theme, instrumental video game music, tense and driving. A haunting minor-key pipe organ melody, deep church organ pedal bass, eerie harpsichord arpeggios, ghostly choir pads, low pulse-wave bass and steady chiptune drums, fighting in the shadowed great hall of a vampire count's castle, dark, spooky and dramatic, punchy modern production with retro 8-bit synths, loopable.",
+          "seconds": 120,
+          "bpm": 126,
+          "preview": {
+            "seconds": 117.0,
+            "peak_db": -3.96,
+            "lufs": -18.0,
+            "silent": false
+          }
+        },
+        {
+          "n": 6,
+          "seed": 809697453,
+          "engine": "acestep",
+          "made": "2026-12-17",
+          "prompt": "Gothic horror 16-bit JRPG battle theme, instrumental video game music, tense and driving. A haunting minor-key pipe organ melody, deep church organ pedal bass, eerie harpsichord arpeggios, ghostly choir pads, low pulse-wave bass and steady chiptune drums, fighting in the shadowed great hall of a vampire count's castle, dark, spooky and dramatic, punchy modern production with retro 8-bit synths, loopable.",
+          "seconds": 120,
+          "bpm": 126,
+          "preview": {
+            "seconds": 117.0,
+            "peak_db": -5.35,
+            "lufs": -18.0,
+            "silent": false
+          }
+        },
+        {
+          "n": 7,
+          "seed": 603495694,
+          "engine": "acestep",
+          "made": "2026-12-17",
+          "prompt": "Gothic horror 16-bit JRPG battle theme, instrumental video game music, tense and driving. A haunting minor-key pipe organ melody, deep church organ pedal bass, eerie harpsichord arpeggios, ghostly choir pads, low pulse-wave bass and steady chiptune drums, fighting in the shadowed great hall of a vampire count's castle, dark, spooky and dramatic, punchy modern production with retro 8-bit synths, loopable.",
+          "seconds": 120,
+          "bpm": 126,
+          "preview": {
+            "seconds": 117.0,
+            "peak_db": -5.8,
+            "lufs": -18.0,
+            "silent": false
+          }
+        },
+        {
+          "n": 8,
+          "seed": 1371124068,
+          "engine": "acestep",
+          "made": "2026-12-17",
+          "prompt": "Gothic horror pipe organ battle music in the style of Bach's Toccata and Fugue in D minor BWV 565, a haunted vampire castle, eerie, creepy and scary horror music, instrumental video game music. A sinister cathedral pipe organ in D minor, ominous toccata flourishes and chilling descending runs with mordents, dissonant diminished organ chords over a deep rumbling pedal bass, ghostly whispering choir, distant thunder and low drones, dread and suspense, creeping steady drums underneath, fighting vampires in the dark great hall of a vampire count's castle, cold echoing stone hall reverb, loopable.",
+          "seconds": 120,
+          "bpm": 108,
+          "preview": {
+            "seconds": 117.0,
+            "peak_db": -4.47,
+            "lufs": -18.0,
+            "silent": false
+          }
+        },
+        {
+          "n": 9,
+          "seed": 1796050543,
+          "engine": "acestep",
+          "made": "2026-12-17",
+          "prompt": "Gothic horror pipe organ battle music in the style of Bach's Toccata and Fugue in D minor BWV 565, a haunted vampire castle, eerie, creepy and scary horror music, instrumental video game music. A sinister cathedral pipe organ in D minor, ominous toccata flourishes and chilling descending runs with mordents, dissonant diminished organ chords over a deep rumbling pedal bass, ghostly whispering choir, distant thunder and low drones, dread and suspense, creeping steady drums underneath, fighting vampires in the dark great hall of a vampire count's castle, cold echoing stone hall reverb, loopable.",
+          "seconds": 120,
+          "bpm": 108,
+          "preview": {
+            "seconds": 117.0,
+            "peak_db": -3.49,
+            "lufs": -18.0,
+            "silent": false
+          }
+        },
+        {
+          "n": 10,
+          "seed": 45252512,
+          "engine": "acestep",
+          "made": "2026-12-17",
+          "prompt": "Gothic horror pipe organ battle music in the style of Bach's Toccata and Fugue in D minor BWV 565, a haunted vampire castle, eerie, creepy and scary horror music, instrumental video game music. A sinister cathedral pipe organ in D minor, ominous toccata flourishes and chilling descending runs with mordents, dissonant diminished organ chords over a deep rumbling pedal bass, ghostly whispering choir, distant thunder and low drones, dread and suspense, creeping steady drums underneath, fighting vampires in the dark great hall of a vampire count's castle, cold echoing stone hall reverb, loopable.",
+          "seconds": 120,
+          "bpm": 108,
+          "preview": {
+            "seconds": 117.0,
+            "peak_db": -4.77,
+            "lufs": -18.0,
+            "silent": false
+          }
+        },
+        {
+          "n": 11,
+          "seed": 2023186037,
+          "engine": "acestep",
+          "made": "2026-12-17",
+          "prompt": "Gothic horror pipe organ battle music in the style of Bach's Toccata and Fugue in D minor BWV 565, a haunted vampire castle, eerie, creepy and scary horror music, instrumental video game music. A sinister cathedral pipe organ in D minor, ominous toccata flourishes and chilling descending runs with mordents, dissonant diminished organ chords over a deep rumbling pedal bass, ghostly whispering choir, distant thunder and low drones, dread and suspense, creeping steady drums underneath, fighting vampires in the dark great hall of a vampire count's castle, cold echoing stone hall reverb, loopable.",
+          "seconds": 120,
+          "bpm": 108,
+          "preview": {
+            "seconds": 117.0,
+            "peak_db": -1.0,
+            "lufs": -17.98,
+            "silent": false
+          }
+        },
+        {
+          "n": 12,
+          "seed": 7140207,
+          "engine": "acestep",
+          "made": "2026-12-17",
+          "prompt": "pipe organ lead, church organ, harpsichord arpeggios, gothic baroque action game music, retro 16-bit console soundtrack, dark minor key, driving electric bass, fast rock drums, heroic but haunted, vampire hunter exploring a haunted castle hall, eerie, creepy, instrumental, loopable",
+          "seconds": 120,
+          "bpm": 132,
+          "preview": {
+            "seconds": 117.0,
+            "peak_db": -4.88,
+            "lufs": -18.0,
+            "silent": false
+          }
+        },
+        {
+          "n": 13,
+          "seed": 1256636237,
+          "engine": "acestep",
+          "made": "2026-12-17",
+          "prompt": "pipe organ lead, church organ, harpsichord arpeggios, gothic baroque action game music, retro 16-bit console soundtrack, dark minor key, driving electric bass, fast rock drums, heroic but haunted, vampire hunter exploring a haunted castle hall, eerie, creepy, instrumental, loopable",
+          "seconds": 120,
+          "bpm": 132,
+          "preview": {
+            "seconds": 117.0,
+            "peak_db": -4.33,
+            "lufs": -17.99,
+            "silent": false
+          }
+        },
+        {
+          "n": 14,
+          "seed": 1421536106,
+          "engine": "acestep",
+          "made": "2026-12-17",
+          "prompt": "pipe organ lead, church organ, harpsichord arpeggios, gothic baroque action game music, retro 16-bit console soundtrack, dark minor key, driving electric bass, fast rock drums, heroic but haunted, vampire hunter exploring a haunted castle hall, eerie, creepy, instrumental, loopable",
+          "seconds": 120,
+          "bpm": 132,
+          "preview": {
+            "seconds": 117.0,
+            "peak_db": -5.12,
+            "lufs": -18.01,
+            "silent": false
+          }
+        },
+        {
+          "n": 15,
+          "seed": 820111290,
+          "engine": "acestep",
+          "made": "2026-12-17",
+          "prompt": "pipe organ lead, church organ, harpsichord arpeggios, gothic baroque action game music, retro 16-bit console soundtrack, dark minor key, driving electric bass, fast rock drums, heroic but haunted, vampire hunter exploring a haunted castle hall, eerie, creepy, instrumental, loopable",
+          "seconds": 120,
+          "bpm": 132,
+          "preview": {
+            "seconds": 117.0,
+            "peak_db": -4.7,
+            "lufs": -18.0,
+            "silent": false
+          }
         }
       ],
       "status": "approved",
-      "approvedTake": 1,
-      "note": "",
-      "approvedSha256": "75df760b54d0950bf468d03304d7e1beb423e0508bfcb664cdd37900f5d800e9"
+      "approvedTake": 13,
+      "note": "Take 13 chosen by the user 2026-12-17 (liked 8, 9, 13, 15).",
+      "approvedSha256": "76741b46974bb4f686705be451f7c3601f8ce8189b5bacfd292699c7a4b3dae3"
     },
     {
       "id": "wing_castle_throne_room",
       "cue": "music.wing.castle_throne_room",
-      "bpm": 154,
-      "prompt": "Modern 16-bit JRPG boss battle theme, instrumental video game music, fast, intense and epic. Galloping pulse bass and pounding chiptune drums, a dark regal minor-key square-wave lead, harpsichord and pipe organ, soaring SNES strings and brass, timpani rolls, the final duel with a tyrant king in his throne room, punchy modern production with retro 8-bit synths, loopable.",
+      "bpm": 150,
+      "prompt": "massive pipe organ lead, full church organ chords, dark choir, harpsichord runs, gothic baroque final boss music, retro 16-bit console soundtrack, D minor, fast and intense, pounding drums and driving bass, epic and terrifying, vampire hunter facing the vampire lord in his throne room, scary, instrumental, loopable",
       "takes": [
         {
           "n": 1,
@@ -660,12 +1095,192 @@
           "prompt": "Modern 16-bit JRPG boss battle theme, instrumental video game music, fast, intense and epic. Galloping pulse bass and pounding chiptune drums, a dark regal minor-key square-wave lead, harpsichord and pipe organ, soaring SNES strings and brass, timpani rolls, the final duel with a tyrant king in his throne room, punchy modern production with retro 8-bit synths, loopable.",
           "seconds": 120,
           "bpm": 154
+        },
+        {
+          "n": 4,
+          "seed": 1287404633,
+          "engine": "acestep",
+          "made": "2026-12-17",
+          "prompt": "Epic gothic horror 16-bit JRPG final boss theme, instrumental video game music, fast, intense and terrifying. A thundering cathedral pipe organ playing a menacing minor-key toccata, full organ chords and roaring pedal bass, a dark choir chanting, tolling bells, timpani and pounding chiptune drums, galloping pulse-wave bass, the final battle with the vampire count on his throne, grand, epic and frightening, punchy modern production with retro 8-bit synths, loopable.",
+          "seconds": 120,
+          "bpm": 154,
+          "preview": {
+            "seconds": 117.0,
+            "peak_db": -5.09,
+            "lufs": -18.01,
+            "silent": false
+          }
+        },
+        {
+          "n": 5,
+          "seed": 370275815,
+          "engine": "acestep",
+          "made": "2026-12-17",
+          "prompt": "Epic gothic horror 16-bit JRPG final boss theme, instrumental video game music, fast, intense and terrifying. A thundering cathedral pipe organ playing a menacing minor-key toccata, full organ chords and roaring pedal bass, a dark choir chanting, tolling bells, timpani and pounding chiptune drums, galloping pulse-wave bass, the final battle with the vampire count on his throne, grand, epic and frightening, punchy modern production with retro 8-bit synths, loopable.",
+          "seconds": 120,
+          "bpm": 154,
+          "preview": {
+            "seconds": 117.0,
+            "peak_db": -1.85,
+            "lufs": -17.99,
+            "silent": false
+          }
+        },
+        {
+          "n": 6,
+          "seed": 694616336,
+          "engine": "acestep",
+          "made": "2026-12-17",
+          "prompt": "Epic gothic horror 16-bit JRPG final boss theme, instrumental video game music, fast, intense and terrifying. A thundering cathedral pipe organ playing a menacing minor-key toccata, full organ chords and roaring pedal bass, a dark choir chanting, tolling bells, timpani and pounding chiptune drums, galloping pulse-wave bass, the final battle with the vampire count on his throne, grand, epic and frightening, punchy modern production with retro 8-bit synths, loopable.",
+          "seconds": 120,
+          "bpm": 154,
+          "preview": {
+            "seconds": 117.0,
+            "peak_db": -4.61,
+            "lufs": -18.0,
+            "silent": false
+          }
+        },
+        {
+          "n": 7,
+          "seed": 569660825,
+          "engine": "acestep",
+          "made": "2026-12-17",
+          "prompt": "Epic gothic horror 16-bit JRPG final boss theme, instrumental video game music, fast, intense and terrifying. A thundering cathedral pipe organ playing a menacing minor-key toccata, full organ chords and roaring pedal bass, a dark choir chanting, tolling bells, timpani and pounding chiptune drums, galloping pulse-wave bass, the final battle with the vampire count on his throne, grand, epic and frightening, punchy modern production with retro 8-bit synths, loopable.",
+          "seconds": 120,
+          "bpm": 154,
+          "preview": {
+            "seconds": 117.0,
+            "peak_db": -5.32,
+            "lufs": -18.01,
+            "silent": false
+          }
+        },
+        {
+          "n": 8,
+          "seed": 1249234132,
+          "engine": "acestep",
+          "made": "2026-12-17",
+          "prompt": "Epic gothic horror pipe organ final boss music in the style of Bach's Toccata and Fugue in D minor BWV 565, a haunted vampire castle, eerie, creepy and scary horror music, instrumental video game music. A sinister cathedral pipe organ in D minor, ominous toccata flourishes and chilling descending runs with mordents, dissonant diminished organ chords over a deep rumbling pedal bass, a colossal organ at full volume, a terrifying chanting dark choir, thunder, timpani and pounding drums, a relentless menacing fugue, fast, intense and nightmarish, the final battle with the vampire count on his blood-red throne, epic, frightening and evil, cathedral reverb, loopable.",
+          "seconds": 120,
+          "bpm": 120,
+          "preview": {
+            "seconds": 117.0,
+            "peak_db": -1.67,
+            "lufs": -18.0,
+            "silent": false
+          }
+        },
+        {
+          "n": 9,
+          "seed": 234884941,
+          "engine": "acestep",
+          "made": "2026-12-17",
+          "prompt": "Epic gothic horror pipe organ final boss music in the style of Bach's Toccata and Fugue in D minor BWV 565, a haunted vampire castle, eerie, creepy and scary horror music, instrumental video game music. A sinister cathedral pipe organ in D minor, ominous toccata flourishes and chilling descending runs with mordents, dissonant diminished organ chords over a deep rumbling pedal bass, a colossal organ at full volume, a terrifying chanting dark choir, thunder, timpani and pounding drums, a relentless menacing fugue, fast, intense and nightmarish, the final battle with the vampire count on his blood-red throne, epic, frightening and evil, cathedral reverb, loopable.",
+          "seconds": 120,
+          "bpm": 120,
+          "preview": {
+            "seconds": 117.0,
+            "peak_db": -5.47,
+            "lufs": -18.0,
+            "silent": false
+          }
+        },
+        {
+          "n": 10,
+          "seed": 1581269155,
+          "engine": "acestep",
+          "made": "2026-12-17",
+          "prompt": "Epic gothic horror pipe organ final boss music in the style of Bach's Toccata and Fugue in D minor BWV 565, a haunted vampire castle, eerie, creepy and scary horror music, instrumental video game music. A sinister cathedral pipe organ in D minor, ominous toccata flourishes and chilling descending runs with mordents, dissonant diminished organ chords over a deep rumbling pedal bass, a colossal organ at full volume, a terrifying chanting dark choir, thunder, timpani and pounding drums, a relentless menacing fugue, fast, intense and nightmarish, the final battle with the vampire count on his blood-red throne, epic, frightening and evil, cathedral reverb, loopable.",
+          "seconds": 120,
+          "bpm": 120,
+          "preview": {
+            "seconds": 117.0,
+            "peak_db": -2.37,
+            "lufs": -18.0,
+            "silent": false
+          }
+        },
+        {
+          "n": 11,
+          "seed": 49048310,
+          "engine": "acestep",
+          "made": "2026-12-17",
+          "prompt": "Epic gothic horror pipe organ final boss music in the style of Bach's Toccata and Fugue in D minor BWV 565, a haunted vampire castle, eerie, creepy and scary horror music, instrumental video game music. A sinister cathedral pipe organ in D minor, ominous toccata flourishes and chilling descending runs with mordents, dissonant diminished organ chords over a deep rumbling pedal bass, a colossal organ at full volume, a terrifying chanting dark choir, thunder, timpani and pounding drums, a relentless menacing fugue, fast, intense and nightmarish, the final battle with the vampire count on his blood-red throne, epic, frightening and evil, cathedral reverb, loopable.",
+          "seconds": 120,
+          "bpm": 120,
+          "preview": {
+            "seconds": 117.0,
+            "peak_db": -4.64,
+            "lufs": -17.99,
+            "silent": false
+          }
+        },
+        {
+          "n": 12,
+          "seed": 1794680923,
+          "engine": "acestep",
+          "made": "2026-12-17",
+          "prompt": "massive pipe organ lead, full church organ chords, dark choir, harpsichord runs, gothic baroque final boss music, retro 16-bit console soundtrack, D minor, fast and intense, pounding drums and driving bass, epic and terrifying, vampire hunter facing the vampire lord in his throne room, scary, instrumental, loopable",
+          "seconds": 120,
+          "bpm": 150,
+          "preview": {
+            "seconds": 117.0,
+            "peak_db": -6.39,
+            "lufs": -18.01,
+            "silent": false
+          }
+        },
+        {
+          "n": 13,
+          "seed": 937873646,
+          "engine": "acestep",
+          "made": "2026-12-17",
+          "prompt": "massive pipe organ lead, full church organ chords, dark choir, harpsichord runs, gothic baroque final boss music, retro 16-bit console soundtrack, D minor, fast and intense, pounding drums and driving bass, epic and terrifying, vampire hunter facing the vampire lord in his throne room, scary, instrumental, loopable",
+          "seconds": 120,
+          "bpm": 150,
+          "preview": {
+            "seconds": 117.0,
+            "peak_db": -3.47,
+            "lufs": -18.0,
+            "silent": false
+          }
+        },
+        {
+          "n": 14,
+          "seed": 397743009,
+          "engine": "acestep",
+          "made": "2026-12-17",
+          "prompt": "massive pipe organ lead, full church organ chords, dark choir, harpsichord runs, gothic baroque final boss music, retro 16-bit console soundtrack, D minor, fast and intense, pounding drums and driving bass, epic and terrifying, vampire hunter facing the vampire lord in his throne room, scary, instrumental, loopable",
+          "seconds": 120,
+          "bpm": 150,
+          "preview": {
+            "seconds": 117.0,
+            "peak_db": -3.23,
+            "lufs": -18.0,
+            "silent": false
+          }
+        },
+        {
+          "n": 15,
+          "seed": 478499310,
+          "engine": "acestep",
+          "made": "2026-12-17",
+          "prompt": "massive pipe organ lead, full church organ chords, dark choir, harpsichord runs, gothic baroque final boss music, retro 16-bit console soundtrack, D minor, fast and intense, pounding drums and driving bass, epic and terrifying, vampire hunter facing the vampire lord in his throne room, scary, instrumental, loopable",
+          "seconds": 120,
+          "bpm": 150,
+          "preview": {
+            "seconds": 117.0,
+            "peak_db": -6.17,
+            "lufs": -17.99,
+            "silent": false
+          }
         }
       ],
       "status": "approved",
-      "approvedTake": 1,
-      "note": "",
-      "approvedSha256": "bacd2d4efdf18c232b57d59987bf36817464fb0c14410c3c865dfd0d2157c0f4"
+      "approvedTake": 7,
+      "note": "Take 7 chosen by the user 2026-12-17: fast rock, orchestra and organ, 16-bit; the model for the castle music.",
+      "approvedSha256": "34daa912bb8e3878cd4a961f2d7ba1b9d051d997e69733d17071ec2bf7dfd84a"
     },
     {
       "id": "wing_jungle_trail",
