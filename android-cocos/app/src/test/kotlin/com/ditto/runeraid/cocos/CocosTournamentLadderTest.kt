@@ -200,7 +200,11 @@ class CocosTournamentLadderTest {
         assertFalse(duel["back"]!!.jsonObject.flag("shown"))
         // Task 5: the duel itself draws there (CocosTournamentDuel), so the page has no fallback card under it.
         assertTrue(blocks(duel).isEmpty(), "no YOU'RE UP card reading \"Connecting to the host…\" during the duel")
-        assertTrue(CocosTournamentScreen.page(called, true, "", match = TourneyMatchView(running = true))["back"]!!.jsonObject.flag("shown"))
+        val lobbyBack = CocosTournamentScreen.page(called, true, "", match = TourneyMatchView(running = true))["back"]!!.jsonObject
+        assertTrue(lobbyBack.flag("shown"))
+        // The standard back button (2026-12-17): "‹ MENU", "Back to the menu".
+        assertEquals("MENU", lobbyBack.str("word"))
+        assertEquals("Back to the menu", lobbyBack.str("spoken"))
     }
 
     @Test fun watchCardStates() {
@@ -229,9 +233,10 @@ class CocosTournamentLadderTest {
         assertEquals("warn", stop(connecting).str("tint"))
         assertEquals("", stop(connecting).str("icon"))
         assertTrue(stop(connecting).flag("enabled"))
-        // The header's arrow stops watching: shown, and labelled so.
+        // The header's back button stops watching: shown, "‹ TOURNAMENT", and spoken so (2026-12-17).
         assertTrue(connecting["back"]!!.jsonObject.flag("shown"))
-        assertEquals(x.stopWatchingLabel, connecting["back"]!!.jsonObject.str("label"))
+        assertEquals("TOURNAMENT", connecting["back"]!!.jsonObject.str("word"))
+        assertEquals(x.stopWatchingLabel, connecting["back"]!!.jsonObject.str("spoken"))
         // Full (the client says hello again every 15 s): the orange full line.
         val full = card(page(TourneyMatchView(running = true, step = TourneyMatchStep.WatchFull, watching = true)))
         assertEquals(x.watchFull, lines(full).first().str("text"))

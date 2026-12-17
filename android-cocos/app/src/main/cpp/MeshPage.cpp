@@ -1,6 +1,7 @@
 #include "SceneAccessibility.h"
 #include "MeshPage.h"
 #include "AppDelegate.h"
+#include "PlayerWidgets.h"
 #include "SoundPlayer.h"
 #include "SmoothInk.h"
 #include "platform/android/jni/JniHelper.h"
@@ -170,27 +171,22 @@ void MeshPage::rebuildHeader() {
     const float hh = 89 * font;
     const float searchH = 32 * font;
     box(header, Rect(0, 0, w, hh), panel, panel, 1 / density, 0);
+    // The standard back button, top left (2026-12-17: it replaced CLOSE at the right). It leaves the graph at once
+    // ("mesh/close"); the system Back closes an open card, the search or the focus first, as before.
+    const float backH = std::max(40.f, 28 * font);
+    const float lead = 6 + player::kit::backButton(header, 6, hh - 26 * font + backH / 2, font, backWord,
+                                                   backSpoken, [] { player::kit::pick("mesh/close"); });
     if (auto art = Sprite::create("icons/presence.png")) {
         art->getTexture()->setAliasTexParameters();
         art->setScale(31 / art->getContentSize().width);
-        art->setPosition(Vec2(27, hh - 25 * font));
+        art->setPosition(Vec2(lead + 21, hh - 25 * font));
         header->addChild(art);
     }
-    const float bodyW = std::max(1.f, w - 155);
-    label(header, "MESH", 22 * font, density, gold, Vec2(50 + bodyW / 2, hh - 17 * font), bodyW,
+    const float bodyW = std::max(1.f, w - lead - 56);
+    label(header, "MESH", 22 * font, density, gold, Vec2(lead + 44 + bodyW / 2, hh - 17 * font), bodyW,
           TextHAlignment::LEFT);
-    countText = label(header, "", 11 * font, density, muted, Vec2(50 + bodyW / 2, hh - 35 * font), bodyW,
+    countText = label(header, "", 11 * font, density, muted, Vec2(lead + 44 + bodyW / 2, hh - 35 * font), bodyW,
                       TextHAlignment::LEFT);
-    Rect close(w - 91, hh - 42 * font, 80, 34 * font);
-    auto frame = ui::Scale9Sprite::create(Rect(28, 24, 249, 77), "ui/button_frame.png");
-    if (frame) {
-        frame->setScale(.35f);
-        frame->setContentSize(close.size / .35f);
-        frame->setPosition(Vec2(close.getMidX(), close.getMidY()));
-        header->addChild(frame);
-    }
-    label(header, "CLOSE", 14 * font, density, gold, Vec2(close.getMidX(), close.getMidY()));
-    hit(header, close, [] { send("close"); }, "close", "Close mesh graph");
     Rect field(12, 5, w - 24, searchH);
     box(header, field, Color4F(dark), Color4F(.42f, .36f, .48f, 1), 1 / density, 6);
     Rect find(13, 5, 32, searchH), clear(w - 45, 5, 32, searchH);
@@ -299,12 +295,22 @@ void MeshPage::apply(const rapidjson::Document& data) {
                          (px.height - insets.top - insets.bottom) / density);
     const bool resized = !view.equals(available);
     setPosition(Vec2(insets.left, insets.bottom));
+    // The back button's word (Kotlin `CocosBack`: where Back goes from the graph).
+    const bool hasBack = data.HasMember("back") && data["back"].IsObject();
+    const std::string word = hasBack ? data["back"]["word"].GetString() : "MENU";
+    const std::string spoken = hasBack ? data["back"]["spoken"].GetString() : "Back to the menu";
+    const bool backChanged = word != backWord || spoken != backSpoken;
+    backWord = word;
+    backSpoken = spoken;
+    if (backChanged && !resized && search && !editing) {
+        rebuildHeader();
+    }
     if (resized) {
         view = available;
         canvas->setContentSize(Size(view.width, std::max(1.f, view.height - 89 * font)));
         header->setPositionY(canvas->getContentSize().height);
         // Keep the edit box alive during IME-induced height changes.
-        if (!search || std::abs(search->getContentSize().width / density - (view.width - 96)) > 1) {
+        if (!search || backChanged || std::abs(search->getContentSize().width / density - (view.width - 96)) > 1) {
             editing = false;
             rebuildHeader();
         }

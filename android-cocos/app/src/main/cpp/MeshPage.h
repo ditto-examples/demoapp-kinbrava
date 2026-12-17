@@ -55,6 +55,7 @@ class MeshPage final : public cocos2d::Node, private cocos2d::ui::EditBoxDelegat
     bool effects = true, reduced = false, dirtyLines = true, editing = false;
     int resetRevision = -1;
     std::string focus, grabbed, chromeKey, linkKey, shownDetail;
+    std::string backWord = "MENU", backSpoken = "Back to the menu";
 
     void editBoxEditingDidBegin(cocos2d::ui::EditBox*) override {
         editing = true;

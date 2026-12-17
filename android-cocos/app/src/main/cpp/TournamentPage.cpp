@@ -344,14 +344,11 @@ void tournamentPage(Node* page, const rapidjson::Value& lobby, const std::string
     auto header = Node::create();
     page->addChild(header);
     header->setPosition(Vec2(x, y + h));
-    // Decision 5: no arrow during my duel; while watching it reads "Stop watching" (Back stops watching).
-    std::string backLabel = "Back";
-    bool showBack = true;
-    if (lobby.HasMember("back")) {
-        backLabel = lobby["back"]["label"].GetString();
-        showBack = lobby["back"]["shown"].GetBool();
-    }
-    joinHeader(header, w, 0, font, title, backLabel, showBack);
+    // Decision 5: no back button during my duel; while watching it reads "‹ TOURNAMENT", spoken "Stop watching" (Back
+    // stops watching); else the standard "‹ MENU" (2026-12-17).
+    const rapidjson::Value* back = lobby.HasMember("back") ? &lobby["back"] : nullptr;
+    const bool showBack = back == nullptr || (*back)["shown"].GetBool();
+    joinHeader(header, w, 0, font, title, back, showBack);
 
     auto body = ui::Layout::create();
     float top = 0;

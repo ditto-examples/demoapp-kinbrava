@@ -278,13 +278,7 @@ internal class PlayerNavigation(
             if (table.state.value.phase != TablePhase.Idle) table.leave()
         }
         if (page == "SETTINGS") saveSettings()
-        page = when (page) {
-            "CODES", "LEADERBOARDS" -> boardReturn
-            "HERO" -> lobby
-            "SETTINGS" -> overlayReturn
-            "PRESENCE" -> presenceReturn
-            else -> "MENU"
-        }
+        page = backTarget()
         if (settingsOverMatch && (page == "ARENA" || page == TOURNAMENT_PAGE)) {
             settingsOverMatch = false
             CocosReplayBridge.closeMatchSettings()
@@ -292,6 +286,25 @@ internal class PlayerNavigation(
         publish()
         return true
     }
+
+    /** The page [back] returns to from this one (and its button's word, [backJson]). */
+    private fun backTarget(): String = when (page) {
+        "CODES", "LEADERBOARDS" -> boardReturn
+        "HERO" -> lobby
+        "SETTINGS" -> overlayReturn
+        "PRESENCE" -> presenceReturn
+        else -> "MENU"
+    }
+
+    /** This page's back button (`back` in its JSON): the word for where [back] goes (2026-12-17, [CocosBack]). */
+    private fun backJson(): JSONObject {
+        val state = table.state.value
+        val inRoom = state.phase is TablePhase.Connected && (state.inRaid || state.results != null)
+        return CocosBack.json(CocosBack.place(backTarget(), raidInRoom = inRoom, overMatch = page == "SETTINGS" && settingsOverMatch))
+    }
+
+    /** [snapshot] with this page's back button. */
+    private fun withBack(snapshot: String): String = JSONObject(snapshot).put("back", backJson()).toString()
 
     private fun openSettings(from: String) {
         overlayReturn = from
@@ -590,7 +603,7 @@ internal class PlayerNavigation(
             codesHero.value = hero
         }
         if (page == "CODES") {
-            emit(myCodesPage(hero, history, service.stats?.data?.value ?: StatsRecords(), expandedHash))
+            emit(withBack(myCodesPage(hero, history, service.stats?.data?.value ?: StatsRecords(), expandedHash)))
             return
         }
         val tableState = table.state.value
@@ -637,17 +650,18 @@ internal class PlayerNavigation(
                 return
             }
             "PRESENCE" -> {
-                emit(requireNotNull(mesh).page(service.deviceCode, CocosReplayBridge.isReducedEffects()))
+                emit(requireNotNull(mesh).page(service.deviceCode, CocosReplayBridge.isReducedEffects(), backJson()))
                 return
             }
             "LEADERBOARDS" -> {
                 val event = table.settings.effective.value.event.eventName
-                emit(leaderboardPage(service.stats?.data?.value ?: StatsRecords(), event, allTime))
+                emit(withBack(leaderboardPage(service.stats?.data?.value ?: StatsRecords(), event, allTime)))
                 return
             }
             else -> error("Unknown player page $page")
         }
         val snapshot = JSONObject().put("page", page).put("title", title).put("rows", rows).put("device", service.deviceCode)
+            .put("back", backJson())
             .apply {
                 if (page == "RAID" && tableState.phase !is TablePhase.Connected) put("join", joinPanel())
                 if (page == "ARENA") put("arenaLobby", arenaLobby())
@@ -754,7 +768,8 @@ internal class PlayerNavigation(
         note("THIS DEVICE · #${service.deviceCode} · ${status.mode.uppercase()}")
         controls("buttons", cell("MESH GRAPH", "mesh"))
         controls("buttons", cell("NETWORK PERMISSIONS", "permissions"))
-        return JSONObject().put("page", "SETTINGS").put("sdk", status.sdkVersion).put("sections", sections).toString()
+        return JSONObject().put("page", "SETTINGS").put("sdk", status.sdkVersion).put("sections", sections)
+            .put("back", backJson()).toString()
     }
 
     private fun menuPage(): String {

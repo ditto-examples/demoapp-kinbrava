@@ -6,6 +6,7 @@
 #include "json/document.h"
 #include "ui/UIButton.h"
 #include "ui/UIScrollView.h"
+#include <functional>
 #include <string>
 
 namespace player {
@@ -33,15 +34,26 @@ cocos2d::ui::Button* textHit(cocos2d::Node* parent, const std::string& action, f
 void button(cocos2d::Node* parent, const std::string& text, const std::string& action, const std::string& icon,
             bool enabled, float x, float y, float w, float font, float height = 56,
             ButtonContent alignment = ButtonContent::Leading, const std::string& accessibility = "");
+/**
+ * The standard back button (2026-12-17, every screen the player leaves): a gold chevron and the place it returns to
+ * in the pixel font ("‹ MENU"), with its top-left corner at ([x], [top]), TalkBack label [spoken] ("Back to the menu")
+ * and the `ui.back` cue. A tap picks "back" (PlayerNavigation's Back, as the system gesture), or runs [tap] (with its own
+ * pick). Returns its width.
+ */
+float backButton(cocos2d::Node* parent, float x, float top, float font, const std::string& word,
+                 const std::string& spoken, std::function<void()> tap = {});
+/** The same from a page JSON's `back` object (`{"word", "spoken"}`, Kotlin `CocosBack`); "MENU" when it is missing. */
+float backButton(cocos2d::Node* parent, float x, float top, float font, const rapidjson::Value* back,
+                 std::function<void()> tap = {});
 /** The page's vertical scroll view (`page-scroll`), keeping the previous page's [offset]. */
 cocos2d::ui::ScrollView* scroll(cocos2d::Node* parent, float x, float y, cocos2d::Size viewport, float height,
                                 float offset);
 /**
- * A lobby's header: the back arrow (labelled [backLabel]; none when ![showBack]), the brand (5 taps: System
- * Configuration) and the mode [title].
+ * A lobby's header: the standard back button ([back], the page JSON's `back`; none when ![showBack]), the brand (5 taps:
+ * System Configuration) and the mode [title].
  */
 void joinHeader(cocos2d::Node* parent, float width, float top, float font, const std::string& title,
-                const std::string& backLabel = "Back", bool showBack = true);
+                const rapidjson::Value* back, bool showBack = true);
 /** The YOUR HEROES shelf. */
 cocos2d::Node* heroShelf(const rapidjson::Value& heroes, float w, float font, cocos2d::ui::ScrollView* previous);
 } // namespace kit

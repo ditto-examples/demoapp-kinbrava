@@ -67,7 +67,7 @@ class SceneAccessibilityTest {
             assertTrue(waitFor("cancel dialog") { it.text?.toString().equals("Cancel", ignoreCase = true) }
                 .performAction(AccessibilityNodeInfo.ACTION_CLICK))
 
-            assertTrue(waitFor("Raid back button") { it.contentDescription == "Back" }
+            assertTrue(waitFor("Raid back button") { it.contentDescription == "Back to the menu" }
                 .performAction(AccessibilityNodeInfo.ACTION_CLICK))
             assertTrue(waitFor("restored menu") { it.contentDescription == "RAID W/HOST" }.isClickable)
         } finally {
@@ -98,7 +98,7 @@ class SceneAccessibilityTest {
                 instrumentation.runOnMainSync { assertTrue(CocosReplayBridge.handleBackPressed()) }
                 val header = if (mode == "ARENA PVP") "ARENA PVP · NO HOST" else "RAID · WITH A HOST"
                 waitFor("restored lobby") { it.contentDescription == header }
-                click("Back")
+                click("Back to the menu")
                 waitFor("main menu") { it.contentDescription == "RAID W/HOST" }
             }
         } finally {

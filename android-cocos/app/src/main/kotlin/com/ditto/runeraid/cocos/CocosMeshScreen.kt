@@ -82,7 +82,8 @@ internal class CocosMeshScreen {
     private data class LayoutInputs(val local: String?, val widths: Map<String, Float>,
                                     val links: List<LayoutEdgeInput>, val focus: String?)
 
-    fun page(device: String, reduced: Boolean): String {
+    /** The page's JSON; [back] is its back button (`CocosBack.json`, where PlayerNavigation's Back goes). */
+    fun page(device: String, reduced: Boolean, back: JSONObject = CocosBack.json(BackPlace.MENU)): String {
         val edges = model.edges
         val nodes = model.nodes
         val widths = nodes.associate { it.peerId to (it.displayName.length * 8f + 30).coerceAtLeast(76f) }
@@ -135,7 +136,7 @@ internal class CocosMeshScreen {
             .put("legend", legend).put("query", query).put("resultsOpen", query.isNotBlank()).put("results", results)
             .put("focus", chosen.orEmpty()).put("focusName", model.nodes.find { it.peerId == chosen }?.displayName.orEmpty())
             .put("nodes", vertices).put("edges", links).put("controls", controls).put("effects", effects)
-            .put("reduced", reduced).put("reset", reset).apply {
+            .put("reduced", reduced).put("reset", reset).put("back", back).apply {
                 model.nodes.find { it.peerId == detail }?.let { put("detail", card(it)) }
             }.toString()
     }
