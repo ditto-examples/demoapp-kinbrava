@@ -4,9 +4,9 @@
 # ///
 """Listen to every take of a sound set and approve or reject it: tools/audio/review_audio.py <set> [--port 8790] [--open]
 
-Serves a page on 127.0.0.1 only. Each item shows its cue, prompt and status, and a player per take (the processed
-preview, i.e. exactly what the game will play; looping music plays through its seam, with Web Audio, so a click at
-the seam is heard here). APPROVE on a take copies its preview to build/audio/approved/<set>/<id>.wav; REJECT (with a
+Serves a page on 127.0.0.1 only, and takes choices only from that page (JSON, its own Host and Origin). Each item
+shows its cue, prompt and status, and a player per take (the processed preview, i.e. exactly what the game will play;
+looping music plays through its seam, with Web Audio, so a click at the seam is heard here). APPROVE on a take copies its preview to build/audio/approved/<set>/<id>.wav; REJECT (with a
 note for the next prompt) or going back to pending removes that copy. Choices are written into audio/<set>/<set>.json
 at once. Make more takes with tools/audio/make_audio.py <set> [ids].
 """
@@ -39,7 +39,11 @@ def handle_choice(set_name: str, body: dict, root: Path = ROOT) -> dict:
         item = next(i for i in data["items"] if i["id"] == body["id"])
         dest = approved_path(set_name, item["id"], root)
         if item["status"] == "approved":
-            item["approvedSha256"] = install_approved(take_paths(set_name, item["id"], take, root)[1], dest)
+            preview = take_paths(set_name, item["id"], take, root)[1]
+            if not preview.is_file():  # raised inside locked_set: the set is not saved
+                raise ValueError(f"{item['id']}: take {take} has no preview file; make it again with "
+                                 f"tools/audio/make_audio.py {set_name} {item['id']}")
+            item["approvedSha256"] = install_approved(preview, dest)
         else:
             item.pop("approvedSha256", None)
             if dest.exists():
@@ -147,7 +151,7 @@ def build_page(data: dict) -> str:
             f'<script>{_SCRIPT}</script></body></html>')
 
 
-def serve(set_name: str, port: int, root: Path = ROOT, open_browser: bool = False) -> None:
+def make_handler(set_name: str, root: Path = ROOT) -> type[BaseHTTPRequestHandler]:
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *a):
             pass
@@ -173,18 +177,36 @@ def serve(set_name: str, port: int, root: Path = ROOT, open_browser: bool = Fals
                         return self._send(200, f.read_bytes(), "audio/wav")
             self._send(404, b"not found", "text/plain")
 
+        def _from_own_page(self) -> bool:
+            # Another site's page in the same browser can reach 127.0.0.1 too: a choice must come from this page.
+            # JSON forces a CORS preflight (never answered), the Host check stops DNS rebinding.
+            port = self.server.server_address[1]
+            hosts = (f"127.0.0.1:{port}", f"localhost:{port}")
+            ctype = self.headers.get("Content-Type", "").split(";")[0].strip().lower()
+            origin = self.headers.get("Origin")
+            return (ctype == "application/json" and self.headers.get("Host") in hosts
+                    and (origin is None or origin in tuple(f"http://{h}" for h in hosts)))
+
         def do_POST(self):
             if self.path != "/choice":
                 return self._send(404, b"not found", "text/plain")
+            if not self._from_own_page():
+                return self._send(403, json.dumps({"error": "forbidden: not this page"}).encode(), "application/json")
             try:
                 body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
                 item = handle_choice(set_name, body, root)
                 out = {"item": item, "summary": _summary(load_set(set_name, root))}
                 self._send(200, json.dumps(out).encode(), "application/json")
-            except (ValueError, KeyError) as e:
+            except (ValueError, KeyError, TypeError, AttributeError) as e:
                 self._send(400, json.dumps({"error": str(e)}).encode(), "application/json")
+            except OSError as e:  # the page shows it; the connection is never dropped without an answer
+                self._send(500, json.dumps({"error": str(e)}).encode(), "application/json")
 
-    server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    return Handler
+
+
+def serve(set_name: str, port: int, root: Path = ROOT, open_browser: bool = False) -> None:
+    server = ThreadingHTTPServer(("127.0.0.1", port), make_handler(set_name, root))
     url = f"http://127.0.0.1:{port}/"
     print(f"Reviewing {set_name}: {url}  (Ctrl-C to stop)", flush=True)
     if open_browser:

@@ -551,7 +551,7 @@ soundfile); ffmpeg must be on the PATH.
 | Step | Command |
 | --- | --- |
 | Make takes (slow; asks a local model) | `uv run tools/audio/make_audio.py <set> [ids…] [--takes N]` (never touches approved items) |
-| Listen, approve, reject | `uv run tools/audio/review_audio.py <set> --open` (127.0.0.1 only; music plays through its loop seam) |
+| Listen, approve, reject | `uv run tools/audio/review_audio.py <set> --open` (127.0.0.1 only, and choices only from its own page; music plays through its loop seam; APPROVE on a take whose preview file is gone shows an error) |
 | Is everything approved? | `uv run tools/audio/audiolib.py --summary` (exit 0 and `all sets complete` only when every item is approved with its file intact) |
 | Regenerate the cue catalog | `uv run tools/audio/gen_catalog.py` (writes `cpp/sfx/src/CatalogData.inc`; `--check` exits 1 when stale; build-all step `cpp-sfx-test` runs the check) |
 | Install into both apps | `uv run tools/audio/install_audio.py`, then `uv run tools/audio/install_audio.py --check` |
