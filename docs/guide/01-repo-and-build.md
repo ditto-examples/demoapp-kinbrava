@@ -26,7 +26,7 @@ How the repo is laid out and how to build and install every app, as of 2026-11-1
 | `tools/` | `build-all.sh`, `link-skills.sh`, `install-ditto-skills.sh`, `fixturegen/` (Swift package), `art/*.py`, `latency/summarize.py` | Source |
 | `.agents/skills/` | Agent skills for every agent (8 pinned Ditto skills, Xcode skills, Android skills, this repo's own skills) | Ditto skills: installed copies, don't edit |
 | `.claude/skills/` | One symlink per skill into `.agents/skills/`, made by `tools/link-skills.sh` | Generated links |
-| `.github/workflows/ci.yml` | CI for Linux (Kotlin) and macOS (Apple). No git remote yet, so it doesn't run | Source |
+| `.github/workflows/ci.yml` | CI on pull requests and `main`: Android (Linux), Apple (macOS) and the MonoGame desktop build on Linux only (Windows is checked by hand, to save runner minutes) | Source |
 | `build/` | Logs (`build/logs/`), DerivedData (`build/DerivedData`), art review pages (`build/art/`) | Generated, git-ignored |
 
 ## Toolchain versions
