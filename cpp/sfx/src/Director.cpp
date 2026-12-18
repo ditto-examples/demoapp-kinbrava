@@ -56,17 +56,16 @@ void Director::fadeOut(MusicVoice& v, int64_t now) {
     v.endMs = now + kCrossfadeMs;
 }
 
-// A slot for a new track. When both are taken, the one already fading out stops now.
+// A slot for a new track. When both are taken, the older fade-out (the one that ends first) stops now.
 Director::MusicVoice* Director::freeSlot(int64_t) {
     for (int i = 0; i < 2; ++i)
         if (music_[i].voice < 0) return &music_[i];
+    int victim = -1;
     for (int i = 0; i < 2; ++i)
-        if (i != currentSlot_) {
-            push(Op::Stop, music_[i].voice, -1, 0, false);
-            music_[i] = MusicVoice{};
-            return &music_[i];
-        }
-    return nullptr; // unreachable: at most one slot is current
+        if (i != currentSlot_ && (victim < 0 || music_[i].endMs < music_[victim].endMs)) victim = i;
+    push(Op::Stop, music_[victim].voice, -1, 0, false); // victim >= 0: at most one slot is current
+    music_[victim] = MusicVoice{};
+    return &music_[victim];
 }
 
 void Director::startCurrent(int64_t now) {

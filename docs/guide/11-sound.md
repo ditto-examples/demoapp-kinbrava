@@ -17,12 +17,13 @@ what happened (a screen, a tap, a duel effect)          the shared C++ Director 
   a Raid moment           → raid(RaidCue)          ─┘                                                   (MonoGame audio, NVorbis)
 ```
 
-**Every decision is the Director's** (`cpp/sfx/rrsfx/Director.h`, `src/Director.cpp`, 18 tests in `DirectorTests.cpp`),
+**Every decision is the Director's** (`cpp/sfx/rrsfx/Director.h`, `src/Director.cpp`, 19 tests in `DirectorTests.cpp`),
 so a fade, a duck or SOUND OFF behaves the same on every platform. The players only carry its commands out:
 
 - **Music runs only while audible.** When its gain would be 0 (SOUND OFF, Master or Music at 0, other audio playing) the
   track fades out over `kCrossfadeMs` (1500 ms) and stops; it starts from the top when it becomes audible again. A new
-  context crossfades over the same 1500 ms (two music voices).
+  context crossfades over the same 1500 ms (two music voices); a third change inside a crossfade stops the older
+  fading track at once, and the one that was current fades out.
 - **A slider change** on live music is one Gain command at once (no fade).
 - **Stings duck the music** by `kStingDuckDb` (−12 dB): a 200 ms ramp down (`kDuckRampMs`), held for the sting's length,
   200 ms back.

@@ -400,3 +400,34 @@ TEST(raidUnknownKindPlaysNothing) {
     d.playRaid(c, 10);
     CHECK(d.drain().empty());
 }
+
+// A third change inside a crossfade: the older track, already fading out and quieter, stops at once; the track that
+// was current until now fades out from where it was.
+TEST(thirdQuickChangeStopsTheOlderFadingTrack) {
+    Director d;
+    settledMenu(d); // slot 0
+    d.setMusic(MusicContext::Arena, "", 2000); // slot 1; menu fades out
+    d.drain();
+    d.tick(3500); // menu stopped, slot 0 free
+    d.drain();
+    d.setMusic(MusicContext::TourneyLobby, "", 5000); // slot 0; arena fades out from slot 1
+    std::vector<Command> cs = d.drain();
+    const Command* lobby = startOf(cs, musicFor(MusicContext::TourneyLobby));
+    CHECK(lobby != nullptr);
+    if (!lobby) return;
+    const int lobbyVoice = lobby->voice;
+    const int arenaVoice = lobbyVoice - 1;
+    d.tick(6000);
+    d.drain();
+    d.tick(6400); // lobby ≈ 0.6, arena ≈ 0.4: arena is older and quieter
+    d.drain();
+    d.setMusic(MusicContext::Champion, "", 6400);
+    cs = d.drain();
+    CHECK(find(cs, Op::Stop, arenaVoice) != nullptr);
+    CHECK(find(cs, Op::Stop, lobbyVoice) == nullptr);
+    CHECK(startOf(cs, musicFor(MusicContext::Champion)) != nullptr);
+    d.tick(6800);
+    cs = d.drain();
+    const Command* g = find(cs, Op::Gain, lobbyVoice);
+    CHECK(g != nullptr); // still fading out, not cut
+}
