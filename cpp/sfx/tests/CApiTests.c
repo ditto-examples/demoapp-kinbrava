@@ -131,10 +131,15 @@ void rrsfx_c_test_director_raid(void) {
     rrsfx_director_free(d);
 }
 
+/* A literal size: in C a static const is not a constant expression, so out[RRSFX_RAID_MAX_CUES]
+ * would be a variable-length array, which MSVC (the Windows desktop build) refuses. */
+enum { TEST_RAID_CUES = 8 };
+
 void rrsfx_c_test_raid_host(void) {
-    rrsfx_raid_cue out[RRSFX_RAID_MAX_CUES];
+    rrsfx_raid_cue out[TEST_RAID_CUES];
     rrsfx_host_event e;
     memset(&e, 0, sizeof e);
+    C_CHECK(TEST_RAID_CUES == RRSFX_RAID_MAX_CUES);
     C_CHECK(rrsfx_raid_host(NULL, out, 4) == 0);
     C_CHECK(rrsfx_host_type(NULL) == -1);
     C_CHECK(rrsfx_host_type("Splash") == -1);
@@ -151,7 +156,7 @@ void rrsfx_c_test_raid_host(void) {
 }
 
 void rrsfx_c_test_raid_phone(void) {
-    rrsfx_raid_cue out[RRSFX_RAID_MAX_CUES];
+    rrsfx_raid_cue out[TEST_RAID_CUES];
     const int32_t calm[2] = {100, 100};
     const int32_t hit[2] = {0, 100};
     rrsfx_raid_phone* p;
