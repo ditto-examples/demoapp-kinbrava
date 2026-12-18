@@ -129,7 +129,9 @@ class EnsureDotnetTests(unittest.TestCase):
 
     def test_installsWhenNoneHasIt(self):
         runner = FakeRunner(lambda args: make_sdk(self.dir, "11.0.101"))
-        with mock.patch.object(build, "known_dotnet_roots", return_value=[]):
+        with mock.patch.object(build, "known_dotnet_roots", return_value=[]), \
+                mock.patch.object(build, "_windows", return_value=False), \
+                mock.patch.object(build, "_dotnet_name", return_value=NAME):
             found = build.ensure_dotnet(runner=runner, fetch=self.fetch)
         self.assertEqual(self.dir / NAME, found)
         request, timeout = self.fetches[0]
