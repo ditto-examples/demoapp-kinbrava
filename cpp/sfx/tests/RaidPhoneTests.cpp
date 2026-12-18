@@ -226,3 +226,19 @@ TEST(tooManyMonstersIsSafe) {
     CHECK(m.count > 0 && m.count <= kMaxRaidCues);
     CHECK(none(p.state(false, kLifeUp, nullptr, 3, 20))); // NULL with a count: no monsters
 }
+
+// A CastResult's kills come from the network: a huge count can't spin the loop or silence the room's later deaths.
+TEST(hugeKillCountIsClamped) {
+    PhoneRaid p;
+    int hp[kMaxMonsters];
+    for (int& h : hp) h = 100;
+    CHECK(none(p.state(false, kLifeUp, hp, kMaxMonsters, 0)));
+    CHECK(one(p.cast(kCastOk, kFire, false, 40, 2147483647, 10), RaidKind::CastKill, kFire));
+    CHECK(one(p.cast(kCastOk, kFire, false, 40, 2147483647, 20), RaidKind::CastKill, kFire));
+    for (int& h : hp) h = 0;
+    CHECK(none(p.state(false, kLifeUp, hp, kMaxMonsters, 100))); // every death on the board was credited
+    for (int& h : hp) h = 100;
+    CHECK(none(p.state(false, kLifeUp, hp, kMaxMonsters, 200)));
+    hp[0] = 0;
+    CHECK(one(p.state(false, kLifeUp, hp, kMaxMonsters, 300), RaidKind::MonsterDeath)); // no credit left over
+}

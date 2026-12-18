@@ -28,6 +28,7 @@ RaidMoments PhoneRaid::cast(int outcome, int element, bool weakness, int damage,
         return m;
     }
     // A death State showed just before this result was this kill: it has played its sound, so the kill is a hit.
+    kills = std::min(kills, kMaxMonsters); // from the network: no more than the board can hold
     bool matched = false;
     for (int k = 0; k < kills; ++k) {
         int found = -1;
@@ -39,7 +40,7 @@ RaidMoments PhoneRaid::cast(int outcome, int element, bool weakness, int damage,
             }
         }
         if (found < 0) {
-            ++killCredit_; // the death is still to come in State: it plays nothing
+            killCredit_ = std::min(killCredit_ + 1, kMaxMonsters); // the death is still to come in State: it plays nothing
             continue;
         }
         matched = true;
