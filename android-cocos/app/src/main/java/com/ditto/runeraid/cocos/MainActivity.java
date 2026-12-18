@@ -274,10 +274,7 @@ public final class MainActivity extends Cocos2dxActivity {
     @Override
     @SuppressWarnings("deprecation")
     public void onBackPressed() {
-        if (CocosReplayBridge.handleBackPressed()) {
-            CocosSound.INSTANCE.cue("ui.back");
-            return;
-        }
+        if (CocosReplayBridge.handleBackPressed()) return; // plays ui.back itself, only when Back went somewhere
         super.onBackPressed();
     }
 

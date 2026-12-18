@@ -111,4 +111,23 @@ class CocosBackTest {
                 assertFalse(old in text, "${file.name} still has $old")
         }
     }
+
+    /** The system Back plays `ui.back` only when it went somewhere; a blocked Back is swallowed silently (Swift blocks it). */
+    @Test fun aBlockedSystemBackIsSilent() {
+        val leave = CocosTournamentBack.Nav.LEAVE
+        assertEquals(CocosBack.Press.NONE, CocosBack.press("MENU", leave, raidConnected = false))
+        assertEquals(CocosBack.Press.BLOCKED, CocosBack.press(TOURNAMENT_PAGE, CocosTournamentBack.Nav.STAY, false))
+        assertEquals(CocosBack.Press.BLOCKED, CocosBack.press("RAID", leave, raidConnected = true))
+        assertEquals(CocosBack.Press.MOVED, CocosBack.press(TOURNAMENT_PAGE, CocosTournamentBack.Nav.PUBLISH_AND_STAY, false))
+        assertEquals(CocosBack.Press.MOVED, CocosBack.press("RAID", leave, raidConnected = false))
+        assertEquals(CocosBack.Press.MOVED, CocosBack.press("SETTINGS", leave, raidConnected = true))
+
+        val cues = mutableListOf<String>()
+        assertTrue(CocosBack.systemBack(CocosBack.Press.BLOCKED) { cues += it }) // consumed: the activity stays
+        assertEquals(emptyList(), cues)
+        assertFalse(CocosBack.systemBack(CocosBack.Press.NONE) { cues += it }) // the system's own Back
+        assertEquals(emptyList(), cues)
+        assertTrue(CocosBack.systemBack(CocosBack.Press.MOVED) { cues += it })
+        assertEquals(listOf("ui.back"), cues)
+    }
 }

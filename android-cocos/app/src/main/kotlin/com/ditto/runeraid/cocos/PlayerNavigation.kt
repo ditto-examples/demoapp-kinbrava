@@ -264,19 +264,22 @@ internal class PlayerNavigation(
         publish()
     }
 
-    fun back(): Boolean {
-        if (page == "MENU") return false
+    fun back(): Boolean = press() != CocosBack.Press.NONE
+
+    /** Back, and what it did ([CocosBack.press]): the system Back plays `ui.back` only when it [CocosBack.Press.MOVED]. */
+    fun press(): CocosBack.Press {
+        if (page == "MENU") return CocosBack.Press.NONE
         // Decision 5: watching, Back stops watching (the ladder shows); my countdown or live duel blocks it.
-        when (CocosTournamentBack.navigate(page, tournament)) {
-            CocosTournamentBack.Nav.PUBLISH_AND_STAY -> { publish(); return true }
-            CocosTournamentBack.Nav.STAY -> return true
+        val nav = CocosTournamentBack.navigate(page, tournament)
+        val outcome = CocosBack.press(page, nav, table.state.value.phase is TablePhase.Connected)
+        when (nav) {
+            CocosTournamentBack.Nav.PUBLISH_AND_STAY -> { publish(); return outcome }
+            CocosTournamentBack.Nav.STAY -> return outcome
             CocosTournamentBack.Nav.LEAVE -> Unit
         }
-        if (page == "PRESENCE" && mesh?.back() == true) { publish(); return true }
-        if (page == "RAID") {
-            if (CocosBack.blocked(page, table.state.value.phase is TablePhase.Connected)) return true
-            if (table.state.value.phase != TablePhase.Idle) table.leave()
-        }
+        if (outcome == CocosBack.Press.BLOCKED) return outcome // a connected Raid table: LEAVE is the way out
+        if (page == "PRESENCE" && mesh?.back() == true) { publish(); return outcome }
+        if (page == "RAID" && table.state.value.phase != TablePhase.Idle) table.leave()
         if (page == "SETTINGS") saveSettings()
         page = backTarget()
         if (settingsOverMatch && (page == "ARENA" || page == TOURNAMENT_PAGE)) {
@@ -284,7 +287,7 @@ internal class PlayerNavigation(
             CocosReplayBridge.closeMatchSettings()
         }
         publish()
-        return true
+        return CocosBack.Press.MOVED
     }
 
     private fun backReturns() = CocosBack.Returns(board = boardReturn, lobby = lobby, overlay = overlayReturn, presence = presenceReturn)

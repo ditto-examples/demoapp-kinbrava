@@ -32,6 +32,30 @@ internal object CocosBack {
     fun blocked(page: String, raidConnected: Boolean): Boolean = page == "RAID" && raidConnected
 
     /**
+     * What a Back press did: went somewhere ([MOVED], stopping watching included), was swallowed ([BLOCKED]: my
+     * tournament duel, a connected Raid table) or is the system's (the Main screen: the activity's own Back).
+     */
+    enum class Press { MOVED, BLOCKED, NONE }
+
+    /** [PlayerNavigation.back]'s outcome on [page], given the tournament's [nav] (already applied) for it. */
+    fun press(page: String, nav: CocosTournamentBack.Nav, raidConnected: Boolean): Press = when {
+        page == "MENU" -> Press.NONE
+        nav == CocosTournamentBack.Nav.PUBLISH_AND_STAY -> Press.MOVED
+        nav == CocosTournamentBack.Nav.STAY -> Press.BLOCKED
+        blocked(page, raidConnected) -> Press.BLOCKED
+        else -> Press.MOVED
+    }
+
+    /**
+     * The system Back gesture or key: true when the app took it (the activity stays); `ui.back` plays only when Back
+     * went somewhere, so a blocked Back is silent, as on Swift, where the gesture is blocked outright.
+     */
+    fun systemBack(press: Press, cue: (String) -> Unit): Boolean {
+        if (press == Press.MOVED) cue("ui.back")
+        return press != Press.NONE
+    }
+
+    /**
      * The place for a return [target] page: the Main screen, SETTINGS, or a mode's page, which is the GAME while a Raid
      * room shows ([raidInRoom]) or a match sits under SETTINGS ([overMatch]), else that mode's LOBBY.
      */
