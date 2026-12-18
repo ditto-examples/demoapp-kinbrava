@@ -26,7 +26,7 @@ How the repo is laid out and how to build and install every app, as of 2026-11-1
 | `tools/` | `build-all.sh`, `link-skills.sh`, `install-ditto-skills.sh`, `fixturegen/` (Swift package), `art/*.py`, `latency/summarize.py` | Source |
 | `.agents/skills/` | Agent skills for every agent (8 pinned Ditto skills, Xcode skills, Android skills, this repo's own skills) | Ditto skills: installed copies, don't edit |
 | `.claude/skills/` | One symlink per skill into `.agents/skills/`, made by `tools/link-skills.sh` | Generated links |
-| `.github/workflows/ci.yml` | CI for Linux (Kotlin) and macOS (Apple). No git remote yet, so it doesn't run | Source |
+| `.github/workflows/ci.yml` | CI on pull requests and `main`: Android (Linux), Apple (macOS) and the MonoGame desktop build on Linux only (Windows is checked by hand, to save runner minutes) | Source |
 | `build/` | Logs (`build/logs/`), DerivedData (`build/DerivedData`), art review pages (`build/art/`) | Generated, git-ignored |
 
 ## Toolchain versions
@@ -97,7 +97,7 @@ The Apple builds need no Gradle or JDK: SwiftPM compiles the C++ rules as the `R
 
 ## What `tools/build-all.sh` does
 
-It runs 15 steps in order and prints PASS or FAIL for each. It doesn't stop at the first failure. Exit code = number of failures.
+It runs 16 steps in order and prints PASS or FAIL for each. It doesn't stop at the first failure. Exit code = number of failures.
 
 | # | Step name | Command |
 | --- | --- | --- |
@@ -107,13 +107,24 @@ It runs 15 steps in order and prints PASS or FAIL for each. It doesn't stop at t
 | 4 | `proto-kotlin-test` | `./gradlew :android:proto:test` |
 | 5 | `cpp-fx-test` | `cmake -S cpp/fx -B build/cpp-fx -DCMAKE_BUILD_TYPE=Debug && cmake --build build/cpp-fx && ctest --test-dir build/cpp-fx --output-on-failure` (the effects module's C++ tests, `rrfx_tests`) |
 | 6 | `cpp-rules-test` | `cmake -S cpp/rules -B build/cpp-rules -DCMAKE_BUILD_TYPE=Debug && cmake --build build/cpp-rules && ctest --test-dir build/cpp-rules --output-on-failure` (the rules' own C++ tests) |
-| 7 | `monogame-desktop` | `python3 monogame/tools/check.py` (MonoGame desktop build and checks) |
-| 8 | `android-debug` | bootstrap, then `./gradlew :android-cocos:app:testKotlinDittoDebugUnitTest :android-cocos:app:assembleKotlinDittoDebug` |
-| 9 | `android-release` | bootstrap, then `./gradlew :android-cocos:app:assembleKotlinDittoRelease` |
-| 10–12 | `host-ios-simulator`, `host-ios-device`, `host-macos` | `xcodebuild … -scheme RuneRaidHost` |
-| 13–15 | `player-ios-simulator`, `player-ios-device`, `player-macos` | `xcodebuild … -scheme RuneRaidPlayer` |
+| 7 | `cpp-sfx-test` | `uv run tools/audio/gen_catalog.py --check && cmake -S cpp/sfx -B build/cpp-sfx -DCMAKE_BUILD_TYPE=Debug && cmake --build build/cpp-sfx && ctest --test-dir build/cpp-sfx --output-on-failure` (the sound rules' C++ tests, `rrsfx_tests`; the check fails when `cpp/sfx/src/CatalogData.inc` is stale against the approved sets) |
+| 8 | `monogame-desktop` | `python3 monogame/tools/check.py` (MonoGame desktop build and checks) |
+| 9 | `android-debug` | bootstrap, then `./gradlew :android-cocos:app:testKotlinDittoDebugUnitTest :android-cocos:app:assembleKotlinDittoDebug` |
+| 10 | `android-release` | bootstrap, then `./gradlew :android-cocos:app:assembleKotlinDittoRelease` |
+| 11–13 | `host-ios-simulator`, `host-ios-device`, `host-macos` | `xcodebuild … -scheme RuneRaidHost` |
+| 14–16 | `player-ios-simulator`, `player-ios-device`, `player-macos` | `xcodebuild … -scheme RuneRaidPlayer` |
 
-The bootstrap is `python3 android-cocos/tools/bootstrap.py --kotlin-only --android-x86-64`. CI runs the same C++ tests in its `apple` job, after the RRProto tests.
+The .NET SDK for step 8 needs no setup on a fresh clone. `monogame/tools/build.py` calls `ensure_dotnet()` and runs every
+`dotnet` command from the path it returns. In order: it uses `build/dotnet-11.0.101` when that holds `sdk/11.0.101` and
+the `dotnet` executable; otherwise it links the first known SDK root that has `sdk/11.0.101` (`~/.dotnet`,
+`/usr/local/share/dotnet`, `/usr/share/dotnet`, `%ProgramFiles%\dotnet`, or the folder of the `dotnet` on `PATH`) to that
+directory (a symlink, a junction on Windows); otherwise it downloads the official `dotnet-install.sh` (`dotnet-install.ps1`
+on Windows) from `https://dot.net/v1/` and installs 11.0.101 into `build/dotnet-11.0.101`. A stale link there is removed
+first, so the installer never writes into a host SDK. `monogame/global.json` pins `11.0.101` with `rollForward:
+latestFeature`, so at build time a newer 11.0.x feature band found in a linked root may be picked instead; the pin means
+"the 11.0 band, 101 or later".
+
+The bootstrap is `python3 android-cocos/tools/bootstrap.py --kotlin-only --android-x86-64`. CI runs the same C++ tests (both modules, with the catalog check) in its `apple` job, after the RRProto tests.
 
 Apple steps use `-configuration Debug -skipPackagePluginValidation -derivedDataPath build/DerivedData -allowProvisioningUpdates ARCHS=arm64` and the generic destinations `generic/platform=iOS Simulator`, `generic/platform=iOS`, `generic/platform=macOS`.
 

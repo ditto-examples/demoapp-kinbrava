@@ -78,21 +78,23 @@ internal class CocosRaidActions(private val table: TableClient) {
                     dropHint = "${card.name}: nobody is knocked down right now"
                 } else selected = key.takeUnless { it == selected }
             }
-            "hero" -> selected?.let { play(s, it, verb, id) }
+            "hero" -> selected?.let { play(s, it, verb, id, viaDrop = false) }
             "monster" -> selected?.let { pick ->
                 val wire = pick.removePrefix("card/").toIntOrNull()
-                if (wire != null && table.balance.cardByWireId(wire)?.isAttack == true) play(s, pick, verb, id)
+                if (wire != null && table.balance.cardByWireId(wire)?.isAttack == true) play(s, pick, verb, id, viaDrop = false)
             }
             "drop" -> {
                 table.endAim()
                 if (args.size >= 5) play(s, args.subList(1, args.size - 2).joinToString("/"),
-                    args[args.lastIndex - 1], args.last().toIntOrNull())
+                    args[args.lastIndex - 1], args.last().toIntOrNull(), viaDrop = true)
             }
         }
     }
 
-    private fun play(s: TableUiState, source: String, target: String, id: Int?) {
-        when (val play = resolveRaidPlay(table.balance, s, source, target, id)) {
+    private fun play(s: TableUiState, source: String, target: String, id: Int?, viaDrop: Boolean) {
+        val play = resolveRaidPlay(table.balance, s, source, target, id)
+        CocosRaidSound.after(play, viaDrop)?.let { CocosSound.cue(it) }
+        when (play) {
             is RaidPlay.Cast -> table.cast(play.card, monster = play.monster, heroSlot = play.hero)
             is RaidPlay.Potion -> table.useItem(play.wire, play.hero)
             is RaidPlay.NoAlly -> { selected = null; dropHint = play.reason; return }
@@ -102,6 +104,11 @@ internal class CocosRaidActions(private val table: TableClient) {
         selected = null
         dropHint = null
     }
+}
+
+/** Game sound for a Raid play: a tap-cast clicks like a drag cast (RaidPage.cpp plays the drop's own click). */
+internal object CocosRaidSound {
+    fun after(play: RaidPlay?, viaDrop: Boolean): String? = if (play is RaidPlay.Cast && !viaDrop) "ui.card.cast" else null
 }
 
 internal sealed interface RaidPlay {

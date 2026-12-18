@@ -77,6 +77,12 @@ public struct FxRing: Sendable, Equatable {
 public final class FxEngine {
     private let engine: OpaquePointer
 
+    /// Game sound: called once per effect event of each input the list push admits (`rrfx_map` on that input); never for
+    /// the priming list or a seq already pushed. The player turns each event into its cue (`SoundPlayer.fx`).
+    public var soundSink: ((rrfx_event) -> Void)?
+    /// rrfx_map's out buffer, held by the engine: no allocation per hit.
+    private var soundEvents = [rrfx_event](repeating: rrfx_event(), count: 4)
+
     public init() {
         guard let e = rrfx_engine_new() else { fatalError("rrfx_engine_new: out of memory") }
         engine = e
@@ -119,7 +125,9 @@ public final class FxEngine {
     // MARK: Feeding
 
     /// One input, straight to the module (it drops a seq it has already seen). Bypasses the input gate.
-    public func push(_ input: DuelFxInput) {
+    public func push(_ input: DuelFxInput) { push(input, sound: false) }
+
+    private func push(_ input: DuelFxInput, sound: Bool) {
         input.label.withCString { label in
             var c = rrfx_input_defaults()
             c.seq = input.seq
@@ -143,20 +151,27 @@ public final class FxEngine {
             c.shielded = input.shielded
             c.guarded = input.guarded
             rrfx_push(engine, &c)
+            if sound, let sink = soundSink {
+                let n = soundEvents.withUnsafeMutableBufferPointer { rrfx_map(&c, $0.baseAddress, Int32($0.count)) }
+                for i in 0..<min(Int(n), soundEvents.count) { sink(soundEvents[i]) }
+            }
         }
     }
 
     /// The duel model's whole list (newest last), as it is sent again and again: the first list since `init` or `reset()`
     /// only sets the floor (ruling A); later, each input with a seq above the last one pushed, once. `origin` gives an
-    /// Arena cast's starting point (the card I cast, the opponent's portrait); nil leaves the module's default.
-    public func push(_ list: [DuelFxInput], origin: (DuelFxInput) -> CGPoint? = { _ in nil }) {
+    /// Arena cast's starting point (the card I cast, the opponent's portrait); nil leaves the module's default. `admitted`
+    /// sees each input the gate lets through, once, after it was pushed (a renderer starts its card flight there).
+    public func push(_ list: [DuelFxInput], origin: (DuelFxInput) -> CGPoint? = { _ in nil },
+                     admitted: (DuelFxInput) -> Void = { _ in }) {
         let newest = list.map(\.seq).max() ?? 0
         if rrfx_gate_prime(engine, newest) { return }
         for input in list where rrfx_gate_admit(engine, input.seq) {
             if input.source == .arenaCast, input.caster != input.target, level == .full, let point = origin(input) {
                 castOrigin(slot: input.caster, point: point, seq: input.seq)
             }
-            push(input)
+            push(input, sound: true)
+            admitted(input)
         }
     }
 
@@ -265,6 +280,38 @@ public final class FxEngine {
 
     /// How far below a pop its shadow sits, in points (negative: down).
     public static let popShadowDy = CGFloat(rrfx_pop_shadow_dy())
+
+    /// A cast card's flight (`rrfx_card_flight_at`): where its face is `ageMs` after it left `start` for `end` (a target's
+    /// anchor), its scale (× the hand card's size) and alpha 0…1; `done` (always when reduced): draw nothing.
+    public static func cardFlight(from start: CGPoint, to end: CGPoint, ageMs: Double, level: FxLevel) -> FxCardFlight {
+        var f = rrfx_card_flight()
+        rrfx_card_flight_at(Float(start.x), Float(start.y), Float(end.x), Float(end.y), Float(ageMs),
+                            level == .reduced ? RRFX_LEVEL_REDUCED : RRFX_LEVEL_FULL, &f)
+        return FxCardFlight(center: CGPoint(x: CGFloat(f.x), y: CGFloat(f.y)), scale: CGFloat(f.scale), alpha: CGFloat(f.alpha),
+                            progress: CGFloat(f.progress), done: f.done)
+    }
+
+    /// Whether `input` starts a card flight (`rrfx_card_flies`): a cast of my card (`mySlot`; nil while watching) at the full
+    /// level, not let go from a drag (`dragMarkAgeMs`: how long ago this card was let go from a drag, a mark kept until my
+    /// first admitted input for the card uses it up; under `castDragMarkKeep` stops it) and not the same cast again
+    /// (`sinceSameCastMs`: since the last admitted input of this card by this caster; under `cardFlightRepeat` stops it).
+    /// nil: none.
+    public static func cardFlies(_ input: DuelFxInput, mySlot: Int?, dragMarkAgeMs: Double? = nil, sinceSameCastMs: Double? = nil,
+                                 level: FxLevel) -> Bool {
+        guard let mine = mySlot else { return false }
+        return rrfx_card_flies(source(input.source), Int32(clamping: input.caster), Int32(clamping: mine), input.poison,
+                               Float(dragMarkAgeMs ?? -1), Float(sinceSameCastMs ?? -1),
+                               level == .reduced ? RRFX_LEVEL_REDUCED : RRFX_LEVEL_FULL)
+    }
+
+    /// How long a drag mark is kept at most (seconds; my first admitted input for the card uses it up), and how soon the same
+    /// card by the same caster may fly again (seconds).
+    public static let castDragMarkKeep = TimeInterval(RRFX_CAST_DRAG_MARK_KEEP_MS) / 1000
+    public static let cardFlightRepeat = TimeInterval(RRFX_CARD_FLIGHT_REPEAT_MS) / 1000
+
+    /// A card flight's length (seconds) and how many fly at once (a third replaces the oldest).
+    public static let cardFlightDuration = TimeInterval(RRFX_CARD_FLIGHT_MS) / 1000
+    public static let maxCardFlights = Int(RRFX_MAX_CARD_FLIGHTS)
 
     public static func word(_ word: FxWord) -> String {
         let id: Int32
@@ -381,6 +428,15 @@ public final class FxEngine {
         case .dragAura: return RRFX_PULSE_DRAG_AURA
         }
     }
+}
+
+/// Where a cast card's face is during its flight (`FxEngine.cardFlight`).
+public struct FxCardFlight: Sendable, Equatable {
+    public var center: CGPoint
+    public var scale: CGFloat
+    public var alpha: CGFloat
+    public var progress: CGFloat
+    public var done: Bool
 }
 
 /// One hand card's lift over the module's time (`rrfx_lift_step`: ease-out over `liftSeconds`, snapped when reduced). Step

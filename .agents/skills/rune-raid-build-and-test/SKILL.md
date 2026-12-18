@@ -9,7 +9,7 @@ Full detail: [repo and build](../../../docs/guide/01-repo-and-build.md) · [tool
 
 ## Done means
 
-`tools/build-all.sh` ends with `ALL BUILDS PASSED` (13 steps: shared tests, fixtures check, Swift + Kotlin proto tests, the `cpp/fx` C++ tests (`cpp-fx-test`), Android debug + release, host and player × iOS simulator / iOS device / macOS). Logs: `build/logs/<step>.log`; summary: `build/logs/summary.txt`. It takes minutes; for a quick loop run the single command for what you changed.
+`tools/build-all.sh` ends with `ALL BUILDS PASSED` (16 steps: Android core tests, fixtures check, Swift + Kotlin proto tests, the `cpp/fx`, `cpp/rules` and `cpp/sfx` C++ tests (`cpp-sfx-test` with the sound catalog check), the MonoGame desktop build and checks, Android debug + release, host and player × iOS simulator / iOS device / macOS). Logs: `build/logs/<step>.log`; summary: `build/logs/summary.txt`. It takes minutes; for a quick loop run the single command for what you changed.
 
 Then, for finished work: `./gradlew :android:core:simulate` (balance gates), `./gradlew :android:core:simulateArena` (Arena 1v1 and 2v2), `tools/rrnet-view-tests.sh` (Apple scenes, headless), install the final build on the **physical** lab devices (iPad host, iPhone 14, Galaxy Z Fold5, Pixel 10a) and play a run on them. Simulators and the emulator are fine (and fastest) for UI work while building, but they can't test Bluetooth, P2P Wi-Fi/AWDL, radio range or real touch, so the last pass is always on hardware. Report what ran where and list anything seen only on a simulator as "not verified on hardware". Leave the iPad host on plain `RR_HOST_CODE=LABX` and no test state (bot mode, test heroes, switches) on any device. Policy: `AGENTS.md` §How we test.
 
@@ -58,6 +58,8 @@ Apple env vars (Mac: set on the binary in `Contents/MacOS/`; simulator: `SIMCTL_
 | `RR_HOST_BOTS=warrior:good,cleric:expert` | host: seat host bots at launch |
 | `RR_DIFFICULTY=easy\|normal\|hard\|vote` | host: System Configuration's difficulty for this launch, not saved (`RaidRoom.setHostDifficulty`): phone votes, leavers and back-to-lobby resets don't change a fixed pick. Unset = the saved setting (default: the players' vote). `RR_AUTOSTART` only fires on a phone's Hello, so a bots-only table needs START ROOM tapped (`axe tap --label "START ROOM"`; on an iPad the host starts with the sidebar hidden, so tap the sidebar button first); `RR_AUTOSTART=3` waits for 3 seats |
 | `RR_EFFECTS=auto\|full\|reduced` | phone and host: System Configuration's GRAPHICS for this launch, not saved (twin of Android's `--es effects`). Auto = full effects unless Low Power Mode or a serious thermal state; Reduce Motion always reduces |
+| `RR_SOUND=off\|on`, `RR_MUSIC=<0-100>`, `RR_SFX=<0-100>` | phone, host and the MonoGame desktop game: SETTINGS' SOUND for this launch, never saved (a SETTINGS change wins per field) (Android `--es sound off\|on`, `--ei music <n>`, `--ei sfx <n>`); bad values logged as `sound switch ignored: …` |
+| `RR_SOUND_LOG=1` | log every sound command, `SOUND start v3 sfx.hit.fire g=0.26` (os_log category `sound`; Android `--ez soundLog true`, `adb logcat -s RRSound`, which also logs `other audio: media=… own=…`; MonoGame prints on stdout) |
 | `RR_DITTO_OFFICE=1` | host: every run from this launch is Ditto Office (Adam Fish, one room); asked for again in each lobby, never saved |
 | `RR_EVENT=Name`, `RR_TABLE_LABEL=Table 4` | event labels for this launch (host; players `RR_EVENT` / `--es event`), not saved |
 | `RR_CONFIG=1` | open System Configuration at launch (`--ez config true`); handy on the Duo simulator, which axe can't tap |
@@ -187,6 +189,18 @@ Layouts follow `PlayerLayout` (wide / tight / short = wide and tight, by size): 
 
 - Apple stdout lines start with `[RuneRaid]` (peer key, transports, `hub(<role>): …` stats every 5 s). Android: `adb logcat -s RuneRaid`.
 - RTT CSVs: `Documents/latency/` (Apple), `files/latency/` (Android: `adb shell run-as com.ditto.runeraid.player cat files/latency/<f> > <f>`), Mac `~/Library/Containers/com.ditto.runeraid.<host|player>/Data/Documents/latency`. Summarize: `tools/latency/summarize.py rtt-*.csv --markdown`; results go in `docs/latency.md`.
+
+## Sound recipe (local models, `tools/audio/`)
+
+1. `uv run tools/audio/make_audio.py <set> [ids…]` (sets `music`, `stings`, `sfx`, `ui`; ACE-Step in `$RR_ACESTEP_HOME`, MOSS in `$TTRPG_SFX_HOME`, sfxr built in). Slow; never part of a build.
+2. `uv run tools/audio/review_audio.py <set> --open`: listen, APPROVE or REJECT with a note (writes `audio/<set>/<set>.json` and `build/audio/approved/`; back that folder up).
+3. `uv run tools/audio/audiolib.py --summary` must print `all sets complete`.
+4. `uv run tools/audio/install_audio.py`, then `--check`: RRNet `Resources/Sound/<cue>.m4a|.caf`, Android `assets/sound/<cue>.ogg`, and `cpp/sfx/src/CatalogData.inc` regenerated (generated: never edit). Rebuild.
+5. Tests: `uv run --with pytest --with numpy --with soundfile pytest tools/audio/tests -q`; the C++ rules `cmake -S cpp/sfx -B build/cpp-sfx && cmake --build build/cpp-sfx && ctest --test-dir build/cpp-sfx`.
+
+Details: guide 02, "Sound pipeline".
+
+Playing it (guide 11): the shared `rrsfx::Director` decides, Apple `SoundPlayer` (RRNet), Cocos `SoundPlayer.cpp` and MonoGame `SoundPlayer.cs` play. MonoGame: `python3 monogame/tools/check.py` runs `--check-sound` (headless: shared rules, every cue's Ogg, Raid moments, the player's command log; no window or audio device needed), or run `./RuneRaid --check-sound` from a published build; `RR_SOUND_LOG=1` prints the commands. The same script finds or installs the pinned .NET 11.0.101 SDK on a fresh clone (`build/dotnet-11.0.101`: used, else a linked host SDK, else `dotnet-install.sh`). Check a change with the log on (`RR_SOUND_LOG=1` / `--ez soundLog true`): simulator `xcrun simctl spawn <UDID> log stream --level debug --predicate 'subsystem == "com.ditto.runeraid" AND category == "sound"'`, Android `adb logcat -s RRSound`. A duel's sounds without networking on Android: `--es arenaReplay rogue_mage_v1`. Raid sounds: Apple and Kotlin have the same vector tests (`RaidSoundFeedTests`, `RaidSoundFeedTest`) over the shared `PhoneRaid`; check a Raid run by the log (its hit, kill, room and run cues). Tests: `SoundPlayerTests` in `tools/rrnet-view-tests.sh`, `CocosSoundTest` in `./gradlew :android-cocos:app:testKotlinDittoDebugUnitTest`. Sounds are judged by ear on devices (lag, clicks, loop seams, loudness).
 
 ## Art recipe (PixelLab)
 

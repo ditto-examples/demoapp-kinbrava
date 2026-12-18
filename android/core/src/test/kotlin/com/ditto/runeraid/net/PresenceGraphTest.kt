@@ -35,15 +35,16 @@ class PresenceGraphTest {
 
     @Test
     fun radialLayoutSeatsLocalAtOriginAndPacksExpandedRings() {
-        val peers = (1..12).map { "p$it" }
+        // Ring 1 of the expanded layout seats 12, so 16 direct peers need a second ring.
+        val peers = (1..16).map { "p$it" }
         val edges = peers.map { LayoutEdgeInput("local", it) }
         val compact = calculateRadialLayout("local", peers, edges, radiusScale = 1f)
         assertEquals(Point2D(0f, 0f), compact.positions["local"])
-        assertEquals(12, compact.ringAssignments[1]?.size)
+        assertEquals(16, compact.ringAssignments[1]?.size)
 
         val expanded = calculateRadialLayout("local", peers, edges, radiusScale = EXPANDED_RADIUS_SCALE)
         assertEquals(Point2D(0f, 0f), expanded.positions["local"])
-        assertTrue((expanded.ringAssignments.keys.maxOrNull() ?: 0) >= 2, "12 peers should pack across multiple rings")
+        assertTrue((expanded.ringAssignments.keys.maxOrNull() ?: 0) >= 2, "16 peers should pack across multiple rings")
         for (p in peers) {
             val pos = assertNotNull(expanded.positions[p])
             assertTrue(hypot(pos.x.toDouble(), pos.y.toDouble()) >= BASE_RADIUS_DP)
@@ -151,5 +152,34 @@ class PresenceGraphTest {
             dashIntervalsDp(LinkType.BLUETOOTH, true).toList(),
         )
         assertEquals(patterns.size, patterns.distinct().size)
+    }
+
+    // The Apple viewer (MeshColors, MeshLayoutEngine in RRNet) is the reference look.
+    @Test
+    fun connectionStylesMatchTheAppleViewer() {
+        val expected = mapOf(
+            // Shapes, not just colours: dotted, solid, dashed, dash-dot, dash-dot-dot (0 = a round dot).
+            LinkType.BLUETOOTH to (0xFF0A85FFL to listOf(0f, 6f)),
+            LinkType.LAN to (0xFF33C759L to emptyList()),
+            LinkType.P2P_WIFI to (0xFFC71A38L to listOf(10f, 7f)),
+            LinkType.WEBSOCKET to (0xFFFF9400L to listOf(12f, 6f, 0f, 6f)),
+            LinkType.MULTICAST to (0xFFFFD60AL to listOf(12f, 6f, 0f, 5f, 0f, 6f)),
+        )
+        for ((type, style) in expected) {
+            assertEquals(style.first, connectionColorArgb(type, isCloud = false), "$type colour")
+            assertEquals(style.second, dashIntervalsDp(type, isCloud = false).toList(), "$type dash")
+        }
+        assertEquals(0xFFB052DEL, connectionColorArgb(LinkType.WEBSOCKET, isCloud = true))
+        assertEquals(listOf(20f, 8f), dashIntervalsDp(LinkType.WEBSOCKET, isCloud = true).toList())
+        assertEquals(listOf(4f, 6f), dashIntervalsDp(LinkType.UNKNOWN, isCloud = false).toList())
+    }
+
+    @Test
+    fun ringsAreSizedLikeTheAppleViewer() {
+        val links = listOf(LayoutEdgeInput("me", "a"), LayoutEdgeInput("me", "b"), LayoutEdgeInput("a", "c"))
+        val layout = calculateRadialLayout("me", listOf("a", "b", "c"), links, EXPANDED_RADIUS_SCALE)
+        assertEquals(150f * EXPANDED_RADIUS_SCALE, layout.ringRadii.getValue(1), 0.01f)
+        val compact = calculateRadialLayout("me", listOf("a", "b", "c"), links)
+        assertEquals(270f, compact.ringRadii.getValue(2), 0.01f)
     }
 }

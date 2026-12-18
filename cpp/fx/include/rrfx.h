@@ -45,6 +45,17 @@ static const int32_t RRFX_ELEMENT_ICE = 3;
 static const int32_t RRFX_ELEMENT_HOLY = 4;
 static const int32_t RRFX_ELEMENT_POISON = 5;
 
+/* Effect kinds (rrfx::Kind), as rrfx_map hands them out. */
+static const int32_t RRFX_KIND_CAST = 0;
+static const int32_t RRFX_KIND_HIT = 1;
+static const int32_t RRFX_KIND_HEAL = 2;
+static const int32_t RRFX_KIND_SHIELD = 3;
+static const int32_t RRFX_KIND_BLOCK = 4;
+static const int32_t RRFX_KIND_KNOCK_OUT = 5;
+static const int32_t RRFX_KIND_NO_POWER = 6;
+static const int32_t RRFX_KIND_POISON = 7;
+static const int32_t RRFX_KIND_POWER_GIFT = 8;
+
 /* Layers (rrfx::Layer). */
 static const int32_t RRFX_LAYER_STAGE = 0;
 static const int32_t RRFX_LAYER_PARTY = 1;
@@ -96,6 +107,16 @@ static const int32_t RRFX_MAX_TEXTS = 10;
 /* How long a renderer keeps the point where I let a card go, for my bolt's origin (the cast's input may come after the card
  * left the hand), in milliseconds. static_assert-ed in CApi.cpp. */
 static const int32_t RRFX_CAST_ORIGIN_KEEP_MS = 600;
+/* How long a renderer keeps the mark that I let a card go from a drag, at most: my first admitted input for that card
+ * uses it up (rrfx_card_flies); and how soon the same card by the same caster may fly again. Milliseconds;
+ * static_assert-ed in CApi.cpp. */
+static const int32_t RRFX_CAST_DRAG_MARK_KEEP_MS = 3000;
+static const int32_t RRFX_CARD_FLIGHT_REPEAT_MS = 100;
+
+/* A cast card's flight (rrfx/Tracks.h): its length in milliseconds and how many fly at once (a third replaces the
+ * oldest). static_assert-ed in CApi.cpp. */
+static const int32_t RRFX_CARD_FLIGHT_MS = 240;
+static const int32_t RRFX_MAX_CARD_FLIGHTS = 2;
 
 /* Alphas (0..255) the bars and gauge are drawn with; static_assert-ed against rrfx/Palette.h in CApi.cpp. */
 static const int32_t RRFX_HP_TRACK_ALPHA = 220;     /* TRACK_DARK behind my HP bar */
@@ -116,6 +137,13 @@ typedef struct rrfx_input {
     int32_t healed, power;
     bool revived, shielded, guarded;
 } rrfx_input;
+
+/* One mapped effect event (rrfx::Event), the part a sound needs: kind (RRFX_KIND_*), heroes by slot, element. */
+typedef struct rrfx_event {
+    int64_t seq;
+    int32_t kind, actor, target, element;
+    bool weakness, pop_only;
+} rrfx_event;
 
 /* A hero's place on screen (rrfx::Anchor). */
 typedef struct rrfx_anchor {
@@ -159,6 +187,9 @@ void rrfx_set_cast_origin(rrfx_engine* e, int32_t slot, float x, float y);
 void rrfx_set_cast_origin_for(rrfx_engine* e, int32_t slot, int64_t seq, float x, float y);
 void rrfx_clear_hand_rect(rrfx_engine* e);     /* no hand on screen: NO POWER shows over my anchor */
 void rrfx_push(rrfx_engine* e, const rrfx_input* input);
+/* The effect events one input maps to (rrfx::map), with no engine: copies up to cap of them into out and returns how
+ * many map produced (may exceed cap; then only the first cap are written). NULL input or an unknown source → 0. */
+int32_t rrfx_map(const rrfx_input* input, rrfx_event* out, int32_t cap);
 void rrfx_push_result(rrfx_engine* e, int32_t outcome /* 1 win, -1 lose, 0 other */, float cx, float cy, float h);
 void rrfx_step(rrfx_engine* e, float dt);
 bool rrfx_active(const rrfx_engine* e);
@@ -201,6 +232,23 @@ typedef struct rrfx_lift_track {
     float start, end, elapsed, duration;
 } rrfx_lift_track;
 float rrfx_lift_step(rrfx_lift_track* track, bool raised, float dt, int32_t level);
+/* A cast card's flight (rrfx::CardFlight): the face's centre (y-up), its scale (× the hand card's size), alpha 0..1,
+ * progress 0..1, and done (draw nothing). */
+typedef struct rrfx_card_flight {
+    float x, y, scale, alpha, progress;
+    bool done;
+} rrfx_card_flight;
+/* Where a flight from (sx, sy) to (ex, ey) is age_ms after it started (rrfx::cardFlightAt); always done when reduced.
+ * NULL out is fine. */
+void rrfx_card_flight_at(float sx, float sy, float ex, float ey, float age_ms, int32_t level, rrfx_card_flight* out);
+/* Whether an input starts a card flight (rrfx::cardFlies): a cast of my card (RRFX_SOURCE_ARENA_CAST, _SELF_CAST,
+ * _TOURNEY_HIT that is no poison tick, _TOURNEY_ASSIST; caster == my_slot >= 0) at the full level, not let go from a drag
+ * (drag_mark_age_ms: how long ago this card was let go from a drag, the mark kept until my first admitted input for the
+ * card uses it up; under RRFX_CAST_DRAG_MARK_KEEP_MS stops it) and not the same cast again (since_same_cast_ms: since the
+ * last admitted input of this card by this caster; under RRFX_CARD_FLIGHT_REPEAT_MS stops it). Negative: none. An
+ * unknown source: false. */
+bool rrfx_card_flies(int32_t source, int32_t caster, int32_t my_slot, bool poison, float drag_mark_age_ms,
+                     float since_same_cast_ms, int32_t level);
 /* How far below a pop its shadow sits, in points (negative: down; × density on Cocos). */
 float rrfx_pop_shadow_dy(void);
 

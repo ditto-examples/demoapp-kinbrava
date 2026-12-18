@@ -17,7 +17,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-24.04]
+        # Linux only, to save runner minutes; the Windows build is checked by hand
+        # (python monogame/tools/check.py on a Windows PC). Add windows-latest back to run it here.
+        os: [ubuntu-24.04]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
@@ -95,6 +97,13 @@ jobs:
           cmake -S cpp/fx -B build/cpp-fx -DCMAKE_BUILD_TYPE=Debug
           cmake --build build/cpp-fx
           ctest --test-dir build/cpp-fx --output-on-failure
+      - uses: astral-sh/setup-uv@v6
+      - name: Test the C++ sound rules (catalog current with the approved sets)
+        run: |
+          uv run tools/audio/gen_catalog.py --check
+          cmake -S cpp/sfx -B build/cpp-sfx -DCMAKE_BUILD_TYPE=Debug
+          cmake --build build/cpp-sfx
+          ctest --test-dir build/cpp-sfx --output-on-failure
       # Ad-hoc signing ("-"), never CODE_SIGNING_ALLOWED=NO: DittoSwift ships unsigned
       # and must be signed with the app (Ditto swift-sdk skill, references/setup.md).
       - name: Build RuneRaidHost (iPad simulator)

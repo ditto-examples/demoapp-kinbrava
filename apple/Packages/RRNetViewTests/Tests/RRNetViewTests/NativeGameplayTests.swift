@@ -32,6 +32,26 @@ struct NativeGameplayTests {
         #expect(room.drainEvents().contains { if case .finished = $0 { true } else { false } })
     }
 
+    @Test func raidSoundEventsDecode() throws {
+        let raid = SharedRaidRules(seed: 123)
+        #expect(raid.addPlayer(id: "a", classID: "mage", nowMs: 0))
+        _ = raid.drainEvents()
+        raid.startRoom(nowMs: 0)
+        let started = raid.drainEvents().compactMap { event -> (Int, String, String, Bool)? in
+            if case let .roomStarted(index, kind, wing, runStart) = event { return (index, kind, wing, runStart) }
+            return nil
+        }
+        #expect(started.count == 1 && started[0].0 == 0 && started[0].3 && !started[0].2.isEmpty)
+        let firebolt = try #require(raid.catalog.cards.first { $0.cardID == "firebolt" })
+        let cast = raid.cast(playerID: "a", cardWireID: firebolt.wireID, monsterIndex: 0, targetPlayerID: nil, nowMs: 0)
+        #expect(cast.status == .ok)
+        let landed = raid.drainEvents().compactMap { event -> (UInt32, String, Bool, Int, Bool)? in
+            if case let .castLanded(byID, wire, element, attack, _, kills, heal) = event, byID == "a" { return (wire, element, attack, kills, heal) }
+            return nil
+        }
+        #expect(landed.count == 1 && landed[0].0 == firebolt.wireID && landed[0].1 == "fire" && landed[0].2 && landed[0].3 == 0 && !landed[0].4)
+    }
+
     @Test(arguments: [Float.nan, .infinity, -.infinity], [true, false])
     func catchWithNonfiniteAccuracy(accuracy: Float, success: Bool) throws {
         let raid = SharedRaidRules(seed: 123)

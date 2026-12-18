@@ -1,8 +1,9 @@
-#include "DashedStroke.h"
 #include "SceneAccessibility.h"
 #include "MeshPage.h"
 #include "AppDelegate.h"
-#include "RoundedPanel.h"
+#include "PlayerWidgets.h"
+#include "SoundPlayer.h"
+#include "SmoothInk.h"
 #include "platform/android/jni/JniHelper.h"
 #include "json/writer.h"
 #include "json/stringbuffer.h"
@@ -17,6 +18,7 @@ const Color4B gold(255, 214, 94, 255), paper(242, 235, 217, 255), muted(186, 173
     dark(20, 15, 28, 255);
 const Color4F panel(.13f, .10f, .18f, .97f), border(.65f, .52f, .24f, 1);
 void send(const std::string& action) {
+    SoundPlayer::shared().cue("ui.tap");
     JniHelper::callStaticVoidMethod(bridge, "pick", "mesh/" + action);
 }
 std::string serialized(const rapidjson::Value& item) {
@@ -41,11 +43,35 @@ Label* label(Node* parent, const std::string& text, float sp, float density, Col
     parent->addChild(l);
     return l;
 }
-DrawNode* box(Node* parent, Rect r, Color4F fill, Color4F stroke, float radius = 8) {
-    auto ink = DrawNode::create();
-    parent->addChild(ink);
-    roundedPanel(ink, r, radius, fill, stroke);
-    return ink;
+// Move a label so its texture starts on a whole screen pixel: a text texture drawn 1:1 but half a
+// pixel off is filtered across two pixels and looks soft.
+void snap(Label* l) {
+    auto parent = l->getParent();
+    if (!parent)
+        return;
+    const Vec2 corner = l->convertToWorldSpace(Vec2::ZERO);
+    const Vec2 delta(std::round(corner.x) - corner.x, std::round(corner.y) - corner.y);
+    const Vec2 here = parent->convertToWorldSpace(l->getPosition());
+    l->setPosition(parent->convertToNodeSpace(here + delta));
+}
+void snapAll(Node* node) {
+    for (auto child : node->getChildren()) {
+        if (auto l = dynamic_cast<Label*>(child))
+            snap(l);
+        else
+            snapAll(child);
+    }
+}
+SmoothInk* ink(Node* parent, float pixel) {
+    auto d = SmoothInk::create();
+    d->setPixel(pixel);
+    parent->addChild(d);
+    return d;
+}
+SmoothInk* box(Node* parent, Rect r, Color4F fill, Color4F stroke, float pixel, float radius = 8) {
+    auto d = ink(parent, pixel);
+    d->panel(r, radius, fill, stroke);
+    return d;
 }
 ui::Button* hit(Node* parent, Rect r, std::function<void()> action, const std::string& key = "",
                 const std::string& title = "") {
@@ -60,38 +86,45 @@ ui::Button* hit(Node* parent, Rect r, std::function<void()> action, const std::s
     parent->addChild(b);
     return b;
 }
-void glyph(Node* parent, Rect r, const std::string& icon, Color4F color) {
-    auto d = DrawNode::create();
-    parent->addChild(d);
+void glyph(Node* parent, Rect r, const std::string& icon, Color4F color, float pixel) {
+    auto d = ink(parent, pixel);
     d->setPosition(Vec2(r.getMidX(), r.getMidY()));
-    auto line = [&](float x, float y, float xx, float yy) {
-        d->drawSegment(Vec2(x, y), Vec2(xx, yy), .95f, color);
+    const float stroke = 1.9f;
+    auto line = [&](float x, float y, float xx, float yy) { d->line(Vec2(x, y), Vec2(xx, yy), stroke, color); };
+    auto curve = [&](Vec2 a, Vec2 c, Vec2 b) {
+        std::vector<Vec2> points;
+        for (int i = 0; i <= 24; ++i) {
+            const float t = i / 24.f;
+            points.push_back(a * ((1 - t) * (1 - t)) + c * (2 * (1 - t) * t) + b * (t * t));
+        }
+        return points;
     };
     if (icon == "search") {
-        d->drawCircle(Vec2(-2, 2), 5.5f, 0, 18, false, color);
+        d->ring(Vec2(-2, 2), 5.5f, stroke, color);
         line(2, -2, 7, -7);
     } else if (icon == "close") {
         line(-5, -5, 5, 5);
         line(-5, 5, 5, -5);
     } else if (icon == "reset") {
-        d->drawCircle(Vec2::ZERO, 6, 0, 20, false, color);
+        d->ring(Vec2::ZERO, 6, stroke, color);
         line(-10, 0, -4, 0);
         line(4, 0, 10, 0);
         line(0, 4, 0, 10);
         line(0, -10, 0, -4);
     } else if (icon == "eye" || icon == "hidden") {
-        d->drawQuadBezier(Vec2(-9, 0), Vec2(0, 11), Vec2(9, 0), 12, color);
-        d->drawQuadBezier(Vec2(-9, 0), Vec2(0, -11), Vec2(9, 0), 12, color);
-        d->drawSolidCircle(Vec2::ZERO, 2.5f, 0, 12, color);
+        auto outline = curve(Vec2(-9, 0), Vec2(0, 11), Vec2(9, 0));
+        auto lower = curve(Vec2(9, 0), Vec2(0, -11), Vec2(-9, 0));
+        outline.insert(outline.end(), lower.begin() + 1, lower.end() - 1);
+        d->stroke(outline, true, stroke, color);
+        d->disc(Vec2::ZERO, 2.5f, color);
         if (icon == "hidden")
             line(-8, 8, 8, -8);
     } else if (icon == "stars") {
         for (Vec2 at : {Vec2(-2, -1), Vec2(5, 5)}) {
             float a = at.x < 0 ? 7 : 3;
-            Vec2 points[] = {at + Vec2(0, a),  at + Vec2(2, 2),   at + Vec2(a, 0),  at + Vec2(2, -2),
-                             at + Vec2(0, -a), at + Vec2(-2, -2), at + Vec2(-a, 0), at + Vec2(-2, 2)};
-            for (int i = 0; i < 8; ++i)
-                d->drawTriangle(at, points[i], points[(i + 1) % 8], color);
+            d->fill({at + Vec2(0, a), at + Vec2(-2, 2), at + Vec2(-a, 0), at + Vec2(-2, -2), at + Vec2(0, -a),
+                     at + Vec2(2, -2), at + Vec2(a, 0), at + Vec2(2, 2)},
+                    color, &at);
         }
     } else {
         line(-6, 0, 6, 0);
@@ -119,9 +152,9 @@ bool MeshPage::init() {
     addChild(canvas);
     world = Node::create();
     canvas->addChild(world);
-    motes = DrawNode::create();
+    motes = SmoothInk::create();
     world->addChild(motes, -2);
-    lines = DrawNode::create();
+    lines = SmoothInk::create();
     world->addChild(lines, -1);
     header = Node::create();
     addChild(header, 2);
@@ -137,37 +170,32 @@ void MeshPage::rebuildHeader() {
     const float w = view.width;
     const float hh = 89 * font;
     const float searchH = 32 * font;
-    box(header, Rect(0, 0, w, hh), panel, panel, 0);
+    box(header, Rect(0, 0, w, hh), panel, panel, 1 / density, 0);
+    // The standard back button, top left (2026-12-17: it replaced CLOSE at the right). It leaves the graph at once
+    // ("mesh/close"); the system Back closes an open card, the search or the focus first, as before.
+    const float backH = 40; // the standard back row (PlayerWidgets.h)
+    const float lead = 6 + player::kit::backButton(header, 6, hh - 26 * font + backH / 2, font, backWord,
+                                                   backSpoken, [] { player::kit::pick("mesh/close"); });
     if (auto art = Sprite::create("icons/presence.png")) {
         art->getTexture()->setAliasTexParameters();
         art->setScale(31 / art->getContentSize().width);
-        art->setPosition(Vec2(27, hh - 25 * font));
+        art->setPosition(Vec2(lead + 21, hh - 25 * font));
         header->addChild(art);
     }
-    const float bodyW = std::max(1.f, w - 155);
-    label(header, "MESH", 22 * font, density, gold, Vec2(50 + bodyW / 2, hh - 17 * font), bodyW,
+    const float bodyW = std::max(1.f, w - lead - 56);
+    label(header, "MESH", 22 * font, density, gold, Vec2(lead + 44 + bodyW / 2, hh - 17 * font), bodyW,
           TextHAlignment::LEFT);
-    countText = label(header, "", 11 * font, density, muted, Vec2(50 + bodyW / 2, hh - 35 * font), bodyW,
+    countText = label(header, "", 11 * font, density, muted, Vec2(lead + 44 + bodyW / 2, hh - 35 * font), bodyW,
                       TextHAlignment::LEFT);
-    Rect close(w - 91, hh - 42 * font, 80, 34 * font);
-    auto frame = ui::Scale9Sprite::create(Rect(28, 24, 249, 77), "ui/button_frame.png");
-    if (frame) {
-        frame->setScale(.35f);
-        frame->setContentSize(close.size / .35f);
-        frame->setPosition(Vec2(close.getMidX(), close.getMidY()));
-        header->addChild(frame);
-    }
-    label(header, "CLOSE", 14 * font, density, gold, Vec2(close.getMidX(), close.getMidY()));
-    hit(header, close, [] { send("close"); }, "close", "Close mesh graph");
     Rect field(12, 5, w - 24, searchH);
-    box(header, field, Color4F(dark), Color4F(.42f, .36f, .48f, 1), 6);
+    box(header, field, Color4F(dark), Color4F(.42f, .36f, .48f, 1), 1 / density, 6);
     Rect find(13, 5, 32, searchH), clear(w - 45, 5, 32, searchH);
-    glyph(header, find, "search", Color4F(muted));
+    glyph(header, find, "search", Color4F(muted), 1 / density);
     hit(header, find, [] { send("submit"); }, "submit", "Submit search");
     auto clearGroup = Node::create();
     clearGroup->setName("clear");
     header->addChild(clearGroup);
-    glyph(clearGroup, clear, "close", Color4F(muted));
+    glyph(clearGroup, clear, "close", Color4F(muted), 1 / density);
     hit(
         clearGroup, clear,
         [this] {
@@ -190,6 +218,7 @@ void MeshPage::rebuildHeader() {
     search->setInputFlag(ui::EditBox::InputFlag::SENSITIVE);
     search->setReturnType(ui::EditBox::KeyboardReturnType::SEARCH);
     search->setDelegate(this);
+    snapAll(header);
 }
 void MeshPage::editBoxTextChanged(ui::EditBox*, const std::string& text) {
     send("query/" + text);
@@ -201,44 +230,63 @@ void MeshPage::editBoxEditingDidEndWithAction(ui::EditBox*, EditBoxEndAction act
         send("submit");
 }
 
-void MeshPage::stylePeer(Peer& p, const rapidjson::Value& data) {
-    const std::string title = data["label"].GetString(), kind = data["kind"].GetString(),
-                      art = data["art"].GetString();
-    const bool local = data["local"].GetBool();
-    const std::string appearance = kind + "\n" + title + "\n" + art + (local ? "*" : "");
+void MeshPage::stylePeer(Peer& p) {
+    // Text and edges are drawn for the zoom they are seen at, so they stay sharp when zoomed.
+    const float scale = density * peerZoom;
+    const std::string appearance = p.kind + "\n" + p.title + "\n" + p.art + p.frame + (p.local ? "*" : "") + "\n" +
+                                   std::to_string(peerZoom);
     if (appearance == p.appearance)
         return;
     p.appearance = appearance;
     p.node->removeAllChildren();
-    auto ink = DrawNode::create();
-    p.node->addChild(ink);
-    if (kind == "hero") {
-        roundedPanel(ink, Rect(-30, -30, 60, 60), 5, Color4F(dark), local ? Color4F(gold) : border, 2);
-        auto sprite = Sprite::create(art);
+    auto shapes = ink(p.node, 1 / scale);
+    // Sizes, strokes and colours follow the Apple viewer's MeshNode.
+    if (p.kind == "hero") {
+        Color4F frame = border;
+        if (p.frame.size() == 6) {
+            const unsigned rgb = std::stoul(p.frame, nullptr, 16);
+            frame = Color4F(((rgb >> 16) & 255) / 255.f, ((rgb >> 8) & 255) / 255.f, (rgb & 255) / 255.f, 1);
+        }
+        shapes->panel(Rect(-31, -31, 62, 62), 4, panel, p.local ? Color4F(gold) : frame, p.local ? 1.5f : 1);
+        auto sprite = Sprite::create(p.art);
         if (sprite) {
             sprite->getTexture()->setAliasTexParameters();
-            sprite->setScale(56 /
-                             std::max(sprite->getContentSize().width, sprite->getContentSize().height));
+            sprite->setScale(56 / std::max(sprite->getContentSize().width, sprite->getContentSize().height));
             p.node->addChild(sprite);
         }
-        auto name = label(p.node, title, 13, density, local ? gold : paper, Vec2(0, -43));
-        float w = std::max(62.f, name->getBoundingBox().size.width + 8);
-        roundedPanel(ink, Rect(-w / 2, -53, w, 20), 3, Color4F(dark), Color4F(dark));
-        if (local) {
-            roundedPanel(ink, Rect(-15, 29, 30, 14), 3, Color4F(gold), Color4F(gold));
-            label(p.node, "YOU", 9, density, dark, Vec2(0, 36));
+        auto name = label(p.node, p.title, 13, scale, p.local ? gold : paper, Vec2(0, -42));
+        const float nameW = std::ceil(name->getBoundingBox().size.width);
+        Color4F plate(dark);
+        plate.a = .85f;
+        shapes->panel(Rect(-nameW / 2 - 4, -51, nameW + 8, 18), 3, plate, Color4F(0, 0, 0, 0), 0);
+        if (p.local) {
+            shapes->panel(Rect(-15, 28, 30, 14), 3, Color4F(gold), Color4F(0, 0, 0, 0), 0);
+            label(p.node, "YOU", 9, scale, dark, Vec2(0, 35));
         }
-        p.hitSize = Size(w, 105);
+        p.hitSize = Size(std::max(62.f, nameW + 8), 90);
     } else {
-        auto name = label(p.node, title, 12, density, kind == "host" ? dark : Color4B::WHITE, Vec2::ZERO);
-        p.hitSize = Size(name->getBoundingBox().size.width + 24, 26);
-        Color4F fill = kind == "host"    ? Color4F(gold)
-                       : kind == "cloud" ? Color4F(.58f, .27f, .84f, 1)
-                       : local           ? Color4F(.04f, .52f, 1, 1)
-                                         : Color4F(.20f, .62f, .35f, 1);
-        roundedPanel(ink, Rect(-p.hitSize.width / 2, -13, p.hitSize.width, 26), 13, fill,
-                     local ? Color4F(gold) : fill, local ? 2 : 1);
+        auto name = label(p.node, p.title, 12, scale, p.kind == "host" ? dark : Color4B::WHITE, Vec2::ZERO);
+        p.hitSize = Size(std::ceil(name->getBoundingBox().size.width + 24), 26);
+        Color4F fill = p.kind == "host"    ? Color4F(gold)
+                       : p.kind == "cloud" ? Color4F(.69f, .32f, .87f, 1)
+                       : p.local           ? Color4F(.04f, .52f, 1, 1)
+                                           : Color4F(.20f, .62f, .35f, 1);
+        Color4F stroke = fill;
+        stroke.a = .8f;
+        shapes->panel(Rect(-p.hitSize.width / 2, -13, p.hitSize.width, 26), 13, fill,
+                      p.local ? Color4F(gold) : stroke, p.local ? 1.25f : 1);
     }
+}
+void MeshPage::sharpen() {
+    const float scale = world->getScale();
+    if (std::abs(1 / (density * scale) - linePixel) > linePixel * .01f)
+        dirtyLines = true;
+    if (!fingers.empty() || world->getNumberOfRunningActions() > 0 || std::abs(scale - peerZoom) < peerZoom * .08f)
+        return;
+    peerZoom = std::round(scale * 100) / 100;
+    for (auto& item : peers)
+        if (!item.second.leaving)
+            stylePeer(item.second);
 }
 void MeshPage::apply(const rapidjson::Document& data) {
     auto px = Director::getInstance()->getVisibleSize();
@@ -247,13 +295,28 @@ void MeshPage::apply(const rapidjson::Document& data) {
                          (px.height - insets.top - insets.bottom) / density);
     const bool resized = !view.equals(available);
     setPosition(Vec2(insets.left, insets.bottom));
+    // The back button's word (Kotlin `CocosBack`: where Back goes from the graph).
+    const bool hasBack = data.HasMember("back") && data["back"].IsObject();
+    const std::string word = hasBack ? data["back"]["word"].GetString() : "MENU";
+    const std::string spoken = hasBack ? data["back"]["spoken"].GetString() : "Back to the menu";
+    // The header (and its back word) is rebuilt only while the search is not being edited; a word that changed meanwhile
+    // stays pending (not stored) and is drawn by the next apply after editing ends (fix round 1).
+    const bool backChanged = word != backWord || spoken != backSpoken;
+    if (backChanged && !resized && search && !editing) {
+        backWord = word;
+        backSpoken = spoken;
+        rebuildHeader();
+    }
     if (resized) {
         view = available;
         canvas->setContentSize(Size(view.width, std::max(1.f, view.height - 89 * font)));
         header->setPositionY(canvas->getContentSize().height);
         // Keep the edit box alive during IME-induced height changes.
-        if (!search || std::abs(search->getContentSize().width / density - (view.width - 96)) > 1) {
+        const bool widthChanged = search && std::abs(search->getContentSize().width / density - (view.width - 96)) > 1;
+        if (!search || (backChanged && !editing) || widthChanged) {
             editing = false;
+            backWord = word;
+            backSpoken = spoken;
             rebuildHeader();
         }
     }
@@ -269,6 +332,7 @@ void MeshPage::apply(const rapidjson::Document& data) {
     int count = data["count"].GetInt();
     countText->setString(std::to_string(count) + (count == 1 ? " peer" : " peers") + " · this device #" +
                          data["device"].GetString());
+    snap(countText);
     const std::string nextFocus = data["focus"].GetString();
     const bool switched = nextFocus != focus, reset = resetRevision != data["reset"].GetInt();
     const bool first = resetRevision < 0;
@@ -303,7 +367,12 @@ void MeshPage::apply(const rapidjson::Document& data) {
             added = true;
         }
         Size old = peer.hitSize;
-        stylePeer(peer, v);
+        peer.kind = v["kind"].GetString();
+        peer.title = v["label"].GetString();
+        peer.art = v["art"].GetString();
+        peer.frame = v.HasMember("frame") ? v["frame"].GetString() : "";
+        peer.local = v["local"].GetBool();
+        stylePeer(peer);
         peer.active = v["active"].GetBool();
         const std::string name = v["label"].GetString();
         sceneaccess::control(
@@ -382,7 +451,8 @@ void MeshPage::apply(const rapidjson::Document& data) {
             link.from = e["from"].GetString();
             link.to = e["to"].GetString();
             link.arc = e["arc"].GetBool();
-            link.bend = e["bend"].GetDouble();
+            link.cloud = e.HasMember("cloud") && e["cloud"].GetBool();
+            link.offset = e["offset"].GetDouble();
             unsigned c = e["color"].GetUint();
             link.color = Color4F(((c >> 16) & 255) / 255.f, ((c >> 8) & 255) / 255.f, (c & 255) / 255.f,
                                  e["alpha"].GetDouble());
@@ -454,8 +524,10 @@ void MeshPage::camera(bool animate) {
         world->setPosition(position);
         world->setScale(zoom);
     }
-    if (zoomText)
+    if (zoomText) {
         zoomText->setString(std::to_string(int(std::round(zoom * 100))) + "%");
+        snap(zoomText);
+    }
 }
 void MeshPage::zoomAt(float factor, Vec2 from, Vec2 to) {
     const auto size = canvas->getContentSize();
@@ -559,32 +631,48 @@ void MeshPage::installGestures() {
 
 void MeshPage::drawEdges() {
     lines->clear();
+    linePixel = 1 / (density * world->getScale());
+    lines->setPixel(linePixel);
+    // The Apple viewer's MeshLine: parallel transports shift both ends sideways, then a quadratic
+    // curve bows to one side, or outward from the centre for links between two other peers.
     for (const auto& link : links) {
         auto from = peers.find(link.from), to = peers.find(link.to);
-        if (from == peers.end() || to == peers.end() || link.dash.empty())
+        if (from == peers.end() || to == peers.end())
             continue;
-        const Vec2 a = from->second.node->getPosition(), b = to->second.node->getPosition();
+        Vec2 a = from->second.node->getPosition(), b = to->second.node->getPosition();
         const float dist = a.distance(b);
-        if (dist < 1)
+        if (dist < .1f)
             continue;
-        const Vec2 mid = (a + b) / 2, normal = Vec2(-(b - a).y, (b - a).x) / dist;
-        Vec2 control = mid + normal * link.bend;
+        const Vec2 side = Vec2(-(b - a).y, (b - a).x) / dist;
+        a += side * link.offset;
+        b += side * link.offset;
+        const Vec2 mid = (a + b) / 2;
+        Vec2 control = mid + side * std::min(60.f, dist * .15f);
         if (link.arc && mid.length() > 1)
-            control += mid.getNormalized() * std::min(90.f, dist * .25f);
-        else
-            control += normal * std::min(60.f, dist * .15f);
-        DashedStroke stroke(lines, link.dash, link.color, 1.2f);
-        Vec2 prior = a;
-        for (int i = 1; i <= 20; ++i) {
-            float t = i / 20.f;
-            Vec2 next = a * ((1 - t) * (1 - t)) + control * (2 * (1 - t) * t) + b * (t * t);
-            stroke.segment(prior, next);
-            prior = next;
+            control = mid + mid.getNormalized() * std::min(90.f, dist * .25f);
+        const int steps = std::max(16, std::min(96, int(dist * world->getScale() / 6)));
+        std::vector<Vec2> curve;
+        curve.reserve(steps + 1);
+        for (int i = 0; i <= steps; ++i) {
+            const float t = float(i) / steps;
+            curve.push_back(a * ((1 - t) * (1 - t)) + control * (2 * (1 - t) * t) + b * (t * t));
+        }
+        lines->dashed(curve, link.dash, 2, link.color, true);
+        if (link.cloud) {
+            // The Apple MeshLine's cloud circles: one per 40 along the link, at least 3.
+            const int count = std::max(3, int(dist / 40) - 1);
+            Color4F dot = link.color;
+            dot.a *= .8f;
+            for (int i = 1; i <= count; ++i) {
+                const float t = float(i) / (count + 1);
+                lines->disc(a * ((1 - t) * (1 - t)) + control * (2 * (1 - t) * t) + b * (t * t), 3, dot);
+            }
         }
     }
 }
 void MeshPage::drawMotes() {
     motes->clear();
+    motes->setPixel(1 / (density * world->getScale()));
     for (int i = 1; i <= 160; ++i) {
         const float phase = i * 2.39996f;
         Vec2 center((i * 487 % 1409) - 704.f + 10 * std::sin(phase + moteTime * .16f),
@@ -595,10 +683,11 @@ void MeshPage::drawMotes() {
         const float angle = i % 6 == 0 ? moteTime * .20f : 0;
         const Vec2 dx(r * std::cos(angle), r * std::sin(angle)), dy(-dx.y, dx.x);
         Vec2 corners[] = {center - dx - dy, center + dx - dy, center + dx + dy, center - dx + dy};
-        motes->drawSolidPoly(corners, 4, color);
+        motes->fill({corners[0], corners[1], corners[2], corners[3]}, color);
     }
 }
 void MeshPage::update(float dt) {
+    sharpen();
     for (auto& link : links) {
         if (link.color.a == link.targetAlpha)
             continue;
@@ -660,12 +749,12 @@ void MeshPage::rebuildOverlay(const rapidjson::Document& data, bool resized) {
     float right = w - margin;
     const float percentWidth = 39;
     const float barWidth = 10 + (side + 4) * (visible ? 5 : 3) + (visible ? percentWidth + 3 : 0);
-    box(overlay, Rect(right - barWidth + 4, margin - 4, barWidth, side + 8), panel, border);
+    box(overlay, Rect(right - barWidth + 4, margin - 4, barWidth, side + 8), panel, border, 1 / density);
     auto tool = [&](const std::string& icon, const std::string& title, std::function<void()> action,
                     bool on = true) {
         Rect r(right - side, margin, side, side);
 
-        glyph(overlay, r, icon, on ? Color4F(gold) : Color4F(muted));
+        glyph(overlay, r, icon, on ? Color4F(gold) : Color4F(muted), 1 / density);
         hit(overlay, r, action, "tool/" + icon, title);
         right -= side + 4;
     };
@@ -692,12 +781,11 @@ void MeshPage::rebuildOverlay(const rapidjson::Document& data, bool resized) {
         const float height = 30 * font + legend.Size() * row;
         const float bottom = w < 640 ? margin + side + 8 : margin;
         Rect r(margin, bottom, std::min(146.f * font, w - margin * 2), height);
-        box(overlay, r, panel, border);
+        box(overlay, r, panel, border, 1 / density);
         label(overlay, "CONNECTIONS", 11 * font, density, gold, Vec2(r.getMidX(), r.getMaxY() - 14 * font),
               r.size.width - 20, TextHAlignment::LEFT);
         float cy = r.getMaxY() - 29 * font;
-        auto ink = DrawNode::create();
-        overlay->addChild(ink);
+        auto legendInk = ink(overlay, 1 / density);
         for (const auto& entry : legend.GetArray()) {
             const unsigned argb = entry["color"].GetUint();
             Color4F color(((argb >> 16) & 255) / 255.f, ((argb >> 8) & 255) / 255.f, (argb & 255) / 255.f,
@@ -705,9 +793,9 @@ void MeshPage::rebuildOverlay(const rapidjson::Document& data, bool resized) {
             std::vector<float> pattern;
             for (const auto& n : entry["dash"].GetArray())
                 pattern.push_back(n.GetDouble());
-            DashedStroke(ink, pattern, color, 1.1f).segment(Vec2(margin + 10, cy), Vec2(margin + 56, cy));
+            legendInk->dashed({Vec2(margin + 10, cy), Vec2(margin + 56, cy)}, pattern, 2, color, true);
             if (std::string(entry["name"].GetString()) == "Cloud")
-                ink->drawSolidCircle(Vec2(margin + 33, cy), 3, 0, 12, color);
+                legendInk->disc(Vec2(margin + 33, cy), 3, color);
             const float span = r.size.width - 72;
             label(overlay, entry["name"].GetString(), 10 * font, density, paper,
                   Vec2(margin + 64 + span / 2, cy), span, TextHAlignment::LEFT);
@@ -718,11 +806,11 @@ void MeshPage::rebuildOverlay(const rapidjson::Document& data, bool resized) {
         const std::string name = std::string("FOCUSED ON ") + data["focusName"].GetString();
         const float width = std::min(w - 20, float(42 + name.size() * 7 * font));
         Rect banner((w - width) / 2, h - 40 * font, width, 30 * font);
-        box(overlay, banner, panel, border, 15 * font);
+        box(overlay, banner, panel, border, 1 / density, 15 * font);
         label(overlay, name, 13 * font, density, gold, Vec2(banner.getMidX() - 12, banner.getMidY()),
               banner.size.width - 37);
         glyph(overlay, Rect(banner.getMaxX() - 30, banner.origin.y, 30, banner.size.height), "close",
-              Color4F(muted));
+              Color4F(muted), 1 / density);
         hit(overlay, banner, [] { send("unfocus"); }, "unfocus", name + ", exit focus");
     }
     auto scroll = [&](Node* parent, Rect rect, float contentHeight, const std::string& id) {
@@ -749,17 +837,12 @@ void MeshPage::rebuildOverlay(const rapidjson::Document& data, bool resized) {
         layer->setAnchorPoint(Vec2(.5f, .5f));
         layer->setPosition(Vec2(w / 2, h / 2));
         overlay->addChild(layer);
-        if (changeDetail && !reduced) {
-            layer->setScale(.97f);
-            layer->setOpacity(0);
-            layer->runAction(Spawn::createWithTwoActions(FadeIn::create(.15f), ScaleTo::create(.15f, 1)));
-        }
         const float width = std::min(360.f, w - 16), pad = std::min(27.f, width * .07f);
         const float row = 30 * font,
                     contentH = d["rows"].Size() * row + (d["refocus"].GetBool() ? 42 * font : 0);
         const float height = std::max(1.f, std::min(h - 8, contentH + 64 * font + pad));
         Rect card((w - width) / 2, (h - height) / 2, width, height);
-        box(layer, card, panel, border);
+        box(layer, card, panel, border, 1 / density);
         auto frame = ui::Scale9Sprite::create(Rect(42, 51, 108, 158), "ui/hero_card_frame.png");
         if (frame) {
             frame->setScale(.5f);
@@ -773,7 +856,7 @@ void MeshPage::rebuildOverlay(const rapidjson::Document& data, bool resized) {
         label(layer, d["title"].GetString(), 18 * font, density, gold,
               Vec2(card.getMidX() - 16, top - 12 * font), width - 2 * pad - 30, TextHAlignment::LEFT);
         Rect close(card.getMaxX() - pad - 28, top - 26 * font, 28, 26 * font);
-        glyph(layer, close, "close", Color4F(muted));
+        glyph(layer, close, "close", Color4F(muted), 1 / density);
         hit(layer, close, [] { send("dismiss"); }, "dismiss", "Close peer details");
         const std::string subtitle = d["subtitle"].GetString();
         float subtitleH = subtitle.empty() ? 0.f : 15 * font;
@@ -807,7 +890,7 @@ void MeshPage::rebuildOverlay(const rapidjson::Document& data, bool resized) {
         float need = results.Empty() ? rowH : results.Size() * rowH;
         float height = std::min(need, std::min(224.f * font, std::max(rowH, h * .6f)));
         Rect r(w - width - 12, h - height - 5, width, height);
-        box(overlay, r, panel, border);
+        box(overlay, r, panel, border, 1 / density);
         auto items = scroll(overlay, r, need, "search:" + std::string(data["query"].GetString()));
         if (results.Empty())
             label(items, std::string("No peers match “") + data["query"].GetString() + "”", 13 * font,
@@ -826,5 +909,11 @@ void MeshPage::rebuildOverlay(const rapidjson::Document& data, bool resized) {
             hit(items, Rect(0, y - rowH, width, rowH), [id] { send("pick/" + id); }, "result/" + id, title);
             y -= rowH;
         }
+    }
+    snapAll(overlay);
+    if (auto layer = overlay->getChildByName("mesh-detail"); layer && changeDetail && !reduced) {
+        layer->setScale(.97f);
+        layer->setOpacity(0);
+        layer->runAction(Spawn::createWithTwoActions(FadeIn::create(.15f), ScaleTo::create(.15f, 1)));
     }
 }

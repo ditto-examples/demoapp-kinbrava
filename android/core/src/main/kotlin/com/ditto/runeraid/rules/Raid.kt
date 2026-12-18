@@ -153,6 +153,36 @@ sealed class RaidEvent {
     @Serializable
     @SerialName("ResultsUpdated")
     data class ResultsUpdated(val roomIndex: Int) : RaidEvent()
+
+    /**
+     * Room [roomIndex] began ([kind] `normal | elite | treasure | boss`, in [wing]); [runStart] when it began the run.
+     * Emitted for the sounds only.
+     */
+    @Serializable
+    @SerialName("RoomStarted")
+    data class RoomStarted(val roomIndex: Int, val kind: String, val wing: String, val runStart: Boolean) : RaidEvent()
+
+    /** Monster [monsterIndex] died to [byId]'s card, splash or poison ([cause] `card | splash | poison`). */
+    @Serializable
+    @SerialName("MonsterDied")
+    data class MonsterDied(val monsterIndex: Int, val byId: String, val cause: String) : RaidEvent()
+
+    /**
+     * [byId]'s card [cardWireId] was cast and accepted. After the cast's [MonsterDied], [Splash] and
+     * [Healed] events. [attack] targets a monster ([kills] it killed, [weaknessHit]); a support card is [heal] when
+     * it restores HP or revives. [element] is the card's element or `none`.
+     */
+    @Serializable
+    @SerialName("CastLanded")
+    data class CastLanded(
+        val byId: String,
+        val cardWireId: Int,
+        val element: String,
+        val attack: Boolean,
+        val weaknessHit: Boolean,
+        val kills: Int,
+        val heal: Boolean,
+    ) : RaidEvent()
 }
 
 /**

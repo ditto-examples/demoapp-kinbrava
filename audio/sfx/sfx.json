@@ -1,0 +1,1145 @@
+{
+  "set": "sfx",
+  "engine": "moss",
+  "about": "Combat sound effects for the duels and the Raid (cues from rrfx::Event kinds and elements, spec section 1). Punchy, short, game-ready; sfxr items are 8-bit layers.",
+  "defaults": {
+    "seconds": 2,
+    "loop": false,
+    "takes": 3
+  },
+  "items": [
+    {
+      "id": "hit_fire",
+      "cue": "sfx.hit.fire",
+      "prompt": "A fireball spell impact in a fantasy video game, a burst of roaring flame and a crackling whoosh, short and punchy, 16-bit JRPG video game sound",
+      "takes": [
+        {
+          "n": 1,
+          "seed": 1143564653,
+          "engine": "moss",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 1.8361451247165532,
+            "peak_db": -1.0,
+            "lufs": -14.24,
+            "silent": false
+          },
+          "prompt": "A fireball spell impact in a fantasy video game, a burst of roaring flame and a crackling whoosh, short and punchy, 16-bit JRPG video game sound",
+          "seconds": 2
+        },
+        {
+          "n": 2,
+          "seed": 2054801647,
+          "engine": "moss",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 1.9182766439909298,
+            "peak_db": -1.0,
+            "lufs": -12.83,
+            "silent": false
+          },
+          "prompt": "A fireball spell impact in a fantasy video game, a burst of roaring flame and a crackling whoosh, short and punchy, 16-bit JRPG video game sound",
+          "seconds": 2
+        },
+        {
+          "n": 3,
+          "seed": 844709438,
+          "engine": "moss",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 1.7959183673469388,
+            "peak_db": -1.0,
+            "lufs": -12.62,
+            "silent": false
+          },
+          "prompt": "A fireball spell impact in a fantasy video game, a burst of roaring flame and a crackling whoosh, short and punchy, 16-bit JRPG video game sound",
+          "seconds": 2
+        }
+      ],
+      "status": "approved",
+      "approvedTake": 1,
+      "note": "",
+      "approvedSha256": "0714d2bf4a70b7e9908bde1dd9436713510bef432e6aefad87bf60e181857aa6"
+    },
+    {
+      "id": "hit_ice",
+      "cue": "sfx.hit.ice",
+      "prompt": "An ice spell impact in a fantasy video game, sharp crystalline shatter of ice shards with a cold glassy crack, short and punchy, 16-bit JRPG video game sound",
+      "takes": [
+        {
+          "n": 1,
+          "seed": 2025955876,
+          "engine": "moss",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 1.7655102040816326,
+            "peak_db": -1.0,
+            "lufs": -13.99,
+            "silent": false
+          },
+          "prompt": "An ice spell impact in a fantasy video game, sharp crystalline shatter of ice shards with a cold glassy crack, short and punchy, 16-bit JRPG video game sound",
+          "seconds": 2
+        },
+        {
+          "n": 2,
+          "seed": 922277713,
+          "engine": "moss",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 1.4451473922902494,
+            "peak_db": -1.0,
+            "lufs": -17.41,
+            "silent": false
+          },
+          "prompt": "An ice spell impact in a fantasy video game, sharp crystalline shatter of ice shards with a cold glassy crack, short and punchy, 16-bit JRPG video game sound",
+          "seconds": 2
+        },
+        {
+          "n": 3,
+          "seed": 339868903,
+          "engine": "moss",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 1.499342403628118,
+            "peak_db": -1.0,
+            "lufs": -13.37,
+            "silent": false
+          },
+          "prompt": "An ice spell impact in a fantasy video game, sharp crystalline shatter of ice shards with a cold glassy crack, short and punchy, 16-bit JRPG video game sound",
+          "seconds": 2
+        }
+      ],
+      "status": "approved",
+      "approvedTake": 3,
+      "note": "",
+      "approvedSha256": "4e4d9e63b3a30536090e34889b3aae2fec4a186f11b4743e52c188e7e27bbc32"
+    },
+    {
+      "id": "hit_holy",
+      "cue": "sfx.hit.holy",
+      "prompt": "A holy light spell impact in a fantasy video game, a bright shimmering chime burst with a radiant magical swell, short, 16-bit JRPG video game sound",
+      "takes": [
+        {
+          "n": 1,
+          "seed": 1553242629,
+          "engine": "moss",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 1.987687074829932,
+            "peak_db": -1.0,
+            "lufs": -17.63,
+            "silent": false
+          },
+          "prompt": "A holy light spell impact in a fantasy video game, a bright shimmering chime burst with a radiant magical swell, short, 16-bit JRPG video game sound",
+          "seconds": 2
+        },
+        {
+          "n": 2,
+          "seed": 985756150,
+          "engine": "moss",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 1.5381179138321996,
+            "peak_db": -1.0,
+            "lufs": -13.1,
+            "silent": false
+          },
+          "prompt": "A holy light spell impact in a fantasy video game, a bright shimmering chime burst with a radiant magical swell, short, 16-bit JRPG video game sound",
+          "seconds": 2
+        },
+        {
+          "n": 3,
+          "seed": 637128991,
+          "engine": "moss",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 1.5755102040816327,
+            "peak_db": -1.0,
+            "lufs": -15.04,
+            "silent": false
+          },
+          "prompt": "A holy light spell impact in a fantasy video game, a bright shimmering chime burst with a radiant magical swell, short, 16-bit JRPG video game sound",
+          "seconds": 2
+        }
+      ],
+      "status": "approved",
+      "approvedTake": 1,
+      "note": "",
+      "approvedSha256": "98646ce0a58554fb011db7856845d1b05191653bf2a1364287d4b823e880667c"
+    },
+    {
+      "id": "hit_poison",
+      "cue": "sfx.hit.poison",
+      "prompt": "A poison spell hit in a fantasy video game, a wet bubbling acid splash with a sickly hiss, short, 16-bit JRPG video game sound",
+      "takes": [
+        {
+          "n": 1,
+          "seed": 1850623504,
+          "engine": "moss",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 1.7059183673469387,
+            "peak_db": -1.0,
+            "lufs": -13.4,
+            "silent": false
+          },
+          "prompt": "A poison spell hit in a fantasy video game, a wet bubbling acid splash with a sickly hiss, short, 16-bit JRPG video game sound",
+          "seconds": 2
+        },
+        {
+          "n": 2,
+          "seed": 1596773409,
+          "engine": "moss",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 1.6984580498866213,
+            "peak_db": -1.0,
+            "lufs": -13.71,
+            "silent": false
+          },
+          "prompt": "A poison spell hit in a fantasy video game, a wet bubbling acid splash with a sickly hiss, short, 16-bit JRPG video game sound",
+          "seconds": 2
+        },
+        {
+          "n": 3,
+          "seed": 1506256725,
+          "engine": "moss",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 1.3056462585034014,
+            "peak_db": -1.0,
+            "lufs": -14.66,
+            "silent": false
+          },
+          "prompt": "A poison spell hit in a fantasy video game, a wet bubbling acid splash with a sickly hiss, short, 16-bit JRPG video game sound",
+          "seconds": 2
+        }
+      ],
+      "status": "approved",
+      "approvedTake": 2,
+      "note": "",
+      "approvedSha256": "9f0f1275881a31be43c370593b799c94ce5d10e94ad68b5073198d18a9aba135"
+    },
+    {
+      "id": "hit_physical",
+      "cue": "sfx.hit.physical",
+      "prompt": "A sword slash hitting an enemy in a fantasy video game, a sharp metal swing whoosh and a meaty impact thud, short and punchy, 16-bit JRPG video game sound",
+      "takes": [
+        {
+          "n": 1,
+          "seed": 1042462107,
+          "engine": "moss",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 0.3903854875283447,
+            "peak_db": -1.0,
+            "lufs": null,
+            "silent": false
+          },
+          "prompt": "A sword slash hitting an enemy in a fantasy video game, a sharp metal swing whoosh and a meaty impact thud, short and punchy, 16-bit JRPG video game sound",
+          "seconds": 2
+        },
+        {
+          "n": 2,
+          "seed": 1346366891,
+          "engine": "moss",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 0.8757369614512471,
+            "peak_db": -1.0,
+            "lufs": -11.51,
+            "silent": false
+          },
+          "prompt": "A sword slash hitting an enemy in a fantasy video game, a sharp metal swing whoosh and a meaty impact thud, short and punchy, 16-bit JRPG video game sound",
+          "seconds": 2
+        },
+        {
+          "n": 3,
+          "seed": 1874307298,
+          "engine": "moss",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 0.7887981859410431,
+            "peak_db": -1.0,
+            "lufs": -13.62,
+            "silent": false
+          },
+          "prompt": "A sword slash hitting an enemy in a fantasy video game, a sharp metal swing whoosh and a meaty impact thud, short and punchy, 16-bit JRPG video game sound",
+          "seconds": 2
+        }
+      ],
+      "status": "approved",
+      "approvedTake": 3,
+      "note": "",
+      "approvedSha256": "1c57c0627d185b58f21a5262f468e0e82ed8cb9b31710dc3ad2b72a02b11b049"
+    },
+    {
+      "id": "hit_weakness",
+      "cue": "sfx.hit.weakness",
+      "prompt": {
+        "preset": "explosion"
+      },
+      "takes": [
+        {
+          "n": 1,
+          "seed": 1214993652,
+          "engine": "sfxr",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 0.4002040816326531,
+            "peak_db": -1.0,
+            "lufs": -6.95,
+            "silent": false
+          },
+          "prompt": {
+            "preset": "explosion"
+          },
+          "seconds": 2
+        },
+        {
+          "n": 2,
+          "seed": 1917640472,
+          "engine": "sfxr",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 0.7114965986394558,
+            "peak_db": -1.0,
+            "lufs": -1.34,
+            "silent": false
+          },
+          "prompt": {
+            "preset": "explosion"
+          },
+          "seconds": 2
+        },
+        {
+          "n": 3,
+          "seed": 1650427416,
+          "engine": "sfxr",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 0.3285487528344671,
+            "peak_db": -1.0,
+            "lufs": null,
+            "silent": false
+          },
+          "prompt": {
+            "preset": "explosion"
+          },
+          "seconds": 2
+        }
+      ],
+      "status": "approved",
+      "approvedTake": 1,
+      "note": "",
+      "engine": "sfxr",
+      "approvedSha256": "b97d2c8017a846f14361ad6e080d10cb6af3d16849cb6ed1a0b9496edf08df3e"
+    },
+    {
+      "id": "heal",
+      "cue": "sfx.heal",
+      "prompt": "A healing spell in a fantasy video game, gentle rising sparkling chimes and a warm magical shimmer, soothing, short, 16-bit JRPG video game sound",
+      "takes": [
+        {
+          "n": 1,
+          "seed": 58765584,
+          "engine": "moss",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 1.4878004535147393,
+            "peak_db": -1.0,
+            "lufs": -17.17,
+            "silent": false
+          },
+          "prompt": "A healing spell in a fantasy video game, gentle rising sparkling chimes and a warm magical shimmer, soothing, short, 16-bit JRPG video game sound",
+          "seconds": 2
+        },
+        {
+          "n": 2,
+          "seed": 704868187,
+          "engine": "moss",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 1.3599546485260772,
+            "peak_db": -1.0,
+            "lufs": -12.52,
+            "silent": false
+          },
+          "prompt": "A healing spell in a fantasy video game, gentle rising sparkling chimes and a warm magical shimmer, soothing, short, 16-bit JRPG video game sound",
+          "seconds": 2
+        },
+        {
+          "n": 3,
+          "seed": 133030265,
+          "engine": "moss",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 1.9840362811791383,
+            "peak_db": -1.0,
+            "lufs": -13.58,
+            "silent": false
+          },
+          "prompt": "A healing spell in a fantasy video game, gentle rising sparkling chimes and a warm magical shimmer, soothing, short, 16-bit JRPG video game sound",
+          "seconds": 2
+        }
+      ],
+      "status": "approved",
+      "approvedTake": 2,
+      "note": "",
+      "approvedSha256": "76f514e58ab9471a0c02cff373f71d7935a63d186c57bd1e5ba40d82e32f8e2b"
+    },
+    {
+      "id": "shield",
+      "cue": "sfx.shield",
+      "prompt": "A magic shield spell activating in a fantasy video game, a resonant humming barrier forming with a bright metallic ring, short, 16-bit JRPG video game sound",
+      "takes": [
+        {
+          "n": 1,
+          "seed": 684224990,
+          "engine": "moss",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 0.9415646258503402,
+            "peak_db": -1.0,
+            "lufs": -14.24,
+            "silent": false
+          },
+          "prompt": "A magic shield spell activating in a fantasy video game, a resonant humming barrier forming with a bright metallic ring, short, 16-bit JRPG video game sound",
+          "seconds": 2
+        },
+        {
+          "n": 2,
+          "seed": 536222872,
+          "engine": "moss",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 1.0420861678004536,
+            "peak_db": -1.0,
+            "lufs": -20.56,
+            "silent": false
+          },
+          "prompt": "A magic shield spell activating in a fantasy video game, a resonant humming barrier forming with a bright metallic ring, short, 16-bit JRPG video game sound",
+          "seconds": 2
+        },
+        {
+          "n": 3,
+          "seed": 209965127,
+          "engine": "moss",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 1.889047619047619,
+            "peak_db": -1.0,
+            "lufs": -13.61,
+            "silent": false
+          },
+          "prompt": "A magic shield spell activating in a fantasy video game, a resonant humming barrier forming with a bright metallic ring, short, 16-bit JRPG video game sound",
+          "seconds": 2
+        }
+      ],
+      "status": "approved",
+      "approvedTake": 1,
+      "note": "",
+      "approvedSha256": "111091e3975f9934223398b8e58a09d0f8117b069f167e07a133a92f4616ceaa"
+    },
+    {
+      "id": "block",
+      "cue": "sfx.block",
+      "prompt": "An attack blocked by a metal shield in a fantasy video game, a loud clang of steel on steel, short and sharp, 16-bit JRPG video game sound",
+      "takes": [
+        {
+          "n": 1,
+          "seed": 1527504726,
+          "engine": "moss",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 1.9999319727891156,
+            "peak_db": -1.0,
+            "lufs": -11.0,
+            "silent": false
+          },
+          "prompt": "An attack blocked by a metal shield in a fantasy video game, a loud clang of steel on steel, short and sharp, 16-bit JRPG video game sound",
+          "seconds": 2
+        },
+        {
+          "n": 2,
+          "seed": 1084614297,
+          "engine": "moss",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 1.2056689342403628,
+            "peak_db": -1.0,
+            "lufs": -11.31,
+            "silent": false
+          },
+          "prompt": "An attack blocked by a metal shield in a fantasy video game, a loud clang of steel on steel, short and sharp, 16-bit JRPG video game sound",
+          "seconds": 2
+        },
+        {
+          "n": 3,
+          "seed": 615115334,
+          "engine": "moss",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 0.6965759637188209,
+            "peak_db": -1.0,
+            "lufs": -11.23,
+            "silent": false
+          },
+          "prompt": "An attack blocked by a metal shield in a fantasy video game, a loud clang of steel on steel, short and sharp, 16-bit JRPG video game sound",
+          "seconds": 2
+        },
+        {
+          "n": 4,
+          "seed": 419378303,
+          "engine": "moss",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 1.673219954648526,
+            "peak_db": -1.0,
+            "lufs": -11.92,
+            "silent": false
+          },
+          "prompt": "An attack blocked by a metal shield in a fantasy video game, a loud clang of steel on steel, short and sharp, 16-bit JRPG video game sound",
+          "seconds": 2
+        }
+      ],
+      "status": "approved",
+      "approvedTake": 4,
+      "note": "",
+      "approvedSha256": "8c657682ce912910279dc28aeb4efd061809cf3ff9e15735a485578494386eb2"
+    },
+    {
+      "id": "knockout",
+      "cue": "sfx.knockout",
+      "prompt": "A hero knocked out in a fantasy video game, a heavy body falling to the ground with a dull thud and a fading magical whoosh, short, 16-bit JRPG video game sound",
+      "takes": [
+        {
+          "n": 1,
+          "seed": 2090338486,
+          "engine": "moss",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 1.9505668934240363,
+            "peak_db": -1.0,
+            "lufs": -16.29,
+            "silent": false
+          },
+          "prompt": "A hero knocked out in a fantasy video game, a heavy body falling to the ground with a dull thud and a fading magical whoosh, short, 16-bit JRPG video game sound",
+          "seconds": 2
+        },
+        {
+          "n": 2,
+          "seed": 543013168,
+          "engine": "moss",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 0.8963265306122449,
+            "peak_db": -1.0,
+            "lufs": -14.09,
+            "silent": false
+          },
+          "prompt": "A hero knocked out in a fantasy video game, a heavy body falling to the ground with a dull thud and a fading magical whoosh, short, 16-bit JRPG video game sound",
+          "seconds": 2
+        },
+        {
+          "n": 3,
+          "seed": 1074982790,
+          "engine": "moss",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 1.5484807256235829,
+            "peak_db": -1.0,
+            "lufs": -15.3,
+            "silent": false
+          },
+          "prompt": "A hero knocked out in a fantasy video game, a heavy body falling to the ground with a dull thud and a fading magical whoosh, short, 16-bit JRPG video game sound",
+          "seconds": 2
+        }
+      ],
+      "status": "approved",
+      "approvedTake": 3,
+      "note": "",
+      "approvedSha256": "8d0a5dc25ac95f7924c4b8d2302b3ae4f8b8a5fa0714a716485ed0b194a2cb26"
+    },
+    {
+      "id": "no_power",
+      "cue": "sfx.no_power",
+      "prompt": {
+        "preset": "blip",
+        "params": {
+          "wave_type": 0,
+          "base_freq": 0.18,
+          "freq_ramp": -0.2
+        }
+      },
+      "takes": [
+        {
+          "n": 1,
+          "seed": 206341010,
+          "engine": "sfxr",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 0.11138321995464853,
+            "peak_db": -1.0,
+            "lufs": null,
+            "silent": false
+          },
+          "prompt": {
+            "preset": "blip",
+            "params": {
+              "wave_type": 0,
+              "base_freq": 0.18,
+              "freq_ramp": -0.2
+            }
+          },
+          "seconds": 2
+        },
+        {
+          "n": 2,
+          "seed": 2123252492,
+          "engine": "sfxr",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 0.09253968253968253,
+            "peak_db": -1.0,
+            "lufs": null,
+            "silent": false
+          },
+          "prompt": {
+            "preset": "blip",
+            "params": {
+              "wave_type": 0,
+              "base_freq": 0.18,
+              "freq_ramp": -0.2
+            }
+          },
+          "seconds": 2
+        },
+        {
+          "n": 3,
+          "seed": 1645411815,
+          "engine": "sfxr",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 0.03702947845804989,
+            "peak_db": -1.0,
+            "lufs": null,
+            "silent": false
+          },
+          "prompt": {
+            "preset": "blip",
+            "params": {
+              "wave_type": 0,
+              "base_freq": 0.18,
+              "freq_ramp": -0.2
+            }
+          },
+          "seconds": 2
+        }
+      ],
+      "status": "approved",
+      "approvedTake": 1,
+      "note": "",
+      "engine": "sfxr",
+      "approvedSha256": "f9b5275baf3a300cc2dcd1afb0338adaa63b1987a0439fd8ad128e04158e5f26"
+    },
+    {
+      "id": "poison_tick",
+      "cue": "sfx.poison_tick",
+      "prompt": "A small poison damage tick in a fantasy video game, a quick sickly bubbling pop, very short, 16-bit JRPG video game sound",
+      "takes": [
+        {
+          "n": 1,
+          "seed": 2109241911,
+          "engine": "moss",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 0.9083673469387755,
+            "peak_db": -1.0,
+            "lufs": -21.85,
+            "silent": false
+          },
+          "prompt": "A small poison damage tick in a fantasy video game, a quick sickly bubbling pop, very short, 16-bit JRPG video game sound",
+          "seconds": 1
+        },
+        {
+          "n": 2,
+          "seed": 191623465,
+          "engine": "moss",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 0.621904761904762,
+            "peak_db": -1.0,
+            "lufs": -15.67,
+            "silent": false
+          },
+          "prompt": "A small poison damage tick in a fantasy video game, a quick sickly bubbling pop, very short, 16-bit JRPG video game sound",
+          "seconds": 1
+        },
+        {
+          "n": 3,
+          "seed": 1577426680,
+          "engine": "moss",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 0.968140589569161,
+            "peak_db": -1.0,
+            "lufs": -12.54,
+            "silent": false
+          },
+          "prompt": "A small poison damage tick in a fantasy video game, a quick sickly bubbling pop, very short, 16-bit JRPG video game sound",
+          "seconds": 1
+        }
+      ],
+      "status": "approved",
+      "approvedTake": 2,
+      "note": "",
+      "seconds": 1,
+      "approvedSha256": "7ec58a4b3539a9a011a28cdc2b29c49de6639fb380c1cc5da7e66fe8eeeec711"
+    },
+    {
+      "id": "power_gift",
+      "cue": "sfx.power_gift",
+      "prompt": "A magic mana boost given to an ally in a fantasy video game, a quick rising sparkly whoosh of energy, short, 16-bit JRPG video game sound",
+      "takes": [
+        {
+          "n": 1,
+          "seed": 1223058244,
+          "engine": "moss",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 1.1915192743764171,
+            "peak_db": -1.0,
+            "lufs": -12.66,
+            "silent": false
+          },
+          "prompt": "A magic mana boost given to an ally in a fantasy video game, a quick rising sparkly whoosh of energy, short, 16-bit JRPG video game sound",
+          "seconds": 2
+        },
+        {
+          "n": 2,
+          "seed": 1713343255,
+          "engine": "moss",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 0.8455555555555555,
+            "peak_db": -1.0,
+            "lufs": -11.93,
+            "silent": false
+          },
+          "prompt": "A magic mana boost given to an ally in a fantasy video game, a quick rising sparkly whoosh of energy, short, 16-bit JRPG video game sound",
+          "seconds": 2
+        },
+        {
+          "n": 3,
+          "seed": 1909683727,
+          "engine": "moss",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 1.7316780045351474,
+            "peak_db": -1.0,
+            "lufs": -12.79,
+            "silent": false
+          },
+          "prompt": "A magic mana boost given to an ally in a fantasy video game, a quick rising sparkly whoosh of energy, short, 16-bit JRPG video game sound",
+          "seconds": 2
+        }
+      ],
+      "status": "approved",
+      "approvedTake": 2,
+      "note": "",
+      "approvedSha256": "09785cb589f3a5de67cdf656c7f0704b1a346ae91e9e203263cefe6de812fe53"
+    },
+    {
+      "id": "monster_windup",
+      "cue": "sfx.monster.windup",
+      "prompt": "A monster readying a powerful attack in a fantasy video game, a menacing low growl rising with a building rumble, short, 16-bit JRPG video game sound",
+      "takes": [
+        {
+          "n": 1,
+          "seed": 1072753481,
+          "engine": "moss",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 1.9874829931972788,
+            "peak_db": -1.0,
+            "lufs": -12.39,
+            "silent": false
+          },
+          "prompt": "A monster readying a powerful attack in a fantasy video game, a menacing low growl rising with a building rumble, short, 16-bit JRPG video game sound",
+          "seconds": 2
+        },
+        {
+          "n": 2,
+          "seed": 1440205979,
+          "engine": "moss",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 1.9619954648526077,
+            "peak_db": -1.0,
+            "lufs": -15.05,
+            "silent": false
+          },
+          "prompt": "A monster readying a powerful attack in a fantasy video game, a menacing low growl rising with a building rumble, short, 16-bit JRPG video game sound",
+          "seconds": 2
+        },
+        {
+          "n": 3,
+          "seed": 1882280136,
+          "engine": "moss",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 1.976485260770975,
+            "peak_db": -1.0,
+            "lufs": -11.84,
+            "silent": false
+          },
+          "prompt": "A monster readying a powerful attack in a fantasy video game, a menacing low growl rising with a building rumble, short, 16-bit JRPG video game sound",
+          "seconds": 2
+        }
+      ],
+      "status": "approved",
+      "approvedTake": 3,
+      "note": "",
+      "approvedSha256": "798d6d773e98260af677a1a32aed7ae06e2cae6dcb62d9e9010f5bdf294bcf0d"
+    },
+    {
+      "id": "monster_hit",
+      "cue": "sfx.monster.hit",
+      "prompt": "A monster's heavy claw attack striking a hero in a fantasy video game, a vicious slashing swipe and a heavy impact, short and punchy, 16-bit JRPG video game sound",
+      "takes": [
+        {
+          "n": 1,
+          "seed": 1859529046,
+          "engine": "moss",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 1.1567573696145124,
+            "peak_db": -1.0,
+            "lufs": -9.84,
+            "silent": false
+          },
+          "prompt": "A monster's heavy claw attack striking a hero in a fantasy video game, a vicious slashing swipe and a heavy impact, short and punchy, 16-bit JRPG video game sound",
+          "seconds": 2
+        },
+        {
+          "n": 2,
+          "seed": 204265948,
+          "engine": "moss",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 0.8614965986394558,
+            "peak_db": -1.0,
+            "lufs": -11.32,
+            "silent": false
+          },
+          "prompt": "A monster's heavy claw attack striking a hero in a fantasy video game, a vicious slashing swipe and a heavy impact, short and punchy, 16-bit JRPG video game sound",
+          "seconds": 2
+        },
+        {
+          "n": 3,
+          "seed": 59595516,
+          "engine": "moss",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 1.2939002267573696,
+            "peak_db": -1.0,
+            "lufs": -13.51,
+            "silent": false
+          },
+          "prompt": "A monster's heavy claw attack striking a hero in a fantasy video game, a vicious slashing swipe and a heavy impact, short and punchy, 16-bit JRPG video game sound",
+          "seconds": 2
+        }
+      ],
+      "status": "approved",
+      "approvedTake": 3,
+      "note": "",
+      "approvedSha256": "74d2959e60532cc9e1e00dc80bfc6f7c4b23f8529f99331cac74ac1138316e34"
+    },
+    {
+      "id": "monster_death",
+      "cue": "sfx.monster.death",
+      "prompt": "A monster defeated in a fantasy video game, a dying roar fading into a magical poof and dissolving sparkle, short, 16-bit JRPG video game sound",
+      "takes": [
+        {
+          "n": 1,
+          "seed": 1712595363,
+          "engine": "moss",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 1.5599773242630386,
+            "peak_db": -1.0,
+            "lufs": -10.41,
+            "silent": false
+          },
+          "prompt": "A monster defeated in a fantasy video game, a dying roar fading into a magical poof and dissolving sparkle, short, 16-bit JRPG video game sound",
+          "seconds": 2
+        },
+        {
+          "n": 2,
+          "seed": 1814031816,
+          "engine": "moss",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 1.9412018140589569,
+            "peak_db": -1.0,
+            "lufs": -7.73,
+            "silent": false
+          },
+          "prompt": "A monster defeated in a fantasy video game, a dying roar fading into a magical poof and dissolving sparkle, short, 16-bit JRPG video game sound",
+          "seconds": 2
+        },
+        {
+          "n": 3,
+          "seed": 52472999,
+          "engine": "moss",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 1.8481632653061224,
+            "peak_db": -1.0,
+            "lufs": -11.44,
+            "silent": false
+          },
+          "prompt": "A monster defeated in a fantasy video game, a dying roar fading into a magical poof and dissolving sparkle, short, 16-bit JRPG video game sound",
+          "seconds": 2
+        }
+      ],
+      "status": "approved",
+      "approvedTake": 3,
+      "note": "",
+      "approvedSha256": "4191f2c20473ce6197c9bdf2d63ce886d73a3b49b2e8c3669ffc52166ad46de9"
+    },
+    {
+      "id": "boss_enter",
+      "cue": "sfx.boss.enter",
+      "prompt": "A huge boss monster appears in a fantasy video game, a deep thunderous roar with a ground-shaking boom, dramatic, 16-bit JRPG video game sound",
+      "takes": [
+        {
+          "n": 1,
+          "seed": 1692609617,
+          "engine": "moss",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 2.989047619047619,
+            "peak_db": -1.0,
+            "lufs": -7.3,
+            "silent": false
+          },
+          "prompt": "A huge boss monster appears in a fantasy video game, a deep thunderous roar with a ground-shaking boom, dramatic, 16-bit JRPG video game sound",
+          "seconds": 3
+        },
+        {
+          "n": 2,
+          "seed": 1257025850,
+          "engine": "moss",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 3.0,
+            "peak_db": -1.0,
+            "lufs": -7.73,
+            "silent": false
+          },
+          "prompt": "A huge boss monster appears in a fantasy video game, a deep thunderous roar with a ground-shaking boom, dramatic, 16-bit JRPG video game sound",
+          "seconds": 3
+        },
+        {
+          "n": 3,
+          "seed": 1092070746,
+          "engine": "moss",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 3.0,
+            "peak_db": -1.0,
+            "lufs": -7.08,
+            "silent": false
+          },
+          "prompt": "A huge boss monster appears in a fantasy video game, a deep thunderous roar with a ground-shaking boom, dramatic, 16-bit JRPG video game sound",
+          "seconds": 3
+        }
+      ],
+      "status": "approved",
+      "approvedTake": 3,
+      "note": "",
+      "seconds": 3,
+      "approvedSha256": "b37a68dce4e04c4fea2a8d8775e071d74aa79ad6f35f54719ec58f2afe5a35e8"
+    },
+    {
+      "id": "room_cleared",
+      "cue": "sfx.room_cleared",
+      "prompt": {
+        "preset": "powerup"
+      },
+      "takes": [
+        {
+          "n": 1,
+          "seed": 1418176629,
+          "engine": "sfxr",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 0.771859410430839,
+            "peak_db": -1.0,
+            "lufs": -1.69,
+            "silent": false
+          },
+          "prompt": {
+            "preset": "powerup"
+          },
+          "seconds": 2
+        },
+        {
+          "n": 2,
+          "seed": 430523676,
+          "engine": "sfxr",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 0.30673469387755103,
+            "peak_db": -1.0,
+            "lufs": null,
+            "silent": false
+          },
+          "prompt": {
+            "preset": "powerup"
+          },
+          "seconds": 2
+        },
+        {
+          "n": 3,
+          "seed": 411597850,
+          "engine": "sfxr",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 0.3517233560090703,
+            "peak_db": -1.0,
+            "lufs": null,
+            "silent": false
+          },
+          "prompt": {
+            "preset": "powerup"
+          },
+          "seconds": 2
+        }
+      ],
+      "status": "approved",
+      "approvedTake": 3,
+      "note": "",
+      "engine": "sfxr",
+      "approvedSha256": "98d7aaf630d62ae9499491f8491e98379d4527c3414bac6fdfe8d627199b782b"
+    },
+    {
+      "id": "enrage",
+      "cue": "sfx.enrage",
+      "prompt": "A boss monster becoming enraged in a fantasy video game, a furious roar with a fiery burst and rumbling power surge, 16-bit JRPG video game sound",
+      "takes": [
+        {
+          "n": 1,
+          "seed": 891710414,
+          "engine": "moss",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 2.986485260770975,
+            "peak_db": -1.0,
+            "lufs": -8.53,
+            "silent": false
+          },
+          "prompt": "A boss monster becoming enraged in a fantasy video game, a furious roar with a fiery burst and rumbling power surge, 16-bit JRPG video game sound",
+          "seconds": 3
+        },
+        {
+          "n": 2,
+          "seed": 224903608,
+          "engine": "moss",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 2.949931972789116,
+            "peak_db": -1.0,
+            "lufs": -7.58,
+            "silent": false
+          },
+          "prompt": "A boss monster becoming enraged in a fantasy video game, a furious roar with a fiery burst and rumbling power surge, 16-bit JRPG video game sound",
+          "seconds": 3
+        },
+        {
+          "n": 3,
+          "seed": 1958890737,
+          "engine": "moss",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 2.9947845804988664,
+            "peak_db": -1.0,
+            "lufs": -8.12,
+            "silent": false
+          },
+          "prompt": "A boss monster becoming enraged in a fantasy video game, a furious roar with a fiery burst and rumbling power surge, 16-bit JRPG video game sound",
+          "seconds": 3
+        }
+      ],
+      "status": "approved",
+      "approvedTake": 3,
+      "note": "",
+      "seconds": 3,
+      "approvedSha256": "28772d148ae6a0b79b5c2fb9e52d11c44cf857c5977cc6ebd72ca2d125f1e82f"
+    },
+    {
+      "id": "loot_pickup",
+      "cue": "sfx.loot_pickup",
+      "prompt": {
+        "preset": "pickup"
+      },
+      "takes": [
+        {
+          "n": 1,
+          "seed": 1440336272,
+          "engine": "sfxr",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 0.054648526077097505,
+            "peak_db": -1.4,
+            "lufs": null,
+            "silent": false
+          },
+          "prompt": {
+            "preset": "pickup"
+          },
+          "seconds": 2
+        },
+        {
+          "n": 2,
+          "seed": 2141762210,
+          "engine": "sfxr",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 0.08680272108843537,
+            "peak_db": -1.0,
+            "lufs": null,
+            "silent": false
+          },
+          "prompt": {
+            "preset": "pickup"
+          },
+          "seconds": 2
+        },
+        {
+          "n": 3,
+          "seed": 639431334,
+          "engine": "sfxr",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 0.46179138321995467,
+            "peak_db": -1.0,
+            "lufs": -4.05,
+            "silent": false
+          },
+          "prompt": {
+            "preset": "pickup"
+          },
+          "seconds": 2
+        }
+      ],
+      "status": "approved",
+      "approvedTake": 3,
+      "note": "",
+      "engine": "sfxr",
+      "approvedSha256": "dd8e5aac384d38425574bd77c08a33d9ce8d714fc93e1a2eb729348f00e11fca"
+    }
+  ]
+}

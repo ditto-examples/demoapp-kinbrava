@@ -244,6 +244,7 @@ final class DuelScene: SKScene {
 
     /// Builds every node for the current size and model.
     private func rebuild() {
+        retireHand(handNodes, next: model.spectating ? [] : (model.me?.hand ?? []))
         content.removeAllChildren()
         opponentNodes = []; handNodes = []; memberNodes = []; heroFrames = [:]
         messageNode = nil; clockNode = nil; watchLabel = nil; backdropNode = nil
@@ -370,6 +371,7 @@ final class DuelScene: SKScene {
 
     /// The hand: a row of up to four cards, 6 pt above and below; while watching, who is watched in its place.
     private func buildHand(_ g: Geometry) {
+        retireHand(handNodes, next: model.spectating ? [] : (model.me?.hand ?? []))
         handLayer.removeAllChildren()
         handNodes = []
         watchLabel = nil
@@ -472,6 +474,10 @@ final class DuelScene: SKScene {
                 return
             }
             if built.hand != k.hand {
+                // Game sound: each card that enters the hand; not a whole new hand (the first after a reset or a new match).
+                if !model.spectating, built.hand.contains(where: k.hand.contains) {
+                    for id in k.hand where !built.hand.contains(id) { SoundPlayer.shared.cue("ui.card.draw") }
+                }
                 followHand(k.hand)
                 if let s = selected, !k.hand.contains(s) { selected = nil }
                 effects.spring = nil

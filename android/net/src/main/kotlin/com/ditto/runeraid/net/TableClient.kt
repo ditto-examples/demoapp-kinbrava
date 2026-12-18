@@ -36,6 +36,9 @@ import com.ditto.runeraid.rules.CardDef
 import com.ditto.runeraid.rules.CardTarget
 import com.ditto.runeraid.rules.Element
 import com.ditto.runeraid.rules.NumberText
+import com.ditto.runeraid.sound.RaidMoment
+import com.ditto.runeraid.sound.RaidSoundFeed
+import com.ditto.runeraid.sound.RaidSoundKind
 import com.ditto.runeraid.proto.Envelope
 import com.ditto.runeraid.proto.Hello
 import com.ditto.runeraid.proto.HeroClass
@@ -104,6 +107,15 @@ class TableClient(
     /** The effects choice from the System Configuration screen (saved, applied at once). */
     fun setEffects(choice: EffectsChoice) = settings.setEffects(choice)
 
+    /** A SOUND press from the System Configuration screen (saved per field, applied at once; [PhoneSettingsStore.setSound]). */
+    fun setSound(change: SoundChange) = settings.setSound(change)
+
+    /** The launch extras `--es sound`, `--ei music`, `--ei sfx`: SOUND for this launch only (not saved; bad values logged). */
+    fun launchSound(sound: String?, music: Int?, sfx: Int?, log: (String) -> Unit) {
+        if (sound == null && music == null && sfx == null) return
+        settings.launchOverride { it.copy(sound = it.sound.withSwitches(sound, music, sfx, log)) }
+    }
+
     /** The event this phone is playing in: the host's at a table that has one, else this phone's own. */
     val eventName: String?
         get() = _state.value.let { s -> s.hostEvent.eventName?.takeIf { s.hostPeerKey != null } } ?: settings.effective.value.event.eventName
@@ -123,6 +135,13 @@ class TableClient(
     private var nextPopId = 1
     /** The State → UiState step (structural sharing, HP pops); only the message collector calls it. */
     private val merger = RaidStateMerger(balance) { nextPopId++ }
+    /**
+     * My hero's Raid sounds (game sound plan 4): the shared detector over my feedback messages and State, fed in arrival
+     * order with one clock (elapsedRealtime). Its moments ride [UiState.sounds]. Locked: the bot loop and [leave] reach it too.
+     */
+    private val raidSounds = RaidSoundFeed()
+    /** The growing ids of [UiState.sounds]; used under [raidSounds]' lock. */
+    private val soundLog = RaidSoundLog()
     @Volatile private var aimCard = 1
     val state: StateFlow<UiState> = _state.asStateFlow()
 
@@ -176,6 +195,11 @@ class TableClient(
                 val fromHost = message.peerKey == _state.value.hostPeerKey
                 val welcome = e.welcome
                 if (welcome != null) {
+                    // Every Welcome (a new host or a reconnect to the same one) starts my sounds over: the detector's
+                    // late-joiner rule only guards after a reset, so a kept detector would play what happened during the gap.
+                    // The list goes too, before Connected builds the Raid page, so a sound heard before the gap never
+                    // reaches a page (RaidPage plays a first snapshot that shows the lobby).
+                    synchronized(raidSounds) { clearSounds(); raidSounds.reset() }
                     _state.update { it.copy(phase = TablePhase.Connected(welcome.slot)) }
                     // A new session: the host's replayed results say whether it has our CONTINUE.
                     synchronized(continueGate) { continueGate.onWelcome() }
@@ -190,11 +214,13 @@ class TableClient(
                 e.healed?.let { onHealed(it) }
                 e.item_awarded?.let { onItemAwarded(it) }
                 e.targeted?.let { t ->
+                    hear(soundFeed { targeted() })
                     // A telegraph on you (a slam: everyone): buzz now; the warning and its countdown follow the State.
                     _state.update { it.copy(lastTargeted = TargetedAlert(nextFeedbackId++, t.monster_index, t.damage)) }
                     buzzWarning()
                 }
                 e.phase?.let { p ->
+                    hear(soundFeed { this.phase(p) }) // LOBBY resets the detector
                     val kind = when (p.room_kind) {
                         RoomKind.ROOM_KIND_ELITE -> "elite"
                         RoomKind.ROOM_KIND_TREASURE -> "treasure"
@@ -221,6 +247,7 @@ class TableClient(
                                     lastTargeted = null, interruptPending = false, pops = emptyList(), difficulty = difficulty,
                                     roomResults = null, powerRefill = null, runClaim = null)
                             }
+                            clearSounds()
                             syncContinue()
                         }
                         // VICTORY: the boss fell. ENDED: the host stopped the raid. Anything else is a defeat.
@@ -563,6 +590,7 @@ class TableClient(
     }
 
     private fun onRoomResults(r: RoomResults) {
+        hear(soundFeed { roomResults(r) })
         val mine = r.heroes.firstOrNull { it.slot == _state.value.mySlot }?.continued ?: false
         r.heroes.firstOrNull { it.slot == _state.value.mySlot }?.run?.let { myRunStats = it }
         val accepted = synchronized(continueGate) { continueGate.onResults(r.room_index, r.last_room, mine) }
@@ -587,11 +615,27 @@ class TableClient(
 
     private fun onState(state: State) {
         val now = SystemClock.elapsedRealtime()
+        hear(soundFeed { this.state(state, _state.value.mySlot ?: -1, now) }, now)
         synchronized(interruptGate) { interruptGate.onState(state.interrupt_ready, now) }
         val view = merger.onState(_state, state, now) { synchronized(interruptGate) { interruptGate.pending } }
         // Between rooms every State carries the power the host holds (after the finisher's cost), for the "+N".
         if (_state.value.betweenRooms) heldPowerTenths = view.powerTenths
     }
+
+    private fun <T> soundFeed(body: RaidSoundFeed.() -> T): T = synchronized(raidSounds) { raidSounds.body() }
+
+    /**
+     * Appends [moments] to [UiState.sounds] with fresh ids, dropping sounds older than 2 s ([RaidSound.prune]). The ids
+     * are taken and the list written under one lock (the collector and the bot loop run in parallel), so the list stays
+     * in id order and a clear (lobby, [leave]) can't be undone by a hear that started before it.
+     */
+    private fun hear(moments: List<RaidMoment>, now: Long = SystemClock.elapsedRealtime()) {
+        if (moments.isEmpty()) return
+        synchronized(raidSounds) { _state.update { s -> soundLog.appendSounds(s, moments, now) } }
+    }
+
+    /** Empties [UiState.sounds] under [hear]'s lock. */
+    private fun clearSounds() = synchronized(raidSounds) { _state.update { it.copy(sounds = emptyList()) } }
 
     private fun pop(target: PopTarget, text: String, kind: PopKind, source: Int? = null) {
         val now = SystemClock.elapsedRealtime()
@@ -633,6 +677,7 @@ class TableClient(
 
     private fun onHurt(hurt: Hurt) {
         val me = _state.value.mySlot
+        hear(soundFeed { this.hurt(hurt, me ?: -1) })
         val guarded = hurt.guard_slot > 0
         // The host also sends a Hurt to the guard (Guard Ally): then it's the teammate's hit, taken for them.
         val iGuarded = guarded && hurt.guard_slot - 1 == me
@@ -669,6 +714,7 @@ class TableClient(
     }
 
     private fun onHealed(healed: Healed) {
+        hear(soundFeed { this.healed(healed, _state.value.mySlot ?: -1) })
         val quality = when (healed.quality) {
             CatchQuality.CATCH_QUALITY_PERFECT -> HealLine.Quality.PERFECT
             CatchQuality.CATCH_QUALITY_MISSED -> HealLine.Quality.MISSED
@@ -692,6 +738,7 @@ class TableClient(
 
     private fun onItemAwarded(award: ItemAwarded) {
         val mine = award.player_id.toByteArray().contentEquals(playerId)
+        hear(soundFeed { itemAwarded(mine) })
         val name = balance.loot.firstOrNull { it.wireId == award.item_type }?.name ?: "the potion"
         val text = if (mine) "You got $name! +50" else "Someone else grabbed $name"
         _state.update { it.copy(lastResult = CastFeedback(nextFeedbackId++, text, mine, false, seq = nextFeedbackSeq++)) }
@@ -712,6 +759,9 @@ class TableClient(
         val pending = pendingCasts.remove(result.cast_id)
         pending?.let { popCast(it, result) }
         val card = pending?.card
+        // My card's element; an interrupt, a potion or a cast this phone didn't send: no moment (the screen's cue).
+        val element = if (pending?.interrupt == true) null else card?.let { RaidSoundFeed.element(it.element) }
+        hear(soundFeed { castResult(result, element, SystemClock.elapsedRealtime()) })
         val name = card?.name ?: pending?.item?.let { id -> balance.loot.firstOrNull { it.wireId == id }?.name }
             ?: if (pending?.interrupt == true) "Interrupt" else "Cast"
         val text = if (pending?.interrupt == true) when (result.outcome) {
@@ -816,7 +866,11 @@ class TableClient(
             val target = c.target
             val card = balance.cardByWireId(c.card_id)
             if (c.card_id == balance.raid.interruptWireId) interrupt(target?.monster_index ?: 0, castId = c.cast_id)
-            else if (card != null) cast(card, monster = target?.monster_index, heroSlot = target?.hero_slot, castId = c.cast_id)
+            else if (card != null) {
+                // The bot's drop clicks like a finger's (a person's drop plays ui.card.cast in the Cocos page itself).
+                hear(listOf(RaidMoment(RaidSoundKind.OWN_CAST)))
+                cast(card, monster = target?.monster_index, heroSlot = target?.hero_slot, castId = c.cast_id)
+            }
             else if (balance.loot.any { it.wireId == c.card_id }) useItem(c.card_id, target?.hero_slot, castId = c.cast_id)
         }
         e.catch_result?.let { answerCatch(it.success, it.accuracy) }
@@ -956,6 +1010,7 @@ class TableClient(
                 difficultySetByHost = false, specialRun = "", roomWing = "", hostEvent = TableEvent(), lastTargeted = null, interruptPending = false, roomResults = null, powerRefill = null,
                 runClaim = null)
         }
+        synchronized(raidSounds) { clearSounds(); raidSounds.reset() }
         synchronized(interruptGate) { interruptGate.reset() }
         synchronized(continueGate) { continueGate.reset() }
         syncContinue()

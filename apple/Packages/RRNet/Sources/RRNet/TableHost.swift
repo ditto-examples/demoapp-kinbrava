@@ -1,7 +1,9 @@
 @_spi(PreviewDataStreams) import DittoSwift
 import Foundation
 import Observation
+import RRFormat
 import RRProto
+import RRSfx
 
 /// A seated player as the host screen shows them.
 public struct TablePlayer: Identifiable, Sendable, Equatable {
@@ -280,6 +282,13 @@ public final class TableHost {
         AppLog.log("graphics: \(choice.title)")
     }
 
+    /// A SOUND press from the System Configuration screen: saved and applied at once, per field (`SettingsStore.setSound`:
+    /// a launch switch on a field the user didn't touch is never saved).
+    public func setSound(_ change: SoundChange) {
+        settings.setSound(change)
+        SoundPlayer.shared.apply(settings.effective.sound)
+    }
+
     /// The host's difficulty (System Configuration): PLAYERS VOTE, or a fixed pick that overrides the votes.
     /// It never changes a run in progress: the rules hold it until the table is back in the lobby.
     public func setDifficultyChoice(_ choice: DifficultyChoice) {
@@ -329,6 +338,7 @@ public final class TableHost {
     public func start(ditto: Ditto?) async {
         // The app's GRAPHICS choice for the booth (here, not in init, so a host built by a test leaves the global alone).
         GraphicsSetting.choice = settings.effective.effects
+        SoundPlayer.shared.apply(settings.effective.sound)
         guard let ditto, hub == nil else { return }
         self.ditto = ditto
         let hub = StreamHub(ditto: ditto, role: .host)
@@ -697,10 +707,56 @@ public final class TableHost {
         players.values.first { $0.playerID == playerID && $0.connected }?.peerKey
     }
 
+    /// A rules event as the shared host sound rule reads it (`rrsfx_host_event`); nil for an event with no moment.
+    private static func hostSoundEvent(_ event: RaidHostEvent) -> rrsfx_host_event? {
+        var e = rrsfx_host_event()
+        switch event {
+        case let .roomStarted(_, kind, _, runStart):
+            e.type = RRSFX_HOST_ROOM_STARTED
+            e.run_start = runStart
+            e.boss = kind == "boss"
+        case let .castLanded(_, _, element, attack, weakness, kills, heal):
+            e.type = RRSFX_HOST_CAST_LANDED
+            e.element = RaidHostSound.element(element)
+            e.attack = attack
+            e.weakness = weakness
+            e.kills = Int32(clamping: kills)
+            e.heal = heal
+        case let .monsterDied(_, _, cause):
+            e.type = RRSFX_HOST_MONSTER_DIED
+            e.cause_cast = cause != "poison" // a card or splash kill is in the cast's kills (its CAST_KILL)
+        case let .monsterAttack(_, _, damage, blocked, dodged, guardID, _):
+            e.type = RRSFX_HOST_MONSTER_ATTACK
+            e.damage = Int32(clamping: damage)
+            e.protected_hit = blocked || dodged || guardID != nil
+        case .abilityTelegraph: e.type = RRSFX_HOST_ABILITY_TELEGRAPH
+        case let .abilityLanded(_, _, hits):
+            e.type = RRSFX_HOST_ABILITY_LANDED
+            e.hits = Int32(clamping: hits.count) // 0: a heal or a fizzled charge, no hit sound
+        case .abilityInterrupted: e.type = RRSFX_HOST_ABILITY_INTERRUPTED
+        case let .healed(_, _, _, quality):
+            e.type = RRSFX_HOST_HEALED
+            e.caught = quality == .caught || quality == .perfect
+        case .heroDown: e.type = RRSFX_HOST_HERO_DOWN
+        case .itemUsed: e.type = RRSFX_HOST_ITEM_USED
+        case .lootClaimed: e.type = RRSFX_HOST_LOOT_CLAIMED
+        case .roomCleared: e.type = RRSFX_HOST_ROOM_CLEARED
+        case .enraged: e.type = RRSFX_HOST_ENRAGED
+        case .phaseTwo: e.type = RRSFX_HOST_PHASE_TWO
+        case .monsterRecovered: e.type = RRSFX_HOST_MONSTER_RECOVERED
+        case .raidWon: e.type = RRSFX_HOST_RAID_WON
+        case .raidLost: e.type = RRSFX_HOST_RAID_LOST
+        case .poisonTick, .splash, .catchPrompt, .heroUp, .heroDied, .lootDropped, .resultsUpdated: return nil
+        }
+        return e
+    }
+
     /// Rules events → messages to the phones involved, and animations on this screen.
     private func handleRuleEvents() {
         guard let hub else { return }
         for event in rules.drainEvents() {
+            // The room's sounds, host bots included (game sound plan 4): the shared rule picks the moments.
+            if let e = Self.hostSoundEvent(event) { SoundPlayer.shared.raid(RaidHostSound.moments(e)) }
             switch event {
             case let .monsterAttack(monsterIndex, targetID, damage, blocked, dodged, guardID, knockedDown):
                 hurt(RaidHit(monsterIndex: monsterIndex, targetID: targetID, damage: damage, blocked: blocked, dodged: dodged,
@@ -784,6 +840,8 @@ public final class TableHost {
                 // The results opened, or someone continued, went away or came back: every phone and bot gets them.
                 if let r = rules.results(nowMs: nowMs) { broadcast(resultsEnvelope(r), on: .ctrl) }
                 refreshRoomResults(nowMs: nowMs)
+            case .roomStarted, .monsterDied, .castLanded:
+                break // sounds only (above)
             case let .roomCleared(roomIndex, clean, points):
                 addScene(.cleared(clean: clean, points: points))
                 AppLog.log("room \(roomIndex + 1) cleared\(clean ? " with no knockdowns (+\(points))" : "")")

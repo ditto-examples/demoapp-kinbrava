@@ -31,9 +31,11 @@ public struct MeshGraphButton: View {
 
 /// The mesh graph screen: who is connected to whom, over which transport. A port of Ditto
 /// Edge Studio's presence viewer that always shows the full mesh, and draws players as their
-/// hero (portrait + name) once they're in a lobby or game. Dismissed with CLOSE.
+/// hero (portrait + name) once they're in a lobby or game. Left with the back button (`BackButton`, top leading).
 public struct MeshGraphView: View {
     private let ditto: () -> Ditto?
+    /// Where the back button returns to.
+    private let back: BackPlace
     private let onClose: () -> Void
     /// The host's secret entry (`TableHost.secretSearch`): given the search text when the search icon is tapped (or
     /// the search is submitted); true closes the viewer. Nil on phones, whose search is only a search.
@@ -43,8 +45,10 @@ public struct MeshGraphView: View {
     @FocusState private var searchFocused: Bool
 
     /// `ditto` is read lazily: the screen can open before Ditto has started (it waits for it).
-    public init(ditto: @escaping @autoclosure () -> Ditto?, onSecretSearch: ((String) -> Bool)? = nil, onClose: @escaping () -> Void) {
+    public init(ditto: @escaping @autoclosure () -> Ditto?, onSecretSearch: ((String) -> Bool)? = nil, back: BackPlace = .menu,
+                onClose: @escaping () -> Void) {
         self.ditto = ditto
+        self.back = back
         self.onSecretSearch = onSecretSearch
         self.onClose = onClose
     }
@@ -101,6 +105,8 @@ public struct MeshGraphView: View {
         #if os(macOS)
         .onExitCommand { if !model.handleEscape() { onClose() } }
         #endif
+        // VoiceOver's escape (two-finger scrub): the open card or search first, as Escape does.
+        .accessibilityAction(.escape) { if !model.handleEscape() { onClose() } }
         .onAppear { createScene() }
         .task {
             while ditto() == nil, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(300)) }
@@ -119,6 +125,8 @@ public struct MeshGraphView: View {
     private var topBar: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 10) {
+                BackButton(place: back, escape: true, action: onClose)
+                    .padding(.trailing, 6)
                 if let cg = UIArt.icon("presence") {
                     Image(decorative: cg, scale: 1).resizable().interpolation(.none).frame(width: 32, height: 32)
                 }
@@ -127,10 +135,7 @@ public struct MeshGraphView: View {
                     Text("\(model.peerCount) \(model.peerCount == 1 ? "peer" : "peers") · this device #\(DeviceCode.current)")
                         .font(.px(.caption2)).foregroundStyle(Palette.muted)
                 }
-                Spacer(minLength: 8)
-                PixelButton("CLOSE", compact: true) { onClose() }
-                    .keyboardShortcut(.cancelAction)
-                    .accessibilityLabel("Close the mesh graph")
+                Spacer(minLength: 0)
             }
             .clearsWindowControls()
             searchField
@@ -360,8 +365,9 @@ struct MeshLegend: View {
         var body: some View {
             Canvas { ctx, size in
                 var p = Path()
-                p.move(to: CGPoint(x: 0, y: size.height / 2))
-                p.addLine(to: CGPoint(x: size.width, y: size.height / 2))
+                // Inset by the round cap so the first dot isn't clipped.
+                p.move(to: CGPoint(x: 1.5, y: size.height / 2))
+                p.addLine(to: CGPoint(x: size.width - 1.5, y: size.height / 2))
                 ctx.stroke(p, with: .color(MeshColors.line(type)),
                            style: StrokeStyle(lineWidth: 2.5, lineCap: .round, dash: MeshColors.dash(type)))
                 if type == .cloud {
@@ -542,18 +548,18 @@ struct MeshPeerCard: View {
 extension View {
     /// Shows the mesh graph over the whole screen: a full-screen cover on iPhone/iPad, and on the
     /// Mac an overlay that fills the window below its title bar and toolbar (a sheet there is a small fixed-size
-    /// panel). CLOSE or Escape (`.cancelAction`) dismisses it.
-    /// `onSecretSearch`: the host's secret entry (nil on phones).
-    public func meshGraphCover(isPresented: Binding<Bool>, ditto: @escaping @autoclosure () -> Ditto?,
+    /// panel). The back button or Escape (`.cancelAction`) dismisses it.
+    /// `onSecretSearch`: the host's secret entry (nil on phones). `back`: where the back button returns to.
+    public func meshGraphCover(isPresented: Binding<Bool>, ditto: @escaping @autoclosure () -> Ditto?, back: BackPlace = .menu,
                                onSecretSearch: ((String) -> Bool)? = nil) -> some View {
         #if os(iOS)
         fullScreenCover(isPresented: isPresented) {
-            MeshGraphView(ditto: ditto(), onSecretSearch: onSecretSearch) { isPresented.wrappedValue = false }
+            MeshGraphView(ditto: ditto(), onSecretSearch: onSecretSearch, back: back) { isPresented.wrappedValue = false }
         }
         #else
         overlay {
             if isPresented.wrappedValue {
-                MeshGraphOverlay(ditto: ditto, onSecretSearch: onSecretSearch) { isPresented.wrappedValue = false }
+                MeshGraphOverlay(ditto: ditto, onSecretSearch: onSecretSearch, back: back) { isPresented.wrappedValue = false }
                     .transition(.opacity)
             }
         }
@@ -568,13 +574,14 @@ extension View {
 private struct MeshGraphOverlay: View {
     let ditto: () -> Ditto?
     let onSecretSearch: ((String) -> Bool)?
+    let back: BackPlace
     let onClose: () -> Void
     @FocusState private var focused: Bool
 
     var body: some View {
         // Stays inside the safe area: below the title bar and toolbar (window buttons, sidebar and
         // inspector toggles), filling the rest of the window.
-        MeshGraphView(ditto: ditto(), onSecretSearch: onSecretSearch, onClose: onClose)
+        MeshGraphView(ditto: ditto(), onSecretSearch: onSecretSearch, back: back, onClose: onClose)
             .focusable()
             .focusEffectDisabled()
             .focused($focused)

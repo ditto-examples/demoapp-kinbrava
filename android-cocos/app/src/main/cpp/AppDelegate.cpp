@@ -1,6 +1,7 @@
 #include "AppDelegate.h"
 
 #include "ArenaShellScene.h"
+#include "SoundPlayer.h"
 
 #include <android/log.h>
 #include <GLES2/gl2.h>
@@ -82,6 +83,7 @@ bool AppDelegate::applicationDidFinishLaunching() {
     // safely touch Director::getInstance()->getScheduler().
     directorReady.store(true, std::memory_order_release);
     director->runWithScene(ArenaShellScene::createScene());
+    SoundPlayer::shared().start(); // game sound: the Director's player on this (the Cocos) thread
     return true;
 }
 

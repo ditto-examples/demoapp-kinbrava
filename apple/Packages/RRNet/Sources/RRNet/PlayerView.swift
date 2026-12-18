@@ -42,6 +42,8 @@ public struct PlayerView: View {
     /// The spellbook: nil = closed; `.new` or an existing hero to edit.
     @State private var book: BookPage?
     /// System Configuration (the cog; also 5 taps on the title, and the BOT badge).
+    /// The window's size, for System Configuration's sheet on a Mac (`ConfigLayout.sheetSize`).
+    @State private var windowSize = CGSize(width: 1280, height: 800)
     @State private var showConfig = ProcessInfo.processInfo.environment["RR_CONFIG"] == "1" // test runs: open it at launch
     @State private var showMesh = ProcessInfo.processInfo.environment["RR_MESH"] == "1" // test runs: open the mesh graph at launch
     /// Event stats: MY CODES and the LEADERBOARD (System Configuration). `RR_STATS=codes|leaderboard` opens one at launch.
@@ -61,6 +63,8 @@ public struct PlayerView: View {
         : (TourneySwitch.phone(ProcessInfo.processInfo.environment["RR_TOURNEY"]) != nil ? .tournament : .menu)
     @State private var selected: UInt32?
     @State private var dragging: UInt32?
+    /// Game sound: casts made from this screen (a drag compares before and after to hear a card spring back).
+    @State private var cardSound = CardSoundCount()
     @State private var dragOffset: CGSize = .zero
     @State private var reviveHint = false
     /// Why a dropped card did nothing ("Heal: no teammate to help"), in the Message card until the next pick.
@@ -135,25 +139,34 @@ public struct PlayerView: View {
         // Play in progress moved the screen (a launch switch, bot mode): that is now the choice, so LEAVE comes back to
         // that mode's lobby, not the Main screen.
         .onChange(of: screen) { _, now in chosen = now }
+        // Game sound: the music for what shows (`MusicRule.player`; SETTINGS is a sheet over the page, which keeps it).
+        .onChange(of: music, initial: true) { _, m in SoundPlayer.shared.music(m) }
+        // A card that enters the Raid hand (not the first hand of a room).
+        .onChange(of: client.raid?.hand ?? []) { old, new in
+            guard !old.isEmpty else { return }
+            for id in new where !old.contains(id) { SoundPlayer.shared.cue("ui.card.draw") }
+        }
         // The fight: the charcoal gradient; the Arena (every phase) and the Tournament lobby (in its style): one flat
         // colour (user, 2026-11-23, as Android's ArenaBackgroundColor); every other screen keeps the dark violet.
         .background {
             if atMenu { MainMenuBackground() } else if arenaMode || tournamentMode { ArenaBackground() } else if fighting { FightBackground() } else { Palette.background.ignoresSafeArea() }
         }
         .font(.px(.body)) // default for text without its own font
-        .sheet(isPresented: $showConfig) {
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { windowSize = $0 }
+        // Full screen on an iPad, a sheet on an iPhone and a Mac (`configCover`).
+        .configCover(isPresented: $showConfig) {
             PlayerConfigSheet(client: client, status: status, peer: networkPeer.peer, peerRole: networkPeer.role,
                               onStartBot: { startBot($0) },
                               onClearPlayers: { showConfig = false; clearPlayers() },
                               onOpenMesh: { showConfig = false; Task { @MainActor in try? await Task.sleep(nanoseconds: 400_000_000); showMesh = true } },
                               onOpenCodes: { showConfig = false; Task { @MainActor in try? await Task.sleep(nanoseconds: 400_000_000); showCodes = true } },
                               onOpenLeaderboard: { showConfig = false; Task { @MainActor in try? await Task.sleep(nanoseconds: 400_000_000); showBoard = true } },
+                              back: back,
                               onClose: { showConfig = false })
-                .presentationDetents([.large])
-                .presentationDragIndicator(.visible)
+                .configSheetChrome() // detents and the drag indicator: the iPhone's sheet only
                 .presentationBackground(Palette.background)
                 #if os(macOS)
-                .frame(minWidth: 460, idealWidth: 560, minHeight: 600, idealHeight: 760)
+                .frame(width: ConfigLayout.sheetSize(window: windowSize).width, height: ConfigLayout.sheetSize(window: windowSize).height)
                 #endif
         }
         // A live tournament entry follows the selected hero (picked, edited, or none left after a delete or CLEAR PLAYERS).
@@ -168,16 +181,16 @@ public struct PlayerView: View {
             UIApplication.shared.isIdleTimerDisabled = place != .menu
             #endif
         }
-        .meshGraphCover(isPresented: $showMesh, ditto: bootstrap?.ditto)
-        .statsCover(isPresented: $showCodes) { MyCodesView(status: status, heroId: roster.selectedID) { showCodes = false } }
-        .statsCover(isPresented: $showBoard) { LeaderboardView(status: status, event: client.eventName) { showBoard = false } }
+        .meshGraphCover(isPresented: $showMesh, ditto: bootstrap?.ditto, back: back)
+        .statsCover(isPresented: $showCodes) { MyCodesView(status: status, heroId: roster.selectedID, back: back) { showCodes = false } }
+        .statsCover(isPresented: $showBoard) { LeaderboardView(status: status, event: client.eventName, back: back) { showBoard = false } }
         #if os(iOS)
         .fullScreenCover(item: $book) { page in
-            SpellbookView(roster: roster, catalog: client.catalog, editing: page.hero) { book = nil }
+            SpellbookView(roster: roster, catalog: client.catalog, editing: page.hero, back: back) { book = nil }
         }
         #else
         .sheet(item: $book) { page in
-            SpellbookView(roster: roster, catalog: client.catalog, editing: page.hero) { book = nil }
+            SpellbookView(roster: roster, catalog: client.catalog, editing: page.hero, back: back) { book = nil }
                 .frame(minWidth: 420, minHeight: 700)
         }
         #endif
@@ -345,22 +358,23 @@ public struct PlayerView: View {
             if MainMenu.canGoBack(screen: screen, seated: seated, inMatch: inMatch, inTourneyDuel: inTourneyDuel) {
                 // Still looking for the table or connecting: going back gives that up.
                 // Phase 5: watching, Back stops watching and shows the ladder (Decision 7: never blocked).
-                Button {
+                // The standard back button (2026-12-17, as the Cocos player): "‹ MENU"; while watching "‹ TOURNAMENT",
+                // which stops watching (VoiceOver: the shared "Stop watching" words).
+                let watching = tournamentMode && tournament.watching
+                BackButton(place: watching ? .tournament : .menu, spoken: watching ? tournament.text?.stopWatchingLabel : nil) {
                     if tournamentMode, tournament.watching { tournament.stopWatching(); return }
                     if atTable { client.leave() }; chosen = .menu
-                } label: {
-                    Image(systemName: "chevron.left").font(.px(size: 20, .bold)).foregroundStyle(Palette.gold)
-                        .frame(width: 40, height: 40).contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel(tournamentMode && tournament.watching ? (tournament.text?.stopWatchingLabel ?? "") : "Back to the main screen")
             }
             GameBrand()
                 .fixedSize()
                 .onTapGesture { titleTapped() }
             if let mode = screen.header {
+                // Wraps rather than truncates beside the back button at large text (up to 4 lines), as on the Cocos player.
                 Text(mode).font(.px(.callout, .bold)).foregroundStyle(Palette.gold)
-                    .lineLimit(2).minimumScaleFactor(0.7)
+                    .lineLimit(4).minimumScaleFactor(0.7)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .layoutPriority(1)
                     .accessibilityAddTraits(.isHeader)
             }
             if let bot = client.bot { BotBadge(level: bot.level) { showConfig = true } }
@@ -686,7 +700,7 @@ public struct PlayerView: View {
                     pops: client.pops,
                     onFrame: { index, frame in monsterFrames[index] = frame },
                     onRowFrame: { monsterRow = $0 }) { index in
-            if let card = selectedCard, card.isAttack { client.cast(card, monster: index); selected = nil }
+            if let card = selectedCard, card.isAttack { castCard(card, monster: index); selected = nil }
         }
         // No bottom padding: the monsters' feet stand on the panel's bottom edge, the room's floor.
         .padding(.horizontal, office ? 0 : 6).padding(.top, office ? 0 : 8)
@@ -696,7 +710,7 @@ public struct PlayerView: View {
         // A tap anywhere in a monster's column of the panel (above its art too) aims the picked attack at it.
         .contentShape(Rectangle())
         .onTapGesture(coordinateSpace: .global) { p in
-            if let card = selectedCard, card.isAttack, let i = monsterUnder(p, raid: raid) { client.cast(card, monster: i); selected = nil }
+            if let card = selectedCard, card.isAttack, let i = monsterUnder(p, raid: raid) { castCard(card, monster: i); selected = nil }
         }
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { monsterPanelFrame = $0 }
         .overlay(Rectangle().strokeBorder(Color(red: 0.42, green: 0.29, blue: 0.16), lineWidth: 3))
@@ -737,7 +751,7 @@ public struct PlayerView: View {
         guard let card = selectedCard, !card.isAttack else { return }
         // Only cards that go on yourself (`FightSection.canDropOnYou`) are played on the You card.
         if slot == client.mySlot, !FightSection.canDropOnYou(target: card.target.rawValue) { return }
-        client.cast(card, heroSlot: slot == client.mySlot ? nil : slot)
+        castCard(card, heroSlot: slot == client.mySlot ? nil : slot)
         selected = nil
     }
 
@@ -883,12 +897,18 @@ public struct PlayerView: View {
                     } else {
                         reviveHint = false
                         selected = selected == id ? nil : id
+                        if selected == id { SoundPlayer.shared.cue("ui.card.pickup") }
                     }
                 }
                 .gesture(
                     DragGesture(minimumDistance: 8, coordinateSpace: .global)
                         .onChanged { value in
                             dropReason = nil
+                            if dragging != id {
+                                SoundPlayer.shared.cue("ui.card.pickup")
+                                SoundPlayer.shared.cue("ui.card.drag")
+                                cardSound.dragStart = cardSound.casts
+                            }
                             dragging = id
                             dragOffset = value.translation
                             client.aim(x: rowFraction(value.location.x), y: value.location.y / max(size.height, 1), card: id)
@@ -903,14 +923,14 @@ public struct PlayerView: View {
                                                      overLivingMonster: monsterUnder(value.location, raid: raid) != nil,
                                                      draggedUp: value.translation.height < -90 || value.predictedEndTranslation.height < -260) {
                             case .onHero:
-                                if let hero { client.cast(card, heroSlot: hero.slot == client.mySlot ? nil : hero.slot); selected = nil }
+                                if let hero { castCard(card, heroSlot: hero.slot == client.mySlot ? nil : hero.slot); selected = nil }
                             case .release:
                                 // Let go over a monster, a support card goes on you when the rules allow it
                                 // (`FightDrop.result`); an ally card keeps today's rule (`release`).
                                 if !card.isAttack, monsterUnder(value.location, raid: raid) != nil,
                                    FightDrop.result(target: card.target.rawValue, selfLegal: FightDrop.selfLegal(target: card.target.rawValue),
                                                     zone: .monster) == .castOnYou {
-                                    client.cast(card)
+                                    castCard(card)
                                     selected = nil
                                 } else {
                                     release(card, at: value.location, raid: raid)
@@ -918,6 +938,7 @@ public struct PlayerView: View {
                             case .refuse, .nothing: break
                             }
                             client.endAim()
+                            if cardSound.casts == cardSound.dragStart { SoundPlayer.shared.cue("ui.card.return") }
                             withAnimation(.spring(duration: 0.2)) { dragOffset = .zero; dragging = nil }
                         }
                 )
@@ -966,15 +987,15 @@ public struct PlayerView: View {
             let x = rowFraction(point.x)
             let index = monsterUnder(point, raid: raid)
                 ?? (living.isEmpty ? nil : living[min(living.count - 1, max(0, Int(x * Double(living.count))))].index)
-            client.cast(card, monster: card.targetsAll ? nil : index)
+            castCard(card, monster: card.targetsAll ? nil : index)
         } else if card.target == .ally {
             let mates = client.teammates.filter { card.name == "Revive" ? $0.down : !$0.down }
-            if mates.count == 1 { client.cast(card, heroSlot: mates[0].slot) }
+            if mates.count == 1 { castCard(card, heroSlot: mates[0].slot) }
             // Nobody to give it to (it can't go on you): say why instead of doing nothing.
             else if mates.isEmpty { dropReason = card.name == "Revive" ? "Revive: nobody is knocked down" : "\(card.name): no teammate to help" }
             else { selected = card.wireID }
         } else {
-            client.cast(card)
+            castCard(card)
         }
     }
 
@@ -1110,11 +1131,31 @@ public struct PlayerView: View {
     /// An Arena match is waiting or on, or the `RR_ARENA_MOCK=2v2` look-only mock is up for this launch.
     private var inMatch: Bool { arena.phase != .lobby || arena.mock }
 
+    /// Game sound: the music for what shows (the plan's Decisions table): the Raid fight its wing, the Arena, the
+    /// Tournament page, my tournament match or one I watch.
+    private var music: MusicChoice {
+        MusicRule.player(screen: screen, raidFighting: inRoom && client.results == nil, wing: client.roomWing,
+                         tourneyMatch: tournamentMode && (inTourneyDuel || tournament.watching))
+    }
+
+    /// A cast from this screen, with its card sound.
+    private func castCard(_ card: RaidCard, monster: Int? = nil, heroSlot: Int? = nil) {
+        SoundPlayer.shared.cue("ui.card.cast")
+        cardSound.casts += 1
+        client.cast(card, monster: monster, heroSlot: heroSlot)
+    }
+
     /// The top screen on show (`MainMenu.screen`): the player's choice, unless play is in progress.
     private var screen: MainMenu.Screen { MainMenu.screen(chosen: chosen, atTable: atTable, inMatch: inMatch) }
 
     /// The Main screen is on screen.
     private var atMenu: Bool { screen == .menu }
+
+    /// Where SETTINGS, MY CODES, the LEADERBOARD and the mesh graph go back to ("‹ MENU", "‹ LOBBY", "‹ GAME").
+    /// A match under SETTINGS (an Arena match, my tournament duel or one I watch) is the game too, as a Raid room.
+    private var back: BackPlace {
+        .phone(menu: atMenu, inRoom: (connected && inRoom) || (arenaMode && inMatch) || (tournamentMode && (inTourneyDuel || tournament.watching)))
+    }
 
     /// The Arena is on screen (its lobby, a match or the mock).
     private var arenaMode: Bool { screen == .arena }
@@ -2418,4 +2459,11 @@ struct WeightedRow: Layout {
             x += w + spacing
         }
     }
+}
+
+/// Game sound: how many casts this screen made, and the count when the current drag began (a reference, so a drag's
+/// end sees the casts its own handler just made).
+final class CardSoundCount {
+    var casts = 0
+    var dragStart = 0
 }

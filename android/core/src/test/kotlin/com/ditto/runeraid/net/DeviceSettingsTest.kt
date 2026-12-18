@@ -164,4 +164,148 @@ class DeviceSettingsTest {
         assertEquals("Reduced effects keep every number and warning visible.", EffectsChoice.FOOTER)
         assertEquals(listOf("AUTO", "FULL", "REDUCED"), EffectsChoice.entries.map { it.name })
     }
+
+    // ── SOUND (game sound plan 3, Task 3). Swift twin: the same vectors in DeviceSettingsTests. ──
+
+    @Test
+    fun soundDefaultsAreOn80_60_80() {
+        val s = SoundSettings()
+        assertTrue(s.on)
+        assertEquals(listOf(80, 60, 80), listOf(s.master, s.music, s.effects))
+        assertEquals(s, PhoneSettings().sound)
+        assertEquals(s, PhoneSettingsStore(MemoryStore()).effective.value.sound)
+    }
+
+    @Test
+    fun stepsAreTensClamped() {
+        var s = SoundSettings()
+        s = s.stepped(SoundSlider.MASTER, 10)
+        assertEquals(90, s.master)
+        s = s.stepped(SoundSlider.MASTER, 10)
+        assertEquals(100, s.master)
+        s = s.stepped(SoundSlider.MASTER, 10)
+        assertEquals(100, s.master)
+        assertEquals(0, SoundSettings(music = 0).stepped(SoundSlider.MUSIC, -10).music)
+        assertEquals(70, SoundSettings().stepped(SoundSlider.EFFECTS, -10).effects)
+    }
+
+    @Test
+    fun switchesWinWithoutBeingSaved() {
+        val lines = mutableListOf<String>()
+        val switched = SoundSettings().withSwitches(sound = "OFF", music = 0, sfx = 30) { lines += it }
+        assertFalse(switched.on)
+        assertEquals(listOf(80, 0, 30), listOf(switched.master, switched.music, switched.effects))
+        assertTrue(lines.isEmpty())
+        val disk = MemoryStore()
+        val store = PhoneSettingsStore(disk)
+        store.launchOverride { it.copy(sound = it.sound.withSwitches("OFF", 0, 30) {}) }
+        assertEquals(switched, store.effective.value.sound)
+        assertEquals(SoundSettings(), store.saved.sound, "and isn't saved")
+        assertEquals(SoundSettings(), PhoneSettingsStore(disk).effective.value.sound)
+    }
+
+    @Test
+    fun badSwitchesAreLoggedAndIgnored() {
+        val lines = mutableListOf<String>()
+        val s = SoundSettings().withSwitches(sound = "loud", music = 150, sfx = -5) { lines += it }
+        assertEquals(SoundSettings(), s)
+        assertEquals(3, lines.size)
+        assertTrue("sound switch ignored: --ei music 150" in lines)
+        assertTrue("sound switch ignored: --ei sfx -5" in lines)
+        assertTrue("sound switch ignored: --es sound loud" in lines)
+    }
+
+    @Test
+    fun oldSettingsLoadSoundDefaults() {
+        val old = MemoryStore()
+        old.putString(PhoneSettingsStore.EFFECTS, "FULL")
+        assertEquals(SoundSettings(), PhoneSettingsStore(old).effective.value.sound)
+        assertEquals(EffectsChoice.FULL, PhoneSettingsStore(old).effective.value.effects)
+        val corrupt = MemoryStore()
+        corrupt.putString(PhoneSettingsStore.SOUND_MASTER, "abc")
+        corrupt.putString(PhoneSettingsStore.SOUND_MUSIC, "40")
+        corrupt.putString(PhoneSettingsStore.SOUND_EFFECTS, "900")
+        corrupt.putString(PhoneSettingsStore.SOUND_ON, "maybe")
+        assertEquals(SoundSettings(music = 40), PhoneSettingsStore(corrupt).effective.value.sound)
+    }
+
+    /** Stings follow Master × Music: YOU'RE UP falls back to the ringtone unless the sting will be heard. */
+    @Test
+    fun stingAudibleNeedsSoundMasterAndMusic() {
+        assertTrue(SoundSettings().stingAudible)
+        assertFalse(SoundSettings(on = false).stingAudible)
+        assertFalse(SoundSettings(master = 0).stingAudible)
+        assertFalse(SoundSettings(music = 0).stingAudible)
+        assertTrue(SoundSettings(effects = 0).stingAudible)
+    }
+
+    @Test
+    fun soundTextWords() {
+        assertEquals("SOUND", SoundText.SECTION)
+        assertEquals("ON", SoundText.ON)
+        assertEquals("OFF", SoundText.OFF)
+        assertEquals("MASTER", SoundText.MASTER)
+        assertEquals("MUSIC", SoundText.MUSIC)
+        assertEquals("EFFECTS", SoundText.EFFECTS)
+        assertEquals("Plays along with your own music and follows the device volume.", SoundText.FOOTER)
+        assertEquals("MUSIC · 60%", SoundText.row("MUSIC", 60))
+    }
+
+    @Test
+    fun setSoundIsSavedLikeSetEffects() {
+        val disk = MemoryStore()
+        val store = PhoneSettingsStore(disk)
+        store.setSound(SoundChange.Slider(SoundSlider.MUSIC, 50))
+        assertEquals(50, PhoneSettingsStore(disk).effective.value.sound.music)
+        val switched = PhoneSettingsStore(disk)
+        switched.launchOverride { it.copy(sound = it.sound.copy(on = false)) }
+        switched.setSound(SoundChange.On(true))
+        assertTrue(switched.effective.value.sound.on, "a tap equal to the saved value still applies over a launch switch")
+        assertEquals("1", disk.getString(PhoneSettingsStore.SOUND_ON))
+    }
+
+    // A SOUND press over launch switches, per field (Task 14b, ruling R15; as MonoGame `ChangeSound`): the touched field
+    // steps from the value shown (effective) and goes to both; every other field keeps its saved value on disk and its
+    // switched value this launch. Swift twin: the same vectors in DeviceSettingsTests.
+
+    private fun switchedStore(disk: MemoryStore, sound: String? = null, music: Int? = null): PhoneSettingsStore {
+        val store = PhoneSettingsStore(disk)
+        store.launchOverride { it.copy(sound = it.sound.withSwitches(sound, music, null) {}) }
+        return store
+    }
+
+    @Test
+    fun masterPressNeverSavesTheMusicSwitch() {
+        val disk = MemoryStore()
+        val store = switchedStore(disk, music = 10)
+        assertEquals(listOf(60, 10), listOf(store.saved.sound.music, store.effective.value.sound.music))
+        store.setSound(store.effective.value.sound.steppedChange(SoundSlider.MASTER, -10))
+        assertEquals(listOf(70, 60), listOf(store.saved.sound.master, store.saved.sound.music))
+        assertEquals(listOf(70, 10), listOf(store.effective.value.sound.master, store.effective.value.sound.music))
+        assertEquals(60, PhoneSettingsStore(disk).effective.value.sound.music, "relaunched without the switch: the saved music")
+    }
+
+    @Test
+    fun musicPressStepsFromTheSwitchedValue() {
+        val store = switchedStore(MemoryStore(), music = 10)
+        store.setSound(store.effective.value.sound.steppedChange(SoundSlider.MUSIC, 10))
+        assertEquals(listOf(20, 20), listOf(store.effective.value.sound.music, store.saved.sound.music))
+    }
+
+    @Test
+    fun musicPressNeverSavesTheSoundOffSwitch() {
+        val store = switchedStore(MemoryStore(), sound = "off")
+        store.setSound(store.effective.value.sound.steppedChange(SoundSlider.MUSIC, 10))
+        assertTrue(store.saved.sound.on)
+        assertFalse(store.effective.value.sound.on)
+        assertEquals(listOf(70, 70), listOf(store.saved.sound.music, store.effective.value.sound.music))
+    }
+
+    @Test
+    fun soundOnPressOverTheOffSwitch() {
+        val store = switchedStore(MemoryStore(), sound = "off")
+        store.setSound(SoundChange.On(true))
+        assertTrue(store.effective.value.sound.on)
+        assertTrue(store.saved.sound.on)
+    }
 }

@@ -270,3 +270,77 @@ void rrfx_c_test_knock_out_and_maxima(void) {
     C_CHECK(texts <= RRFX_MAX_TEXTS);
     rrfx_engine_free(e);
 }
+
+void rrfx_c_test_map_hands_out_events(void) {
+    rrfx_event out[8];
+    int32_t n, i, hits = 0;
+    rrfx_input in = rrfx_input_defaults();
+    in.seq = 7;
+    in.source = RRFX_SOURCE_ARENA_HIT;
+    in.caster = 0;
+    in.target = 1;
+    in.element = RRFX_ELEMENT_FIRE;
+    in.amount = 12;
+    in.weakness = true;
+    memset(out, 0, sizeof out);
+    n = rrfx_map(&in, out, 8);
+    C_CHECK(n >= 1 && n <= 8);
+    for (i = 0; i < n && i < 8; ++i) {
+        C_CHECK(out[i].seq == 7);
+        if (out[i].kind == RRFX_KIND_HIT && out[i].element == RRFX_ELEMENT_FIRE && out[i].weakness && out[i].target == 1)
+            ++hits;
+    }
+    C_CHECK(hits == 1);
+
+    {
+        rrfx_event untouched;
+        memset(&untouched, 0x5a, sizeof untouched);
+        C_CHECK(rrfx_map(&in, &untouched, 0) == n);
+        C_CHECK(untouched.kind == 0x5a5a5a5a); /* nothing written */
+    }
+    C_CHECK(rrfx_map(NULL, out, 4) == 0);
+
+    in = rrfx_input_defaults();
+    in.seq = 8;
+    in.source = RRFX_SOURCE_NO_POWER;
+    in.caster = 0;
+    n = rrfx_map(&in, out, 8);
+    C_CHECK(n >= 1);
+    {
+        bool found = false;
+        for (i = 0; i < n && i < 8; ++i)
+            if (out[i].kind == RRFX_KIND_NO_POWER) found = true;
+        C_CHECK(found);
+    }
+}
+
+void rrfx_c_test_card_flight(void) {
+    rrfx_card_flight f;
+    memset(&f, 0, sizeof f);
+    C_CHECK(RRFX_CARD_FLIGHT_MS == 240 && RRFX_MAX_CARD_FLIGHTS == 2);
+    rrfx_card_flight_at(10, 20, 110, 420, 0, RRFX_LEVEL_FULL, &f);
+    C_CHECK(f.x == 10 && f.y == 20 && f.scale == 1 && f.alpha == 1 && f.progress == 0 && !f.done);
+    rrfx_card_flight_at(10, 20, 110, 420, 120, RRFX_LEVEL_FULL, &f);
+    C_CHECK(f.progress > 0.5f && f.progress < 1 && f.y > 20 + 400 * f.progress && !f.done);
+    C_CHECK(f.scale < 1 && f.scale > 0.35f && f.alpha == 1);
+    rrfx_card_flight_at(10, 20, 110, 420, (float)RRFX_CARD_FLIGHT_MS, RRFX_LEVEL_FULL, &f);
+    C_CHECK(f.done && f.alpha == 0 && f.scale > 0.349f && f.scale < 0.351f);
+    C_CHECK(f.x > 109.99f && f.x < 110.01f && f.y > 419.99f && f.y < 420.01f);
+    rrfx_card_flight_at(10, 20, 110, 420, 0, RRFX_LEVEL_REDUCED, &f);
+    C_CHECK(f.done && f.alpha == 0);
+    rrfx_card_flight_at(10, 20, 110, 420, 0, RRFX_LEVEL_FULL, NULL); /* NULL out is fine */
+
+    C_CHECK(RRFX_CAST_DRAG_MARK_KEEP_MS == 3000 && RRFX_CARD_FLIGHT_REPEAT_MS == 100);
+    C_CHECK(rrfx_card_flies(RRFX_SOURCE_ARENA_CAST, 0, 0, false, -1, -1, RRFX_LEVEL_FULL));
+    C_CHECK(rrfx_card_flies(RRFX_SOURCE_TOURNEY_ASSIST, 1, 1, false, -1, -1, RRFX_LEVEL_FULL));
+    C_CHECK(!rrfx_card_flies(RRFX_SOURCE_ARENA_CAST, 0, 0, false, 0, -1, RRFX_LEVEL_FULL));
+    C_CHECK(!rrfx_card_flies(RRFX_SOURCE_TOURNEY_HIT, 0, 0, false, 800, -1, RRFX_LEVEL_FULL)); /* a drag mark at 800 ms */
+    C_CHECK(rrfx_card_flies(RRFX_SOURCE_TOURNEY_HIT, 0, 0, false, (float)RRFX_CAST_DRAG_MARK_KEEP_MS, -1, RRFX_LEVEL_FULL));
+    C_CHECK(!rrfx_card_flies(RRFX_SOURCE_TOURNEY_HIT, 0, 0, false, -1, 50, RRFX_LEVEL_FULL)); /* the same cast again */
+    C_CHECK(rrfx_card_flies(RRFX_SOURCE_TOURNEY_HIT, 0, 0, false, -1, (float)RRFX_CARD_FLIGHT_REPEAT_MS, RRFX_LEVEL_FULL));
+    C_CHECK(!rrfx_card_flies(RRFX_SOURCE_ARENA_CAST, 0, 0, false, -1, -1, RRFX_LEVEL_REDUCED));
+    C_CHECK(!rrfx_card_flies(RRFX_SOURCE_TOURNEY_HIT, 0, 0, true, -1, -1, RRFX_LEVEL_FULL));
+    C_CHECK(!rrfx_card_flies(RRFX_SOURCE_ARENA_HIT, 0, 0, false, -1, -1, RRFX_LEVEL_FULL));
+    C_CHECK(!rrfx_card_flies(RRFX_SOURCE_TOURNEY_HIT, 1, 0, false, -1, -1, RRFX_LEVEL_FULL));
+    C_CHECK(!rrfx_card_flies(99, 0, 0, false, -1, -1, RRFX_LEVEL_FULL));
+}

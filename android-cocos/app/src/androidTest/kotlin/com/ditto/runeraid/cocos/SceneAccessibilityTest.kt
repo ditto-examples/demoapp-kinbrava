@@ -67,7 +67,7 @@ class SceneAccessibilityTest {
             assertTrue(waitFor("cancel dialog") { it.text?.toString().equals("Cancel", ignoreCase = true) }
                 .performAction(AccessibilityNodeInfo.ACTION_CLICK))
 
-            assertTrue(waitFor("Raid back button") { it.contentDescription == "Back" }
+            assertTrue(waitFor("Raid back button") { it.contentDescription == "Back to the menu" }
                 .performAction(AccessibilityNodeInfo.ACTION_CLICK))
             assertTrue(waitFor("restored menu") { it.contentDescription == "RAID W/HOST" }.isClickable)
         } finally {
@@ -98,7 +98,7 @@ class SceneAccessibilityTest {
                 instrumentation.runOnMainSync { assertTrue(CocosReplayBridge.handleBackPressed()) }
                 val header = if (mode == "ARENA PVP") "ARENA PVP · NO HOST" else "RAID · WITH A HOST"
                 waitFor("restored lobby") { it.contentDescription == header }
-                click("Back")
+                click("Back to the menu")
                 waitFor("main menu") { it.contentDescription == "RAID W/HOST" }
             }
         } finally {
@@ -141,8 +141,13 @@ class SceneAccessibilityTest {
                 assertEquals("Title ink width", expected, titleInk.width().toFloat(), 2.5f * dp)
                 if (!stacked) {
                     assertTrue("Title overlaps version", titleInk.right <= versionInk.left)
+                    // Measured on "Ditto" (the first quarter): a preview SDK's "-preview" has a descender below the
+                    // baseline that the title's capitals do not.
+                    val dittoInk = ink(Rect(version.left, version.top, version.left + version.width() / 4, version.bottom)) {
+                        Color.red(it) > 130 && Color.blue(it) > Color.red(it)
+                    }
                     assertTrue("Both labels share the first baseline",
-                        kotlin.math.abs(titleInk.bottom - versionInk.bottom) <= 1.5f * dp * scale)
+                        kotlin.math.abs(titleInk.bottom - dittoInk.bottom) <= 1.5f * dp * scale)
                 }
             } finally {
                 image.recycle()

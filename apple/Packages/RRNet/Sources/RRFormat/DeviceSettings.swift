@@ -130,11 +130,14 @@ public struct HostSettings: Codable, Equatable, Sendable {
     public var event: EventSettings
     /// GRAPHICS (the booth's live match).
     public var effects: EffectsChoice
+    /// SOUND (Master, Music, Effects, ON/OFF).
+    public var sound: SoundSettings
 
     public static let key = "hostSettings"
 
-    public init(difficulty: DifficultyChoice = .vote, event: EventSettings = EventSettings(), effects: EffectsChoice = .auto) {
-        self.difficulty = difficulty; self.event = event; self.effects = effects
+    public init(difficulty: DifficultyChoice = .vote, event: EventSettings = EventSettings(), effects: EffectsChoice = .auto,
+                sound: SoundSettings = SoundSettings()) {
+        self.difficulty = difficulty; self.event = event; self.effects = effects; self.sound = sound
     }
 
     public init(from decoder: Decoder) throws {
@@ -142,38 +145,54 @@ public struct HostSettings: Codable, Equatable, Sendable {
         difficulty = (try? c.decodeIfPresent(DifficultyChoice.self, forKey: .difficulty)) ?? .vote
         event = (try? c.decodeIfPresent(EventSettings.self, forKey: .event)) ?? EventSettings()
         effects = (try? c.decodeIfPresent(EffectsChoice.self, forKey: .effects)) ?? .auto
+        sound = ((try? c.decodeIfPresent(SoundSettings.self, forKey: .sound)) ?? nil) ?? SoundSettings()
     }
 
-    /// `RR_DIFFICULTY=easy|normal|hard|vote`, `RR_EVENT=Name`, `RR_TABLE_LABEL=Table 4`, `RR_EFFECTS=auto|full|reduced`
-    /// (test runs).
+    /// `RR_DIFFICULTY=easy|normal|hard|vote`, `RR_EVENT=Name`, `RR_TABLE_LABEL=Table 4`, `RR_EFFECTS=auto|full|reduced`,
+    /// `RR_SOUND=off|on`, `RR_MUSIC=<0-100>`, `RR_SFX=<0-100>` (test runs).
     public static func applyLaunchSwitches(_ s: inout HostSettings, environment: [String: String]) {
         if let d = environment["RR_DIFFICULTY"].flatMap({ DifficultyChoice(rawValue: $0.lowercased()) }) { s.difficulty = d }
         if let name = environment["RR_EVENT"] { s.event.enabled = true; s.event.name = name }
         if let label = environment["RR_TABLE_LABEL"] { s.event.enabled = true; s.event.tableLabel = label }
         if let e = EffectsChoice.fromArg(environment["RR_EFFECTS"]) { s.effects = e }
+        s.sound = s.sound.withSwitches(environment: environment)
     }
 }
+
+/// Settings with a SOUND section (`HostSettings`, `PhoneSettings`).
+public protocol SoundSettingsHolder {
+    var sound: SoundSettings { get set }
+}
+
+extension HostSettings: SoundSettingsHolder {}
+extension PhoneSettings: SoundSettingsHolder {}
 
 /// A phone's saved System Configuration (bot mode is saved on its own, as `BotSettings`).
 public struct PhoneSettings: Codable, Equatable, Sendable {
     public var event: EventSettings
     /// GRAPHICS (the duel).
     public var effects: EffectsChoice
+    /// SOUND (Master, Music, Effects, ON/OFF).
+    public var sound: SoundSettings
 
     public static let key = "phoneSettings"
 
-    public init(event: EventSettings = EventSettings(), effects: EffectsChoice = .auto) { self.event = event; self.effects = effects }
+    public init(event: EventSettings = EventSettings(), effects: EffectsChoice = .auto, sound: SoundSettings = SoundSettings()) {
+        self.event = event; self.effects = effects; self.sound = sound
+    }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         event = (try? c.decodeIfPresent(EventSettings.self, forKey: .event)) ?? EventSettings()
         effects = (try? c.decodeIfPresent(EffectsChoice.self, forKey: .effects)) ?? .auto
+        sound = ((try? c.decodeIfPresent(SoundSettings.self, forKey: .sound)) ?? nil) ?? SoundSettings()
     }
 
-    /// `RR_EVENT=Name`, `RR_EFFECTS=auto|full|reduced` (test runs).
+    /// `RR_EVENT=Name`, `RR_EFFECTS=auto|full|reduced`, `RR_SOUND=off|on`, `RR_MUSIC=<0-100>`, `RR_SFX=<0-100>` (test runs).
     public static func applyLaunchSwitches(_ s: inout PhoneSettings, environment: [String: String]) {
         if let name = environment["RR_EVENT"] { s.event.enabled = true; s.event.name = name }
         if let e = EffectsChoice.fromArg(environment["RR_EFFECTS"]) { s.effects = e }
+        s.sound = s.sound.withSwitches(environment: environment)
     }
 }
 
@@ -201,6 +220,18 @@ public struct SettingsStore<Value: Codable & Equatable> {
         change(&effective)
         change(&saved)
         if let data = try? JSONEncoder().encode(saved) { defaults.set(data, forKey: key) }
+    }
+}
+
+public extension SettingsStore where Value: SoundSettingsHolder {
+    /// A SOUND press from the screen, per field (ruling R15, as MonoGame `ChangeSound` and Kotlin
+    /// `PhoneSettingsStore.setSound`): the touched field goes to both `effective` and `saved`; every other field keeps
+    /// its saved value on disk and its switched value this launch, so a launch switch (`RR_SOUND`, `RR_MUSIC`,
+    /// `RR_SFX`) on a field nobody touched is never saved. Nothing is written when both already match.
+    mutating func setSound(_ change: SoundChange) {
+        guard change.applied(to: saved.sound) != saved.sound || change.applied(to: effective.sound) != effective.sound
+        else { return }
+        update { $0.sound = change.applied(to: $0.sound) }
     }
 }
 

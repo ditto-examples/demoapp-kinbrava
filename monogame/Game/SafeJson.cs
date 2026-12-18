@@ -28,6 +28,7 @@ internal static class SafeJson
     {
         if (Field(node, key) is not JsonValue v) return null;
         if (v.TryGetValue(out long l)) return l;
+        if (v.TryGetValue(out int i)) return i; // a value built in memory from an int (JsonValue<int>) is not a long
         if (v.TryGetValue(out double d) && double.IsFinite(d) && d == Math.Floor(d) && Math.Abs(d) < 9e18) return (long)d;
         return null;
     }

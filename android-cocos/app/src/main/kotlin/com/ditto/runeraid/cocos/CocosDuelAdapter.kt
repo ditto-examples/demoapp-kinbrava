@@ -99,7 +99,7 @@ internal class CocosDuelSession(
 internal object CocosDuelAdapter {
     /** An aim badge's alpha steps (2v2): a dragged card's progress shows in quarters, so a moving aim rebuilds rarely. */
     private const val AIM_STEPS = 4
-    private const val ID = "tournament"
+    private const val ID = CocosMusic.TOURNAMENT_ID
 
     /**
      * Watching before side A's look has arrived (fold-in 5): a neutral hero, never this phone's own (the same placeholder

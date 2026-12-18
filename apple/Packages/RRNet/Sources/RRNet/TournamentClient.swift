@@ -766,12 +766,19 @@ public final class TournamentClient {
     private static func nowMs() -> Int64 { Int64(Date().timeIntervalSince1970 * 1000) }
 }
 
-/// The call alert (phase 5, Decision 9): one vibration and the system notification sound (macOS: the beep).
+/// The call alert (phase 5, Decision 9): one vibration and the YOU'RE UP sting (game sound); with SOUND OFF the system
+/// notification sound still plays (macOS: the beep), so a call is always heard at the booth.
 enum CallAlert {
     @MainActor
     static func play() {
         #if canImport(UIKit)
         UINotificationFeedbackGenerator().notificationOccurred(.warning)
+        #endif
+        if SoundPlayer.shared.stingAudible {
+            SoundPlayer.shared.cue("sting.youre_up")
+            return
+        }
+        #if canImport(UIKit)
         AudioServicesPlaySystemSound(1007)
         #elseif canImport(AppKit)
         NSSound.beep()

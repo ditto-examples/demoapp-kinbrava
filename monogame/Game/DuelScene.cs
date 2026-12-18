@@ -202,6 +202,9 @@ internal sealed partial class DesktopGame
 
         fx.Layout(fxAnchors, observer ? -1 : (int)slot);
         fx.Draw(Primitive);
+        // My cast cards' flights, over the effects (the card turns into the spell).
+        for (int i = 0; i < DuelEffects.MaxCardFlights; i++)
+            if (fx.FlightAt(i, out uint flying, out var flightBox, out float flightAlpha)) CardFlightFace(flightBox, flying, flightAlpha);
         if (outcome.Length > 0 && !staff) Result(outcome);
     }
 

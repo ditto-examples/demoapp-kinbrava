@@ -6,6 +6,7 @@
 #include "MeshPage.h"
 #include "TournamentPage.h"
 #include "AppDelegate.h"
+#include "SoundPlayer.h"
 
 #include <algorithm>
 #include <cctype>
@@ -1164,6 +1165,8 @@ void ArenaShellScene::renderBase(const rapidjson::Document& document, bool& reco
     } else {
         replayRoot->removeAllChildren();
     }
+    // The hand being replaced (card flights: a card that leaves flies from where it stood).
+    std::vector<CardHit> previousCards = std::move(cards);
     cards.clear();
     dropTargets.clear();
     fxOtherAnchors.clear();
@@ -1217,6 +1220,7 @@ void ArenaShellScene::renderBase(const rapidjson::Document& document, bool& reco
         fx_.setLevel(reducedEffects ? rrfx::Level::Reduced : rrfx::Level::Full);
         if (reducedEffects) {
             cardReturns.clear();
+            stopCardFlights();
             if (replayRoot != nullptr) replayRoot->setPosition(Vec2::ZERO);
         }
     }
@@ -1227,6 +1231,17 @@ void ArenaShellScene::renderBase(const rapidjson::Document& document, bool& reco
         resetFxState();
     }
     if (!matchId.empty()) activeMatchId = matchId;
+    // Game sound: the countdown starts (my match, not one I watch; a tournament duel's first snapshot is its countdown);
+    // the Arena's result sting (a tournament phone's comes from Kotlin's TourneyResultSting, once per match id), not on the
+    // first snapshot after a reattach.
+    if (currentPhase != phase) {
+        const bool watching = boolean(document, "spectating", false);
+        if (phase == "COUNTDOWN" && !watching) SoundPlayer::shared().cue("ui.ready");
+        if (phase == "FINISHED" && !currentPhase.empty() && matchId != "tournament") {
+            if (resultStr == "WIN") SoundPlayer::shared().cue("sting.victory");
+            else if (resultStr == "LOSE") SoundPlayer::shared().cue("sting.defeat");
+        }
+    }
     if (currentPhase != "FINISHED" && phase == "FINISHED") {
         // The result shimmer (full level only; the engine checks).
         const auto mrForResult = context.rect(messageRect);
@@ -1547,6 +1562,8 @@ void ArenaShellScene::renderBase(const rapidjson::Document& document, bool& reco
             root->setPosition(home);
             const auto id = text(value, "id");
             auto face = previousFaces.at(id);
+            // Game sound: a card new to a hand that was showing (not a whole new hand after a reset or a new match).
+            if (!face && !previousFaces.empty()) SoundPlayer::shared().cue("ui.card.draw");
             if (!face) face = PlayingCard::create();
             handFaces.insert(id, face);
             root->addChild(face);
@@ -1570,6 +1587,34 @@ void ArenaShellScene::renderBase(const rapidjson::Document& document, bool& reco
             hit.attack = boolean(value, "attack", true);
             cards.push_back(hit);
             placeCard(hit);
+        }
+    }
+    // Card flights: keep the face and home of each card that left the hand; a whole new hand (no card in common: a new
+    // match) stops the flights.
+    if (!previousCards.empty()) {
+        bool kept = false, left = false;
+        for (const auto& old : previousCards) {
+            if (handFaces.at(old.id) != nullptr) kept = true;
+            else left = true;
+        }
+        if (!kept) stopCardFlights();
+        if (left) {
+            retiredCards.clear();
+            for (const auto& old : previousCards) {
+                if (handFaces.at(old.id) != nullptr || old.face == nullptr) continue;
+                if (auto* face = old.face->faceSprite()) {
+                    RetiredCard r;
+                    r.id = old.id;
+                    r.texture = face->getTexture();
+                    r.flipped = face->isFlippedY();
+                    r.opacityModifyRGB = face->isOpacityModifyRGB();
+                    r.blend = face->getBlendFunc();
+                    r.home = old.shown;
+                    r.scale = old.shownScale;
+                    retiredCards.push_back(std::move(r));
+                }
+            }
+            retiredAt = std::chrono::steady_clock::now();
         }
     }
 
@@ -1598,6 +1643,7 @@ void ArenaShellScene::renderBase(const rapidjson::Document& document, bool& reco
 
     // Task 5, watching: no hand; its row says who is watched ("Watching: {a} against {b}"), as Swift's hand(…).
     const bool spectating = boolean(document, "spectating", false);
+    fxWatching = spectating;
     if (spectating) {
         const auto row = text(document, "watchRow");
         const auto rowRect = context.rect(handRect);
@@ -1894,6 +1940,7 @@ bool ArenaShellScene::onTouchBegan(Touch* touch, Event*) {
             dragVelocityY = 0.0f;
             dragMoved = false;
             aimActive = false;
+            SoundPlayer::shared().cue("ui.card.pickup");
             if (!reducedEffects) updateDragVisual();
             return true;
         }
@@ -1927,6 +1974,8 @@ void ArenaShellScene::placeCard(const CardHit& hit) {
     hit.node->setPosition(position);
     hit.node->setScale(scale);
     hit.node->setLocalZOrder(aboveHand ? 11 : 10);
+    hit.shown = position;
+    hit.shownScale = scale;
 }
 
 void ArenaShellScene::updateDragVisual() {
@@ -1971,6 +2020,7 @@ void ArenaShellScene::onTouchMoved(Touch* touch, Event*) {
     if (!dragMoved && (point - dragOrigin).length() > density * 8) {
         // Compose starts its flick velocity when drag slop is crossed, not at the initial touch-down.
         dragMoved = true;
+        SoundPlayer::shared().cue("ui.card.drag");
         dragVelocityY = 0.0f;
         dragLastTime = now;
         aimActive = true;
@@ -2069,10 +2119,14 @@ void ArenaShellScene::onTouchEnded(Touch* touch, Event*) {
             lastCastCardId = id;
             lastCastOrigin = draggedPos;
             lastCastOriginAt = std::chrono::steady_clock::now();
+            lastCastDragged = true;
+            dragMarks[id] = lastCastOriginAt;
             // An independent drag does not disarm the card selected by a tap.
+            SoundPlayer::shared().cue("ui.card.cast");
             castReplay(id, dropSlot);
-        } else if (!reducedEffects) {
-            returnDraggedCard(id);
+        } else {
+            SoundPlayer::shared().cue("ui.card.return");
+            if (!reducedEffects) returnDraggedCard(id);
         }
         refreshSelection();
     }
@@ -2086,8 +2140,10 @@ void ArenaShellScene::returnDraggedCard(const std::string& id) {
 }
 
 void ArenaShellScene::onTouchCancelled(Touch*, Event*) {
-    if (interactive && dragMoved && !draggingCard.empty() && !reducedEffects)
-        returnDraggedCard(draggingCard);
+    if (interactive && dragMoved && !draggingCard.empty()) {
+        SoundPlayer::shared().cue("ui.card.return");
+        if (!reducedEffects) returnDraggedCard(draggingCard);
+    }
     backPressed = false;
     opponentPressed = false;
     if (aimActive) {
@@ -2120,6 +2176,13 @@ void ArenaShellScene::ensureFxLayer() {
 
     fxOverlayDraw = DrawNode::create();
     fxRoot->addChild(fxOverlayDraw, 10);
+
+    // The card flights' pool, over the bolts, bursts and pops (the card turns into the spell). Made once.
+    for (auto& flight : cardFlights) {
+        flight.sprite = Sprite::create();
+        flight.sprite->setVisible(false);
+        fxRoot->addChild(flight.sprite, 30);
+    }
 }
 
 void ArenaShellScene::updateFxClipRects() {
@@ -2148,6 +2211,10 @@ void ArenaShellScene::resetFxState() {
     handFaces.clear();
     cardLifts.clear();
     cardReturns.clear();
+    stopCardFlights();
+    retiredCards.clear();
+    dragMarks.clear();
+    sameCasts.clear();
     // Forgets every effect, the last seq, the cast origins and the HP and power tracks (their next value snaps).
     fx_.reset();
     lastEventSeq = 0;
@@ -2169,6 +2236,8 @@ bool ArenaShellScene::hasActiveFx() const {
     if (fx_.active()) return true;
     if (!reducedEffects) {
         if (!cardReturns.empty()) return true;
+        for (const auto& flight : cardFlights)
+            if (flight.active) return true;
         for (const auto& lift : cardLifts)
             if (lift.second.running())
                 return true;
@@ -2204,6 +2273,148 @@ void ArenaShellScene::updateFxAnchors() {
         fx_.setHandRect(handCenterRect.getMidX(), handCenterRect.getMaxY());
     else
         fx_.clearHandRect();
+}
+
+bool ArenaShellScene::anchorOf(int slot, Vec2& out) const {
+    if (slot == fxMySlot) {
+        out = localPortraitRadius > 0.0f ? localPortraitCenter : Vec2(partyRect.getMidX(), partyRect.getMidY());
+        return true;
+    }
+    if (slot == fxOppSlot) {
+        out = oppPortraitRadius > 0.0f ? oppPortraitCenter : Vec2(stageRect.getMidX(), stageRect.getMidY());
+        return true;
+    }
+    for (const auto& other : fxOtherAnchors) {
+        if (other.slot == slot) {
+            out = Vec2(other.x, other.y);
+            return true;
+        }
+    }
+    return false;
+}
+
+// My card's input was admitted: it flies to its target's anchor unless a drag let it go there or it is the same cast again
+// (rrfx::cardFlies, with the card's drag mark, used up here, and the last time this cast came), from where I let it go (a
+// tap, a press on the opponent, a TalkBack action), else from where it is drawn in the hand, else from where it was drawn
+// in the hand just replaced (an auto-play cast); lift and scale included. Swift twin: DuelScene.startCardFlight; MonoGame:
+// DesktopGame.StartCardFlight.
+void ArenaShellScene::startCardFlight(rrfx::Source source, int caster, int target, bool poison, const std::string& cardId) {
+    if (cardId.empty()) return;
+    const int mine = fxWatching ? -1 : fxMySlot;
+    // Only a cast of my card counts (and uses its mark up); a reduced level flies nothing.
+    if (!rrfx::cardFlies(source, caster, mine, poison, -1.0f, -1.0f, fx_.level())) return;
+    const auto now = std::chrono::steady_clock::now();
+    const auto msSince = [&now](std::chrono::steady_clock::time_point at) {
+        return static_cast<float>(std::chrono::duration_cast<std::chrono::milliseconds>(now - at).count());
+    };
+    float markMs = -1.0f;
+    if (const auto mark = dragMarks.find(cardId); mark != dragMarks.end()) {
+        markMs = msSince(mark->second);
+        dragMarks.erase(mark);
+    }
+    float sinceMs = -1.0f;
+    bool noted = false;
+    for (auto& same : sameCasts) {
+        if (same.id != cardId || same.caster != caster) continue;
+        sinceMs = msSince(same.at);
+        same.at = now;
+        noted = true;
+        break;
+    }
+    if (!noted) sameCasts.push_back(SameCast{cardId, caster, now});
+    if (!rrfx::cardFlies(source, caster, mine, poison, markMs, sinceMs, fx_.level())) return;
+    Vec2 to;
+    if (!anchorOf(target, to)) return;
+    const auto keptMs = std::chrono::duration_cast<std::chrono::milliseconds>(now - lastCastOriginAt).count();
+    const bool kept = !lastCastDragged && lastCastCardId == cardId && keptMs >= 0 && keptMs <= rrfx::kCastOriginKeepMs;
+    Texture2D* texture = nullptr;
+    bool flipped = false, opacityModifyRGB = false, haveFrom = kept;
+    BlendFunc blend = BlendFunc::ALPHA_PREMULTIPLIED;
+    Vec2 from = lastCastOrigin;
+    float scale = lastCastScale;
+    for (const auto& hit : cards) {
+        if (hit.id != cardId || hit.face == nullptr) continue;
+        if (auto* face = hit.face->faceSprite()) {
+            texture = face->getTexture();
+            flipped = face->isFlippedY();
+            opacityModifyRGB = face->isOpacityModifyRGB();
+            blend = face->getBlendFunc();
+        }
+        if (!haveFrom) {
+            from = hit.shown;
+            scale = hit.shownScale;
+        }
+        haveFrom = true;
+        break;
+    }
+    const auto retiredMs = std::chrono::duration_cast<std::chrono::milliseconds>(now - retiredAt).count();
+    if (texture == nullptr && retiredMs >= 0 && retiredMs <= rrfx::kCastOriginKeepMs) {
+        for (const auto& r : retiredCards) {
+            if (r.id != cardId) continue;
+            texture = r.texture.get();
+            flipped = r.flipped;
+            opacityModifyRGB = r.opacityModifyRGB;
+            blend = r.blend;
+            if (!haveFrom) {
+                from = r.home;
+                scale = r.scale;
+            }
+            haveFrom = true;
+            break;
+        }
+    }
+    if (texture == nullptr || !haveFrom) return;
+    // A free sprite, else the oldest flight's.
+    CardFlight* slot = &cardFlights[0];
+    for (auto& flight : cardFlights) {
+        if (!flight.active) {
+            slot = &flight;
+            break;
+        }
+        if (flight.ageMs > slot->ageMs) slot = &flight;
+    }
+    ensureFxLayer();
+    slot->sprite->setTexture(texture);
+    slot->sprite->setTextureRect(Rect(Vec2::ZERO, texture->getContentSize()));
+    slot->sprite->setFlippedY(flipped);
+    // The face's own blending (a RenderTexture's sprite is premultiplied): the copy looks as the card does.
+    slot->sprite->setBlendFunc(blend);
+    slot->sprite->setOpacityModifyRGB(opacityModifyRGB);
+    slot->sprite->setPosition(from);
+    slot->sprite->setScale(scale);
+    slot->sprite->setOpacity(255);
+    slot->sprite->setVisible(true);
+    slot->id = cardId;
+    slot->from = from;
+    slot->to = to;
+    slot->baseScale = scale;
+    slot->ageMs = 0.0f;
+    slot->active = true;
+}
+
+// Moves each flight to where rrfx::cardFlightAt says (hidden once over, and at once when reduced). Allocates nothing.
+void ArenaShellScene::stepCardFlights(float dt) {
+    for (auto& flight : cardFlights) {
+        if (!flight.active) continue;
+        flight.ageMs += dt * 1000.0f;
+        const rrfx::CardFlight at = rrfx::cardFlightAt(flight.from.x, flight.from.y, flight.to.x, flight.to.y, flight.ageMs,
+                                                       fx_.level());
+        if (at.done) {
+            flight.active = false;
+            flight.sprite->setVisible(false);
+            continue;
+        }
+        flight.sprite->setPosition(at.x, at.y);
+        flight.sprite->setScale(flight.baseScale * at.scale);
+        flight.sprite->setOpacity(static_cast<uint8_t>(std::lround(255.0f * at.alpha)));
+    }
+}
+
+void ArenaShellScene::stopCardFlights() {
+    for (auto& flight : cardFlights) {
+        flight.active = false;
+        if (flight.sprite != nullptr) flight.sprite->setVisible(false);
+    }
 }
 
 Vec2 ArenaShellScene::resolveCastOrigin(const std::string& cardId, bool fromLocal) const {
@@ -2267,10 +2478,16 @@ void ArenaShellScene::processPresentationEvents(const rapidjson::Document& docum
                 const Vec2 origin = resolveCastOrigin(text(ev, "cardId"), e.actor == fxMySlot);
                 fx_.setCastOrigin(e.actor, origin.x, origin.y, e.seq);
             }
+            if (e.kind == rrfx::Kind::Cast)
+                startCardFlight(e.actor != e.target ? rrfx::Source::ArenaCast : rrfx::Source::SelfCast, e.actor, e.target,
+                                false, text(ev, "cardId"));
             mapped.push_back(std::move(e));
         }
         lastEventSeq = newest;
-        if (!mapped.empty()) fx_.pushEvents(mapped);
+        if (!mapped.empty()) {
+            fx_.pushEvents(mapped);
+            for (const auto& e : mapped) SoundPlayer::shared().fx(e); // game sound: each new effect event
+        }
     }
 
     // Task 7: the raw inputs by slot (the Arena client's, or the tournament match's hits and partner cards); the module maps
@@ -2320,6 +2537,8 @@ void ArenaShellScene::processPresentationEvents(const rapidjson::Document& docum
             fx_.setCastOrigin(in.caster, origin.x, origin.y, in.seq);
         }
         fx_.push(in);
+        startCardFlight(in.source, in.caster, in.target, in.poison, text(value, "cardKey"));
+        for (const auto& e : rrfx::map(in)) SoundPlayer::shared().fx(e); // game sound: the input's effect events
     }
 }
 
@@ -2349,6 +2568,7 @@ void ArenaShellScene::update(float dt) {
                           cardReturns.end());
         for (const auto& hit : cards)
             placeCard(hit);
+        stepCardFlights(dt);
 
         const auto& opponentHp = fx_.hp(fxOppSlot);
         if (opponentHpGauge && (opponentBarMoved || opponentHp.animating())) {
@@ -2585,9 +2805,20 @@ Java_com_ditto_runeraid_cocos_MainActivity_nativeClearReplay(JNIEnv*, jobject) {
 void ArenaShellScene::castTappedCard(const std::string& id, Vec2 origin, int slot) {
     lastCastCardId = id;
     lastCastOrigin = origin;
+    lastCastScale = 1.0f;
+    // Where the card is drawn (a picked card is lifted and larger): its bolt and its flight leave from there.
+    for (const auto& hit : cards) {
+        if (hit.id != id || hit.node == nullptr) continue;
+        lastCastOrigin = hit.shown;
+        lastCastScale = hit.shownScale;
+        break;
+    }
     lastCastOriginAt = std::chrono::steady_clock::now();
+    lastCastDragged = false;
+    dragMarks.erase(id);
     selectedCard.clear();
     selectReplay(false);
+    SoundPlayer::shared().cue("ui.card.cast");
     castReplay(id, slot);
     refreshSelection();
 }

@@ -117,17 +117,18 @@ struct ClaimCodeCard: View {
 struct MyCodesView: View {
     let status: DittoStatus
     let heroId: String?
+    var back: BackPlace = .menu
     let onClose: () -> Void
     @State private var entries: [LocalClaim]
     @State private var open: String?
 
-    init(status: DittoStatus, heroId: String?, onClose: @escaping () -> Void) {
-        self.status = status; self.heroId = heroId; self.onClose = onClose
+    init(status: DittoStatus, heroId: String?, back: BackPlace = .menu, onClose: @escaping () -> Void) {
+        self.status = status; self.heroId = heroId; self.back = back; self.onClose = onClose
         _entries = State(initialValue: Array(ClaimCodeHistory.forHero(ClaimCodeHistory.entries(), heroId).reversed()))
     }
 
     var body: some View {
-        StatsScreen(title: "MY CODES", onClose: onClose) {
+        StatsScreen(title: "MY CODES", back: back, onClose: onClose) {
             Text("Your hero's prize codes from past runs and Arena matches on this device. Show one to a host to claim a prize.")
                 .font(.px(.caption2)).foregroundStyle(Palette.muted)
             if entries.isEmpty {
@@ -203,6 +204,7 @@ struct LeaderboardView: View {
     /// The device's current event (nil: all time only).
     let event: String?
     var host = false
+    var back: BackPlace = .menu
     let onClose: () -> Void
     @State private var allTime = false
     private let top = 10
@@ -211,7 +213,7 @@ struct LeaderboardView: View {
         let filter = allTime ? nil : event
         let data = status.statsData // read first, so the view follows every sync even before the rules are set
         let boards = status.statsRules?.boards(data, event: filter) ?? StatsBoards()
-        StatsScreen(title: "LEADERBOARD", wide: host, onClose: onClose) {
+        StatsScreen(title: "LEADERBOARD", wide: host, back: back, onClose: onClose) {
             if let event {
                 HStack(spacing: 8) {
                     ConfigPick(selected: !allTime, title: event.uppercased(), hint: "this event") { allTime = false }
@@ -294,33 +296,43 @@ private struct BoardRow: View {
     }
 }
 
-/// The frame of a stats screen: title, content, CLOSE.
+/// The frame of a stats screen: the back button (top leading, 2026-12-17), the title, the content.
 struct StatsScreen<Content: View>: View {
     let title: String
     var wide = false
+    /// Where the back button returns to.
+    var back: BackPlace = .menu
     let onClose: () -> Void
     @ViewBuilder let content: () -> Content
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
-                HStack {
-                    Text(title).font(.px(size: 24, .heavy)).foregroundStyle(Palette.gold)
-                    Spacer()
-                    PixelButton("CLOSE", icon: "xmark", compact: true, action: onClose)
-                }
-                .clearsWindowControls()
-                content()
+        VStack(spacing: 0) {
+            // The top bar never scrolls away and starts at the screen's leading edge, as System Configuration's.
+            HStack(spacing: 16) {
+                backButton
+                Text(title).font(.px(size: 24, .heavy)).foregroundStyle(Palette.gold)
+                    .lineLimit(1).minimumScaleFactor(0.6)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 0)
             }
-            .padding(16)
-            .frame(maxWidth: wide ? 1200 : 720)
-            .frame(maxWidth: .infinity)
+            .clearsWindowControls()
+            .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 4)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) { content() }
+                    .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 16)
+                    .frame(maxWidth: wide ? 1200 : 720)
+                    .frame(maxWidth: .infinity)
+            }
         }
         .scrollDismissesKeyboard(.interactively)
         .background(Palette.background.ignoresSafeArea())
         .font(.px(.body))
         .preferredColorScheme(.dark)
+        .accessibilityAction(.escape, onClose)
     }
+
+    /// Top leading, before the title, in the fixed top bar (internal for `BackButtonTests`).
+    var backButton: BackButton { BackButton(place: back, escape: true, action: onClose) }
 }
 
 extension View {

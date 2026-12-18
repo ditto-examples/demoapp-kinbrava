@@ -140,12 +140,52 @@ internal sealed partial class DesktopGame
         Fill(new(banner.X, banner.Y + nameHeight, banner.Width, foot - nameHeight), new Color(247, 230, 194));
         MenuText(summary, new(banner.X + 3, banner.Y + nameHeight, banner.Width - 6, foot - nameHeight), 10, BookInk, false, 0);
         if (power < catalog.Cost(card)) Fill(box, Color.Black * .38f);
-        if (page != Page.Raid) duelCards.Add((rest, card));
+        if (page != Page.Raid) { duelCards.Add((rest, card)); cardHomes[card] = rest; }
         buttons.Add((rest, () =>
         {
-            if (page == Page.Raid) selected = draggedCard = card;
+            if (page == Page.Raid) PickUpRaidCard(card);
             else TapDuelCard(card);
         }, $"{catalog.Name(card)}, {catalog.Cost(card)} power"));
+    }
+
+    // Where each duel card was last drawn at rest: a card flight leaves from there, though its card may have left the hand.
+    readonly Dictionary<uint, Rectangle> cardHomes = [];
+
+    // My card's hit or partner card was received: it flies to its target unless a drag let it go there or it is the same
+    // cast again (cpp/fx cardFlies, with the card's drag mark, used up here, and the last time this cast came), from where it
+    // is drawn in the hand (this view neither lifts nor scales a picked card: its rest box). Swift
+    // DuelScene.startCardFlight, Cocos ArenaShellScene.startCardFlight.
+    void StartCardFlight(Envelope e)
+    {
+        int source, caster, target;
+        uint card;
+        bool poison = false;
+        if (e.TourneyHit is { } hit) { source = 4; caster = (int)hit.CasterSlot; target = (int)hit.TargetSlot; card = hit.CardId; poison = hit.Poison; }
+        else if (e.TourneyAssist is { } assist) { source = 5; caster = (int)assist.CasterSlot; target = (int)assist.TargetSlot; card = assist.CardId; }
+        else return;
+        int mine = DuelObserver ? -1 : (int)slot;
+        if (!fx.CardFlies(source, caster, mine, poison, -1, -1)) return; // only a cast of my card counts, and uses its mark up
+        long now = duelNow();
+        float mark = dragMarks.Remove(card, out long markedAt) ? now - markedAt : -1;
+        float since = sameCasts.TryGetValue((card, caster), out long last) && now >= last ? now - last : -1;
+        sameCasts[(card, caster)] = now;
+        if (!fx.CardFlies(source, caster, mine, poison, mark, since) || !cardHomes.TryGetValue(card, out var home)) return;
+        fx.Fly(card, home, target);
+    }
+
+    // A flying card's face (decorative: no words, so nothing reaches the screen reader): the kind's frame, the picture and
+    // the cost and name bands, at `alpha`.
+    void CardFlightFace(Rectangle box, uint card, float alpha)
+    {
+        string kind = catalog.Element(card) switch { "fire" => "fire", "ice" => "ice", "poison" => "poison", "holy" => "gold", "physical" => "steel", _ => "support" };
+        var (left, right, upper, lower) = kind switch { "gold" => (19, 19, 19, 18), "fire" => (27, 27, 30, 26), "poison" => (32, 31, 29, 32), _ => (27, 27, 26, 25) };
+        float scale = Math.Clamp(box.Width / 220f, .1f, .65f);
+        DrawFrame("card_frame_" + kind, box, left, right, upper, lower, scale, Color.White * alpha);
+        int inset = Math.Max(2, (int)(left * scale) - 1), foot = Math.Clamp(box.Height / 3, 6, 66);
+        var picture = new Rectangle(box.X + inset, box.Y + (int)(upper * scale), box.Width - 2 * inset,
+            Math.Max(1, box.Height - foot - (int)((upper + lower) * scale)));
+        Art("card_" + catalog.Art(card), picture, true, tint: Color.White * alpha);
+        Fill(new(picture.X, picture.Bottom, picture.Width, foot), new Color(235, 214, 169) * alpha);
     }
 
     void HealthBar(Rectangle box, uint hp, uint max, Color tint)

@@ -32,13 +32,17 @@
     <PackageReference Include="MonoGame.Framework.DesktopGL" Version="3.8.6.1" />
     <PackageReference Include="FontStashSharp.MonoGame" Version="1.6.2" />
     <PackageReference Include="ZXing.Net" Version="0.16.11" />
+    <!-- Decodes the Ogg cues (MonoGame DesktopGL 3.8.6.1 already brings NVorbis 0.10.4; the sound code uses it directly). -->
+    <PackageReference Include="NVorbis" Version="0.10.4" />
     <PackageReference Include="ppy.SDL3-CS" Version="2026.1002.1" />
     <PackageReference Include="Google.Protobuf" Version="3.36.2" />
     <PackageReference Include="Grpc.Tools" Version="2.86.0" PrivateAssets="All" />
     <Protobuf Include="$(RepoRoot)proto/runeraid/v1/messages.proto" ProtoRoot="$(RepoRoot)proto" GrpcServices="None" />
     <Content Include="$(RepoRoot)apple/Packages/RRNet/Sources/RRNet/Resources/**/*.png;$(RepoRoot)apple/Packages/RRNet/Sources/RRNet/Resources/Animations/*.json;$(RepoRoot)apple/Packages/RRNet/Sources/RRNet/Resources/Fonts/*.*;$(RepoRoot)art/branding/kinbrava/wordmark.png;$(RepoRoot)art/arenas/arenas.json;$(RepoRoot)apple/Packages/RRNet/Sources/RRNet/Resources/Portraits/portraits.json" Link="Assets/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="$(RepoRoot)balance/balance.json" Link="Assets/balance.json" CopyToOutputDirectory="PreserveNewest" />
-    <DesktopNativeLibrary Include="rrrules;rrfx" />
+    <!-- The sound cues: Android's installed, hash-checked Ogg files (install_audio.py), one per catalog cue (checked by the sound check). -->
+    <Content Include="$(RepoRoot)android/player-resources/assets/sound/*.ogg" Link="Assets/Sound/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <DesktopNativeLibrary Include="rrrules;rrfx;rrsfx" />
     <DesktopNativeLibrary Include="dittoffi" Condition="'$(DesktopCheckNativeDir)' == ''" />
     <DesktopNativeLibrary Include="accesskit" />
     <Content Include="@(DesktopNativeLibrary->'$(DesktopNativeDir)/$(DesktopLibraryPrefix)%(Identity)$(DesktopLibraryExtension)')" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />

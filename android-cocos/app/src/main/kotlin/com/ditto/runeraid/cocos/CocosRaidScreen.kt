@@ -10,6 +10,19 @@ import kotlin.math.abs
 
 /** A presentation snapshot. Commands are scoped to the current table, room, and phase. */
 internal object CocosRaidScreen {
+    /**
+     * How long a pop is sent: RaidPage draws a hit for under 1 s (`RaidPage::showHit` drops one aged 1 s or more), so
+     * 1.2 s covers it with a frame or two to spare and an older pop is never drawn anyway.
+     */
+    private const val POP_SHOW_MS = 1200L
+
+    /**
+     * How long a sound is sent: as long as the state keeps it ([RaidStateMerger.POP_LIFETIME_MS], 2 s). A sound is played
+     * once by id, not drawn over time, so it may arrive late (a slow frame, the page rebuilt) and still be the right
+     * moment to play; past 2 s it is dropped rather than heard out of place.
+     */
+    private const val SOUND_SEND_MS = RaidStateMerger.POP_LIFETIME_MS
+
     fun phase(s: TableUiState) = when {
         s.results != null -> "end"
         s.roomResults != null -> "results"
@@ -267,7 +280,7 @@ internal object CocosRaidScreen {
         }
         val pops = JSONArray()
         if (stage == "fight") for (pop in s.pops) {
-            if (now - pop.atMs !in 0L..1200L) continue
+            if (now - pop.atMs !in 0L..POP_SHOW_MS) continue
             val action = when (val t = pop.target) {
                 is PopTarget.Hero -> "hero/${t.slot}"
                 is PopTarget.Monster -> "monster/${t.index}"
@@ -275,10 +288,15 @@ internal object CocosRaidScreen {
             pops.put(JSONObject().put("id", pop.id).put("target", action).put("text", pop.text)
                 .put("kind", pop.kind.name).put("at", pop.atMs).put("source", pop.source))
         }
+        // My hero's Raid moments (every stage, so a room's clear or the run's end plays too); Cocos plays each id once.
+        // Only the last SOUND_SEND_MS: the state prunes them only when a new one comes.
+        val sounds = JSONArray()
+        for (sound in s.sounds) if (now - sound.atMs in 0L..SOUND_SEND_MS) sounds.put(JSONObject().put("id", sound.id).put("kind", sound.kind)
+            .put("element", sound.element).put("weakness", sound.weakness))
         val pending = s.pendingCatch
         if (pending != null && stage != "fight" && s.results == null) row("catch", "button", "HEAL FROM ${name(seat(pending.fromSlot)).uppercase()}", 1,
             listOf(cell("TAP OR SWIPE UP", action = "catch/${pending.catchId}")))
-        return JSONObject().put("page", "RAID_TABLE").put("phase", stage).put("context", context(s))
+        return JSONObject().put("page", "RAID_TABLE").put("phase", stage).put("wing", s.roomWing).put("context", context(s))
             .put("title", title).put("subtitle", subtitle).put("hud", hud).put("reduced", reduced)
             .put("stillMonsterArt", stillMonsterArt).put("scoreboard", showBoard).put("finalBoard", board?.lastRoom == true)
             .put("observed", raid?.receivedAtMs ?: 0)
@@ -287,6 +305,6 @@ internal object CocosRaidScreen {
             .put("backdrop", if (stage == "fight" && s.roomWing.isNotEmpty()) RoomBackdrop.assetPath(s.roomWing) else "")
             .put("history", JSONArray(if (stage == "lobby") peer?.rttHistory.orEmpty() else emptyList()))
             .put("catchAt", pending?.receivedAtMs ?: 0).put("catchMs", pending?.windowMs ?: 0)
-            .put("gestures", gestures).put("pops", pops).put("groups", groups).toString()
+            .put("gestures", gestures).put("pops", pops).put("sounds", sounds).put("groups", groups).toString()
     }
 }

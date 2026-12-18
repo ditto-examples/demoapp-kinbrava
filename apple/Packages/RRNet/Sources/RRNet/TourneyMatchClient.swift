@@ -91,6 +91,9 @@ public final class TourneyMatchClient: DuelModel {
     @ObservationIgnored private var seatInfoFor: String?
     @ObservationIgnored private var lastWatchPhase: TourneyWatchPhase?
     @ObservationIgnored private var lastWatchStep: Step?
+    /// Game sound: the step the sound edges last saw, and the result sting once per match id.
+    @ObservationIgnored private var lastSoundStep: Step?
+    @ObservationIgnored private let resultSting = TourneyResultSting()
 
     @ObservationIgnored private var bootstrap: DittoBootstrap?
     @ObservationIgnored private let helloBox = TourneyHelloBox()
@@ -327,6 +330,7 @@ public final class TourneyMatchClient: DuelModel {
             core.link(ctrlOpen: hub.state.peers.first { $0.peerKey == host }?.openTopics.contains(.ctrl) ?? false)
         }
         core.tick()
+        if !watching { soundEdges() }
         if watching {
             refreshWatchedSeats()
             // A phase or step change (the host's silence drops the step) lets the tournament client decide again.
@@ -346,6 +350,21 @@ public final class TourneyMatchClient: DuelModel {
             }
             stop()
             onDone?()
+        }
+    }
+
+    /// Game sound, my own match only (not watching): `ui.ready` as the countdown starts; on the result, victory or defeat
+    /// once per match id (a booth correction later plays nothing).
+    private func soundEdges() {
+        let step = core.step
+        defer { lastSoundStep = step }
+        switch (lastSoundStep, step) {
+        case (.countdown, .countdown), (.finished, .finished): return
+        case (_, .countdown): SoundPlayer.shared.cue("ui.ready")
+        case (_, .finished(let won, _)):
+            if let tid = core.tournamentID, let mid = core.matchID,
+               let cue = resultSting.next(tournamentID: tid, matchID: mid, won: won) { SoundPlayer.shared.cue(cue) }
+        default: break
         }
     }
 

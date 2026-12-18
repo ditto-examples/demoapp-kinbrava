@@ -1,5 +1,6 @@
 #include "SceneAccessibility.h"
 #include "RaidPage.h"
+#include "SoundPlayer.h"
 #include "PlayerPage.h"
 #include "PlayingCard.h"
 #include "RaidFightHeader.h"
@@ -275,8 +276,14 @@ bool RaidPage::init() {
 }
 
 void RaidPage::send(const std::string& action) {
-    if (!action.empty())
-        JniHelper::callStaticVoidMethod(bridge, "pick", context + action);
+    if (action.empty()) return;
+    // Game sound: a button on the Raid page clicks. Cards, potions and targets have their own card cues (pickup here, a
+    // tap-cast in Kotlin's CocosRaidActions), and the gesture traffic is silent.
+    static const char* const silent[] = {"aim/", "endAim", "drop/", "card/", "potion/", "hero/", "monster/"};
+    bool tap = true;
+    for (const char* prefix : silent) tap = tap && !starts(action, prefix);
+    if (tap) SoundPlayer::shared().cue("ui.tap");
+    JniHelper::callStaticVoidMethod(bridge, "pick", context + action);
 }
 
 void RaidPage::cancelGesture() {
@@ -309,11 +316,13 @@ void RaidPage::touch(const std::string& key, ui::Widget::TouchEventType event) {
         pressed = key;
         heldAction = tile.action;
         start = tile.hit->getTouchBeganPosition();
+        if (starts(heldAction, "card/") || starts(heldAction, "potion/")) SoundPlayer::shared().cue("ui.card.pickup");
         return;
     }
     if (pressed != key)
         return;
     if (event == E::CANCELED || heldAction != tile.action || !tile.enabled) {
+        if (dragging) SoundPlayer::shared().cue("ui.card.return");
         cancelGesture();
         return;
     }
@@ -323,6 +332,7 @@ void RaidPage::touch(const std::string& key, ui::Widget::TouchEventType event) {
     const float distance = point.distance(start) / density;
     if (source && distance > 8 && !dragging) {
         dragging = true;
+        SoundPlayer::shared().cue("ui.card.drag");
         tile.returnAge = rrfx::returnSettled;
         tile.lift.target(tile.card ? 1 : 0, reduced ? 0 : rrfx::liftSeconds);
         lastAim = -1;
@@ -381,8 +391,12 @@ void RaidPage::touch(const std::string& key, ui::Widget::TouchEventType event) {
                 }
             }
         }
-        if (!target.empty())
+        if (!target.empty()) {
+            if (starts(heldAction, "card/")) SoundPlayer::shared().cue("ui.card.cast");
             send("drop/" + heldAction + "/" + target);
+        } else {
+            SoundPlayer::shared().cue("ui.card.return");
+        }
     } else if (distance < 10 || (starts(heldAction, "catch/") && point.y > start.y + 16 * density)) {
         send(heldAction);
     }
@@ -804,6 +818,8 @@ void RaidPage::apply(const rapidjson::Document& data) {
                                                 : sceneaccess::Action([this, action] { send(action); }),
                                  action.empty() || t.enabled, picked);
             t.hit->setContentSize(Size(width, row.height));
+            // Game sound: a card dealt into the hand on screen (not a whole new room's hand).
+            if (added && card && !changed && !resized) SoundPlayer::shared().cue("ui.card.draw");
             if (added && card && !changed && !resized && !reduced) {
                 t.hit->setCascadeOpacityEnabled(true);
                 t.hit->setOpacity(0);
@@ -1266,6 +1282,23 @@ void RaidPage::apply(const rapidjson::Document& data) {
                     starts(target, "monster/") && landscape != nullptr);
             break;
         }
+    }
+    // My hero's Raid moments (game sound plan 4), oldest first, ids growing for the life of the Kotlin process. A page
+    // whose first snapshot is mid-run (fight, room results or the run's end: a relaunch, back from settings, a rebuilt
+    // page) only primes the mark there, so it plays nothing old. A first snapshot in the lobby plays: the run's RUN_START
+    // can land on it while the lobby still shows (Kotlin hears the PhaseChange before it sets the room), and a lobby list
+    // holds nothing stale (Kotlin empties it on every Welcome, on LOBBY and on leaving). The mark is kept across stages.
+    if (data.HasMember("sounds") && data["sounds"].IsArray()) {
+        const bool play = soundsPrimed || stage == "lobby";
+        for (const auto& sound : data["sounds"].GetArray()) {
+            const int id = sound["id"].GetInt();
+            if (id <= lastSound)
+                continue;
+            lastSound = id;
+            if (play)
+                SoundPlayer::shared().raid(sound["kind"].GetInt(), sound["element"].GetInt(), sound["weakness"].GetBool());
+        }
+        soundsPrimed = true;
     }
     // The host sends exact damage to the caster and monster HP percentages to the whole party.
     // Show the observed change for other hits and for recovery, retaining the units on screen.

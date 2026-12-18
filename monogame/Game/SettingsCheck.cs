@@ -14,6 +14,9 @@ internal sealed partial class DesktopGame
         try
         {
             using var game = new DesktopGame();
+            // The developer's exported RR_SOUND / RR_MUSIC / RR_SFX must not change this check: no switches unless a step
+            // sets them.
+            game.soundEnv = _ => null;
             game.RunOneFrame();
             void Frame() => game.Draw(new GameTime());
             void Press(string name)
@@ -46,13 +49,63 @@ internal sealed partial class DesktopGame
             Expect(game.settingsSheet.Width > 1000, $"The settings sheet is only {game.settingsSheet.Width} wide on a {game.menuWidth} window");
             // The choices are the pixel button: button_frame, and button_frame_on (gold face) for the selected one.
             game.framesDrawn = []; Frame();
-            foreach (var (name, on) in new[] { ("AUTO", true), ("FULL", false), ("HUMAN", true), ("BOT", false), ("OFF", true), ("ON", false) })
+            foreach (var (name, on) in new[] { ("AUTO", true), ("FULL", false), ("HUMAN", true), ("BOT", false), ("OFF", true), ("ON", false),
+                ("SOUND ON", true), ("SOUND OFF", false), ("MUSIC −", false), ("MUSIC +", false) })
             {
                 var box = game.buttons.First(b => b.Name == name).Box;
                 string want = on ? "button_frame_on" : "button_frame";
                 Expect(game.framesDrawn.Any(f => f.Id == want && f.Box == box), $"{name} is not drawn as {want}");
             }
             game.framesDrawn = null;
+            // RR_CHECK_SNAPSHOTS=<dir>: keep a picture of the 1440×900 sheet (as the event UI check).
+            if (Environment.GetEnvironmentVariable("RR_CHECK_SNAPSHOTS") is { } snapshots)
+            {
+                var bounds = game.GraphicsDevice.Viewport.Bounds;
+                using var target = new Microsoft.Xna.Framework.Graphics.RenderTarget2D(game.GraphicsDevice, bounds.Width, bounds.Height);
+                game.GraphicsDevice.SetRenderTarget(target);
+                Frame();
+                game.GraphicsDevice.SetRenderTarget(null);
+                using var file = File.Create(Path.Combine(snapshots, "settings-1440x900.png"));
+                target.SaveAsPng(file, target.Width, target.Height);
+            }
+            // SOUND: ON/OFF and the − / + steps save at once (no CLOSE needed); a step at the end of its range is dimmed
+            // and does nothing.
+            Press("SOUND OFF");
+            Expect(!Profile.Load().SoundSettings.On && !game.soundNow.On, "SOUND OFF was not saved and applied");
+            Press("SOUND ON");
+            Expect(Profile.Load().SoundSettings.On, "SOUND ON was not saved");
+            // Launch switches, per field: the touched field steps from the value shown and is saved; an untouched switched
+            // field keeps its switch this launch and is never saved.
+            void Switches(Func<string, string?> env) { game.soundEnv = env; game.soundNow = game.Effective; }
+            void Vector(string what, SoundSettings saved, SoundSettings now)
+            {
+                var file = Profile.Load().SoundSettings;
+                Expect(file == saved && game.soundNow == now, $"{what}: saved {file} (want {saved}), now {game.soundNow} (want {now})");
+            }
+            Switches(name => name == "RR_MUSIC" ? "10" : null);
+            Press("MASTER −");
+            Vector("RR_MUSIC=10, MASTER −", new(true, 70, 60, 80), new(true, 70, 10, 80));
+            Press("MASTER +");
+            Press("MUSIC +");
+            Vector("RR_MUSIC=10, MUSIC +", new(true, 80, 20, 80), new(true, 80, 20, 80));
+            game.soundEnv = _ => null; Press("MUSIC +"); Press("MUSIC +"); Press("MUSIC +"); Press("MUSIC +"); // back to 60
+            Switches(name => name == "RR_SOUND" ? "off" : null);
+            Press("MUSIC +");
+            Vector("RR_SOUND=off, MUSIC +", new(true, 80, 70, 80), new(false, 80, 70, 80));
+            Press("MUSIC −");
+            Press("SOUND ON");
+            Vector("RR_SOUND=off, SOUND ON", new(true, 80, 60, 80), new(true, 80, 60, 80));
+            Switches(_ => null);
+            Press("MUSIC −");
+            Expect(Profile.Load().SoundSettings.Music == 50 && game.soundNow.Music == 50, "MUSIC − from 60 did not save 50");
+            Press("MASTER +"); Press("MASTER +");
+            Expect(Profile.Load().SoundSettings.Master == 100, $"MASTER + did not reach 100: {Profile.Load().SoundSettings}");
+            Frame();
+            Expect(!game.buttons.Any(b => b.Name == "MASTER +"), "MASTER + still acts at 100");
+            Press("MASTER −"); Press("MASTER −");
+            Press("EFFECTS −");
+            Expect(Profile.Load().SoundSettings == new SoundSettings(true, 80, 50, 70), $"SOUND steps saved {Profile.Load().SoundSettings}");
+            Press("EFFECTS +");
             var topClose = game.buttons.Single(b => b.Name == "CLOSE").Box;
             Expect(topClose.Top < game.settingsViewport.Top, $"CLOSE is not in the title bar: {topClose} under {game.settingsViewport}");
             // Exercise all radio combinations independently of the test machine’s available radios.
@@ -85,6 +138,8 @@ internal sealed partial class DesktopGame
             var compactClose = game.buttons.Single(b => b.Name == "CLOSE").Box;
             Expect(compactClose.Bottom <= game.menuHeight && compactClose.Top < game.settingsViewport.Top,
                 $"CLOSE is not visible at the top of a compact window: {compactClose}");
+            Press("SOUND OFF"); Press("SOUND ON"); Press("MUSIC +"); Press("MUSIC −"); Press("MASTER −"); Press("MASTER +"); Press("EFFECTS −"); Press("EFFECTS +");
+            Expect(Profile.Load().SoundSettings == new SoundSettings(true, 80, 50, 80), $"Compact SOUND controls saved {Profile.Load().SoundSettings}");
             Press("DESKTOP OPTIONS"); Frame();
             Expect(game.buttons.All(b => b.Box.Width > 0 && b.Box.Left >= game.settingsViewport.Left && b.Box.Right <= game.settingsViewport.Right),
                 "A compact settings control overflowed the sheet");
@@ -127,7 +182,7 @@ internal sealed partial class DesktopGame
                 }
                 Console.WriteLine("Settings START BOT and RESTART BOT joined the loopback host by code and nearest table.");
             }
-            Console.WriteLine("Settings passed: radio combinations, last-radio guard, graphics, bot setup, event editing, clear cancellation, prizes and scrolling.");
+            Console.WriteLine("Settings passed: radio combinations, last-radio guard, graphics, sound, bot setup, event editing, clear cancellation, prizes and scrolling.");
         }
         finally { folder.Delete(true); }
     }

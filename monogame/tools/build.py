@@ -22,6 +22,107 @@ BUILD = ROOT / "build"
 SDK_REVISION = "09b4c4869dc354a147081a5664524f43d2d0c82e"
 
 
+DOTNET_VERSION = "11.0.101"
+DOTNET_DIR = BUILD / f"dotnet-{DOTNET_VERSION}"
+
+
+def _windows():
+    """Whether this is Windows; one place, so tests can take the Windows branch without patching os.name."""
+    return os.name == "nt"
+
+
+def _dotnet_name():
+    return "dotnet.exe" if _windows() else "dotnet"
+
+
+def known_dotnet_roots():
+    roots = [Path.home() / ".dotnet", Path("/usr/local/share/dotnet"), Path("/usr/share/dotnet")]
+    if os.environ.get("ProgramFiles"):
+        roots.append(Path(os.environ["ProgramFiles"]) / "dotnet")
+    on_path = shutil.which("dotnet")
+    if on_path:
+        roots.append(Path(on_path).resolve().parent)
+    return roots
+
+
+def _has_sdk(root):
+    """True when root holds the pinned SDK. Checked by directory, not by `dotnet --version`: that prints the
+    newest SDK when the root holds several 11.x ones and global.json (in monogame/) does not apply."""
+    return (root / "sdk" / DOTNET_VERSION).is_dir() and (root / _dotnet_name()).is_file()
+
+
+def _is_link(path):
+    is_junction = getattr(os.path, "isjunction", lambda _: False)
+    return os.path.islink(path) or is_junction(path)
+
+
+def _remove_link(path):
+    """Remove a symlink or junction without touching its target."""
+    if os.path.islink(path):
+        os.unlink(path)
+    else:
+        os.rmdir(path)
+
+
+def ensure_dotnet(runner=subprocess, fetch=urllib.request.urlopen):
+    """Return the pinned .NET SDK's dotnet: the local one, a host SDK linked in, or a fresh install."""
+    os.environ["DOTNET_CLI_TELEMETRY_OPTOUT"] = "1"
+    executable = DOTNET_DIR / _dotnet_name()
+
+    def ready():
+        os.environ["DOTNET_ROOT"] = str(DOTNET_DIR)
+        return executable
+
+    if _has_sdk(DOTNET_DIR):
+        return ready()
+    # A stale link must go before anything is linked or installed, or the installer would write through it
+    # into a host SDK.
+    if _is_link(DOTNET_DIR):
+        try:
+            _remove_link(DOTNET_DIR)
+        except OSError as error:
+            raise SystemExit(f"ensure_dotnet: removing the stale link {DOTNET_DIR} failed: {error}")
+    for root in known_dotnet_roots():
+        if DOTNET_DIR.exists() or not _has_sdk(root):
+            continue
+        try:
+            DOTNET_DIR.parent.mkdir(parents=True, exist_ok=True)
+            if _windows():
+                runner.run(["cmd", "/c", "mklink", "/J", str(DOTNET_DIR), str(root)], check=True, capture_output=True)
+            else:
+                DOTNET_DIR.symlink_to(root, target_is_directory=True)
+        except (OSError, subprocess.CalledProcessError):
+            continue
+        if _has_sdk(DOTNET_DIR):
+            return ready()
+        if _is_link(DOTNET_DIR):
+            _remove_link(DOTNET_DIR)
+    windows = _windows()
+    name = "dotnet-install.ps1" if windows else "dotnet-install.sh"
+    script = BUILD / name
+    try:
+        request = urllib.request.Request(f"https://dot.net/v1/{name}", headers={"User-Agent": "runeraid-build"})
+        with fetch(request, timeout=60) as response:
+            body = response.read()
+        BUILD.mkdir(parents=True, exist_ok=True)
+        script.write_bytes(body)
+        script.chmod(0o755)
+    except OSError as error:
+        raise SystemExit(f"ensure_dotnet: downloading https://dot.net/v1/{name} failed: {error}")
+    if windows:
+        command = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script),
+                   "-Version", DOTNET_VERSION, "-InstallDir", str(DOTNET_DIR), "-NoPath"]
+    else:
+        command = ["bash", str(script), "--version", DOTNET_VERSION, "--install-dir", str(DOTNET_DIR), "--no-path"]
+    try:
+        runner.run(command, check=True)
+    except (OSError, subprocess.CalledProcessError) as error:
+        raise SystemExit(f"ensure_dotnet: running {name} failed: {error}")
+    if not _has_sdk(DOTNET_DIR):
+        raise SystemExit(f"ensure_dotnet: after install, {DOTNET_DIR} has no sdk/{DOTNET_VERSION} and {_dotnet_name()}")
+    return ready()
+
+
 def run(*args, cwd=ROOT, **kwargs):
     subprocess.run([str(arg) for arg in args], cwd=cwd, check=True, **kwargs)
 
@@ -53,7 +154,7 @@ def sdk_checkout(local_source):
     return path
 
 
-def game_libraries(rid, stage, fx, rules):
+def game_libraries(rid, stage, fx, rules, sfx):
     system = rid.split("-")[0]
     suffix = {"win": ".dll", "linux": ".so", "osx": ".dylib"}[system]
     prefix = "" if system == "win" else "lib"
@@ -68,12 +169,17 @@ def game_libraries(rid, stage, fx, rules):
     run("cmake", "--build", rules, "--config", "Release", "--parallel")
     run("ctest", "--test-dir", rules, "-C", "Release", "--output-on-failure")
     shutil.copy2(next(rules.rglob(f"{prefix}rrrules{suffix}")), stage)
+    run("cmake", "-S", ROOT / "cpp/sfx", "-B", sfx, "-DRRSFX_SHARED=ON", "-DCMAKE_BUILD_TYPE=Release", *macos)
+    run("cmake", "--build", sfx, "--config", "Release", "--parallel")
+    run("ctest", "--test-dir", sfx, "-C", "Release", "--output-on-failure")
+    shutil.copy2(next(sfx.rglob(f"{prefix}rrsfx{suffix}")), stage)
 
 
 def native_libraries(source, rid):
     system = rid.split("-")[0]
     stage = BUILD / "desktop-native" / rid
-    game_libraries(rid, stage, BUILD / "desktop-fx" / rid, BUILD / "desktop-rules-native" / rid)
+    game_libraries(rid, stage, BUILD / "desktop-fx" / rid, BUILD / "desktop-rules-native" / rid,
+                   BUILD / "desktop-sfx" / rid)
     if system == "osx":
         run("make", "-C", "crates/dittoffi", "build-dotnet-mac-aarch64", cwd=source)
         ffi = source / "sdks/dotnet/Ditto/libs/darwin-aarch64/libdittoffi.dylib"
@@ -302,7 +408,7 @@ def main():
         native_libraries(source, args.rid)
     suffix = {"win": ".dll", "linux": ".so", "osx": ".dylib"}[args.rid.split("-")[0]]
     prefix = "" if args.rid.startswith("win") else "lib"
-    for name in ["rrfx", "rrrules", "dittoffi"]:
+    for name in ["rrfx", "rrrules", "rrsfx", "dittoffi"]:
         file = native / f"{prefix}{name}{suffix}"
         if not file.is_file():
             raise SystemExit(f"Missing target library {file}")
@@ -312,7 +418,7 @@ def main():
     # Stage an entire depot so a failed publish preserves the last working build.
     with tempfile.TemporaryDirectory(prefix=f".{args.rid}-", dir=dest.parent) as temp:
         stage = Path(temp) / "game"
-        run("dotnet", "publish", "Game/RuneRaid.csproj", "-c", "Release", "-r", args.rid,
+        run(ensure_dotnet(), "publish", "Game/RuneRaid.csproj", "-c", "Release", "-r", args.rid,
             "--self-contained", "-o", stage, cwd=ROOT / "monogame")
         if args.rid == "win-x64":
             windows_runtime(stage)

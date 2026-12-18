@@ -419,7 +419,7 @@ struct TourneyActionButton: View {
     @Environment(\.isEnabled) private var isEnabled
 
     var body: some View {
-        Button(action: action) {
+        Button(action: Tap.sound(action)) {
             HStack(spacing: 10) {
                 if let icon, let art = UIArt.icon(icon) {
                     Image(decorative: art, scale: 1).resizable().interpolation(.none).scaledToFit()

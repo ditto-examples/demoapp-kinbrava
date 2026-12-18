@@ -76,6 +76,8 @@ internal sealed class RaidTable : Session
     readonly CancellationTokenSource stop = new();
     readonly Task worker;
     RulesSession? game;
+    // The room's sound moments, moved from the running RaidSession by Poll; DesktopGame plays them (never seat 0's Messages).
+    internal readonly System.Collections.Concurrent.ConcurrentQueue<SoundNative.HostEvent> RoomSounds = new();
     PhaseChange? lastPhase;
     uint acceptedSlot;
     bool disposed;
@@ -311,6 +313,8 @@ internal sealed class RaidTable : Session
                 foreach (var topic in new[] { "rr_ctrl", "rr_live" }) Transmit(seat.Peer, topic, new() { Ping = new() { ClientTimeMs = (uint)lastPing } });
         }
         if (game == null) return;
+        if (game is RaidSession room)
+            while (room.RoomSounds.TryDequeue(out var sound)) RoomSounds.Enqueue(sound);
         while (game.Messages.TryDequeue(out var msg))
         {
             if (msg.Slot >= seats.Count) continue;

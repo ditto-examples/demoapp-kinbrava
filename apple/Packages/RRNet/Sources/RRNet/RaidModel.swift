@@ -625,6 +625,12 @@ public enum RaidHostEvent: Sendable {
     case phaseTwo(monsterIndex: Int)
     /// Room `roomIndex`'s results opened or changed (someone continued, went away or came back): send RoomResults.
     case resultsUpdated(roomIndex: Int)
+    /// Room `roomIndex` began (`kind` normal / elite / treasure / boss, in `wing`); `runStart` when it began the run.
+    case roomStarted(roomIndex: Int, kind: String, wing: String, runStart: Bool)
+    /// A monster died to `byID`'s card, splash or poison (`cause` card / splash / poison).
+    case monsterDied(monsterIndex: Int, byID: String, cause: String)
+    /// `byID`'s card was cast and accepted; after the cast's deaths, splash and heals. `heal`: a support card that restores HP.
+    case castLanded(byID: String, cardWireID: UInt32, element: String, attack: Bool, weakness: Bool, kills: Int, heal: Bool)
 }
 
 /// One hero's numbers on the room results screen (shared `RaidStats`): HP taken off monsters, HP actually

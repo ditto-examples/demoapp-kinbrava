@@ -108,8 +108,8 @@ object CocosReplayBridge {
         backHandler = {
             // Decision 5: a tournament duel's Back is the TOURNAMENT page's (blocked during my duel, stops watching).
             when (CocosLiveRoute.back(matchOverlayJson != null, liveDriver, controller != null)) {
-                CocosLiveRoute.Back.PAGES -> pages.back()
-                CocosLiveRoute.Back.LEAVE -> { leave(); true }
+                CocosLiveRoute.Back.PAGES -> pages.press()
+                CocosLiveRoute.Back.LEAVE -> { leave(); CocosBack.Press.MOVED }
             }
         }
         textInputListener = pages::input
@@ -181,7 +181,7 @@ object CocosReplayBridge {
     }
 
     @Volatile
-    internal var backHandler: (() -> Boolean)? = null
+    internal var backHandler: (() -> CocosBack.Press)? = null
 
     @JvmStatic
     @Synchronized
@@ -234,7 +234,8 @@ object CocosReplayBridge {
     }
 
     @JvmStatic
-    fun handleBackPressed(): Boolean = backHandler?.invoke() == true
+    /** The system Back: true when the app took it; plays `ui.back` only when it went somewhere ([CocosBack.systemBack]). */
+    fun handleBackPressed(): Boolean = CocosBack.systemBack(backHandler?.invoke() ?: CocosBack.Press.NONE, CocosSound::cue)
 
     @JvmStatic
     fun buzz(ms: Long) {
@@ -381,6 +382,8 @@ object CocosReplayBridge {
             loggedPhase = snapshot.phase
         }
         attached?.nativeRenderReplay(matchJson, matchOverlayJson != null)
+        // Game sound: a live duel's music, from the snapshot (no JSON parse per frame; repeats are dropped).
+        CocosSound.music(CocosMusic.duel(tournament = snapshot.id == CocosMusic.TOURNAMENT_ID))
     }
 
     /** The live match's snapshot of [state]: the live driver's numbers (a 2v2 match's costs and HP), else the Arena's. */
@@ -596,5 +599,8 @@ object CocosReplayBridge {
         val activity = attached ?: return
         val text = matchOverlayJson ?: latestJson ?: return
         activity.nativeRenderReplay(text, false)
+        // Game sound: the page's music (SETTINGS keeps what plays behind it).
+        val behind = if (matchOverlayJson != null) latestJson else navigation?.settingsBackdrop
+        CocosSound.music(CocosMusic.choice(text, behind))
     }
 }

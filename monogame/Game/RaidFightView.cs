@@ -76,6 +76,13 @@ internal sealed partial class DesktopGame
     // (TableClient's Hurt, Healed, ItemAwarded and CastResult lines).
     void ReceiveRaidFeedback(Envelope e)
     {
+        // My own hero's sound moments (a seat at a table or the practice Raid); the host's screen plays the room instead.
+        if (session is MeshSession or RaidSession)
+        {
+            if (!ReferenceEquals(session, raidSoundSession)) { raidSounds.Reset(); raidSoundSession = session; raidSeated = false; }
+            if (RaidSoundFeeds(ref raidSeated, e))
+                sound?.Raid(raidSounds.Feed(e, slot, profile.Hello.Hello.PlayerId, RaidCastElement, Environment.TickCount64));
+        }
         if (e.State != null) raidStateAt = Environment.TickCount64;
         if (e.Phase is { } p && (p.Phase == Phase.Lobby || p.RoomIndex != raidRoom))
         {
@@ -131,6 +138,29 @@ internal sealed partial class DesktopGame
             };
             raidLineColor = result.Combo ? FightIce : result.Outcome == CastOutcome.Ok ? FightHoly : FightWarn;
         }
+    }
+
+    readonly RaidPhoneSounds raidSounds = new();
+    Session? raidSoundSession;
+    // Seated at this session's table: set by its Welcome, cleared by a JoinRefused, Home() and a new session.
+    bool raidSeated;
+
+    /// Whether this message goes to my Raid sound detector, as Swift's TableClient feeds State only `case .connected`: a
+    /// State only while seated (before a Welcome it may be another seat's view); every other message always. Updates
+    /// `seated` on a Welcome (seated) and a JoinRefused (not).
+    internal static bool RaidSoundFeeds(ref bool seated, Envelope e)
+    {
+        if (e.Welcome != null) seated = true;
+        if (e.JoinRefused != null) seated = false;
+        return e.State == null || seated;
+    }
+
+    // My card's element for its CastResult; an interrupt, a potion or a cast this player didn't send has none.
+    int? RaidCastElement(uint castId)
+    {
+        var pending = raidCasts.GetValueOrDefault(castId);
+        if (pending.Interrupt || !catalog.IsCard(pending.Card)) return null;
+        return SoundNative.rrsfx_element_from(catalog.Element(pending.Card) is { Length: > 0 } element ? element : "none");
     }
 
     static string ComboTitle(Combo combo) => combo switch
@@ -558,8 +588,9 @@ internal sealed partial class DesktopGame
             buttons.Add((box, () =>
             {
                 raidBeltSlot = -1;
-                if (selected == card) { selected = 0; return; }
-                selected = draggedCard = card;
+                // Put down again: no sound (Swift's tap that deselects). Picked up: ui.card.pickup, and the press may drag.
+                if (selected == card) { selected = 0; pressSound = null; return; }
+                PickUpRaidCard(card);
             }, $"{catalog.Name(card)}, {catalog.Cost(card)} power"));
         }
     }

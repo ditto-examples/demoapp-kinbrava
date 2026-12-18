@@ -127,6 +127,7 @@ void Room::reset(Time now) {
         hostPick(optstr(pending, "pick"));
 }
 void Room::start(Time now, optional<string> roomKind) {
+    const bool runStart = !started;
     if (between())
         leaveResults(now);
     const auto& p = profile();
@@ -208,6 +209,7 @@ void Room::start(Time now, optional<string> roomKind) {
     }
     enraged = false;
     started = true;
+    emit("RoomStarted", {{"roomIndex", roomIndex}, {"kind", kind}, {"wing", wing()}, {"runStart", runStart}});
 }
 void Room::away(Seat& s, bool value, Time now) {
     if (s.away == value)

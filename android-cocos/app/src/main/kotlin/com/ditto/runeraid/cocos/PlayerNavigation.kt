@@ -15,6 +15,7 @@ import com.ditto.runeraid.net.StatsModels
 import com.ditto.runeraid.net.CharacterRoster
 import com.ditto.runeraid.net.DittoService
 import com.ditto.runeraid.net.EffectsChoice
+import com.ditto.runeraid.net.SoundText
 import com.ditto.runeraid.net.HeroCharacter
 import com.ditto.runeraid.net.PlayerMetadata
 import com.ditto.runeraid.net.MainMenu
@@ -179,7 +180,12 @@ internal class PlayerNavigation(
                 }
             }
             launch {
+                var seated = table.state.value.phase is TablePhase.Connected
                 table.state.collect {
+                    // Game sound: this phone just got its seat at a table (Welcome).
+                    val nowSeated = it.phase is TablePhase.Connected
+                    if (nowSeated && !seated) CocosSound.cue("ui.join")
+                    seated = nowSeated
                     raidActions.sync(it)
                     if (page == "MENU" && it.phase != TablePhase.Idle) {
                         page = "RAID"
@@ -258,34 +264,50 @@ internal class PlayerNavigation(
         publish()
     }
 
-    fun back(): Boolean {
-        if (page == "MENU") return false
+    fun back(): Boolean = press() != CocosBack.Press.NONE
+
+    /** Back, and what it did ([CocosBack.press]): the system Back plays `ui.back` only when it [CocosBack.Press.MOVED]. */
+    fun press(): CocosBack.Press {
+        if (page == "MENU") return CocosBack.Press.NONE
         // Decision 5: watching, Back stops watching (the ladder shows); my countdown or live duel blocks it.
-        when (CocosTournamentBack.navigate(page, tournament)) {
-            CocosTournamentBack.Nav.PUBLISH_AND_STAY -> { publish(); return true }
-            CocosTournamentBack.Nav.STAY -> return true
+        val nav = CocosTournamentBack.navigate(page, tournament)
+        val outcome = CocosBack.press(page, nav, table.state.value.phase is TablePhase.Connected)
+        when (nav) {
+            CocosTournamentBack.Nav.PUBLISH_AND_STAY -> { publish(); return outcome }
+            CocosTournamentBack.Nav.STAY -> return outcome
             CocosTournamentBack.Nav.LEAVE -> Unit
         }
-        if (page == "PRESENCE" && mesh?.back() == true) { publish(); return true }
-        if (page == "RAID") {
-            if (table.state.value.phase is TablePhase.Connected) return true
-            if (table.state.value.phase != TablePhase.Idle) table.leave()
-        }
+        if (outcome == CocosBack.Press.BLOCKED) return outcome // a connected Raid table: LEAVE is the way out
+        if (page == "PRESENCE" && mesh?.back() == true) { publish(); return outcome }
+        if (page == "RAID" && table.state.value.phase != TablePhase.Idle) table.leave()
         if (page == "SETTINGS") saveSettings()
-        page = when (page) {
-            "CODES", "LEADERBOARDS" -> boardReturn
-            "HERO" -> lobby
-            "SETTINGS" -> overlayReturn
-            "PRESENCE" -> presenceReturn
-            else -> "MENU"
-        }
+        page = backTarget()
         if (settingsOverMatch && (page == "ARENA" || page == TOURNAMENT_PAGE)) {
             settingsOverMatch = false
             CocosReplayBridge.closeMatchSettings()
         }
         publish()
-        return true
+        return CocosBack.Press.MOVED
     }
+
+    private fun backReturns() = CocosBack.Returns(board = boardReturn, lobby = lobby, overlay = overlayReturn, presence = presenceReturn)
+
+    /** The page [back] returns to from this one (and its button's word, [backJson]). */
+    private fun backTarget(): String = CocosBack.target(page, backReturns())
+
+    /**
+     * This page's back button (`back` in its JSON): the word for where [back] goes, hidden where [back] is blocked
+     * (2026-12-17, [CocosBack.forPage]).
+     */
+    private fun backJson(): JSONObject {
+        val state = table.state.value
+        val connected = state.phase is TablePhase.Connected
+        return CocosBack.forPage(page, backReturns(), raidConnected = connected,
+            raidInRoom = connected && (state.inRaid || state.results != null), overMatch = settingsOverMatch)
+    }
+
+    /** [snapshot] with this page's back button. */
+    private fun withBack(snapshot: String): String = JSONObject(snapshot).put("back", backJson()).toString()
 
     private fun openSettings(from: String) {
         overlayReturn = from
@@ -493,6 +515,7 @@ internal class PlayerNavigation(
             page == "SETTINGS" && id == "eventOff" -> eventDraft = eventDraft.copy(enabled = false)
             page == "SETTINGS" && id == "eventName" -> CocosReplayBridge.showTextInput("eventName", "Event name",
                 eventDraft.name, "Event name", EventSettings.MAX_LENGTH, false)
+            id.startsWith("sound/") -> CocosSoundSection.apply(id, table.settings.effective.value.sound)?.let { table.setSound(it) }
             id.startsWith("effects/") -> EffectsChoice.fromArg(id.substringAfter('/'))?.let {
                 table.setEffects(it)
                 CocosReplayBridge.setEffectsChoice(it.name)
@@ -583,7 +606,7 @@ internal class PlayerNavigation(
             codesHero.value = hero
         }
         if (page == "CODES") {
-            emit(myCodesPage(hero, history, service.stats?.data?.value ?: StatsRecords(), expandedHash))
+            emit(withBack(myCodesPage(hero, history, service.stats?.data?.value ?: StatsRecords(), expandedHash)))
             return
         }
         val tableState = table.state.value
@@ -630,17 +653,18 @@ internal class PlayerNavigation(
                 return
             }
             "PRESENCE" -> {
-                emit(requireNotNull(mesh).page(service.deviceCode, CocosReplayBridge.isReducedEffects()))
+                emit(requireNotNull(mesh).page(service.deviceCode, CocosReplayBridge.isReducedEffects(), backJson()))
                 return
             }
             "LEADERBOARDS" -> {
                 val event = table.settings.effective.value.event.eventName
-                emit(leaderboardPage(service.stats?.data?.value ?: StatsRecords(), event, allTime))
+                emit(withBack(leaderboardPage(service.stats?.data?.value ?: StatsRecords(), event, allTime)))
                 return
             }
             else -> error("Unknown player page $page")
         }
         val snapshot = JSONObject().put("page", page).put("title", title).put("rows", rows).put("device", service.deviceCode)
+            .put("back", backJson())
             .apply {
                 if (page == "RAID" && tableState.phase !is TablePhase.Connected) put("join", joinPanel())
                 if (page == "ARENA") put("arenaLobby", arenaLobby())
@@ -712,6 +736,9 @@ internal class PlayerNavigation(
         note("GAME MODE · ${CocosReplayBridge.gameModeName()} · ${if (CocosReplayBridge.isReducedEffects()) "Reduced" else "Full"} effects${if (CocosReplayBridge.animationsOff()) " (Remove animations is on)" else ""}")
         controls("picks", *EffectsChoice.entries.map { cell(it.name, "effects/${it.name}", it.hint, selected = it == effect) }.toTypedArray())
         note("Auto follows Game Mode. Remove animations always means fewer. ${EffectsChoice.FOOTER}")
+        section(SoundText.SECTION)
+        for (row in CocosSoundSection.rows(table.settings.effective.value.sound))
+            controls(row.style, *row.cells.map { cell(it.text, it.action, selected = it.selected, enabled = it.enabled) }.toTypedArray())
         section("PLAYER")
         controls("picks", cell("HUMAN", "human", "a person plays", !botPanel), cell("BOT", "bot", "plays by itself", botPanel))
         state.bot?.let { note("BOT ON · ${it.skill.name} ${table.balance.heroClass(it.classId).name.uppercase()}") }
@@ -744,7 +771,8 @@ internal class PlayerNavigation(
         note("THIS DEVICE · #${service.deviceCode} · ${status.mode.uppercase()}")
         controls("buttons", cell("MESH GRAPH", "mesh"))
         controls("buttons", cell("NETWORK PERMISSIONS", "permissions"))
-        return JSONObject().put("page", "SETTINGS").put("sdk", status.sdkVersion).put("sections", sections).toString()
+        return JSONObject().put("page", "SETTINGS").put("sdk", status.sdkVersion).put("sections", sections)
+            .put("back", backJson()).toString()
     }
 
     private fun menuPage(): String {

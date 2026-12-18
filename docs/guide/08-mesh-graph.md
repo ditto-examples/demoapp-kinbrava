@@ -8,15 +8,21 @@ The mesh graph shows every Ditto peer in range, who is connected to whom, and ov
 | --- | --- | --- |
 | Player (iPhone, Mac) | PRESENCE VIEWER on the Main screen (`MainMenuView`, art `presence`); `RR_MESH=1` opens it at launch | `meshGraphCover`: `fullScreenCover` on iOS; on macOS an overlay filling the window below the title bar and toolbar (`MeshGraphOverlay` takes keyboard focus so Escape works) |
 | Host (iPad, Mac) | Graph icon top right of the main view (`HostMainView` in `HostLobbyView.swift`) | same |
-| Player (Android) | PRESENCE VIEWER on the Main screen (`MainMenuScreen.kt`), screen `PresenceScreen` | full screen, back button or CLOSE |
+| Player (Android) | PRESENCE VIEWER on the Main screen (`MainMenuScreen.kt`), screen `PresenceScreen` | full screen, back button |
 | Player (Android Cocos) | PRESENCE VIEWER on Main, mesh shortcut in a seated Raid, Settings or the `--ez mesh true` launch extra | Full-screen Cocos graph with an Android search keyboard. Back dismisses peer details, clears search, exits focus and then returns to the originating screen. |
 
-Every version closes with a CLOSE pixel button. Test switch: `RR_MESH=1` (Apple) opens it at launch.
+Every version is left with the standard back button, top left: a gold chevron and the place it returns to ("‹ MENU", "‹ RAID", "‹ LOBBY", on the Cocos player "‹ SETTINGS" when opened from SETTINGS; guide 06, "One back button"); Escape and VoiceOver's escape close an open card or the search first. There is no CLOSE button. Test switch: `RR_MESH=1` (Apple) opens it at launch.
 
 The Cocos player subscribes to `DittoService.meshSnapshots()` while the viewer is foregrounded.
 `CocosMeshScreen.kt` uses the Android core graph model, focus planner, search and radial layout.
 `MeshPage.cpp` renders the nodes and links, animates peer arrival and departure, and handles
-drag, pan, pinch, zoom, search and the scrollable detail card.
+drag, pan, pinch, zoom, search and the scrollable detail card. It draws like the Apple viewer's
+`MeshNode` / `MeshLine`: parallel transports shift both ends sideways (`CocosMeshScreen.parallelOffset`,
+±10 for two), each link is a quadratic curve 2 wide with round-capped dashes. Shapes go through
+`SmoothInk.h`, a `DrawNode` that adds a one-pixel alpha fringe to every edge, because Cocos2d-x 4's
+`DrawNode` has no anti-aliasing (its shader's smoothstep is commented out) and its circles and
+curves are one-pixel GL lines. Peer names and pills are redrawn for the zoom they're seen at
+once a zoom settles, and the chrome's labels are snapped to whole pixels, so text stays sharp.
 
 ## How peers are drawn
 
@@ -37,22 +43,23 @@ What a node looks like comes from that peer's **presence metadata** (set by `Dit
 
 ## Lines (connections)
 
-Colors and dash patterns are Edge Studio's, so the legend reads the same in both tools:
+Colors are Edge Studio's. **Every transport also has its own line shape**, so the graph and legend read without colour (accessibility). Both apps draw them 2 wide with round caps; in a pattern a 0 is a round dot, and the caps eat 2 of every gap, so every gap is at least 5. One source per platform: Apple `MeshColors.dash` (`MeshLineStyleTests`), Kotlin `ConnectionStyles.kt` (`PresenceGraphTest.connectionStylesMatchTheAppleViewer`); keep them equal.
 
-| Transport | Color | Dash (Apple) |
-| --- | --- | --- |
-| Bluetooth | blue | `[3, 2]` |
-| LAN (access point) | green | `[16, 3]` |
-| P2P Wi-Fi (AWDL / Wi-Fi Aware) | crimson | `[6, 3]` |
-| WebSocket | orange | `[10, 3, 2, 3]` |
-| Multicast | yellow | `[2, 3]` |
-| Cloud | purple + dots | `[8, 4]` |
+| Transport | Color | Shape | Pattern |
+| --- | --- | --- | --- |
+| LAN (access point) | green | solid | none |
+| Bluetooth | blue | dotted | `[0, 6]` |
+| P2P Wi-Fi (AWDL / Wi-Fi Aware) | crimson | dashed | `[10, 7]` |
+| WebSocket | orange | dash-dot | `[12, 6, 0, 6]` |
+| Multicast | yellow | dash-dot-dot | `[12, 6, 0, 5, 0, 6]` |
+| Cloud | purple | long dash + circles along the line | `[20, 8]` |
+| Other | grey | short dash | `[4, 6]` |
 
 Edges come from the local peer's **and** every remote peer's `connections`, deduplicated by (sorted peer pair, transport) — some transports are only advertised by one side. Several transports between one pair are fanned out side by side; peer-to-peer chords that don't touch the local peer bow outward so they don't cut through the cluster. Peers in no edge at all (discovered, no session yet) aren't drawn.
 
 ## Features (all carried over from Edge Studio unless noted)
 
-- **Layout:** BFS rings from the local peer, expanded packing (radius × 1.75, balanced rings by capacity), ring-1 ordering so connected neighbours sit side by side. Apple: `MeshLayoutEngine` (bigger base radius than Edge Studio, for portrait nodes). Android: `PresenceGraphLayout.kt`, copied verbatim.
+- **Layout:** BFS rings from the local peer, expanded packing (radius × 1.75, balanced rings by capacity), ring-1 ordering so connected neighbours sit side by side. Apple: `MeshLayoutEngine` (bigger base radius than Edge Studio, for portrait nodes). Android: `PresenceGraphLayout.kt`, the same algorithm with the Apple numbers (base radius 150, ring step 120, node 80, spacing 24, expanded footprint 130); `PresenceGraphTest.ringsAreSizedLikeTheAppleViewer` pins them. Link colours and dashes (`ConnectionStyles.kt`) are Apple's `MeshColors` too (`connectionStylesMatchTheAppleViewer`).
 - **Camera:** drag the canvas to pan; drag a node to move it; pinch, scroll wheel / two-finger scroll (Mac) and the − / + buttons zoom (25 %–200 %, readout in %). Reset re-centres and re-lays out.
 - **Auto-fit** (added): the camera keeps the whole mesh in view as peers come and go, until the user zooms or pans; Reset turns it back on.
 - **Focus mode:** tap a remote peer → it moves to the centre with its direct neighbours on one orbit; the rest dims to backdrop. Banner `FOCUSED ON <name>` with ✕. Tap empty canvas or ✕ to leave.

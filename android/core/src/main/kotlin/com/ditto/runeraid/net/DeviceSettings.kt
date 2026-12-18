@@ -70,7 +70,11 @@ enum class EffectsChoice(val hint: String) {
 }
 
 /** A phone's saved System Configuration (bot mode is saved on its own: [BotModeStore]). */
-data class PhoneSettings(val event: EventSettings = EventSettings(), val effects: EffectsChoice = EffectsChoice.AUTO)
+data class PhoneSettings(
+    val event: EventSettings = EventSettings(),
+    val effects: EffectsChoice = EffectsChoice.AUTO,
+    val sound: SoundSettings = SoundSettings(),
+)
 
 /**
  * Saved settings plus this launch's switches (`--es event Name`, `--es effects reduced`). [effective] is what the app
@@ -95,6 +99,21 @@ class PhoneSettingsStore(private val store: KeyValueStore, launchEvent: String? 
         store.putString(EVENT_ENABLED, if (saved.event.enabled) "1" else "0")
         store.putString(EVENT_NAME, saved.event.name)
         store.putString(EFFECTS, saved.effects.name)
+        store.putString(SOUND_ON, if (saved.sound.on) "1" else "0")
+        store.putString(SOUND_MASTER, saved.sound.master.toString())
+        store.putString(SOUND_MUSIC, saved.sound.music.toString())
+        store.putString(SOUND_EFFECTS, saved.sound.effects.toString())
+    }
+
+    /**
+     * A SOUND press from the screen, per field (ruling R15, as MonoGame `ChangeSound` and Swift `SettingsStore.setSound`):
+     * the touched field is saved and applied at once; every other field keeps its saved value on disk and its switched
+     * value this launch, so a launch extra (`--es sound`, `--ei music`, `--ei sfx`) on a field nobody touched is never
+     * saved. By [setEffects]' rule, nothing is written when both already match.
+     */
+    fun setSound(change: SoundChange) {
+        if (change.applyTo(saved.sound) != saved.sound || change.applyTo(_effective.value.sound) != _effective.value.sound)
+            update { it.copy(sound = change.applyTo(it.sound)) }
     }
 
     /**
@@ -110,13 +129,31 @@ class PhoneSettingsStore(private val store: KeyValueStore, launchEvent: String? 
         PhoneSettings(
             EventSettings(enabled = store.getString(EVENT_ENABLED) == "1", name = store.getString(EVENT_NAME) ?: ""),
             effects = EffectsChoice.entries.firstOrNull { it.name == store.getString(EFFECTS) } ?: EffectsChoice.AUTO,
+            sound = loadSound(),
         )
+
+    /** Each SOUND key on its own: missing or unparsable (or out of 0..100) = its default. */
+    private fun loadSound(): SoundSettings {
+        val d = SoundSettings()
+        fun pct(key: String, fallback: Int) = SoundSettings.parsePct(store.getString(key)) ?: fallback
+        return SoundSettings(
+            on = when (store.getString(SOUND_ON)) { "1" -> true; "0" -> false; else -> d.on },
+            master = pct(SOUND_MASTER, d.master),
+            music = pct(SOUND_MUSIC, d.music),
+            effects = pct(SOUND_EFFECTS, d.effects),
+        )
+    }
 
     companion object {
         const val EVENT_ENABLED = "eventEnabled"
         const val EVENT_NAME = "eventName"
         /** [EffectsChoice] by name; missing = AUTO. */
         const val EFFECTS = "effects"
+        /** SOUND: "1" / "0", and the three sliders as 0..100; missing or bad = the [SoundSettings] default. */
+        const val SOUND_ON = "soundOn"
+        const val SOUND_MASTER = "soundMaster"
+        const val SOUND_MUSIC = "soundMusic"
+        const val SOUND_EFFECTS = "soundEffects"
     }
 }
 

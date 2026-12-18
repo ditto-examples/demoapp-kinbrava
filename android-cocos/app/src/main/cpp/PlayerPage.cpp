@@ -8,6 +8,7 @@
 #include "RttGraph.h"
 #include <chrono>
 #include "AppDelegate.h"
+#include "SoundPlayer.h"
 #include "platform/android/jni/JniHelper.h"
 #include "ui/CocosGUI.h"
 #include <algorithm>
@@ -62,8 +63,15 @@ void sparkle(DrawNode* draw, float x, float y, float radius) {
 }
 } // namespace
 
+void pick(const std::string& action) {
+    // Game sound: every player-page tap clicks; a back button ("back", SETTINGS' and the mesh graph's) plays the back cue.
+    const bool back = action == "back" || action == "dismissSettings" || action == "mesh/close";
+    SoundPlayer::shared().cue(back ? "ui.back" : "ui.tap");
+    JniHelper::callStaticVoidMethod(bridge, "pick", action);
+}
+
 sceneaccess::Action playerAction(const std::string& id) {
-    return [id] { JniHelper::callStaticVoidMethod(bridge, "pick", id); };
+    return [id] { pick(id); };
 }
 
 void button(Node* parent, const std::string& text, const std::string& action, const std::string& icon,
@@ -129,7 +137,7 @@ void button(Node* parent, const std::string& text, const std::string& action, co
             node->runAction(EaseSineOut::create(ScaleTo::create(.1f, scale)));
         }
     });
-    hit->addClickEventListener([action](Ref*) { JniHelper::callStaticVoidMethod(bridge, "pick", action); });
+    hit->addClickEventListener([action](Ref*) { pick(action); });
 }
 
 namespace {
@@ -194,7 +202,7 @@ Button* textHit(Node* parent, const std::string& action, float x, float y, float
     hit->setTouchEnabled(enabled);
     sceneaccess::control(hit, action, title, playerAction(action), enabled, selected, std::move(hold));
     parent->addChild(hit);
-    hit->addClickEventListener([action](Ref*) { JniHelper::callStaticVoidMethod(bridge, "pick", action); });
+    hit->addClickEventListener([action](Ref*) { pick(action); });
     return hit;
 }
 
@@ -212,27 +220,104 @@ Label* leftText(Node* parent, const std::string& value, float size, const Color4
     return line;
 }
 
-void joinHeader(Node* parent, float width, float top, float font, const std::string& title,
-                const std::string& backLabel, bool showBack) {
-    if (showBack) {
-        auto back = textHit(parent, "back", 20, top - 20, 40, 40, backLabel);
-        auto arrow = DrawNode::create(3);
-        arrow->drawLine(Vec2(23, 28), Vec2(15, 20), Color4F(gold));
-        arrow->drawLine(Vec2(15, 20), Vec2(23, 12), Color4F(gold));
-        back->addChild(arrow);
-    }
+namespace {
+// The back button's row: 40 points, its word capped at 1.4× (as the chevron), so a large font never pushes the header off
+// the screen; the tap target is 48 points, 4 above and 4 below the row (the content below starts 10 or more lower).
+constexpr float backRowHeight = 40, backHitHeight = 48;
+float backTextSize(float font) { return 15 * std::min(font, 1.4f); }
+float backChevron(float font) { return 7 * std::min(font, 1.4f); }
+float textWidth(const std::string& text, float size) {
+    auto scratch = Node::create(); // never added to the scene: measuring only
+    return label(scratch, text, size, gold)->getBoundingBox().size.width;
+}
+float backWidth(const std::string& word, float font) {
+    return 4 + backChevron(font) + 8 + textWidth(word, backTextSize(font)) + 6;
+}
+struct BackWords {
+    bool shown = true;
+    std::string word = "MENU", spoken = "Back to the menu";
+};
+BackWords backWords(const rapidjson::Value* back) {
+    BackWords words;
+    if (back == nullptr || !back->IsObject()) return words;
+    if (back->HasMember("shown")) words.shown = (*back)["shown"].GetBool();
+    if (back->HasMember("word")) words.word = (*back)["word"].GetString();
+    if (back->HasMember("spoken")) words.spoken = (*back)["spoken"].GetString();
+    return words;
+}
+} // namespace
+
+float backButton(Node* parent, float x, float top, float font, const std::string& word, const std::string& spoken,
+                 std::function<void()> tap) {
+    const float chevron = backChevron(font), mid = backHitHeight / 2;
+    auto hit = Button::create();
+    hit->ignoreContentAdaptWithSize(false);
+    hit->setPropagateTouchEvents(true);
+    auto title = label(hit, word, backTextSize(font), gold);
+    title->setAnchorPoint(Vec2(0, .5f));
+    const float textX = 4 + chevron + 8;
+    title->setPosition(Vec2(textX, mid));
+    const float width = textX + title->getBoundingBox().size.width + 6;
+    auto arrow = DrawNode::create(2.5f);
+    arrow->drawLine(Vec2(4 + chevron, mid + chevron), Vec2(4, mid), Color4F(gold));
+    arrow->drawLine(Vec2(4, mid), Vec2(4 + chevron, mid - chevron), Color4F(gold));
+    hit->addChild(arrow);
+    hit->setContentSize(Size(width, backHitHeight));
+    hit->setPosition(Vec2(x + width / 2, top - backRowHeight / 2));
+    parent->addChild(hit, 2);
+    auto press = tap ? std::move(tap) : std::function<void()>([] { pick("back"); });
+    sceneaccess::control(hit, "back", spoken, press, true, false);
+    hit->addClickEventListener([press](Ref*) { press(); });
+    return width;
+}
+
+float backButton(Node* parent, float x, float top, float font, const rapidjson::Value* back,
+                 std::function<void()> tap) {
+    const auto words = backWords(back);
+    if (!words.shown) return 0;
+    return backButton(parent, x, top, font, words.word, words.spoken, std::move(tap));
+}
+
+bool backShown(const rapidjson::Value* back) { return backWords(back).shown; }
+
+float joinHeader(Node* parent, float width, float top, float font, const std::string& title,
+                 const rapidjson::Value* back) {
+    const auto words = backWords(back);
+    // The brand follows the back button (the old bare arrow took the first 40 points).
+    const float shift = words.shown ? std::max(40.f, backWidth(words.word, font) + 4) - 40 : 0;
+    if (words.shown) backButton(parent, 0, top, font, words.word, words.spoken);
+    // Too narrow for the stacked wordmark (a long back word on a cover screen): the emblem alone.
+    const bool wordmark = 182 + shift <= width;
     auto brand = player::brandTarget(playerAction("titleTap"));
-    brand->setContentSize(Size(134, 36));
-    brand->setPosition(Vec2(115, top - 20));
+    brand->setContentSize(Size(wordmark ? 134 : 36, 36));
+    brand->setPosition(Vec2((wordmark ? 115 : 63) + shift, top - 20));
     parent->addChild(brand, 1);
     if (auto emblem = picture(parent, "branding/emblem.png", 30, 36))
-        emblem->setPosition(Vec2(63, top - 20));
-    if (auto word = picture(parent, "branding/wordmark-stacked.png", 100, 36))
-        word->setPosition(Vec2(132, top - 20));
-    auto mode = label(parent, title, 15 * font, gold);
-    mode->setAnchorPoint(Vec2(0, .5f));
-    mode->setPosition(Vec2(190, top - 20));
-    fit(mode, std::max(1.f, width - 190));
+        emblem->setPosition(Vec2(63 + shift, top - 20));
+    if (wordmark)
+        if (auto word = picture(parent, "branding/wordmark-stacked.png", 100, 36))
+            word->setPosition(Vec2(132 + shift, top - 20));
+    // The mode: in the row when it fits (shrunk to 80 % at most), else on its own lines under the row, wrapped, at full
+    // size: never shrunk below a readable size (fix round 1).
+    const float modeX = (wordmark ? 190 : 86) + shift, room = width - modeX, size = 15 * font;
+    auto mode = label(parent, title, size, gold);
+    const float natural = mode->getBoundingBox().size.width;
+    if (natural * .8f <= room) {
+        mode->setAnchorPoint(Vec2(0, .5f));
+        mode->setPosition(Vec2(modeX, top - 20));
+        fit(mode, room);
+        return backRowHeight;
+    }
+    // Wrapped by its dimensions (a system-font label, for the "·", ignores a maximum line width).
+    mode->setAnchorPoint(Vec2(0, 1));
+    mode->setDimensions(std::max(1.f, width) / mode->getScale(), 0);
+    mode->setPosition(Vec2(0, top - backRowHeight - 6));
+    return backRowHeight + 6 + mode->getBoundingBox().size.height;
+}
+
+float joinHeaderHeight(float width, float font, const std::string& title, const rapidjson::Value* back) {
+    // Measured by laying it out on a node that never joins the scene (no TalkBack items: they are collected from the scene).
+    return joinHeader(Node::create(), width, 0, font, title, back);
 }
 
 namespace {
@@ -375,7 +460,7 @@ Node* heroShelf(const rapidjson::Value& heroes, float w, float font, ScrollView*
             auto node = static_cast<Button*>(ref);
             if (type == ui::Widget::TouchEventType::BEGAN) {
                 node->scheduleOnce([id](float) {
-                    JniHelper::callStaticVoidMethod(bridge, "pick", "edit/" + id);
+                    pick("edit/" + id);
                 }, .5f, "edit-hero");
             } else if (type != ui::Widget::TouchEventType::MOVED ||
                        node->getTouchMovePosition().distance(node->getTouchBeganPosition()) > 10) {
@@ -441,12 +526,12 @@ Node* heroShelf(const rapidjson::Value& heroes, float w, float font, ScrollView*
 using namespace player::kit;
 
 namespace {
-void arenaLobby(Node* page, const rapidjson::Value& lobby, const std::string& title,
+void arenaLobby(Node* page, const rapidjson::Value& lobby, const std::string& title, const rapidjson::Value* back,
                 float x, float y, float w, float h, float font, float offset, ScrollView* previousStrip) {
     auto header = Node::create();
     page->addChild(header);
     header->setPosition(Vec2(x, y + h));
-    joinHeader(header, w, 0, font, title);
+    const float headerHeight = joinHeader(header, w, 0, font, title, back);
 
     auto body = ui::Layout::create();
     float top = 0;
@@ -519,24 +604,25 @@ void arenaLobby(Node* page, const rapidjson::Value& lobby, const std::string& ti
         top -= height + 12;
     }
     notice(lobby["error"].GetString());
-    auto area = scroll(page, x, y, Size(w, std::max(1.f, h - 50)), -top, offset);
+    auto area = scroll(page, x, y, Size(w, std::max(1.f, h - headerHeight - 10)), -top, offset);
     area->getInnerContainer()->addChild(body);
     body->setPositionY(area->getInnerContainerSize().height);
 }
 
-void raidJoin(Node* page, const rapidjson::Value& join, float x, float y, float w, float h, float font,
-              bool shortWindow, float offset, ScrollView* previousStrip) {
+void raidJoin(Node* page, const rapidjson::Value& join, const rapidjson::Value* back, float x, float y, float w, float h,
+              float font, bool shortWindow, float offset, ScrollView* previousStrip) {
     const float col = shortWindow ? (w - 16) / 2 : w;
     auto card = hostCard(join, col, font);
     auto shelf = heroShelf(join["heroes"], col, font, previousStrip);
-    const float cardBottom = 52 + card->getContentSize().height;
+    const float headerHeight = joinHeaderHeight(col, font, "RAID · WITH A HOST", back);
+    const float cardBottom = headerHeight + 12 + card->getContentSize().height;
     const float shelfHeight = shelf->getContentSize().height;
     auto left = scroll(page, x, y, Size(col, h), cardBottom + (shortWindow ? 12 : shelfHeight + 24), offset);
     float top = left->getInnerContainerSize().height;
     auto content = left->getInnerContainer();
-    joinHeader(content, col, top, font, "RAID · WITH A HOST");
+    joinHeader(content, col, top, font, "RAID · WITH A HOST", back);
     content->addChild(card);
-    card->setPosition(Vec2(0, top - 52));
+    card->setPosition(Vec2(0, top - headerHeight - 12));
     if (shortWindow) {
         auto right = scroll(page, x + col + 16, y, Size(col, h), shelfHeight + 12, 0);
         right->setName("shelf-scroll");
@@ -564,8 +650,13 @@ void spellbook(Node* page, const rapidjson::Document& data, float x, float y, fl
     const float heading = 46 * font;
     const float classHeight = std::max(56.f, 38 * font);
     const float faceHeight = (diameter + 8) * ((faces + 4) / 5);
-    const float need =
-        100 + heading + 154 * font + ((classes + 1) / 2) * (classHeight + 10) + faceHeight + 2 * 64 + 54;
+    const bool canDelete = data["canDelete"].GetBool();
+    // The standard back button above the book, top left (2026-12-17; it replaced the close button under SAVE).
+    const float backRow = backRowHeight + 8;
+    backButton(page, x, y + h, font, data.HasMember("back") ? &data["back"] : nullptr);
+    h = std::max(1.f, h - backRow);
+    const float need = 100 + heading + 154 * font + ((classes + 1) / 2) * (classHeight + 10) + faceHeight +
+                       (canDelete ? 2 : 1) * 64 + 54;
     auto area = scroll(page, x, y, Size(w, h), need, offset);
     auto content = area->getInnerContainer();
     const float height = area->getInnerContainerSize().height;
@@ -590,7 +681,7 @@ void spellbook(Node* page, const rapidjson::Document& data, float x, float y, fl
     auto pick = [](Button* hit, const std::string& id, const std::string& title, bool selected = false) {
         sceneaccess::control(hit, id, title, playerAction(id), true, selected);
         hit->setPropagateTouchEvents(true);
-        hit->addClickEventListener([id](Ref*) { JniHelper::callStaticVoidMethod(bridge, "pick", id); });
+        hit->addClickEventListener([id](Ref*) { player::kit::pick(id); });
     };
     line(data["title"].GetString(), 24, ink, heading);
     line("Write your name, choose your calling, and show your face.", 13, faded, 36 * font);
@@ -663,13 +754,7 @@ void spellbook(Node* page, const rapidjson::Document& data, float x, float y, fl
     }
     button(content, "SAVE", "save", "", true, w / 2, top - 28, usable, 18 * font);
     top -= 64;
-    bool canDelete = data["canDelete"].GetBool();
-    float closeWidth = canDelete ? (usable - 10) / 2 : usable;
-    button(content, "CLOSE THE BOOK", "back", "", true, pad + closeWidth / 2, top - 28, closeWidth,
-           15 * font);
-    if (canDelete)
-        button(content, "DELETE", "delete", "", true, w - pad - closeWidth / 2, top - 28, closeWidth,
-               15 * font);
+    if (canDelete) button(content, "DELETE", "delete", "", true, w / 2, top - 28, usable, 15 * font);
 }
 
 
@@ -687,12 +772,13 @@ struct StatsText {
     }
 };
 
-float statsHeader(Node* content, const char* title, float width, float top, float header, float font, float density) {
+// The stats screens' header: the standard back button top left, then the title (2026-12-17: no CLOSE).
+float statsHeader(Node* content, const char* title, const rapidjson::Value* back, float width, float top, float header,
+                  float font, float density) {
     const StatsText text{content, font, density};
-    const float closeWidth = std::min(width * .32f, 100.f * font);
-    text(title, 0, top - header, width - closeWidth - 8, header, 24, gold);
-    button(content, "×  CLOSE", "back", "", true, width - closeWidth / 2, top - header / 2,
-           closeWidth, 15 * font, header, ButtonContent::Center);
+    const float backWidth = backButton(content, 0, top - std::max(0.f, header - backRowHeight) / 2, font, back);
+    const float left = backWidth + 12;
+    text(title, left, top - header, std::max(1.f, width - left), header, 24, gold);
     return top - header - 12;
 }
 
@@ -711,7 +797,8 @@ void prizeHistory(Node* page, const rapidjson::Document& data, float x, float y,
     for (const auto& c : cards.GetArray()) need += cardHeight(c) + 12;
     auto content = scroll(page, x + (w - width) / 2, y, Size(width, h), need, offset)->getInnerContainer();
     const StatsText text{content, font, density};
-    float top = statsHeader(content, "MY CODES", width, content->getContentSize().height, header, font, density);
+    const rapidjson::Value* back = data.HasMember("back") ? &data["back"] : nullptr;
+    float top = statsHeader(content, "MY CODES", back, width, content->getContentSize().height, header, font, density);
     text("Your hero's prize codes from past runs and Arena matches on this device. Show one to a host to claim a prize.",
          0, top - intro, width, intro, 11, muted);
     top -= intro;
@@ -762,7 +849,7 @@ void prizeHistory(Node* page, const rapidjson::Document& data, float x, float y,
                 if (type == ui::Widget::TouchEventType::BEGAN) start = steady_clock::now();
                 if (type == ui::Widget::TouchEventType::ENDED && steady_clock::now() - start >= milliseconds(500)
                     && widget->getTouchEndPosition().distance(widget->getTouchBeganPosition()) < 10 * density)
-                    JniHelper::callStaticVoidMethod(bridge, "pick", "copy/" + action);
+                    pick("copy/" + action);
             });
             if (claimed > 0)
                 text(c["claimed"].GetString(), pad + codeWidth, top - codeRow, claimed, codeRow,
@@ -847,7 +934,18 @@ ui::Layout* buildSettingsContent(const rapidjson::Document& data, float width, f
                     content->addChild(ink);
                     const Rect rect(left + 1, top - height + 1, cellW - 2, height - 2);
                     const Color4F outline(1,.84f,.37f,selected ? .9f : .4f);
-                    roundedPanel(ink, rect, 10, picks && selected ? Color4F(bright) : Color4F(.13f,.10f,.18f,1), outline);
+                    if (picks) {
+                        // The pixel button (as MY CODES), with a gold face when selected (ui/button_frame_on), as Swift ConfigPick.
+                        auto tile = ui::Scale9Sprite::create(Rect(28, 24, 249, 77), selected ? "ui/button_frame_on.png" : "ui/button_frame.png");
+                        if (tile) {
+                            tile->setScale(.35f);
+                            tile->setContentSize(Size(rect.size.width / .35f, rect.size.height / .35f));
+                            tile->setPosition(Vec2(rect.getMidX(), rect.getMidY()));
+                            tile->getSprite()->getTexture()->setAliasTexParameters();
+                            if (!enabled) tile->setOpacity(110);
+                            content->addChild(tile);
+                        } else roundedPanel(ink, rect, 10, selected ? Color4F(bright) : Color4F(.13f,.10f,.18f,1), outline);
+                    } else roundedPanel(ink, rect, 10, Color4F(.13f,.10f,.18f,1), outline);
                     const auto color = !enabled ? muted : (picks && selected ? dark : paper);
                     if (radio) {
                         if (selected) {
@@ -906,10 +1004,8 @@ ui::Layout* buildSettingsContent(const rapidjson::Document& data, float width, f
                      Color4F(.13f,.10f,.18f,.55f), Color4F(1,.84f,.37f,.25f));
         top -= 14;
     }
-    const float closeH = std::max(48.f, 42 * font);
-    button(content, "CLOSE", "dismissSettings", "", true, width / 2, top - closeH / 2, width,
-           18 * font, closeH, ButtonContent::Center);
-    content->setContentSize(Size(width, closeH - top));
+    // No CLOSE at the end (2026-12-17): the header's standard back button leaves (SettingsSheet).
+    content->setContentSize(Size(width, 8 - top));
     return content;
 }
 
@@ -937,7 +1033,8 @@ void leaderboard(Node* page, const rapidjson::Document& data, float x, float y, 
     auto content = area->getInnerContainer();
     float top = content->getContentSize().height;
     const StatsText text{content, font, density};
-    top = statsHeader(content, "LEADERBOARD", width, top, header, font, density);
+    top = statsHeader(content, "LEADERBOARD", data.HasMember("back") ? &data["back"] : nullptr, width, top, header, font,
+                      density);
     if (hasEvent) {
         const float choice = (width - 8) / 2;
         for (int i = 0; i < 2; ++i) {
@@ -1126,12 +1223,14 @@ Node* makePage(const rapidjson::Document& data, Node* previous) {
         scrim->setContentSize(Size(screenW, screenH));
         bg->addChild(scrim);
     }
+    // The page's standard back button (Kotlin `CocosBack`: where Back goes); none on the Main screen.
+    const rapidjson::Value* back = data.HasMember("back") ? &data["back"] : nullptr;
     if (data.HasMember("join")) {
-        raidJoin(page, data["join"], x, y, w, h, font, shortWindow, offset, previousStrip);
+        raidJoin(page, data["join"], back, x, y, w, h, font, shortWindow, offset, previousStrip);
         return page;
     }
     if (data.HasMember("arenaLobby")) {
-        arenaLobby(page, data["arenaLobby"], data["title"].GetString(), x, y, w, h, font, offset, previousStrip);
+        arenaLobby(page, data["arenaLobby"], data["title"].GetString(), back, x, y, w, h, font, offset, previousStrip);
         return page;
     }
     if (data.HasMember("tournament")) {
@@ -1165,11 +1264,16 @@ Node* makePage(const rapidjson::Document& data, Node* previous) {
     if (menu && !shortWindow)
         need += brand.height + footerHeight + 28;
     else if (!menu)
-        need += 112;
+        need += 48;
     else
         need += 8;
     float col = menu && shortWindow ? (w - 24) / 2 : w;
-    auto area = scroll(page, x + (menu && shortWindow ? col + 24 : 0), y, Size(col, h), need, offset);
+    // Off the Main screen: the standard back button top left, over the page (2026-12-17); none where Back is blocked
+    // (the Raid page reconnecting to its table: LEAVE is the way out).
+    const float backRow = menu || !backShown(back) ? 0 : backRowHeight + 8;
+    if (!menu) backButton(page, x, y + h, font, back);
+    auto area = scroll(page, x + (menu && shortWindow ? col + 24 : 0), y, Size(col, std::max(1.f, h - backRow)), need,
+                       offset);
     auto content = area->getInnerContainer();
     float top = (std::max(h, need) + need) / 2;
     if (menu && shortWindow) {
@@ -1183,8 +1287,6 @@ Node* makePage(const rapidjson::Document& data, Node* previous) {
         brand.node->setPosition(Vec2(col / 2, top));
         top -= brand.height + 14;
     } else {
-        button(content, "‹  BACK", "back", "", true, col / 2, top - 28, std::min(340.f, col), 18 * font);
-        top -= 76;
         label(content, data["title"].GetString(), 20 * font, gold)->setPosition(Vec2(col / 2, top - 10));
         top -= 36;
     }

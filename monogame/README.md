@@ -16,7 +16,7 @@ Hero profiles, prize codes and the Ditto store live under the user's local appli
 
 ## Build from source
 
-Install the .NET 11.0.101 SDK or a later stable .NET 11 feature band, Python 3, Git, CMake and a C++ compiler. The private Ditto checkout also needs its pinned Rust toolchain, native build prerequisites and access to its Cargo dependencies. The wrapper restores NuGet packages and downloads the pinned AccessKit C release. The Windows package includes the app-local Microsoft C runtime required by AccessKit. Run from the root on the target OS and architecture.
+Install Python 3 (3.12 or later on Windows: the wrapper needs `os.path.isjunction` to find and replace a stale `build/dotnet-11.0.101` junction), Git, CMake and a C++ compiler. The wrapper finds the .NET 11.0.101 SDK itself: it uses `build/dotnet-11.0.101`, else links an installed SDK root that has `sdk/11.0.101` (`~/.dotnet`, `/usr/local/share/dotnet`, `/usr/share/dotnet`, `%ProgramFiles%\dotnet`, or the folder of the `dotnet` on `PATH`), else downloads Microsoft's `dotnet-install.sh` (`dotnet-install.ps1` on Windows) and installs it there. `global.json` allows a later 11.0 feature band. The private Ditto checkout also needs its pinned Rust toolchain, native build prerequisites and access to its Cargo dependencies. The wrapper restores NuGet packages and downloads the pinned AccessKit C release. The Windows package includes the app-local Microsoft C runtime required by AccessKit. Run from the root on the target OS and architecture.
 
 ```sh
 python3 monogame/tools/build.py --ditto-repo ~/Developer/ditto
@@ -34,6 +34,13 @@ python3 monogame/tools/build.py --rid linux-x64 --vm-native --archive
 ```
 
 For subsequent managed-only changes, `--staged-native` reuses the libraries in `build/desktop-native/<rid>/`. The wrapper checks the native Ditto library’s SHA-256 against the recorded source build for the pinned SDK. Rebuild native libraries once after an SDK update.
+
+## Sound
+
+The game has music, button, card, duel and Raid sounds, and SETTINGS has a SOUND section (ON/OFF, Master, Music, Effects). The
+sound rules are the shared C++ `rrsfx` library, which the build ships beside the binary. The cues are the same Ogg files the Android player uses, decoded with NVorbis; effects are decoded once at start and music is streamed. Audio uses MonoGame's OpenAL device, so it plays along with other programs, and the game does not detect their audio. With no audio device the game still runs and the sound checks pass.
+
+For one launch, set `RR_SOUND=off|on`, `RR_MUSIC=<0-100>` or `RR_SFX=<0-100>`; they are never saved, and a SETTINGS change wins for its own field. `RR_SOUND_LOG=1` prints every sound command (`SOUND start v3 sfx.hit.fire g=0.26`). Details: [guide 11](../docs/guide/11-sound.md).
 
 ## Verification
 
@@ -55,6 +62,7 @@ Run the following from a published Linux directory. Use `RuneRaid.exe` on Window
 ./RuneRaid --check-arena-result
 ./RuneRaid --check-tournament 1v1
 ./RuneRaid --check-tournament 2v2
+./RuneRaid --check-sound          # headless; sound rules, every cue's Ogg, the player's command log, Raid moments
 ./RuneRaid --check-settings       # graphical; settings controls, persistence, and compact layout
 ./RuneRaid --check-presence       # graphical; opens Presence Viewer using the packaged configuration
 ./RuneRaid --check-mesh-graph     # Presence viewer rings, names, edges, search and focus (Apple MeshGraphModel)
@@ -71,7 +79,7 @@ The event-rules check exercises concurrent requests, cancellation, rankings and 
 | Windows | The self-contained x64 build includes the Windows Ditto, rrfx and AccessKit DLLs. An attempted compatibility-layer check stopped during Wine initialization on the ARM host. Startup, gameplay, Narrator, camera and GPU behavior on Windows remain to test. |
 | Protocol and rules | All 66 mobile protobuf fixtures round-tripped. The desktop Raid player joined the Swift simulator host and cast a card. A Kotlin/Cocos emulator player joined the packaged x64 host in the Steam Linux Runtime and cast a card. The original port passed the 13 steps in its baseline build. This branch also builds and tests the native rules library. The x64 Steam Linux Runtime player also joined the physical iPad host, received its private hand and cast successfully over LAN TCP. A graphical ARM64 Linux player and two host bots played the hidden Office raid through a defeat at 1,880 points on the same iPad. The iPad was then relaunched with only its usual LABX host code. Bluetooth, native peer-to-peer Wi-Fi, suspension and reconnection still need mixed-device tests. |
 | Events | Integration checks cover independent peers, private hands, Raid record and prize redemption, peer Arena results, tournament registration, forfeit and final correction in both formats. On each Linux architecture, a booth and four fighters in separate processes played a 2v2 final and agreed on the winner. Larger brackets, spectator fan-out, disconnects during staff writes and booth performance remain to validate against mobile. |
-| Presentation and input | Shared art and native duel effects are integrated. Linux AT-SPI activated Hero and Save hero. The hidden Office boss uses its animation sheet and match telegraphs. The booth plots 60 seconds of fighter ping samples. A tournament call plays a chime and requests controller vibration. Full scene-by-scene visual and accessibility parity, system alerts, power-saving behavior, camera capture and physical controller tests remain open. Upstream main at this revision has the shared C++ effects module. The separate game-sound branch contains the additional audio module. Desktop uses small peers for the verified multiplayer path. Platform-specific mobile launch switches, booth recovery under prolonged write failures, and complete screen-reader and controller navigation remain part of the parity audit. |
+| Presentation and input | Shared art and native duel effects are integrated. Linux AT-SPI activated Hero and Save hero. The hidden Office boss uses its animation sheet and match telegraphs. The booth plots 60 seconds of fighter ping samples. A tournament call plays a chime and requests controller vibration. Full scene-by-scene visual and accessibility parity, system alerts, power-saving behavior, camera capture and physical controller tests remain open. The game also plays the shared C++ sound rules (`cpp/sfx`): music, stings, effects, UI clicks and Raid sounds through MonoGame audio (`docs/guide/11-sound.md`). Desktop uses small peers for the verified multiplayer path. Platform-specific mobile launch switches, booth recovery under prolonged write failures, and complete screen-reader and controller navigation remain part of the parity audit. |
 
 ### C++ rules migration
 

@@ -271,4 +271,49 @@ class TournamentWiringTest {
         override fun publishLiveState(state: CocosReplayState, sourceNanos: Long, fromUpdate: Boolean) { published += state }
         override fun stopLive(driver: CocosArenaDriver) { stopped = driver }
     }
+
+    private class CueSink : SoundSink {
+        val cues = mutableListOf<String>()
+        override fun settings(master: Int, music: Int, effects: Int, on: Boolean) = true
+        override fun music(context: Int, wing: String?) = true
+        override fun cue(id: String) { cues += id }
+        override fun otherAudio(playing: Boolean) {}
+        override fun log(on: Boolean) {}
+    }
+
+    @Test fun callAlertPlaysTheStingWhenSoundIsOn() {
+        val sink = CueSink()
+        CocosSound.sink = sink
+        CocosSound.settings(com.ditto.runeraid.net.SoundSettings(on = true))
+        var rings = 0
+        CocosHaptics.callAlertSound { rings++ }
+        assertEquals(listOf("sting.youre_up"), sink.cues)
+        assertEquals(0, rings)
+        CocosSound.resetForTest()
+    }
+
+    @Test fun callAlertPlaysTheRingtoneWhenSoundIsOff() {
+        val sink = CueSink()
+        CocosSound.sink = sink
+        CocosSound.settings(com.ditto.runeraid.net.SoundSettings(on = false))
+        var rings = 0
+        CocosHaptics.callAlertSound { rings++ }
+        assertEquals(emptyList(), sink.cues)
+        assertEquals(1, rings)
+        CocosSound.resetForTest()
+    }
+
+    /** Music at 0 (or the media volume at 0) silences the sting, so the call falls back to the ringtone. */
+    @Test fun callAlertPlaysTheRingtoneWhenTheStingWouldBeSilent() {
+        val sink = CueSink()
+        CocosSound.sink = sink
+        CocosSound.settings(com.ditto.runeraid.net.SoundSettings(music = 0))
+        var rings = 0
+        CocosHaptics.callAlertSound { rings++ }
+        CocosSound.settings(com.ditto.runeraid.net.SoundSettings())
+        CocosHaptics.callAlertSound(mediaAudible = false) { rings++ }
+        assertEquals(emptyList(), sink.cues)
+        assertEquals(2, rings)
+        CocosSound.resetForTest()
+    }
 }

@@ -23,7 +23,7 @@ public struct PixelButton: View {
     }
 
     public var body: some View {
-        Button(action: action) {
+        Button(action: Tap.sound(action)) {
             HStack(spacing: 8) {
                 if let icon { Image(systemName: icon).font(.px(size: compact ? 14 : 18, .bold)) }
                 Text(title).font(.px(size: compact ? 15 : 19, .bold)).lineLimit(1).minimumScaleFactor(0.7)
@@ -159,11 +159,14 @@ struct NewHeroTile: View {
 
 // MARK: The spellbook (create / edit a hero)
 
-/// Create or edit a hero on a spellbook page: name in ink, class emblems, portrait gallery.
+/// Create or edit a hero on a spellbook page: name in ink, class emblems, portrait gallery. Left with the standard back
+/// button above the book (2026-12-17, as the Cocos player): "‹ LOBBY", or "‹ MENU" after CLEAR PLAYERS.
 public struct SpellbookView: View {
     let roster: CharacterRoster
     let catalog: RaidCatalog?
     let editing: HeroCharacter?
+    /// Where the back button returns to.
+    let back: BackPlace
     let onClose: () -> Void
 
     @State private var name: String
@@ -172,8 +175,9 @@ public struct SpellbookView: View {
     @State private var tried = false
     @FocusState private var nameFocused: Bool
 
-    public init(roster: CharacterRoster, catalog: RaidCatalog?, editing: HeroCharacter?, onClose: @escaping () -> Void) {
-        self.roster = roster; self.catalog = catalog; self.editing = editing; self.onClose = onClose
+    public init(roster: CharacterRoster, catalog: RaidCatalog?, editing: HeroCharacter?, back: BackPlace = .lobby,
+                onClose: @escaping () -> Void) {
+        self.roster = roster; self.catalog = catalog; self.editing = editing; self.back = back; self.onClose = onClose
         _name = State(initialValue: editing?.name ?? "")
         _classID = State(initialValue: editing?.classID ?? "warrior")
         _portraitID = State(initialValue: editing?.portraitID ?? (Portraits.ids.randomElement() ?? 1))
@@ -184,6 +188,14 @@ public struct SpellbookView: View {
     public var body: some View {
         ZStack {
             Color(red: 0.16, green: 0.09, blue: 0.06).ignoresSafeArea() // the book's leather
+            VStack(spacing: 0) {
+            // The back button above the book, top left; it never scrolls away.
+            HStack {
+                backButton
+                Spacer(minLength: 0)
+            }
+            .clearsWindowControls()
+            .padding(.horizontal, 16).padding(.top, 4)
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     Text(editing == nil ? "A NEW HERO" : "THE BOOK OF \(editing!.name.uppercased())")
@@ -260,16 +272,11 @@ public struct SpellbookView: View {
                         onClose()
                     }
                     .padding(.top, 6)
-                    HStack(spacing: 10) {
-                        let both = editing != nil && roster.characters.count > 1
-                        PixelButton("CLOSE THE BOOK", icon: "book.closed.fill", compact: both) { onClose() }
-                            .frame(maxWidth: .infinity)
-                        if let editing, both {
-                            PixelButton("DELETE", icon: "trash", compact: true, tint: Color(red: 1, green: 0.45, blue: 0.4)) {
-                                roster.delete(editing.id); onClose()
-                            }
-                            .frame(maxWidth: .infinity)
+                    if let editing, roster.characters.count > 1 {
+                        PixelButton("DELETE", icon: "trash", compact: true, tint: Color(red: 1, green: 0.45, blue: 0.4)) {
+                            roster.delete(editing.id); onClose()
                         }
+                        .frame(maxWidth: .infinity)
                     }
                 }
                 // Clear of the leather edge and the gold clasps.
@@ -290,9 +297,14 @@ public struct SpellbookView: View {
                 .padding(.vertical, 12)
             }
             .scrollDismissesKeyboard(.interactively)
+            }
         }
+        .accessibilityAction(.escape, onClose)
         .onAppear { if editing == nil { nameFocused = true } }
     }
+
+    /// Top left above the book (internal for `BackButtonTests`).
+    var backButton: BackButton { BackButton(place: back, escape: true, action: onClose) }
 
     private func inkLabel(_ text: String) -> some View {
         HStack(spacing: 8) {

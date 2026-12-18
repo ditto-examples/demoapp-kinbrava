@@ -1,8 +1,10 @@
 #include "SettingsSheet.h"
 #include "PlayerPage.h"
+#include "PlayerWidgets.h"
 #include "RoundedPanel.h"
 #include "SceneAccessibility.h"
 #include "platform/android/jni/JniHelper.h"
+#include <algorithm>
 
 USING_NS_CC;
 namespace {
@@ -60,8 +62,10 @@ bool SettingsSheet::init() {
     scroll->setDirection(ui::ScrollView::Direction::VERTICAL);
     scroll->setScrollBarEnabled(false);
     panel->addChild(scroll);
+    // The header (back button, title, SDK version) is pinned above the scrolling sections (fix round 1), so the back
+    // button never scrolls away.
     header = Node::create();
-    scroll->getInnerContainer()->addChild(header);
+    panel->addChild(header, 1);
     // Android's text shaper reads the Pixelify font's OpenType pair adjustments.
     title = Label::createWithSystemFont("SYSTEM CONFIGURATION", "pixelify_sans_bold.ttf", 22);
     version = Label::createWithSystemFont("", "pixelify_sans_regular.ttf", 11);
@@ -141,13 +145,26 @@ void SettingsSheet::present(const rapidjson::Document& snapshot) {
         contentTop =
             compactLandscape ? 20 : 4; // The grabber strip occupies the first 16 dp of the 20-dp inset.
         scroll->setPosition(Vec2(left, bottom));
-        scroll->setContentSize(Size(w - left - right, std::max(1.f, h - top - bottom)));
+        scrollArea = Rect(left, bottom, w - left - right, std::max(1.f, h - top - bottom));
+        scroll->setContentSize(scrollArea.size);
         position(fraction);
     }
-    const float width = std::max(1.f, std::min(688.f, scroll->getContentSize().width - 40));
-    contentX = (scroll->getContentSize().width - width) / 2;
+    const float width = std::max(1.f, std::min(688.f, scrollArea.size.width - 40));
+    contentX = (scrollArea.size.width - width) / 2;
     const float font = JniHelper::callStaticFloatMethod(bridge, "displayFontScale");
-    layoutHeader(snapshot["sdk"].GetString(), width, font);
+    layoutHeader(snapshot["sdk"].GetString(), snapshot.HasMember("back") ? &snapshot["back"] : nullptr, width, font);
+    // The header sits at the top of the scroll area; the sections scroll below it.
+    const float headerH = header->getContentSize().height;
+    header->setPosition(Vec2(scrollArea.getMinX() + contentX, scrollArea.getMaxY() - contentTop));
+    const float scrollH = std::max(1.f, scrollArea.size.height - contentTop - headerH - 6);
+    if (std::abs(scroll->getContentSize().height - scrollH) > .5f) {
+        const float offset = scroll->getInnerContainerPosition().y + scroll->getInnerContainerSize().height -
+                             scroll->getContentSize().height;
+        scroll->setContentSize(Size(scrollArea.size.width, scrollH));
+        const float innerH = std::max(scrollH, scroll->getInnerContainerSize().height);
+        scroll->setInnerContainerSize(Size(scrollArea.size.width, innerH));
+        scroll->setInnerContainerPosition(Vec2(0, std::min(0.f, scrollH - innerH + std::max(0.f, offset))));
+    }
     pending = player::settingsContent(snapshot, width, font, density);
     if (finger < 0) installContent();
     if (entering) {
@@ -157,8 +174,24 @@ void SettingsSheet::present(const rapidjson::Document& snapshot) {
     }
 }
 
-void SettingsSheet::layoutHeader(const std::string& sdk, float width, float fontScale) {
+void SettingsSheet::layoutHeader(const std::string& sdk, const rapidjson::Value* back, float width, float fontScale) {
     version->setString("Ditto " + sdk);
+    // The standard back button, top left (2026-12-17: it replaced CLOSE at the end of the sheet). Its tap goes through
+    // requestDismiss, as a pull or a tap outside does, so a double tap dismisses once.
+    // Rebuilt only when its word or size changes: live statistics re-present the sheet while a finger may be on it.
+    const bool given = back != nullptr && back->IsObject() && back->HasMember("word");
+    const std::string key = (given ? std::string((*back)["word"].GetString()) + "|" + (*back)["spoken"].GetString() : "")
+                          + "|" + std::to_string(fontScale);
+    if (!backRow || key != backKey) {
+        if (backRow) backRow->removeFromParent();
+        backRow = Node::create();
+        header->addChild(backRow);
+        backWidth = player::kit::backButton(backRow, 0, 0, fontScale, back, [this] { requestDismiss(); });
+        backKey = key;
+    }
+    const float backH = 40; // the standard back row (PlayerWidgets.h)
+    const float lead = backWidth + 10;
+    width = std::max(1.f, width - lead);
     // Keep subpixel glyph spacing across display densities. Reuse the two shaped textures
     // when live connection statistics replace the settings body.
     const float rasterScale = std::max(4.f, std::ceil(density * fontScale));
@@ -176,13 +209,15 @@ void SettingsSheet::layoutHeader(const std::string& sdk, float width, float font
     title->setScale(titleScale);
     version->setScale(versionScale);
     const float titleH = titleSize.height * titleScale, versionH = versionSize.height * versionScale;
+    // The title sits in the back button's row, centred on it.
+    const float titleTop = std::max(0.f, (backH - titleH) / 2);
     title->setAnchorPoint(Vec2(0, 1));
-    title->setPosition(Vec2::ZERO);
+    title->setPosition(Vec2(lead, -titleTop));
     version->setAnchorPoint(Vec2(1, 1));
     // Both Pixelify faces have a 920-unit ascent and a 280-unit descent.
-    const float versionTop = stacked ? titleH + 4 : (titleH - versionH) * (920.f / 1200.f);
-    version->setPosition(Vec2(width, -versionTop));
-    header->setContentSize(Size(width, std::max(titleH, versionTop + versionH)));
+    const float versionTop = titleTop + (stacked ? titleH + 4 : (titleH - versionH) * (920.f / 1200.f));
+    version->setPosition(Vec2(lead + width, -versionTop));
+    header->setContentSize(Size(lead + width, std::max({backH, titleTop + titleH, versionTop + versionH})));
 }
 
 void SettingsSheet::installContent() {
@@ -190,15 +225,13 @@ void SettingsSheet::installContent() {
     const auto view = scroll->getContentSize();
     const float offset =
         scroll->getInnerContainerPosition().y + scroll->getInnerContainerSize().height - view.height;
-    const float headerH = header->getContentSize().height;
-    const float innerH = std::max(view.height, headerH + pending->getContentSize().height + contentTop + 20);
+    const float innerH = std::max(view.height, pending->getContentSize().height + 20);
     auto inner = scroll->getInnerContainer();
     if (body) body->removeFromParent();
     scroll->setInnerContainerSize(Size(view.width, innerH));
     scroll->setInnerContainerPosition(Vec2(0, std::min(0.f, view.height - innerH + std::max(0.f, offset))));
-    header->setPosition(Vec2(contentX, innerH - contentTop));
     body = pending.get();
-    body->setPosition(header->getPosition() - Vec2(0, headerH));
+    body->setPosition(Vec2(contentX, innerH));
     inner->addChild(body);
     pending = nullptr;
 }
@@ -238,7 +271,7 @@ void SettingsSheet::dismiss() {
 void SettingsSheet::requestDismiss() {
     if (waiting || closing) return;
     waiting = true;
-    JniHelper::callStaticVoidMethod(bridge, "pick", std::string("dismissSettings"));
+    player::kit::pick("dismissSettings");
 }
 
 void SettingsSheet::begin(Touch* t, bool canPull) {

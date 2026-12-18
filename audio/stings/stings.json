@@ -1,0 +1,240 @@
+{
+  "set": "stings",
+  "engine": "acestep",
+  "about": "Short one-shot music cues that duck the music: Raid / match victory, defeat or knocked out, YOU'RE UP, run start. Same style as the music; trimmed and peaked, not looped.",
+  "defaults": {
+    "seconds": 10,
+    "loop": false,
+    "takes": 3
+  },
+  "items": [
+    {
+      "id": "victory",
+      "cue": "sting.victory",
+      "prompt": "Short triumphant 16-bit JRPG victory fanfare jingle, instrumental video game music. Bright SNES brass fanfare and a heroic square-wave lead, timpani roll and cymbal, ends on a big major chord, modern clean mix.",
+      "takes": [
+        {
+          "n": 1,
+          "seed": 1560994571,
+          "engine": "acestep",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 7.463514739229025,
+            "peak_db": -1.0,
+            "lufs": -13.58,
+            "silent": false
+          },
+          "prompt": "Short triumphant 16-bit JRPG victory fanfare jingle, instrumental video game music. Bright SNES brass fanfare and a heroic square-wave lead, timpani roll and cymbal, ends on a big major chord, modern clean mix.",
+          "seconds": 10,
+          "bpm": 120
+        },
+        {
+          "n": 2,
+          "seed": 1303689368,
+          "engine": "acestep",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 6.244126984126984,
+            "peak_db": -1.0,
+            "lufs": -13.8,
+            "silent": false
+          },
+          "prompt": "Short triumphant 16-bit JRPG victory fanfare jingle, instrumental video game music. Bright SNES brass fanfare and a heroic square-wave lead, timpani roll and cymbal, ends on a big major chord, modern clean mix.",
+          "seconds": 10,
+          "bpm": 120
+        },
+        {
+          "n": 3,
+          "seed": 660621898,
+          "engine": "acestep",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 4.527641723356009,
+            "peak_db": -1.0,
+            "lufs": -13.74,
+            "silent": false
+          },
+          "prompt": "Short triumphant 16-bit JRPG victory fanfare jingle, instrumental video game music. Bright SNES brass fanfare and a heroic square-wave lead, timpani roll and cymbal, ends on a big major chord, modern clean mix.",
+          "seconds": 10,
+          "bpm": 120
+        }
+      ],
+      "status": "approved",
+      "approvedTake": 1,
+      "note": "",
+      "bpm": 120,
+      "approvedSha256": "aa5c2acf066d3f6a8eafe77d342b77f9dbf6b7f0f8fc3a755c45efd1cc03439d"
+    },
+    {
+      "id": "defeat",
+      "cue": "sting.defeat",
+      "prompt": "Short sad 16-bit JRPG game over jingle, instrumental video game music. Slow descending square-wave melody in a minor key, soft SNES strings and a low pipe organ chord, gentle and melancholy, ends on a held minor chord.",
+      "takes": [
+        {
+          "n": 1,
+          "seed": 50170115,
+          "engine": "acestep",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 6.459546485260771,
+            "peak_db": -1.0,
+            "lufs": -15.11,
+            "silent": false
+          },
+          "prompt": "Short sad 16-bit JRPG game over jingle, instrumental video game music. Slow descending square-wave melody in a minor key, soft SNES strings and a low pipe organ chord, gentle and melancholy, ends on a held minor chord.",
+          "seconds": 10,
+          "bpm": 70
+        },
+        {
+          "n": 2,
+          "seed": 810383612,
+          "engine": "acestep",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 6.8986167800453515,
+            "peak_db": -1.0,
+            "lufs": -15.36,
+            "silent": false
+          },
+          "prompt": "Short sad 16-bit JRPG game over jingle, instrumental video game music. Slow descending square-wave melody in a minor key, soft SNES strings and a low pipe organ chord, gentle and melancholy, ends on a held minor chord.",
+          "seconds": 10,
+          "bpm": 70
+        },
+        {
+          "n": 3,
+          "seed": 1604715348,
+          "engine": "acestep",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 8.73278911564626,
+            "peak_db": -1.0,
+            "lufs": -13.19,
+            "silent": false
+          },
+          "prompt": "Short sad 16-bit JRPG game over jingle, instrumental video game music. Slow descending square-wave melody in a minor key, soft SNES strings and a low pipe organ chord, gentle and melancholy, ends on a held minor chord.",
+          "seconds": 10,
+          "bpm": 70
+        }
+      ],
+      "status": "approved",
+      "approvedTake": 1,
+      "note": "",
+      "bpm": 70,
+      "approvedSha256": "32de34a89fed95347f4b9cff978ef2aa6bc96a887559575bbca4a30c78e4153b"
+    },
+    {
+      "id": "youre_up",
+      "cue": "sting.youre_up",
+      "prompt": "Short exciting 16-bit JRPG call to battle jingle, instrumental video game music. Rising SNES brass stabs, snare roll and a bold square-wave fanfare, building anticipation, ends on a punchy hit.",
+      "takes": [
+        {
+          "n": 1,
+          "seed": 2114898893,
+          "engine": "acestep",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 7.074897959183674,
+            "peak_db": -1.0,
+            "lufs": -12.66,
+            "silent": false
+          },
+          "prompt": "Short exciting 16-bit JRPG call to battle jingle, instrumental video game music. Rising SNES brass stabs, snare roll and a bold square-wave fanfare, building anticipation, ends on a punchy hit.",
+          "seconds": 10,
+          "bpm": 140
+        },
+        {
+          "n": 2,
+          "seed": 923176942,
+          "engine": "acestep",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 8.68392290249433,
+            "peak_db": -1.0,
+            "lufs": -14.64,
+            "silent": false
+          },
+          "prompt": "Short exciting 16-bit JRPG call to battle jingle, instrumental video game music. Rising SNES brass stabs, snare roll and a bold square-wave fanfare, building anticipation, ends on a punchy hit.",
+          "seconds": 10,
+          "bpm": 140
+        },
+        {
+          "n": 3,
+          "seed": 1128290271,
+          "engine": "acestep",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 6.89750566893424,
+            "peak_db": -1.0,
+            "lufs": -15.22,
+            "silent": false
+          },
+          "prompt": "Short exciting 16-bit JRPG call to battle jingle, instrumental video game music. Rising SNES brass stabs, snare roll and a bold square-wave fanfare, building anticipation, ends on a punchy hit.",
+          "seconds": 10,
+          "bpm": 140
+        }
+      ],
+      "status": "approved",
+      "approvedTake": 2,
+      "note": "",
+      "bpm": 140,
+      "approvedSha256": "b2fa367eb3552dfd6d2e6251f3b0e07c21e57f872b2ea28a7683cb6949947de6"
+    },
+    {
+      "id": "run_start",
+      "cue": "sting.run_start",
+      "prompt": "Short adventurous 16-bit JRPG quest start jingle, instrumental video game music. Heroic square-wave lead with SNES brass and strings, timpani and a chiptune drum fill, the party sets out on an adventure.",
+      "takes": [
+        {
+          "n": 1,
+          "seed": 1642349922,
+          "engine": "acestep",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 7.453356009070295,
+            "peak_db": -1.0,
+            "lufs": -14.11,
+            "silent": false
+          },
+          "prompt": "Short adventurous 16-bit JRPG quest start jingle, instrumental video game music. Heroic square-wave lead with SNES brass and strings, timpani and a chiptune drum fill, the party sets out on an adventure.",
+          "seconds": 10,
+          "bpm": 128
+        },
+        {
+          "n": 2,
+          "seed": 1480385969,
+          "engine": "acestep",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 6.548798185941043,
+            "peak_db": -1.0,
+            "lufs": -15.92,
+            "silent": false
+          },
+          "prompt": "Short adventurous 16-bit JRPG quest start jingle, instrumental video game music. Heroic square-wave lead with SNES brass and strings, timpani and a chiptune drum fill, the party sets out on an adventure.",
+          "seconds": 10,
+          "bpm": 128
+        },
+        {
+          "n": 3,
+          "seed": 858750141,
+          "engine": "acestep",
+          "made": "2026-12-08",
+          "preview": {
+            "seconds": 8.354081632653061,
+            "peak_db": -1.0,
+            "lufs": -14.36,
+            "silent": false
+          },
+          "prompt": "Short adventurous 16-bit JRPG quest start jingle, instrumental video game music. Heroic square-wave lead with SNES brass and strings, timpani and a chiptune drum fill, the party sets out on an adventure.",
+          "seconds": 10,
+          "bpm": 128
+        }
+      ],
+      "status": "approved",
+      "approvedTake": 1,
+      "note": "",
+      "bpm": 128,
+      "approvedSha256": "f348dd9fcbbcc54dcc834c9aa8d01efaafe9b9963ab79f21f4ff422e3dd19863"
+    }
+  ]
+}

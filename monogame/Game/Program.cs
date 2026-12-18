@@ -19,6 +19,8 @@ internal static class Program
         if (args is ["--check-screen-layout"]) { DesktopGame.CheckScreenLayout(); return; }
         if (args is ["--check-settings"]) { DesktopGame.CheckSettings(); return; }
         if (args is ["--check-presence"]) { DesktopGame.CheckPresence(); return; }
+        if (args is ["--check-sound"]) { SoundCheck.Run(); return; }
+        if (args is ["--check-card-flight"]) { CardFlightCheck.Run(); return; }
         if (args is ["--check-mesh-lines"]) { MeshLinesCheck.Run(); return; }
         if (args is ["--check-shell"]) { ShellCheck.Run(); return; }
         if (args is ["--check-shell-window"]) { DesktopGame.CheckShellWindow(); return; }
@@ -54,7 +56,7 @@ internal static class Program
             Console.WriteLine($"{files.Length} protobuf fixtures passed");
             return;
         }
-        using var game = new DesktopGame(showSplash: true);
+        using var game = new DesktopGame(showSplash: true, soundDevice: true);
         game.Run();
     }
 }

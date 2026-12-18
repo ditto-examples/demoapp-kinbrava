@@ -40,6 +40,21 @@ internal sealed class Profile
     internal string SharedEventName => UsesEvent ? EventName : "";
     internal string SharedTableLabel => UsesEvent ? TableLabel : "";
     public string TableLabel { get; set; } = "";
+    // SOUND ({"on","master","music","effects"}); missing in a profile written before it. Each field is read on its own: a
+    // missing, mistyped or out-of-range one (rrsfx_pct_valid) falls back to its default and never marks the profile damaged.
+    public JsonObject? Sound { get; set; }
+    internal SoundSettings SoundSettings
+    {
+        get
+        {
+            var d = SoundSettings.Default;
+            static int Pct(JsonObject? o, string key, int fallback) =>
+                SafeJson.Int(o, key) is int v && SoundNative.rrsfx_pct_valid(v) != 0 ? v : fallback;
+            return new(SafeJson.Bool(Sound, "on") ?? d.On, Pct(Sound, "master", d.Master), Pct(Sound, "music", d.Music),
+                Pct(Sound, "effects", d.Effects));
+        }
+        set => Sound = new JsonObject { ["on"] = value.On, ["master"] = value.Master, ["music"] = value.Music, ["effects"] = value.Effects };
+    }
     internal string ClassId => Class.ToString().ToLowerInvariant();
     internal Envelope Hello => new()
     {
@@ -249,6 +264,8 @@ internal sealed class Catalog
     }
     public string Name(uint id) => items.GetValueOrDefault(id)?["name"]?.ToString() ?? id.ToString();
     public bool IsAttack(uint id) => attacks.Contains(id);
+    // A card (not a loot item or the interrupt): every card has a summary.
+    public bool IsCard(uint id) => summaries.ContainsKey(id);
     public string Art(uint id) => items.GetValueOrDefault(id)?["id"]?.ToString() ?? "";
     public int Cost(uint id) => (int?)items.GetValueOrDefault(id)?["cost"] ?? 0;
     public string Element(uint id) => items.GetValueOrDefault(id)?["element"]?.ToString() ?? "";

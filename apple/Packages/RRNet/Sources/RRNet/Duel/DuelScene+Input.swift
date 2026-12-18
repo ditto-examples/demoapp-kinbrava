@@ -32,6 +32,7 @@ extension DuelScene {
         guard index != nil || opponent != nil else { return }
         press = Press(start: point, startTime: time, cardIndex: index, cardID: index.map { handNodes[$0].card.wireID },
                       opponentSlot: opponent, samples: [(time, point)])
+        if index != nil { SoundPlayer.shared.cue("ui.card.pickup") }
     }
 
     func movePress(to point: CGPoint, at time: TimeInterval) {
@@ -43,7 +44,10 @@ extension DuelScene {
         guard let i = p.cardIndex, handNodes.indices.contains(i) else { press = p; return }
         p.samples.append((time, point))
         if p.samples.count > 32 { p.samples.removeFirst(p.samples.count - 32) }
-        if !p.dragging, DuelDragRule.started(t) { p.dragging = true }
+        if !p.dragging, DuelDragRule.started(t) {
+            p.dragging = true
+            SoundPlayer.shared.cue("ui.card.drag")
+        }
         p.translation = t
         if p.dragging {
             let id = handNodes[i].card.wireID
@@ -69,20 +73,35 @@ extension DuelScene {
         if let i = p.cardIndex, handNodes.indices.contains(i) {
             let card = handNodes[i].card
             // Where the card is let go: my bolt leaves from there, though a cast takes it out of the hand at once.
-            noteCastOrigin(index: i, translation: p.dragging ? p.translation : .zero)
+            noteCastOrigin(index: i, translation: p.dragging ? p.translation : .zero, dragged: p.dragging)
             if !p.dragging {
                 // A tap: 2v2 casts where `defaultTarget` says; 1v1 picks the card (again: puts it down).
-                if teamsNow != nil { m.cast(card) } else { selected = selected == card.wireID ? nil : card.wireID }
+                // Only a cast drops the card's drag mark; picking a card leaves it (its dragged cast may still be on its way).
+                if teamsNow != nil {
+                    effects.markDrag(card.wireID, dragged: false, clock: effects.engine.clock)
+                    m.cast(card); SoundPlayer.shared.cue("ui.card.cast")
+                } else {
+                    selected = selected == card.wireID ? nil : card.wireID
+                }
             } else {
                 let t = CGVector(dx: point.x - p.start.x, dy: -(point.y - p.start.y))
                 let flung = DuelDragRule.flung(translation: t, velocity: velocity(p.samples + [(time, point)]))
+                var cast = false
                 if teamsNow != nil {
                     // Dropped on a hero: cast there (one it may not land on says "not now"); else dragged up or flicked
                     // onto no hero: where a tap would go.
-                    if let slot = heroSlot(at: point) { m.cast(card, at: slot) } else if flung { m.cast(card) }
+                    // (`cast`: only what the client sends, so a "not now" leaves no drag mark.)
+                    if let slot = heroSlot(at: point) {
+                        cast = m.canTarget(card: card.wireID, slot: slot)
+                        m.cast(card, at: slot)
+                    } else if flung { m.cast(card); cast = true }
                 } else if heroSlot(at: point) == m.opponentSlot || flung {
                     m.cast(card)
+                    cast = true
                 }
+                // A card let go on its target by a drag doesn't fly: its mark lasts until its input (a spring-back leaves none).
+                if cast { effects.markDrag(card.wireID, dragged: true, clock: effects.engine.clock) }
+                SoundPlayer.shared.cue(cast ? "ui.card.cast" : "ui.card.return")
                 m.endAim()
                 springBack(index: i, translation: p.translation)
             }
@@ -92,6 +111,7 @@ extension DuelScene {
             if let id = selected, let card = m.catalogCards?.card(id) {
                 noteCastOrigin(cardID: id)
                 m.cast(card); selected = nil
+                SoundPlayer.shared.cue("ui.card.cast")
             }
         }
         refresh()
@@ -103,6 +123,7 @@ extension DuelScene {
         press = nil
         if p.dragging {
             model.endAim()
+            SoundPlayer.shared.cue("ui.card.return")
             if let i = p.cardIndex { springBack(index: i, translation: p.translation) }
         }
     }

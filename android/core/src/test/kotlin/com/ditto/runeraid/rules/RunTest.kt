@@ -115,7 +115,8 @@ class RunTest {
         assertTrue(v.cleared)
         // Boss bonus + clean room + full clear (nobody died).
         assertEquals(before + 880 + b.scoring.cleanRoom + b.scoring.fullClear, r.score)
-        val events = r.drainEvents()
+        // The sound events (CastLanded follows the cast's own events) don't count here.
+        val events = r.drainEvents().filterNot { it is RaidEvent.RoomStarted || it is RaidEvent.MonsterDied || it is RaidEvent.CastLanded }
         assertEquals(RaidEvent.RaidWon(r.score), events.last())
         assertTrue(events.any { it is RaidEvent.RoomCleared && it.roomIndex == 2 })
         // The run is over: no room after the boss.

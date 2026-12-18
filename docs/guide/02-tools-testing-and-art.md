@@ -524,6 +524,55 @@ their own glow: iOS a soft circle plus a shadow that follows the art's alpha; An
 
 Android also has `Ice` (`0xFF73C7FF`) and `Action` (`0xFFFF8C33`). Rendering is nearest-neighbor everywhere (`docs/05-art-direction.md`).
 
+## Sound pipeline (`tools/audio/`)
+
+Music, stings, effects and UI sounds, made with local generators and approved by ear before anything ships (spec
+`docs/superpowers/specs/2026-12-07-game-sound-design.md`). Python scripts run with `uv run` (inline deps: numpy,
+soundfile); ffmpeg must be on the PATH.
+
+### Sets, takes and approvals
+
+- **Sets:** `audio/<set>/<set>.json` (committed) for `music`, `stings`, `sfx`, `ui`: the prompts, every take (engine,
+  seed, processed length), each item's `status` (`pending` / `approved` with `approvedTake` / `rejected` with a note)
+  and the approved file's `approvedSha256`. An item may carry `"gainDb"` (its base gain; defaults by category: music
+  and stings 0, effects −4, UI −10). The `cue` field (`sfx.hit.fire`, `music.wing.crypt`, …) is the cue id the game and
+  the file names use.
+- **Takes:** raw and processed takes live in `build/audio/takes/<set>/<id>/` (git-ignored).
+- **Approved files:** `build/audio/approved/<set>/<id>.wav` (git-ignored). **Back this folder up**: it is the only copy
+  of what was approved, and regenerating can't reproduce it bit for bit. The installer refuses any file whose sha256
+  differs from the set's record.
+- **Generators and licences:** `audio/LICENSES.md`. ACE-Step 1.5 (MIT) for music and stings, in `$RR_ACESTEP_HOME`
+  (default `~/Developer/ACE-Step-1.5`, MLX); MOSS-SoundEffect v2 (Apache 2.0) for combat and monster effects, in
+  `$TTRPG_SFX_HOME` (default `~/Developer/ttrpg-sfx`, MPS); the sfxr port `tools/audio/sfxr.py` (MIT) for UI and card
+  sounds. Never Stable Audio, PixelLab, MusicGen/AudioGen, MMAudio, Woosh or a paid service.
+
+### Scripts
+
+| Step | Command |
+| --- | --- |
+| Make takes (slow; asks a local model) | `uv run tools/audio/make_audio.py <set> [ids…] [--takes N]` (never touches approved items) |
+| Listen, approve, reject | `uv run tools/audio/review_audio.py <set> --open` (127.0.0.1 only, and choices only from its own page; music plays through its loop seam; APPROVE on a take whose preview file is gone shows an error) |
+| Is everything approved? | `uv run tools/audio/audiolib.py --summary` (exit 0 and `all sets complete` only when every item is approved with its file intact) |
+| Regenerate the cue catalog | `uv run tools/audio/gen_catalog.py` (writes `cpp/sfx/src/CatalogData.inc`; `--check` exits 1 when stale; build-all step `cpp-sfx-test` runs the check) |
+| Install into both apps | `uv run tools/audio/install_audio.py`, then `uv run tools/audio/install_audio.py --check` (fails on a file no cue owns; hidden files such as `.DS_Store` are ignored) |
+| Tests | `uv run --with pytest --with numpy --with soundfile pytest tools/audio/tests -q` |
+
+`install_audio.py` refuses, writing nothing, unless every set is complete. It writes
+`apple/Packages/RRNet/Sources/RRNet/Resources/Sound/<cue>.m4a` (music and stings, AAC 96 kbps) or `<cue>.caf`
+(effects and UI, 16-bit LPCM: no AAC priming delay on short sounds), and
+`android/player-resources/assets/sound/<cue>.ogg` (everything, Ogg Vorbis ≈ q3), removes files no cue owns, and
+regenerates the catalog when stale. `audio/installed.json` records which approved file each installed file came from,
+so a re-run encodes only what changed (Vorbis output differs from run to run). Sizes at the first install
+(2026-12-09): Apple 28.5 MB (music 25.6 MB), Android 31.8 MB (music 31.0 MB). Rebuild both apps after installing.
+
+### Notes
+
+- **ffmpeg 9 (Homebrew) has no libvorbis**, only the experimental native encoder, so Android files are written with
+  soundfile/libsndfile, in blocks of 32768 frames: one big `write` segfaults libsndfile 1.2.2 on a 2-minute loop.
+- **torchaudio can't load Homebrew's ffmpeg 9** (through torchcodec), so the MOSS runner writes its WAV with soundfile.
+- **ACE-Step's first model download** can stall on Hugging Face's Xet transfer: run it with `HF_HUB_DISABLE_XET=1`.
+- Generation is never part of a build; the apps only see installed files.
+
 ## Agent-skills testing process
 
 Building the app also tests Ditto's agent skills (`docs/08-agent-skills-testing.md`).
