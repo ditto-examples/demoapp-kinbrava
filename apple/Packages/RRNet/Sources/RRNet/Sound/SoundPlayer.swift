@@ -153,9 +153,9 @@ public final class SoundPlayer {
 
     // MARK: What happened
 
-    /// SOUND is ON and the player started: the call alert plays its sting instead of the system sound.
-    /// YOU'RE UP's sting will be heard (started, SOUND on, Master and Music above 0); else the call plays the system sound.
-    public var stingAudible: Bool { started && settings.stingAudible }
+    /// YOU'RE UP's sting will be heard (started, SOUND on, Master and Music above 0, the engine running and the sting
+    /// decoded); else the call plays the system sound, so a stopped engine never leaves the call silent.
+    public var stingAudible: Bool { started && settings.stingAudible && engine.isRunning && buffers["sting.youre_up"] != nil }
     private var settings = SoundSettings()
 
     public func apply(_ s: SoundSettings) {
@@ -355,6 +355,9 @@ public final class SoundPlayer {
         director.tick(now: testClockMs)
         pump()
     }
+
+    /// Stops the engine, as an interruption that never ended or a failed start leaves it.
+    func stopEngineForTest() { engine.stop() }
 
     /// Offline only: renders that long and returns the left channel's samples.
     func renderOffline(milliseconds: Int) -> [Float] {

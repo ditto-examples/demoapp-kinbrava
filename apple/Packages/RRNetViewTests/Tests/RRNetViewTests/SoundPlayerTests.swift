@@ -92,4 +92,25 @@ struct SoundPlayerTests {
         p.tickForTest(advanceMs: 1500)
         #expect(rms(p.renderOffline(milliseconds: 300)) > 0.001)
     }
+
+    /// YOU'RE UP plays its sting only when the sting can really be heard: with the engine stopped (an interruption that
+    /// never ended, a failed start) or no sting buffer, the call alert falls back to the system sound.
+    @Test func stingAudibleNeedsARunningEngineAndTheSting() {
+        let p = SoundPlayer(offline: true)
+        #expect(!p.stingAudible) // not started
+        p.start()
+        p.apply(SoundSettings())
+        #expect(p.stingAudible)
+        p.apply(SoundSettings(on: false))
+        #expect(!p.stingAudible)
+        p.apply(SoundSettings())
+        p.stopEngineForTest()
+        #expect(!p.stingAudible)
+
+        let noSting = SoundPlayer(offline: true)
+        noSting.urlOverride = { id in id == "sting.youre_up" ? nil : SoundPlayer.url(forCue: id) }
+        noSting.start()
+        noSting.apply(SoundSettings())
+        #expect(!noSting.stingAudible)
+    }
 }
