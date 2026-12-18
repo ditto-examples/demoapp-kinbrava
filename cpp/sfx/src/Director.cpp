@@ -209,10 +209,16 @@ bool Director::busy() const {
 }
 
 std::vector<Command> Director::drain() {
+    if (pending_.empty()) return {}; // an idle tick allocates nothing
     std::vector<Command> out;
     out.swap(pending_);
     pending_.reserve(16);
     return out;
+}
+
+void Director::drainInto(std::vector<Command>& out) {
+    out.clear();
+    out.swap(pending_); // pending_ keeps the caller's old storage
 }
 
 } // namespace rrsfx

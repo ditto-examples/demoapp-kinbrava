@@ -31,6 +31,8 @@ so a fade, a duck or SOUND OFF behaves the same on every platform. The players o
   gain 0 is not started.
 - **SOUND OFF** is one `StopAll`; nothing starts while it is off.
 - The players call `tick(now)` about 30 times a second **only while the Director is busy** (a fade or a duck).
+  Draining allocates nothing when no command waits, and `drainInto` (the Cocos player and the C API) reuses one buffer,
+  so a steady drain allocates nothing either (`DirectorAllocTests.cpp`).
 
 The C API (`cpp/sfx/include/rrsfx.h`: `rrsfx_director_*`, `rrsfx_command`, `RRSFX_OP_*`, `RRSFX_MUSIC_*`) is what Swift
 and MonoGame use (SwiftPM C target `RRSfx`, no Swift C++ interop; C# P/Invoke into the `rrsfx` shared library). Swift wraps

@@ -60,6 +60,7 @@ struct SoundPlayer::Impl {
     bool started = false;
     std::unordered_set<std::string> ownPlayerCues; // cue ids that hasOwnPlayer()
     std::unordered_set<int> ownPlayerVoices;       // live Director voices playing such a cue
+    std::vector<rrsfx::Command> drained;           // reused by run(): a tick's drain allocates nothing
 
     // The players the game itself holds: voices with their own player (the shared mixer is added by the JNI getter).
     void publish() { liveVoices.store(static_cast<int>(ownPlayerVoices.size()), std::memory_order_relaxed); }
@@ -127,7 +128,8 @@ void SoundPlayer::cue(const std::string& id) {
 }
 
 void SoundPlayer::run() {
-    for (const rrsfx::Command& c : impl_->director.drain()) {
+    impl_->director.drainInto(impl_->drained);
+    for (const rrsfx::Command& c : impl_->drained) {
         const rrsfx::Cue* cue = rrsfx::cueAt(c.cue);
         if (logOn.load(std::memory_order_relaxed)) {
             static const char* words[] = {"start", "gain", "stop", "stopAll"};

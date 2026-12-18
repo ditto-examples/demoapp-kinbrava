@@ -26,6 +26,7 @@ struct rrsfx_stings {
 struct rrsfx_director {
     rrsfx::Director director;
     std::deque<rrsfx::Command> out; // drained from the Director, waiting for the caller's next drain
+    std::vector<rrsfx::Command> drained; // reused for each drain, so an idle drain allocates nothing
 };
 
 namespace {
@@ -295,7 +296,8 @@ bool rrsfx_director_busy(const rrsfx_director* d) { return d != nullptr && d->di
 
 int32_t rrsfx_director_drain(rrsfx_director* d, rrsfx_command* out, int32_t cap) {
     if (d == nullptr || out == nullptr || cap <= 0) return 0;
-    for (const Command& c : d->director.drain()) d->out.push_back(c);
+    d->director.drainInto(d->drained);
+    for (const Command& c : d->drained) d->out.push_back(c);
     int32_t n = 0;
     while (n < cap && !d->out.empty()) {
         const Command& c = d->out.front();

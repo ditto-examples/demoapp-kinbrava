@@ -52,6 +52,9 @@ public:
     bool busy() const;
     // Every command since the last drain, in order.
     std::vector<Command> drain();
+    // The same into the caller's buffer, which is cleared first. Reused every tick, it allocates nothing once warm
+    // (its storage and the Director's swap places).
+    void drainInto(std::vector<Command>& out);
 
 private:
     struct MusicVoice {
