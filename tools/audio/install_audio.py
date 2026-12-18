@@ -16,6 +16,7 @@ is not encoded again (Vorbis output differs run to run, which would churn git).
 
   tools/audio/install_audio.py           install, print the sizes
   tools/audio/install_audio.py --check   exit 1 on a missing, extra or out-of-date file, or a stale catalog
+                                         (hidden files such as .DS_Store are not extra)
 
 Needs ffmpeg (AAC, CAF). Vorbis is written with soundfile/libsndfile: Homebrew's ffmpeg 9 has no libvorbis.
 """
@@ -191,7 +192,9 @@ def check(root: Path = ROOT, apple_dir: Path | None = None, android_dir: Path | 
     manifest = _load_manifest(root)
     for platform, files in wanted(entries).items():
         folder = dirs[platform]
-        present = {p.name for p in folder.iterdir() if p.is_file()} if folder.exists() else set()
+        # Hidden files (Finder's .DS_Store) are not stray sounds; any other extra file is.
+        present = {p.name for p in folder.iterdir()
+                   if p.is_file() and not p.name.startswith(".")} if folder.exists() else set()
         for name, e in files.items():
             if name not in present:
                 problems.append(f"{platform}: {e['cue']} missing ({name})")

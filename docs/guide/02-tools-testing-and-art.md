@@ -554,7 +554,7 @@ soundfile); ffmpeg must be on the PATH.
 | Listen, approve, reject | `uv run tools/audio/review_audio.py <set> --open` (127.0.0.1 only, and choices only from its own page; music plays through its loop seam; APPROVE on a take whose preview file is gone shows an error) |
 | Is everything approved? | `uv run tools/audio/audiolib.py --summary` (exit 0 and `all sets complete` only when every item is approved with its file intact) |
 | Regenerate the cue catalog | `uv run tools/audio/gen_catalog.py` (writes `cpp/sfx/src/CatalogData.inc`; `--check` exits 1 when stale; build-all step `cpp-sfx-test` runs the check) |
-| Install into both apps | `uv run tools/audio/install_audio.py`, then `uv run tools/audio/install_audio.py --check` |
+| Install into both apps | `uv run tools/audio/install_audio.py`, then `uv run tools/audio/install_audio.py --check` (fails on a file no cue owns; hidden files such as `.DS_Store` are ignored) |
 | Tests | `uv run --with pytest --with numpy --with soundfile pytest tools/audio/tests -q` |
 
 `install_audio.py` refuses, writing nothing, unless every set is complete. It writes

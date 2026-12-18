@@ -159,3 +159,15 @@ def test_long_loop_encodes_to_vorbis(tmp_path):
     encode_android(src, out)
     info = sf.info(out)
     assert info.channels == 2 and abs(info.duration - 130.0) < 0.1
+
+
+def test_check_ignores_hidden_files_only(approved_root):
+    """Finder's .DS_Store is not a stray sound; a real stray file still fails the check."""
+    from install_audio import check, install
+    apple, android = _dirs(approved_root)
+    install(approved_root, apple, android)
+    (apple / ".DS_Store").write_bytes(b"x")
+    (android / ".DS_Store").write_bytes(b"x")
+    assert check(approved_root, apple, android) == []
+    (apple / "stray.caf").write_bytes(b"x")
+    assert check(approved_root, apple, android) == ["apple: stray.caf has no cue"]
