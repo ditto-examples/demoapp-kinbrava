@@ -18,11 +18,291 @@ static void check(bool condition, const char *message) {
   if (!condition)
     throw std::runtime_error(message);
 }
+static void tutorialTest(const Json &balance) {
+  auto page = [&](std::string route) {
+    auto screen =
+        query({{"op", "tutorial"}, {"route", route}, {"balance", balance}})
+            .at("value");
+    for (const auto &row : screen.at("rows"))
+      for (const auto &item : row) {
+        check(item.at("art") != "" && item.at("frame") != "",
+              "Missing tutorial art");
+        check(item.at("focus") == (item.at("frame") == "button_frame_on"),
+              "Missing selection frame");
+      }
+    return screen;
+  };
+  auto home = page("");
+  const std::string intro = home.at("prompt");
+  check(intro.find("Raid") != std::string::npos &&
+            intro.find("PvP") != std::string::npos,
+        "Tutorial intro covers both game modes");
+  const auto &menu = home.at("rows");
+  check(menu.size() == 5 && menu[0][0]["label"] == "Learn Raid" &&
+            menu[1][0]["label"] == "Full practice Raid" &&
+            menu[2][0]["label"] == "Learn 1v1 PvP" &&
+            menu[3][0]["label"] == "Practice 1v1 PvP" &&
+            menu[4][0]["label"] == "Class guide",
+        "Tutorial menu order");
+  const auto opening = page(menu[2][0]["action"]);
+  auto cast = [&](const Json &state, const std::string &label,
+                  const std::string &target) {
+    for (auto &card : state.at("rows")[1]) {
+      if (card["label"] != label)
+        continue;
+      const auto &drops = card.at("drops");
+      check(drops.size() == 1 && drops.at(target) == card.at("action"),
+            "Arena tap and drag must cast on the same target");
+      return page(drops.at(target));
+    }
+    throw std::runtime_error("Missing duel card " + label);
+  };
+  check(!opening.contains("tick") && opening["fight"]["fire"] &&
+            opening["rows"][1][1]["summary"] == "12 dmg",
+        "Paused opening and Arena card text");
+  const auto blocked = cast(opening, "Firebolt", "enemy");
+  check(blocked["fight"]["power"] == 3 &&
+            blocked["rows"][0][0]["detail"] == "208 HP / Weak to FIRE",
+        "Opening weakness hit and Mana cost");
+  check(page(blocked["fight"]["miss"])["rows"] == blocked.at("rows"),
+        "A missed cast spends nothing");
+  auto warmup = cast(blocked, "Mana Shield", "you");
+  for (int i = 0; i < 4; ++i)
+    warmup = page(warmup.at("tick"));
+  check(!warmup.contains("tick") && warmup["fight"]["ice"] &&
+            warmup["fight"]["hp"] == warmup["fight"]["maxHp"] &&
+            warmup["fight"]["power"] == 4,
+        "Shield stops Pip and Mana refills before ICE");
+  const auto freePlay = cast(warmup, "Frost Lance", "enemy");
+  check(freePlay["rows"][0][0]["detail"] == "172 HP / Weak to ICE" &&
+            freePlay.contains("tick"),
+        "ICE damage starts free play");
+  for (bool idle : {true, false}) {
+    auto duel = freePlay;
+    for (int i = 0; i < 220 && !duel.contains("award"); ++i) {
+      std::string next = duel.at("tick");
+      if (!idle) {
+        bool picked = false;
+        for (auto &face : duel.at("rows")[1]) {
+          auto &drops = face.at("drops");
+          if (drops.contains("enemy") && (!picked || face.at("focus"))) {
+            next = drops.at("enemy");
+            picked = true;
+          }
+        }
+      }
+      duel = page(next);
+    }
+    check(duel.at("award").at("lost") == idle && !duel.contains("tick"),
+          "Bot should win against an idle player and lose to well-timed casts");
+    check(page(duel["award"]["action"]) == opening, "Clean Arena replay");
+  }
+  const auto setup = page(menu[3][0]["action"]);
+  check(setup["rows"].size() == 4, "Choose any Arena class");
+  for (const auto &pick : setup.at("rows")) {
+    const auto bots = page(pick[0]["action"]);
+    check(bots.at("rows").size() == 5 &&
+              page(bots["rows"][4][0]["action"]) == setup,
+          "Choose any opponent or change class");
+    for (int i = 0; i < 4; ++i) {
+      const auto &choice = bots["rows"][i][0];
+      const std::string start = choice["action"];
+      const auto ready = page(start);
+      check(ready["prompt"] == "Match starts in 3" && ready["tickMs"] == 500 &&
+                ready["rows"][1][0]["drops"].empty(),
+            "Countdown locks both hands");
+      const auto live = page(start + "......");
+      check(live["prompt"] == "Fight!" && live["title"] == "Arena 1v1  3:00" &&
+                live["fight"]["target"] == "" && live.contains("tick") &&
+                live["rows"][0][0]["label"] ==
+                    "Pip / " + choice["label"].get<std::string>() + " bot",
+            "Uncoached duel starts with selected opponent");
+      for (const auto &face : live.at("rows")[1])
+        check(!face.at("focus") && !face.at("drops").empty(),
+              "Any affordable opening card without hints");
+      check(page(live.at("fight").at("miss")) == live,
+            "No hint on missed drop");
+      auto attacked = page(live["rows"][1][1]["action"]);
+      check(attacked["fight"]["power"] < live["fight"]["power"] &&
+                attacked["rows"][0][0]["meter"] < 100,
+            "Choose a different opening attack");
+      check(page(attacked["rows"][3][0]["action"]) == ready &&
+                page(attacked["rows"][3][1]["action"]) == setup,
+            "Restart the same matchup or choose another");
+    }
+  }
+  const std::string spar = "spar/mage/rogue/";
+  auto fast = page(spar + std::string(10, '.'));
+  check(fast.at("fight").at("hp") <
+            page(spar + std::string(7, '.'))["fight"]["hp"],
+        "Normal Arena bot can cast twice by two seconds");
+  const auto finished = page(spar + std::string(366, '.'));
+  check(finished["award"]["lost"] == true && !finished.contains("tick") &&
+            finished["prompt"] == "Pip knocked you out." &&
+            page(finished["award"]["action"]) == page(spar),
+        "Unattended match ends without coaching and can be replayed");
+  auto current = page(home.at("rows")[0][0].at("action"));
+  for (auto expected :
+       {"Cleave", "Skeleton Archer", "Shield Wall", "YOU / Warrior",
+        "INTERRUPT", "Skip 4 seconds", "Flame Brand", "Skeleton Archer"}) {
+    std::string next, retry;
+    for (const auto &row : current.at("rows"))
+      for (const auto &item : row) {
+        if (item.at("focus")) {
+          check(next.empty() && item.at("label") == expected,
+                "Unexpected practice target");
+          next = item.at("action");
+        } else if (item.at("action").get<std::string>().find('?') == 0)
+          retry = item.at("action");
+      }
+    check(!next.empty() && !retry.empty(), "Missing practice controls");
+    auto hint = page(retry);
+    check(hint.at("rows") == current.at("rows") &&
+              hint.at("prompt") != current.at("prompt"),
+          "Wrong taps must give a hint without advancing");
+    current = page(next);
+  }
+  check(current == page("pair"), "Second practice room");
+  auto ghoul = page(current.at("rows")[1][0]["action"]);
+  auto boss = page(ghoul.at("fight").at("other").at("action"));
+  check(boss == page("boss0") && boss.contains("tick"),
+        "Select the other monster");
+  check(page("boss3").at("fight").at("hp") < boss.at("fight").at("hp"),
+        "Boss hits on countdown");
+  current = page(boss.at("rows")[1][2]["drop"]);
+  check(current.at("title") == "VICTORY" &&
+            current.at("rows")[0][0]["meter"] == 0,
+        "Practice win");
+  check(page(current.at("rows").back()[0]["action"]) == page("start"),
+        "Replay resets practice");
+  // A drop must resolve the full cast, including when a tap already selected
+  // the card.
+  for (auto route : {"start", "1", "2", "3", "4", "5", "6", "7"}) {
+    auto scene = page(route);
+    const auto &fight = scene.at("fight");
+    const auto &rows = scene.at("rows");
+    check(page(fight.at("miss")).at("rows") == rows,
+          "Missed drop spent a card");
+    int valid = 0;
+    for (const auto &face : rows[rows.size() - 3]) {
+      if (!face.contains("drop"))
+        continue;
+      ++valid;
+      auto name = face.at("label");
+      auto target = fight.at("target");
+      auto next = page(face.at("drop"));
+      check(
+          (name == "Cleave" && target == "enemy" && next == page("2")) ||
+              (name == "Shield Wall" && target == "you" && next == page("4")) ||
+              (name == "Flame Brand" && target == "enemy" &&
+               next == page("pair")),
+          "Wrong drag outcome");
+    }
+    check(valid == (fight.at("target") == "" ? 0 : 1),
+          "Unexpected playable cards");
+  }
+  auto run = page(current.at("award").at("action"));
+  check(run.at("fight").at("other").at("meter") > 0 &&
+            run.at("fight").at("ally").at("meter") < 100 &&
+            !run.contains("tick"),
+        "Pause at the first monster hit");
+  run = page(run.at("rows")[1][1].at("drops").at("ally"));
+  check(run.at("fight").at("ally").at("meter") == 100 && run.contains("tick"),
+        "Bram caught Heal");
+  int clears = 0;
+  bool retaliation = false, warning = false, victory = false;
+  for (int i = 0; i < 450; ++i) {
+    if (run.contains("award")) {
+      ++clears;
+      if (run.at("award").at("detail") == "Raid victory!") {
+        victory = true;
+        break;
+      }
+      if (run.at("award").at("lost") == true)
+        break;
+      run = page(run.at("award").at("action"));
+      continue;
+    }
+    auto &rows = run.at("rows");
+    if (rows.size() == 5) {
+      warning = true;
+      run = page(rows[1][0]["action"]);
+      continue;
+    }
+    auto &fight = run.at("fight");
+    retaliation |= fight.at("hp") < fight.at("maxHp") ||
+                   fight.at("ally").at("meter") < 100;
+    std::string move;
+    for (const auto &face : rows[1]) {
+      auto &drops = face.at("drops");
+      if (fight.at("hp") < 150 && face.at("label") == "Heal" &&
+          drops.contains("you")) {
+        move = drops.at("you");
+        break;
+      }
+      if (fight.at("ally").at("meter") < 60 && face.at("label") == "Heal" &&
+          drops.contains("ally")) {
+        move = drops.at("ally");
+        break;
+      }
+      if (move.empty() && drops.contains("enemy"))
+        move = drops.at("enemy");
+      if (move.empty() && drops.contains("other"))
+        move = drops.at("other");
+    }
+    run = page(move.empty() ? run.at("tick").get<std::string>() : move);
+  }
+  check(clears == 3 && warning && retaliation && victory,
+        "Simulated Raid must be winnable through the boss");
+  auto findCard = [&](std::string route, std::string name) {
+    const auto guide = page(route);
+    for (const auto &row : guide.at("rows"))
+      if (row[0].at("label") == name)
+        return row[0];
+    throw std::runtime_error("Missing " + name);
+  };
+  const auto smite = findCard("cleric/deck", "Smite");
+  check(smite.at("detail") == "Cost: 2 Holy Light" &&
+            smite.at("modes").size() == 3 &&
+            smite.at("effects")[0].at("text") == "12 holy damage (base)",
+        "Smite guide");
+  const auto nova = findCard("cleric/deck", "Holy Nova").at("effects");
+  check(nova[0].at("icon") == "effect_damage" &&
+            nova[1].at("icon") == "effect_heal",
+        "Mixed effects");
+  const auto shield = findCard("cleric/arena2v2Deck", "Divine Shield");
+  check(shield.at("detail") == "Cost: 4 Holy Light" &&
+            shield.at("effects")[0].at("icon") == "effect_shield",
+        "2v2 shield override");
+  check(findCard("cleric/arena2v2Deck", "Heal").at("effects")[0].at("text") ==
+            "Heals you or an ally for 20% HP",
+        "2v2 heal override");
+  for (const auto &hero : balance.at("classes"))
+    for (auto mode : {"deck", "arenaDeck", "arena2v2Deck"}) {
+      auto guide = page(hero.at("id").get<std::string>() + "/" + mode);
+      Json ids = Json::array();
+      for (const auto &row : guide.at("rows"))
+        for (const auto &item : row)
+          if (auto art = item.at("art").get<std::string>();
+              art.find("card_") == 0) {
+            ids.push_back(art.substr(5));
+            check(item.at("detail").get<std::string>().find("Cost: ") == 0,
+                  "Guide cost");
+            check(!item.at("effects").empty() && !item.at("modes").empty(),
+                  "Missing effects or modes");
+            for (const auto &effect : item.at("effects"))
+              check(effect.at("icon") != "" && effect.at("text") != "",
+                    "Unlabelled card effect");
+          }
+      check(ids == hero.at(mode), "Guide must show the exact mode deck");
+    }
+}
 int main(int argc, char **argv) {
   try {
     check(argc == 2, "Expected the balance file");
     std::ifstream file(argv[1]);
     auto balance = Json::parse(file);
+    tutorialTest(balance);
     check(
         query({{"op", "validateBalance"}, {"balance", balance}}).at("value") ==
             true,

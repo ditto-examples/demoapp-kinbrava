@@ -4,9 +4,9 @@ import RRFormat
 /// The Main screen's buttons and which top screen shows. Kotlin twin: `MainMenuTest` (same vectors).
 struct MainMenuTests {
     @Test func buttonsInOrder() {
-        #expect(MainMenu.Item.allCases.map(\.title) == ["DEMO", "RAID W/HOST", "ARENA PVP", "TOURNAMENT", "LEADERBOARDS", "SETTINGS", "PRESENCE VIEWER"])
+        #expect(MainMenu.Item.allCases.map(\.title) == ["TUTORIAL", "RAID W/HOST", "ARENA PVP", "TOURNAMENT", "LEADERBOARDS", "SETTINGS", "PRESENCE VIEWER"])
         #expect(MainMenu.Item.allCases.map(\.icon) == ["menu_demo", "mode_raid", "mode_arena", "menu_tournament", "menu_leaderboards", "cog", "presence"])
-        #expect(MainMenu.Item.allCases.filter { !$0.opens } == [.demo])
+        #expect(MainMenu.Item.allCases.filter { !$0.opens }.isEmpty)
     }
 
     @Test func headers() {

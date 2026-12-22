@@ -61,7 +61,7 @@ if(ANDROID OR RR_RULES_JNI)
     target_sources(rrrules PRIVATE jni/TournamentJni.cpp)
 endif()
 
-target_sources(rrrules PRIVATE src/catalog/Factories.cpp)
+target_sources(rrrules PRIVATE src/catalog/Factories.cpp src/catalog/Tutorial.cpp src/catalog/PracticeArena.cpp src/raid/PracticeRaid.cpp)
 
 target_sources(rrrules PRIVATE src/catalog/Presentation.cpp src/catalog/Names.cpp src/catalog/Validation.cpp src/catalog/Diagnostic.cpp)
 if(RR_RULES_JNI OR ANDROID)

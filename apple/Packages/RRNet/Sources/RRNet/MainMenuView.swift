@@ -25,7 +25,8 @@ struct MainMenuView: View {
             } else {
                 ScrollView {
                     VStack(spacing: 14) {
-                        brand(emblem: large ? 210 : (layout.tight ? 120 : 160))
+                        // Leave room for the client version above the bottom safe area.
+                        brand(emblem: large ? 210 : min(160, max(80, geo.size.height - 605)))
                         buttons
                         footer
                     }
@@ -71,7 +72,7 @@ struct MainMenuView: View {
             // Tells devices apart in the mesh graph until a hero joins a lobby.
             Text("DEVICE CODE · #\(DeviceCode.current)").font(.px(.callout, .bold)).foregroundStyle(Palette.muted)
                 .accessibilityLabel("This device's code: \(DeviceCode.current.map(String.init).joined(separator: " "))")
-            DittoCredit()
+            PoweredByDitto(role: .client)
         }
     }
 }

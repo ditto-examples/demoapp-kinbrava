@@ -21,10 +21,10 @@ object MainMenu {
 
     /**
      * The Main screen's buttons, top to bottom. [icon]: the button's pixel art (art/icons, installed by
-     * `install_art.py`). [opens]: DEMO is shown but does nothing yet.
+     * `install_art.py`).
      */
     enum class Item(val title: String, val icon: String, val opens: Boolean = true) {
-        DEMO("DEMO", "menu_demo", opens = false), RAID("RAID W/HOST", "mode_raid"), ARENA("ARENA PVP", "mode_arena"),
+        TUTORIAL("TUTORIAL", "menu_demo"), RAID("RAID W/HOST", "mode_raid"), ARENA("ARENA PVP", "mode_arena"),
         TOURNAMENT("TOURNAMENT", "menu_tournament"),
         LEADERBOARDS("LEADERBOARDS", "menu_leaderboards"), SETTINGS("SETTINGS", "cog"), PRESENCE("PRESENCE VIEWER", "presence"),
     }

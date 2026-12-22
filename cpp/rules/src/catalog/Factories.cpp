@@ -30,11 +30,10 @@ void apply(Json &balance, const char *key) {
     remaining["arenaReviveHpPct"] = s.at("arenaReviveHpPct");
   s = std::move(remaining);
 }
+const vector<string> elements = {"physical", "fire", "ice", "holy", "poison"};
 int element(const string &text) {
-  static const vector<string> names = {"physical", "fire", "ice", "holy",
-                                       "poison"};
-  auto it = std::find(names.begin(), names.end(), text);
-  return it == names.end() ? -1 : static_cast<int>(it - names.begin());
+  auto it = std::find(elements.begin(), elements.end(), text);
+  return it == elements.end() ? -1 : static_cast<int>(it - elements.begin());
 }
 rr_room_card roomCard(const Json &c) {
   const auto target = word(c, "target", "monster");
@@ -87,12 +86,40 @@ Json read(const char *data, int32_t size) {
   return Json::parse(data, data + size);
 }
 } // namespace
+string arenaElementName(int index) { return elements.at(index); }
 Json balanceFor(const Json &balance, bool doubles) {
   auto result = balance;
   apply(result, "tournament");
   if (doubles)
     apply(result, "twoVTwo");
   return result;
+}
+// Local practice uses the player's base Arena balance. Hosted matches pass
+// the tournament overrides through the same constructor.
+rr_arena_room *arenaRoom(const Json &b, const Json &ids, int64_t start,
+                         uint32_t bots) {
+  vector<std::unique_ptr<rr_arena_hero, decltype(&rr_arena_destroy)>> owned;
+  vector<rr_arena_hero *> heroes;
+  for (const auto &id : ids) {
+    const auto &c = lookup(b.at("classes"), id);
+    const auto &deck = list(c, "arena2v2Deck");
+    owned.emplace_back(
+        hero(b, c, ids.size() == 4 && !deck.empty() ? deck : c.at("arenaDeck"),
+             start),
+        rr_arena_destroy);
+    if (!owned.back())
+      return nullptr;
+    heroes.push_back(owned.back().get());
+  }
+  vector<rr_room_card> cards;
+  for (const auto &c : b.at("cards"))
+    cards.push_back(roomCard(c));
+  rr_room_config config = {
+      number(b.at("power"), "max"), number(b.at("effects"), "guardDamagePct"),
+      number(b.value("twoVTwo", Json::object()), "arenaReviveHpPct"),
+      duration(b.at("arena"), "matchMs")};
+  return rr_room_create(&config, heroes.data(), heroes.size(), cards.data(),
+                        cards.size(), bots, start);
 }
 } // namespace rrgame
 using namespace rrgame;
@@ -118,29 +145,7 @@ rr_arena_room *rr_game_arena_room(const char *data, int32_t size,
     if (!ids.is_array() || (ids.size() != 2 && ids.size() != 4))
       return nullptr;
     auto b = balanceFor(read(data, size), ids.size() == 4);
-    vector<std::unique_ptr<rr_arena_hero, decltype(&rr_arena_destroy)>> owned;
-    vector<rr_arena_hero *> heroes;
-    for (const auto &id : ids) {
-      const auto &c = lookup(b.at("classes"), id);
-      const auto &deck = list(c, "arena2v2Deck");
-      owned.emplace_back(
-          hero(b, c,
-               ids.size() == 4 && !deck.empty() ? deck : c.at("arenaDeck"),
-               start),
-          rr_arena_destroy);
-      if (!owned.back())
-        return nullptr;
-      heroes.push_back(owned.back().get());
-    }
-    vector<rr_room_card> cards;
-    for (const auto &c : b.at("cards"))
-      cards.push_back(roomCard(c));
-    rr_room_config config = {
-        number(b.at("power"), "max"), number(b.at("effects"), "guardDamagePct"),
-        number(b.value("twoVTwo", Json::object()), "arenaReviveHpPct"),
-        duration(b.at("arena"), "matchMs")};
-    return rr_room_create(&config, heroes.data(), heroes.size(), cards.data(),
-                          cards.size(), bots, start);
+    return arenaRoom(b, ids, start, bots);
   } catch (...) {
     return nullptr;
   }

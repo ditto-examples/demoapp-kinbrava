@@ -1,5 +1,6 @@
 #include "SceneAccessibility.h"
 #include "PlayerPage.h"
+#include "PlayingCard.h"
 #include "PlayerWidgets.h"
 #include "TournamentPage.h"
 #include "RoundedPanel.h"
@@ -13,6 +14,7 @@
 #include "ui/CocosGUI.h"
 #include <algorithm>
 #include <array>
+#include <map>
 #include <cmath>
 
 USING_NS_CC;
@@ -164,17 +166,19 @@ Brand brandBlock(bool large, float emblemWidth) {
     return {node, y};
 }
 
-void footer(Node* parent, float x, float top, const std::string& code, float font) {
+void footer(Node* parent, float x, float top, const std::string& code, const std::string& version, float font) {
     auto device = label(parent, "DEVICE CODE · #" + code, 14 * font, muted);
     device->setPosition(Vec2(x, top - device->getBoundingBox().size.height / 2));
-    float y = top - device->getBoundingBox().size.height - 10 - 9;
-    auto built = label(parent, "Build with", 14 * font, Color4B::WHITE, false);
+    const float y = top - device->getBoundingBox().size.height - 10 - 9;
     auto logo = picture(parent, "branding/ditto-white.png", 66, 18);
-    float width = built->getBoundingBox().size.width;
-    float logoWidth = logo ? logo->getBoundingBox().size.width : 0;
-    built->setPosition(Vec2(x - (8 + logoWidth) / 2, y));
-    if (logo)
-        logo->setPosition(Vec2(x + (width + 8) / 2, y));
+    auto credit = label(parent, logo ? "Powered by" : "Powered by Ditto", 14 * font, Color4B::WHITE, false);
+    const float logoSpace = logo ? logo->getBoundingBox().size.width + 8 : 0;
+    credit->setPosition(Vec2(x - logoSpace / 2, y));
+    if (logo) logo->setPosition(Vec2(x + (credit->getBoundingBox().size.width + 8) / 2, y));
+    sceneaccess::control(credit, "ditto-credit", "Powered by Ditto", {});
+    auto build = label(parent, version, 12 * font, muted, false);
+    build->setPosition(Vec2(x, y - std::max(9.f, credit->getBoundingBox().size.height / 2) - 4 -
+                                build->getBoundingBox().size.height / 2));
 }
 } // namespace
 
@@ -762,13 +766,14 @@ struct StatsText {
     Node* content;
     float font, density;
 
-    void operator()(const std::string& value, float left, float bottom, float span, float height,
+    Label* operator()(const std::string& value, float left, float bottom, float span, float height,
                     float sp, Color4B color, TextHAlignment align = TextHAlignment::LEFT) const {
         auto t = label(content, value, sp * font, color);
         t->setDimensions(std::max(1.f, span) * density, height * density);
         t->setOverflow(Label::Overflow::SHRINK);
         t->setAlignment(align, TextVAlignment::CENTER);
         t->setPosition(Vec2(left + span / 2, bottom + height / 2));
+        return t;
     }
 };
 
@@ -780,6 +785,430 @@ float statsHeader(Node* content, const char* title, const rapidjson::Value* back
     const float left = backWidth + 12;
     text(title, left, top - header, std::max(1.f, width - left), header, 24, gold);
     return top - header - 12;
+}
+
+// Match the nine-slice caps in the game's UI manifest.
+void tutorialFrame(Node* parent, const std::string& name, float x, float bottom, float w, float h) {
+    Rect caps(28, 24, 249, 77);
+    if (name == "message_frame") caps = Rect(35, 29, 291, 105);
+    else if (name == "you_card_frame") caps = Rect(26, 23, 324, 122);
+    else if (name == "card_frame_gold") caps = Rect(19, 19, 157, 263);
+    else if (name == "card_frame_fire") caps = Rect(27, 30, 141, 244);
+    else if (name == "card_frame_poison") caps = Rect(32, 29, 132, 239);
+    else if (name.find("card_frame_") == 0) caps = Rect(27, 26, 141, 249);
+    auto frame = ui::Scale9Sprite::create(caps, "ui/" + name + ".png");
+    if (!frame) return;
+    const float scale = w < 160 ? .31f : .38f;
+    frame->setScale(scale);
+    frame->setContentSize(Size(w / scale, h / scale));
+    frame->getSprite()->getTexture()->setAliasTexParameters();
+    frame->setPosition(Vec2(x + w / 2, bottom + h / 2));
+    parent->addChild(frame);
+}
+
+// Guide cards have room for every effect, including both halves of a hybrid spell.
+float guideEffectHeight(const rapidjson::Value& effect, float font) {
+    return (effect["text"].GetStringLength() > 28 ? 44.f : 30.f) * std::max(1.f, font);
+}
+
+float guideHeight(const rapidjson::Value& card, float font) {
+    float height = 32 + 102 * std::max(1.f, font);
+    for (const auto& effect : card["effects"].GetArray()) height += guideEffectHeight(effect, font);
+    return height;
+}
+
+void guideCard(Node* content, const StatsText& text, const rapidjson::Value& card,
+               float bottom, float width, float height, float font) {
+    const float scale = std::max(1.f, font);
+    const float pad = 17, inner = width - 2 * pad, art = std::min(60.f, inner * .25f);
+    float y = bottom + height - 16;
+    if (auto image = picture(content, std::string("cards/") + card["art"].GetString() + ".png", art, art))
+        image->setPosition(Vec2(pad + art / 2, y - 30 * scale));
+    text(card["label"].GetString(), pad + art + 12, y - 30 * scale, inner - art - 12, 30 * scale, 21, gold);
+    text(card["detail"].GetString(), pad + art + 12, y - 60 * scale, inner - art - 12, 30 * scale, 17, Color4B::WHITE);
+    y -= 66 * scale;
+    auto icon = [&](const rapidjson::Value& item, float left, float mid, float size) {
+        const auto path = std::string("icons/") + item["icon"].GetString() + ".png";
+        if (auto image = picture(content, path, size, size))
+            image->setPosition(Vec2(left + size / 2, mid));
+    };
+    for (const auto& effect : card["effects"].GetArray()) {
+        const float line = guideEffectHeight(effect, font);
+        y -= line;
+        icon(effect, pad, y + line / 2, 24);
+        text(effect["text"].GetString(), pad + 32, y, inner - 32, line, 17, Color4B::WHITE);
+    }
+    auto separator = LayerColor::create(Color4B(240, 228, 208, 65), inner, 1);
+    separator->setPosition(Vec2(pad, y - 5));
+    content->addChild(separator);
+    const float slot = std::min(132.f, inner / card["modes"].Size());
+    float x = pad;
+    for (const auto& mode : card["modes"].GetArray()) {
+        icon(mode, x, bottom + 16 + 13 * scale, 19);
+        text(mode["text"].GetString(), x + 23, bottom + 16, slot - 26, 26 * scale, 13, Color4B::WHITE);
+        x += slot;
+    }
+}
+
+// The entire training room is a drop target, as is the YOU strip. Keep both
+// stationary while a card is held. No scroll view or live Raid session here.
+void practicePage(Node* page, const rapidjson::Document& data, float x, float y,
+                  float w, float h, float font, float density) {
+    const auto& fight = data["fight"];
+    const auto& rows = data["rows"];
+    const auto& monster = rows[0][0];
+    const auto& hero = rows[rows.Size() - 2][0];
+    const auto& hand = rows[rows.Size() - 3];
+    const StatsText text{page, font, density};
+    const bool wide = w > h && w >= 510;
+    const float width = std::min(w, wide ? 980.f : 580.f);
+    x += (w - width) / 2;
+    const float back = backButton(page, x + 10, y + h - 4, font, &data["back"]);
+    tutorialFrame(page, "button_frame", x, y + h - 46, back + 20, 44);
+    text(data["title"].GetString(), x + back + 24, y + h - 46, width - back - 24, 44,
+         21, gold, TextHAlignment::RIGHT);
+    h -= 54;
+    const float side = wide ? (width - 14) / 2 : width, right = x + width - side;
+    const float footer = h < 290 ? 37 : 46, heroH = h < 290 ? 60 : 74;
+    const float cardY = y + footer + heroH + 16;
+    const float cardH = std::clamp(wide ? h - footer - heroH - 22 : h * .255f, 80.f, 196.f);
+    const float prompt = std::min(104.f, std::max(70.f, h * .155f));
+    const float bottom = wide ? y : cardY + cardH + 18;
+    const bool party = fight.HasMember("ally");
+    const bool arena = fight.HasMember("arena") && fight["arena"].GetBool();
+    const bool ice = arena && fight["ice"].GetBool();
+    const std::string resource = arena ? fight["powerName"].GetString() : party ? "Holy Light" : "Action";
+    const float extra = rows.Size() == 5 || party ? 51 : 0;
+    const Rect room(x, bottom + extra, side, std::max(42.f, y + h - prompt - 7 - bottom - extra));
+    const Rect you(right, y + footer + 6, side, heroH);
+    const std::string target = fight["target"].GetString();
+    const std::string miss = fight["miss"].GetString();
+    auto fill = [page](Rect box, Color4B color) {
+        auto layer = LayerColor::create(color, box.size.width, box.size.height);
+        layer->setPosition(box.origin);
+        page->addChild(layer);
+    };
+    auto control = [&](const rapidjson::Value& item, Rect box, bool panel) {
+        const std::string title = item["label"].GetString(), id = std::string("learn/") + item["action"].GetString();
+        const bool focus = item["focus"].GetBool();
+        if (panel) {
+            tutorialFrame(page, item["frame"].GetString(), box.getMinX(), box.getMinY(), box.size.width, box.size.height);
+            if (auto art = picture(page, std::string("icons/") + item["art"].GetString() + ".png", 25, 25))
+                art->setPosition(Vec2(box.getMinX() + 24, box.getMidY()));
+            text(title, box.getMinX() + 39, box.getMinY() + 6, box.size.width - 49, box.size.height - 12, 16,
+                 focus ? Color4B::BLACK : gold, TextHAlignment::CENTER);
+        }
+        auto spoken = title + " " + item["detail"].GetString();
+        auto hit = textHit(page, id, box.getMidX(), box.getMidY(), box.size.width, box.size.height, spoken, focus);
+        sceneaccess::control(hit, id + "/" + title, spoken, playerAction(id), true, focus);
+    };
+    tutorialFrame(page, "message_frame", x, y + h - prompt, side, prompt);
+    auto message = data["prompt"].GetString();
+    auto hint = text(message, x + 15, y + h - prompt + 10, side - 30, prompt - 20, 17,
+                     Color4B::WHITE, TextHAlignment::CENTER);
+    sceneaccess::live(hint, "practice-prompt", message);
+    auto crop = ui::Layout::create();
+    crop->setContentSize(room.size);
+    crop->setPosition(room.origin);
+    crop->setClippingEnabled(true);
+    page->addChild(crop);
+    const auto backdrop = fight.HasMember("wing") ? fight["wing"].GetString() : "training_hall";
+    if (auto art = picture(crop, std::string("backgrounds/background_") + backdrop + ".png", side)) {
+        art->setScale(std::max(art->getScale(), room.size.height / art->getContentSize().height));
+        art->setPosition(room.size / 2);
+    }
+    const float top = room.getMaxY();
+    const bool pair = fight.HasMember("other"), done = data.HasMember("award");
+    const float lane = pair ? side / 2 : side;
+    std::map<std::string, Rect> boxes{{"you", you}};
+    std::vector<Rect> selected;
+    auto addTarget = [&](const std::string& key, const rapidjson::Value& item, Rect box) {
+        if (done) return;
+        boxes[key] = box;
+        if (target == key || item["focus"].GetBool()) selected.push_back(box);
+        control(item, box, false);
+    };
+    if (!done) {
+        const float bar = pair ? 49 : 38;
+        fill(Rect(x, top - bar, side, bar), Color4B(0, 0, 0, 196));
+        for (int i = 0; i < (pair ? 2 : 1); ++i) {
+            const auto& foe = i ? fight["other"] : monster;
+            const float left = x + lane * i;
+            const int hp = foe["meter"].GetInt();
+            text(foe["label"].GetString(), left + 8, top - (pair ? 22 : 28), pair ? lane - 16 : lane / 2 - 8,
+                 pair ? 20 : 25, 16, Color4B::WHITE, pair ? TextHAlignment::CENTER : TextHAlignment::LEFT);
+            text(foe["detail"].GetString(), left + (pair ? 7 : lane / 2), top - (pair ? 40 : 28),
+                 pair ? lane - 14 : lane / 2 - 8, pair ? 18 : 25, 15, ice ? Color4B(121, 226, 255, 255) : fight["fire"].GetBool() || pair ? gold : Color4B::WHITE,
+                 pair ? TextHAlignment::CENTER : TextHAlignment::RIGHT);
+            fill(Rect(left + 8, top - bar + 4, (lane - 16) * hp / 100, 5), Color4B(217, 53, 66, 255));
+            const auto foeArt = std::string(arena ? "portraits/" : "monsters/") + foe["art"].GetString() + ".png";
+            const float height = std::max(1.f, room.size.height - bar - 6);
+            if (auto enemy = picture(page, foeArt, lane - 8, arena ? height * .8f : height)) {
+                enemy->setPosition(Vec2(left + lane / 2, room.getMidY() - bar / 2));
+                if (!hp) enemy->setOpacity(65);
+                if (arena) {
+                    auto frame = DrawNode::create();
+                    const Rect bounds = enemy->getBoundingBox();
+                    frame->setLineWidth(3 * density);
+                    const auto color = ice ? Color4B(104, 222, 255, 255) :
+                        fight["fire"].GetBool() ? Color4B(255, 102, 43, 255) : muted;
+                    frame->drawRect(bounds.origin, Vec2(bounds.getMaxX(), bounds.getMaxY()), Color4F(color));
+                    page->addChild(frame);
+                } else if (fight["fire"].GetBool()) enemy->setColor(Color3B(255, 165, 125));
+            }
+            addTarget(i ? "other" : "enemy", foe, Rect(left, room.getMinY(), lane, room.size.height));
+        }
+    } else {
+        const auto& award = data["award"];
+        const bool lost = award.HasMember("lost") && award["lost"].GetBool();
+        const bool motion = !data.HasMember("reduced") || !data["reduced"].GetBool();
+        SoundPlayer::shared().cue(lost ? "sting.defeat" : "sting.victory");
+        fill(room, Color4B(15, 8, 26, 161));
+        const float icon = std::clamp(room.size.height - 88, 14.f, 78.f);
+        const float center = room.getMidY();
+        if (auto trophy = picture(page, std::string("icons/") + award["art"].GetString() + ".png", icon, icon)) {
+            trophy->setPosition(Vec2(room.getMidX(), center + 38));
+            if (!motion) {
+                trophy->setOpacity(0);
+                trophy->runAction(FadeIn::create(.35f));
+            } else {
+                float scale = trophy->getScale();
+                trophy->setScale(.1f);
+                trophy->runAction(EaseBackOut::create(ScaleTo::create(.48f, scale)));
+            }
+        }
+        auto title = text(award["detail"].GetString(), x + 4, center - icon / 2 + 4, side - 8, 32,
+                          24, gold, TextHAlignment::CENTER);
+        title->setOpacity(0);
+        title->runAction(FadeIn::create(.45f));
+        if (!lost) {
+            // Keep a gold burst around the medal even with reduced effects.
+            for (int i = 0; i < 16; ++i) {
+                const float a = i * 0.3926991f;
+                const float r = (i % 2 ? .71f : .86f) * icon;
+                auto star = LayerColor::create(i % 2 ? gold : Color4B::WHITE, 4, 4);
+                star->setPosition(Vec2(room.getMidX() + r * std::cos(a), center + 38 + r * .58f * std::sin(a)));
+                page->addChild(star);
+            }
+        }
+        if (!lost && motion) {
+            for (int i = 0; i < 48; ++i) {
+                auto spark = LayerColor::create(i % 3 == 0 ? Color4B::WHITE : i % 3 == 1 ? gold : Color4B(67, 232, 213, 255),
+                                                3 + i % 4, 4 + i % 6);
+                spark->setPosition(Vec2((i * 41 % 53) * side / 53, room.size.height + 10));
+                crop->addChild(spark, 1);
+                spark->runAction(Sequence::create(DelayTime::create((i % 13) * .075f),
+                    Spawn::create(MoveBy::create(1.3f + i % 4 * .22f, Vec2(i % 2 ? 38 : -38, -room.size.height - 24)),
+                                  RotateBy::create(1.9f, 450), nullptr), RemoveSelf::create(), nullptr));
+            }
+        }
+        control(award, Rect(x + side * .12f, center - icon / 2 - 42, side * .76f, 44), true);
+    }
+    const bool interrupt = rows.Size() == 5;
+    if (party) {
+        const auto& mate = fight["ally"];
+        const float span = interrupt ? side * .54f : side;
+        const Rect box(x, bottom, span, 45);
+        tutorialFrame(page, "you_card_frame", x, bottom, span, 45);
+        if (auto icon = picture(page, "icons/class_warrior.png", 29, 29))
+            icon->setPosition(Vec2(x + 23, bottom + 22));
+        text(mate["label"].GetString(), x + 42, bottom + 23, span - 54, 16, 14, gold);
+        text(mate["detail"].GetString(), x + 42, bottom + 10, span - 54, 14, 12, Color4B::WHITE);
+        fill(Rect(x + 42, bottom + 7, (span - 54) * mate["meter"].GetInt() / 100, 4), Color4B(107, 216, 135, 255));
+        addTarget("ally", mate, box);
+    }
+    if (interrupt) {
+        const float start = party ? side * .54f + 4 : 0;
+        control(rows[1][0], Rect(x + start, bottom, side - start, 44), true);
+    }
+    tutorialFrame(page, "you_card_frame", right, you.getMinY(), side, heroH);
+    if (auto icon = picture(page, std::string(arena ? "portraits/" : "icons/") + hero["art"].GetString() + ".png", 38, 38))
+        icon->setPosition(Vec2(right + 31, you.getMidY()));
+    text(hero["label"].GetString(), right + 56, you.getMaxY() - 27, side - 70, 18, 14, gold);
+    const float gauge = side - 193;
+    for (int i = 0; i < 2; ++i) {
+        const float line = you.getMinY() + 8 + (1 - i) * (heroH - 36) / 2;
+        const int n = fight[i ? "power" : "hp"].GetInt(), cap = fight[i ? "cap" : "maxHp"].GetInt();
+        text(i ? resource : "HP", right + 56, line, 49, 16, 12, muted);
+        fill(Rect(right + 107, line + 3, gauge, 10), Color4B(32, 30, 40, 255));
+        fill(Rect(right + 107, line + 3, gauge * n / cap, 10),
+             i ? (arena ? Color4B(79, 167, 255, 255) : Color4B(255, 142, 49, 255)) : Color4B(107, 216, 135, 255));
+        if (i) for (int j = 1; j < cap; ++j)
+            fill(Rect(right + 107 + gauge * j / cap, line + 3, 2, 10), Color4B(24, 21, 36, 255));
+        text(std::to_string(n) + "/" + std::to_string(cap), right + side - 84, line, 70, 16, 13,
+             Color4B::WHITE, TextHAlignment::RIGHT);
+    }
+    addTarget("you", hero, you);
+    for (int i = 0; i < 2; ++i)
+        control(rows[rows.Size() - 1][i], Rect(right + i * (side + 6) / 2, y, (side - 6) / 2, footer), true);
+
+    auto ring = DrawNode::create();
+    page->addChild(ring);
+    auto highlight = [=](const Rect* over) {
+        ring->clear();
+        auto outline = [=](Rect box, Color4F color) {
+            ring->drawRect(box.origin, Vec2(box.getMaxX(), box.getMaxY()), color);
+        };
+        ring->setLineWidth(2 * density);
+        for (auto box : selected) outline(box, Color4F(gold));
+        if (over) {
+            ring->setLineWidth(4 * density);
+            outline(*over, Color4F::GREEN);
+        }
+    };
+    highlight(nullptr);
+    const float cardW = (side - 18) / 4;
+    auto active = std::make_shared<int>(-1);
+    // A snapshot replacement must never remove the face under a finger.
+    if (data.HasMember("tick")) {
+        const std::string tick = std::string("learnTick/") + data["tick"].GetString();
+        page->schedule([active, tick](float) {
+            if (*active < 0) JniHelper::callStaticVoidMethod("com/ditto/runeraid/cocos/CocosReplayBridge", "pick", tick);
+        }, data.HasMember("tickMs") ? .1f : 1.f, "tutorial-clock");
+    }
+    for (int i = 0; i < 4; ++i) {
+        const auto& c = hand[i];
+        const auto& b = c["borders"];
+        const PlayingCardContent content{c["label"].GetString(), c["summary"].GetString(), c["image"].GetString(),
+            c["cardFrame"].GetString(), c["tag"].GetString(), c["cost"].GetInt(), c["banner"].GetInt(),
+            b[0].GetInt(), b[1].GetInt(), b[2].GetInt(), b[3].GetInt()};
+        const std::string tap = std::string("learn/") + c["action"].GetString();
+        std::vector<std::pair<Rect, std::string>> drops;
+        for (const auto& entry : boxes) {
+            auto key = entry.first.c_str();
+            if (c.HasMember("drops") && c["drops"].HasMember(key))
+                drops.emplace_back(entry.second, c["drops"][key].GetString());
+            else if (c.HasMember("drop") && entry.first == target)
+                drops.emplace_back(entry.second, c["drop"].GetString());
+        }
+        const bool focus = c.HasMember("drop") || c["focus"].GetBool();
+        const bool affordable = content.cost <= fight["power"].GetInt();
+        const Rect box(right + i * (cardW + 6), cardY + (focus ? 6 : 0), cardW, cardH);
+        auto face = PlayingCard::create();
+        page->addChild(face, 1);
+        face->setPosition(box.origin);
+        face->layout(content, focus ? 0xffcd5d : -1, box.size, density, font, cardH < 110);
+        face->appearance(affordable, false, focus ? 1 : 0);
+        if (done) continue;
+        const auto spoken = content.name + ", " + std::to_string(content.cost) + " " + resource + ". " + content.rules;
+        sceneaccess::control(face, "learn/card/" + content.name, spoken, playerAction(tap), true, focus);
+        auto listener = EventListenerTouchOneByOne::create();
+        listener->setSwallowTouches(true);
+        listener->onTouchBegan = [=](Touch* touch, Event*) {
+            if (*active != -1 || !box.containsPoint(page->convertToNodeSpace(touch->getLocation()))) return false;
+            *active = touch->getID();
+            return true;
+        };
+        listener->onTouchMoved = [=](Touch* touch, Event*) {
+            const auto point = page->convertToNodeSpace(touch->getLocation());
+            auto delta = point - page->convertToNodeSpace(touch->getStartLocation());
+            if (face->getLocalZOrder() == 1) {
+                if (delta.length() < 7) return;
+                SoundPlayer::shared().cue("ui.card.drag");
+                face->setLocalZOrder(3);
+            }
+            face->setPosition(box.origin + delta);
+            highlight(nullptr);
+            for (const auto& drop : drops)
+                if (drop.first.containsPoint(point)) highlight(&drop.first);
+        };
+        auto reset = [=] {
+            *active = -1;
+            face->setLocalZOrder(1);
+            face->setPosition(box.origin);
+            highlight(nullptr);
+        };
+        listener->onTouchCancelled = [=](Touch*, Event*) { reset(); };
+        listener->onTouchEnded = [=](Touch* touch, Event*) {
+            const bool moved = face->getLocalZOrder() != 1;
+            reset();
+            if (!moved) return pick(tap);
+            std::string drop;
+            for (const auto& option : drops)
+                if (option.first.containsPoint(page->convertToNodeSpace(touch->getLocation()))) drop = option.second;
+            const bool landed = !drop.empty();
+            SoundPlayer::shared().cue(landed ? "ui.card.cast" : "ui.card.return");
+            pick("learn/" + (landed ? drop : miss));
+        };
+        page->getEventDispatcher()->addEventListenerWithSceneGraphPriority(listener, face);
+    }
+}
+
+void tutorialPage(Node* page, const rapidjson::Document& data, float x, float y,
+                  float w, float h, float font, float density) {
+    const float width = std::min(w, 600.f);
+    const auto& rows = data["rows"];
+    const float prompt = std::max(112.f, 108 * font);
+    auto height = [font](const rapidjson::Value& row) {
+        if (row[0].HasMember("effects")) return guideHeight(row[0], font);
+        if (row.Size() == 4) return 130.f;
+        if (row.Size() == 3) return 86.f;
+        if (!row[0]["detail"].GetStringLength()) return 54.f;
+        return row[0]["meter"].GetInt() >= 0 ? 92.f : 80.f;
+    };
+    float need = 60 + prompt;
+    for (const auto& row : rows.GetArray()) need += height(row) + 8;
+    auto content = scroll(page, x + (w - width) / 2, y, Size(width, h), need, 0)->getInnerContainer();
+    const StatsText text{content, font, density};
+    float top = content->getContentSize().height;
+    const float backWidth = backButton(content, 10, top - 4, font, &data["back"]);
+    tutorialFrame(content, "button_frame", 0, top - 46, backWidth + 20, 44);
+    text(data["title"].GetString(), backWidth + 30, top - 48, width - backWidth - 30, 48, 22, gold);
+    top -= 56;
+    const auto message = data["prompt"].GetString();
+    tutorialFrame(content, "message_frame", 0, top - prompt, width, prompt);
+    auto hint = text(message, 20, top - prompt + 13, width - 40, prompt - 26, 17,
+                     Color4B::WHITE, TextHAlignment::CENTER);
+    sceneaccess::live(hint, "practice-prompt", message);
+    top -= prompt + 5;
+    auto rect = [&](float left, float bottom, float span, float tall, Color4B color) {
+        auto layer = LayerColor::create(color, span, tall);
+        layer->setPosition(Vec2(left, bottom));
+        content->addChild(layer);
+    };
+    for (const auto& row : rows.GetArray()) {
+        const float span = (width + 6) / row.Size() - 6, tall = height(row);
+        const bool hand = row.Size() == 4;
+        float left = 0;
+        top -= tall;
+        for (const auto& item : row.GetArray()) {
+            const std::string art = item["art"].GetString(), action = item["action"].GetString();
+            const std::string title = item["label"].GetString(), detail = item["detail"].GetString();
+            const bool focus = item["focus"].GetBool(), monster = art.find("monster_") == 0;
+            tutorialFrame(content, item["frame"].GetString(), left, top, span, tall);
+            if (item.HasMember("effects")) {
+                guideCard(content, text, item, top, span, tall, font);
+                continue;
+            }
+            const bool mode = row.Size() == 3, vertical = hand || mode;
+            const float size = monster ? 66 : mode ? 32 : row.Size() == 2 ? 30 : hand ? std::min(46.f, span - 18) : 50;
+            const auto path = (monster ? "monsters/" : art.find("card_") == 0 ? "cards/" : "icons/") + art + ".png";
+            if (auto image = picture(content, path, size, size))
+                image->setPosition(Vec2(left + (vertical ? span / 2 : size / 2 + 13),
+                                        top + (vertical ? tall - size / 2 - 11 : tall / 2)));
+            const float pad = vertical ? 9 : size + 17;
+            const float inside = span - pad - 10;
+            const float block = hand ? 61 : mode ? 32 : tall - 20;
+            const float sub = detail.empty() ? 0 : hand ? 21 : block / 2;
+            const Color4B ink(40, 20, 34, 255);
+            text(title, left + pad, top + 10 + sub, inside, block - sub, vertical ? 14 : 17,
+                 focus ? ink : gold, TextHAlignment::CENTER);
+            if (sub) text(detail, left + pad, top + 10, inside, sub, 14,
+                          focus ? ink : Color4B::WHITE, TextHAlignment::CENTER);
+            const int meter = item["meter"].GetInt();
+            if (meter > 0) rect(left + pad, top + 11, inside * meter / 100, 4,
+                                monster ? Color4B(232, 68, 68, 255) : focus ? ink : gold);
+            if (!action.empty()) {
+                // Several incorrect targets share a hint destination. Give each its own TalkBack key.
+                const auto id = "learn/" + action;
+                const auto spoken = title + " " + detail;
+                auto hit = textHit(content, id, left + span / 2, top + tall / 2, span, tall, spoken, focus);
+                sceneaccess::control(hit, id + "/" + title, spoken, playerAction(id), true, focus);
+            }
+            left += span + 6;
+        }
+        top -= 8;
+    }
 }
 
 void prizeHistory(Node* page, const rapidjson::Document& data, float x, float y, float w, float h,
@@ -1213,8 +1642,8 @@ Node* makePage(const rapidjson::Document& data, Node* previous) {
         (data.HasMember("join") || route == "LEADERBOARDS" || route == "CODES") ? Color4B(20, 15, 28, 255) : menu ? Color4B::BLACK : (route == "ARENA" || route == "TOURNAMENT" ? Color4B(22, 22, 26, 255) : Color4B(26, 21, 36, 255)),
         screenW, screenH);
     page->addChild(bg);
-    if (menu) {
-        auto art = picture(bg, "backgrounds/background_menu.png", screenW);
+    if (menu || (route == "TUTORIAL" && !data.HasMember("fight"))) {
+        auto art = picture(bg, menu ? "backgrounds/background_menu.png" : "backgrounds/background_training_hall.png", screenW);
         if (art) {
             art->setScale(std::max(art->getScale(), screenH / art->getContentSize().height));
             art->setPosition(Vec2(screenW / 2, screenH / 2));
@@ -1235,6 +1664,11 @@ Node* makePage(const rapidjson::Document& data, Node* previous) {
     }
     if (data.HasMember("tournament")) {
         tournamentPage(page, data["tournament"], data["title"].GetString(), x, y, w, h, font, d, offset, previousStrip);
+        return page;
+    }
+    if (route == "TUTORIAL") {
+        if (data.HasMember("fight")) practicePage(page, data, x, y, w, h, font, d);
+        else tutorialPage(page, data, x, y, w, h, font, d);
         return page;
     }
     if (route == "CODES") {
@@ -1259,7 +1693,8 @@ Node* makePage(const rapidjson::Document& data, Node* previous) {
                                                                   : 160))
                        : Brand{nullptr, 0};
     const std::string code = data["device"].GetString();
-    const float footerHeight = 18 * font + 10 + 18;
+    const std::string clientVersion = menu ? data["clientVersion"].GetString() : "";
+    const float footerHeight = 18 * font + 10 + std::max(18.f, 18 * font) + 4 + 15 * font;
     float need = rowsHeight;
     if (menu && !shortWindow)
         need += brand.height + footerHeight + 28;
@@ -1280,7 +1715,7 @@ Node* makePage(const rapidjson::Document& data, Node* previous) {
         const float brandTop = y + (h + brand.height + 10 + footerHeight) / 2;
         page->addChild(brand.node);
         brand.node->setPosition(Vec2(x + col / 2, brandTop));
-        footer(page, x + col / 2, brandTop - brand.height - 10, code, font);
+        footer(page, x + col / 2, brandTop - brand.height - 10, code, clientVersion, font);
         top -= 4;
     } else if (menu) {
         content->addChild(brand.node);
@@ -1304,7 +1739,7 @@ Node* makePage(const rapidjson::Document& data, Node* previous) {
         top -= 64;
     }
     if (menu && !shortWindow)
-        footer(content, col / 2, top - 6, code, font);
+        footer(content, col / 2, top - 6, code, clientVersion, font);
     return page;
 }
 } // namespace player

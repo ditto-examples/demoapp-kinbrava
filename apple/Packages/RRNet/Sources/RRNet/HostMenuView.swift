@@ -39,8 +39,7 @@ public enum HostMenuItem: String, CaseIterable, Sendable {
         }
     }
 
-    /// TUTORIAL is shown but does nothing yet.
-    public var opens: Bool { self != .tutorial }
+    public var opens: Bool { true }
 }
 
 /// The host app's name on the splash, the menu and the table screen's sidebar.
@@ -58,7 +57,7 @@ struct HostMenuView: View {
         GeometryReader { geo in
             if geo.size.width > geo.size.height {
                 HStack(spacing: 32) {
-                    VStack(spacing: 18) { brand(emblem: min(220, geo.size.height * 0.4)); PoweredByDitto(version: true) }
+                    VStack(spacing: 18) { brand(emblem: min(220, geo.size.height * 0.4)); PoweredByDitto(role: .server) }
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                     ScrollView { buttons.padding(.vertical, 24).frame(maxWidth: .infinity, minHeight: geo.size.height) }
                         .scrollBounceBehavior(.basedOnSize)
@@ -70,7 +69,7 @@ struct HostMenuView: View {
                     VStack(spacing: 16) {
                         brand(emblem: min(210, geo.size.width * 0.4))
                         buttons
-                        PoweredByDitto(version: true).padding(.top, 8)
+                        PoweredByDitto(role: .server).padding(.top, 8)
                     }
                     .padding(.vertical, 24)
                     .frame(maxWidth: .infinity, minHeight: geo.size.height)
@@ -141,38 +140,5 @@ private struct HostMenuPress: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.scaleEffect(configuration.isPressed ? 0.97 : 1)
             .animation(.easeOut(duration: 0.1), value: configuration.isPressed)
-    }
-}
-
-/// "Powered by" and the Ditto logo; with `version`, the server's version and build under it (the app's Info.plist).
-struct PoweredByDitto: View {
-    var version = false
-
-    static var versionLine: String {
-        let info = Bundle.main.infoDictionary
-        let short = info?["CFBundleShortVersionString"] as? String ?? "?"
-        let build = info?["CFBundleVersion"] as? String ?? "?"
-        return "Server v\(short) (build \(build))"
-    }
-
-    var body: some View {
-        VStack(spacing: 4) {
-            HStack(spacing: 8) {
-                Text("Powered by", bundle: .module).font(.px(.caption))
-                if let logo = UIArt.branding("ditto-white") {
-                    Image(decorative: logo, scale: 1).resizable().scaledToFit()
-                        .frame(width: 66, height: 18)
-                } else {
-                    Text("Ditto").font(.px(.caption, .bold))
-                }
-            }
-            .foregroundStyle(.white)
-            if version {
-                Text(Self.versionLine).font(.px(.caption2)).foregroundStyle(Palette.muted)
-            }
-        }
-        .frame(maxWidth: .infinity)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Powered by Ditto" + (version ? ". \(Self.versionLine)" : ""))
     }
 }

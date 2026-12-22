@@ -18,18 +18,34 @@ struct GameBrand: View {
     }
 }
 
-struct DittoCredit: View {
+/// Each app displays its own bundle version below the shared Ditto credit.
+struct PoweredByDitto: View {
+    enum Role: String { case client = "Client", server = "Server" }
+    let role: Role
+
+    private var versionLine: String {
+        let info = Bundle.main.infoDictionary
+        let short = info?["CFBundleShortVersionString"] as? String ?? "?"
+        let build = info?["CFBundleVersion"] as? String ?? "?"
+        return "\(role.rawValue) v\(short) (build \(build))"
+    }
+
     var body: some View {
-        HStack(spacing: 8) {
-            Text("Build with", bundle: .module).font(.px(.caption))
-            if let logo = UIArt.branding("ditto-white") {
-                Image(decorative: logo, scale: 1).resizable().scaledToFit()
-                    .frame(width: 66, height: 18)
+        VStack(spacing: 4) {
+            HStack(spacing: 8) {
+                Text("Powered by", bundle: .module).font(.px(.caption))
+                if let logo = UIArt.branding("ditto-white") {
+                    Image(decorative: logo, scale: 1).resizable().scaledToFit()
+                        .frame(width: 66, height: 18)
+                } else {
+                    Text("Ditto").font(.px(.caption, .bold))
+                }
             }
+            .foregroundStyle(.white)
+            Text(versionLine).font(.px(.caption2)).foregroundStyle(Palette.muted)
         }
-        .foregroundStyle(.white)
         .frame(maxWidth: .infinity)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Build with Ditto")
+        .accessibilityLabel("Powered by Ditto. \(versionLine)")
     }
 }

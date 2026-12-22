@@ -1,4 +1,5 @@
 using Microsoft.Xna.Framework;
+using Microsoft.Xna.Framework.Input;
 using Runeraid.V1;
 
 namespace RuneRaid;
@@ -32,6 +33,69 @@ internal sealed partial class DesktopGame
         return box;
     }
 
+    void CheckPracticeDrag()
+    {
+        void Press(string title)
+        {
+            Draw(new GameTime());
+            buttons.Single(b => b.Name == title).Press();
+        }
+        void Drag(string name, string target)
+        {
+            Draw(new GameTime());
+            pointer = buttons.Single(b => b.Name == name).Box.Center;
+            if (!HandlePracticePointer(ButtonState.Released, ButtonState.Pressed))
+                throw new InvalidDataException($"Could not pick up {name}");
+            pointer = buttons.Single(b => b.Name == target).Box.Center;
+            HandlePracticePointer(ButtonState.Pressed, ButtonState.Pressed);
+            Draw(new GameTime());
+            HandlePracticePointer(ButtonState.Pressed, ButtonState.Released);
+        }
+        OpenTutorial("");
+        Press("Learn Raid");
+        Drag("Cleave", "YOU / Warrior");
+        Drag("Cleave", "Skeleton Archer");
+        Drag("Shield Wall", "YOU / Warrior");
+        Press("INTERRUPT");
+        Press("Skip 4 seconds");
+        Drag("Flame Brand", "Skeleton Archer");
+        Drag("Shatter Strike", "Ghoul");
+        Drag("Cleave", "Count Vharos");
+        if (Text(tutorial, "title") != "VICTORY" || session != null)
+            throw new InvalidDataException("Practice should finish without a session");
+        Press("Play full Raid");
+        Drag("Heal", "Bram / Bot");
+        if (tutorial["tick"] == null || (int)tutorial["fight"]!["ally"]!["meter"]! != 100)
+            throw new InvalidDataException("Healing Bram should start the Raid clock");
+        Drag("Smite", "Werewolf");
+        Press("Class guide");
+        StandardBack("Tutorial");
+        OpenTutorial("");
+        Press("Learn 1v1 PvP");
+        Drag("Firebolt", "Pip / Rogue bot");
+        Drag("Mana Shield", Text(tutorial["rows"]![2]![0], "label"));
+        for (int i = 0; i < 4; ++i) OpenTutorial(Text(tutorial, "tick"));
+        Drag("Frost Lance", "Pip / Rogue bot");
+        if (session != null || tutorial["tick"] == null || (int)tutorial["fight"]!["power"]! != 1)
+            throw new InvalidDataException("Arena practice should reach a local duel");
+        Press("Restart");
+        Press("Class guide");
+        if (!Text(tutorial, "title").Contains("Mage")) throw new InvalidDataException("Wrong duel class guide");
+        OpenTutorial("");
+        Press("Practice 1v1 PvP");
+        Press("Warrior");
+        Press("Cleric");
+        for (int i = 0; i < 6; ++i) OpenTutorial(Text(tutorial, "tick"));
+        Drag("Cleave", "Pip / Cleric bot");
+        if (session != null || (int)tutorial["fight"]!["power"]! != 3)
+            throw new InvalidDataException("Arena practice should allow a free opening cast");
+        Press("New matchup");
+        if (Text(tutorial, "prompt") != "Choose your class") throw new InvalidDataException("Missing class picker");
+        Console.WriteLine("Learn and Practice 1v1 PvP passed, including class selection, casting and rematch setup.");
+        Home();
+        Console.WriteLine("Practice Raid: missed drop, boss, victory, bot heal and class guide passed.");
+    }
+
     internal static void CheckNavigation()
     {
         var folder = Directory.CreateTempSubdirectory("kinbrava-navigation-");
@@ -42,6 +106,7 @@ internal sealed partial class DesktopGame
         {
             using var game = new DesktopGame();
             game.RunOneFrame();
+            game.CheckPracticeDrag();
             var previous = new HeldSession();
             var replacement = new HeldSession();
             bool obsoleteOpened = false;
