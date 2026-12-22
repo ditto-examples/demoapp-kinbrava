@@ -17,6 +17,15 @@ class CocosBackTest {
     private fun JSONObject.word() = getString("word")
     private fun JSONObject.shown() = getBoolean("shown")
 
+    @Test fun classGuideReturnsToTheTutorialBeforeTheMainMenu() {
+        val guide = CocosBack.Returns(backToTutorial = true)
+        assertEquals("TUTORIAL", CocosBack.target("TUTORIAL", guide))
+        val back = CocosBack.forPage("TUTORIAL", guide)
+        assertEquals("TUTORIAL", back.word())
+        assertEquals("Back to the tutorial", back.getString("spoken"))
+        assertEquals("MENU", CocosBack.target("TUTORIAL", CocosBack.Returns()))
+    }
+
     @Test fun theWordNamesWhereBackGoes() {
         assertEquals(BackPlace.MENU, CocosBack.place("MENU"))
         assertEquals(BackPlace.SETTINGS, CocosBack.place("SETTINGS"))

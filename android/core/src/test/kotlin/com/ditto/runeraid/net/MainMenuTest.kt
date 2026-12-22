@@ -10,11 +10,11 @@ import kotlin.test.assertTrue
 /** The Main screen's buttons and which top screen shows. Swift twin: `MainMenuTests` in RRFormat (same vectors). */
 class MainMenuTest {
     @Test fun buttonsInOrder() {
-        assertEquals(listOf("DEMO", "RAID W/HOST", "ARENA PVP", "TOURNAMENT", "LEADERBOARDS", "SETTINGS", "PRESENCE VIEWER"),
+        assertEquals(listOf("TUTORIAL", "RAID W/HOST", "ARENA PVP", "TOURNAMENT", "LEADERBOARDS", "SETTINGS", "PRESENCE VIEWER"),
             MainMenu.Item.entries.map { it.title })
         assertEquals(listOf("menu_demo", "mode_raid", "mode_arena", "menu_tournament", "menu_leaderboards", "cog", "presence"),
             MainMenu.Item.entries.map { it.icon })
-        assertEquals(listOf(MainMenu.Item.DEMO), MainMenu.Item.entries.filter { !it.opens })
+        assertEquals(emptyList<MainMenu.Item>(), MainMenu.Item.entries.filter { !it.opens })
     }
 
     @Test fun headers() {

@@ -223,6 +223,7 @@ struct PlayingCard: View {
     var maxHeight: CGFloat = 140
     /// The PvP Arena (1v1): a card for an ally or yourself is tagged SELF.
     var arena = false
+    var rulesOverride: String? = nil
     /// Widest this card gets: `maxWidth` (Raid); the Arena's wide column and tablets give larger cards
     /// (`ArenaDuelLayout.cardMaxWidth`).
     var widthCap: CGFloat = PlayingCard.maxWidth
@@ -270,8 +271,8 @@ struct PlayingCard: View {
                 .overlay(Rectangle().stroke(Color.black, lineWidth: 1.5))
                 .layoutPriority(1)
             // Sized so its longest word fits the line (CardRulesText): it shrinks rather than split a word.
-            Text(CardRulesText.display(card.summary))
-                .font(.custom(PixelFont.name(.medium), fixedSize: CardRulesText.fittingSize(card.summary, preferred: rulesSize,
+            Text(CardRulesText.display(rulesOverride ?? card.summary))
+                .font(.custom(PixelFont.name(.medium), fixedSize: CardRulesText.fittingSize(rulesOverride ?? card.summary, preferred: rulesSize,
                                                                                             width: rulesWidth - 4)))
                 .foregroundStyle(Color(red: 0.17, green: 0.10, blue: 0.06))
                 .multilineTextAlignment(.center)

@@ -9,7 +9,7 @@ namespace RuneRaid;
 
 internal sealed partial class DesktopGame : Game
 {
-    enum Page { Home, Hero, Join, Raid, Arena, Duel, Tournament, Booth, Mesh, Settings, Leaderboard, Claims, Prizes }
+    enum Page { Home, Tutorial, Hero, Join, Raid, Arena, Duel, Tournament, Booth, Mesh, Settings, Leaderboard, Claims, Prizes }
     static readonly Color Ink = new(17, 19, 29), Panel = new(33, 37, 51), Gold = new(244, 198, 106),
         Muted = new(187, 194, 202), Jade = new(93, 208, 174);
     readonly GraphicsDeviceManager graphics;
@@ -300,6 +300,17 @@ internal sealed partial class DesktopGame : Game
         if (shutdown.Drained.IsCompleted && openWhenReady == null && clearingPlayers == null && menuMesh == null && events == null && (session == null || session is RulesSession) && MeshSession.HasConfiguration)
             menuMesh = new MenuMesh(profile);
         clock = time.TotalGameTime.TotalSeconds;
+        if (page == Page.Tutorial && tutorial["tick"] is { } tick)
+        {
+            double step = ((int?)tutorial["tickMs"] ?? 1000) / 1000.0;
+            if (!IsActive) tutorialOpened = clock;
+            else if (heldPracticeCard == null && clock - tutorialOpened >= step)
+            {
+                int due = tutorial["tickMs"] == null ? 1 : Math.Min(400, (int)((clock - tutorialOpened) / step));
+                tutorialOpened += due * step;
+                OpenTutorial((string)tick! + new string('.', due - 1));
+            }
+        }
         if (clearingPlayers is { IsCompleted: true } cleared)
         {
             clearingPlayers = null;
@@ -343,6 +354,7 @@ internal sealed partial class DesktopGame : Game
             else if (correction != "") correction = "";
             else if (page == Page.Mesh && MeshEscape()) { }
             else if (page == Page.Home) back = false; // Like Swift (MainMenu.canGoBack(.menu) is false), Back never quits.
+            else if (page == Page.Tutorial) LeaveTutorialPage();
             else if (page == Page.Hero) CloseBook();
             else if (page == Page.Settings) { if (clearPrompt) clearPrompt = false; else if (clearingPlayers == null) CloseSettings(); else back = false; }
             else if (SeatedLobby) LeaveRaidLobby();
@@ -356,7 +368,8 @@ internal sealed partial class DesktopGame : Game
         else if (Key(Keys.Enter) && page == Page.Mesh) SubmitMeshSearch();
         else if (Key(Keys.Enter) && page == Page.Hero) SaveHero();
         else if (Key(Keys.F11)) graphics.ToggleFullScreen();
-        else if (!HandleDuelPointer(pointer, mouse.LeftButton, next.LeftButton, clock) && !MeshPointerDown(next) && next.LeftButton == ButtonState.Pressed && mouse.LeftButton == ButtonState.Released)
+        else if (!HandlePracticePointer(mouse.LeftButton, next.LeftButton) &&
+                 !HandleDuelPointer(pointer, mouse.LeftButton, next.LeftButton, clock) && !MeshPointerDown(next) && next.LeftButton == ButtonState.Pressed && mouse.LeftButton == ButtonState.Released)
         {
             focus = -1;
             if (page == Page.Settings && !settingsViewport.Contains(pointer) && !clearPrompt && clearingPlayers == null) CloseSettings();
@@ -557,6 +570,7 @@ internal sealed partial class DesktopGame : Game
         else switch (page)
         {
             case Page.Home: DrawHome(); break;
+            case Page.Tutorial: DrawTutorial(); break;
             case Page.Hero: DrawHero(); break;
             case Page.Join: DrawJoin(); break;
             case Page.Raid: DrawRaid(); break;

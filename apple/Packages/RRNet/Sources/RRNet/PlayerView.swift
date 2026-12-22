@@ -56,6 +56,7 @@ public struct PlayerView: View {
         var id: String { if case .edit(let h) = self { return h.id } else { return "new" } }
         var hero: HeroCharacter? { if case .edit(let h) = self { return h } else { return nil } }
     }
+    @State private var showTutorial = false
     /// The top screen the player chose: every launch starts on the Main screen (`MainMenu`), never a saved choice.
     /// `screen` is what shows: play in progress (a test switch, bot mode) wins over the choice.
     /// `RR_ARENA` opens the Arena, `RR_TOURNEY` (register|create|solo|join:CODE) the Tournament lobby, for this launch.
@@ -154,6 +155,7 @@ public struct PlayerView: View {
         .font(.px(.body)) // default for text without its own font
         .onGeometryChange(for: CGSize.self) { $0.size } action: { windowSize = $0 }
         // Full screen on an iPad, a sheet on an iPhone and a Mac (`configCover`).
+        .configCover(isPresented: $showTutorial) { TutorialView() }
         .configCover(isPresented: $showConfig) {
             PlayerConfigSheet(client: client, status: status, peer: networkPeer.peer, peerRole: networkPeer.role,
                               onStartBot: { startBot($0) },
@@ -392,10 +394,10 @@ public struct PlayerView: View {
         }
     }
 
-    /// A Main screen button. DEMO does nothing yet.
+    /// A Main screen button.
     private func pick(_ item: MainMenu.Item) {
         switch item {
-        case .demo: break
+        case .tutorial: showTutorial = true
         case .raid: chosen = .raid
         case .arena: chosen = .arena
         case .tournament: chosen = .tournament

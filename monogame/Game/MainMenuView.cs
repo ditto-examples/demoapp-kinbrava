@@ -1,3 +1,4 @@
+using System.Reflection;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 
@@ -9,6 +10,8 @@ internal sealed partial class DesktopGame
     static readonly Color MenuGold = new(255, 214, 94), MenuMuted = new(186, 173, 209);
     // FontStash sizes the full ascent + descent. Pixelify Sans has 1200 vertical units per 1000-unit em.
     const float MenuTitleSize = 18 * 1.2f, DeviceCodeSize = 16 * 1.2f, CreditSize = 12 * 1.2f;
+    static readonly string clientVersion = typeof(DesktopGame).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
+        .Single(attribute => attribute.Key == "ClientVersion").Value!;
     int menuWidth, menuHeight;
     float menuScroll, menuScrollLimit;
 
@@ -22,7 +25,8 @@ internal sealed partial class DesktopGame
             OperatingSystem.IsLinux() && clientToBuffer.X < 1.1f ? DesktopDisplay.LinuxScale(Window.Handle) : 1f;
         float windowScale = WindowScale(bounds.Width, bounds.Height);
         float density = clientToBuffer.X * Math.Max(systemScale, windowScale);
-        float minimumHeight = PlayerMenuPage ? 220 : 520;
+        float minimumHeight = PlayerMenuPage ? 220 :
+            page == Page.Tutorial && tutorial["fight"] != null && view.Width < view.Height * 1.5f ? 720 : 520;
         density = Math.Clamp(density, .01f, Math.Max(.01f, Math.Min(view.Width / 320f, view.Height / minimumHeight)));
         menuWidth = Math.Max(1, (int)MathF.Round(view.Width / density));
         menuHeight = Math.Max(1, (int)MathF.Round(view.Height / density));
@@ -54,7 +58,7 @@ internal sealed partial class DesktopGame
         Art("background_menu", window, crop: true);
         batch.Draw(menuScrim, window, Color.White);
 
-        const int rowCount = 7, footerHeight = 46;
+        const int rowCount = 7, footerHeight = 66;
         bool large = Math.Min(menuWidth, menuHeight) >= 600;
         int wordWidth = large ? 230 : 190;
         int wordHeight = (int)Math.Round(wordWidth * 197.0 / 525);
@@ -97,7 +101,7 @@ internal sealed partial class DesktopGame
             if (action != null) buttons.Add((box, action, title));
             y += rowHeight + rowGap;
         }
-        Row("DEMO", "menu_demo", null);
+        Row("TUTORIAL", "menu_demo", () => OpenTutorial(""));
         Row("RAID W/HOST", "mode_raid", () => OpenRaidJoin(profile.Code));
         Row("ARENA PVP", "mode_arena", () => Start(Page.Arena, () => new ArenaSession(profile)));
         Row("TOURNAMENT", "menu_tournament", () => EventPage(Page.Tournament, "tournament"));
@@ -108,13 +112,16 @@ internal sealed partial class DesktopGame
         int footerY = split ? brandTop + brandHeight + 10 : y - rowGap + 14;
         string device = $"DEVICE CODE · #{profile.DeviceId[..4].ToUpperInvariant()}";
         Label(device, brandX - boldFonts.GetFont(DeviceCodeSize).MeasureString(device).X / 2, footerY, DeviceCodeSize, MenuMuted, bold: true);
-        const string credit = "Build with";
+        const string credit = "Powered by";
         int width = (int)fonts.GetFont(CreditSize).MeasureString(credit).X;
         int start = brandX - (width + 8 + 66) / 2;
         Label(credit, start, footerY + 28, CreditSize);
         var logo = new Rectangle(start + width + 8, footerY + 28, 66, 18);
         Art("ditto-white", logo);
         if (collectLabels) labels.Add(("Ditto", logo));
+        const float versionSize = 11 * 1.2f;
+        Label(clientVersion, brandX - fonts.GetFont(versionSize).MeasureString(clientVersion).X / 2,
+              footerY + 50, versionSize, MenuMuted);
     }
 
     void DrawMenuFrame(Rectangle box)

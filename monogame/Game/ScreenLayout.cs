@@ -14,7 +14,7 @@ internal sealed partial class DesktopGame
         Page.Tournament => duel == null && !FighterLocked,
         Page.Raid => results != null || phase?.Phase == Runeraid.V1.Phase.Results || session is RaidTable { Playing: false },
         Page.Booth => duel == null || Text((session as TournamentBooth)?.View, "phase") != "live",
-        Page.Leaderboard or Page.Claims or Page.Prizes => true,
+        Page.Tutorial or Page.Leaderboard or Page.Claims or Page.Prizes => true,
         _ => false
     };
     bool ModalOpen => claim != null || shownCode.Length > 0 || staffAsk != null || correction.Length > 0 || (outcome.Length > 0 && page != Page.Raid);

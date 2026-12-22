@@ -10,6 +10,24 @@ import kotlin.math.abs
 
 /** A presentation snapshot. Commands are scoped to the current table, room, and phase. */
 internal object CocosRaidScreen {
+    // Use the live hand's frame metrics, cost gem and targeting tag in the offline exercise too.
+    fun practice(balance: Balance, screen: JSONObject): JSONObject {
+        if (!screen.has("fight")) return screen
+        val rows = screen.getJSONArray("rows")
+        val hand = rows.getJSONArray(rows.length() - 3)
+        for (index in 0 until hand.length()) {
+            val item = hand.getJSONObject(index)
+            val c = requireNotNull(balance.cardByWireId(item.getInt("wireId")))
+            val style = CocosArenaAssets.frameStyle(c.element)
+            if (!item.has("summary")) item.put("summary", CardText.summary(c, balance.heal))
+            item.put("cost", c.cost)
+                .put("image", CocosArenaAssets.card(c.id)).put("cardFrame", CocosArenaAssets.frame(c.element))
+                .put("borders", JSONArray(listOf(style.left, style.right, style.top, style.bottom)))
+                .put("banner", style.banner.toInt(16)).put("tag", CardKind.tag(c.element?.name?.lowercase(), c.target.fightTarget, arena = screen.getJSONObject("fight").optBoolean("arena")))
+        }
+        return screen
+    }
+
     /**
      * How long a pop is sent: RaidPage draws a hit for under 1 s (`RaidPage::showHit` drops one aged 1 s or more), so
      * 1.2 s covers it with a frame or two to spare and an older pop is never drawn anyway.

@@ -142,6 +142,7 @@ struct Results {
     Json values, room, run;
 };
 class Room {
+    friend struct PracticeRaid;
   public:
     Room(Json b, int64_t seed) : balance(std::move(b)), rng{uint64_t(seed)} {
         auto& p = balance.at("difficulties");

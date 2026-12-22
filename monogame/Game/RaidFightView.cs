@@ -549,6 +549,35 @@ internal sealed partial class DesktopGame
         Fill(new(cx - 7, cy + 7, 15, 1), Color.Black);
     }
 
+    void DrawFightCard(Rectangle box, uint card, float power, bool down, bool lifted, string? rulesOverride = null)
+    {
+        int w = box.Width;
+        string kind = catalog.Element(card) switch { "fire" => "fire", "ice" => "ice", "poison" => "poison", "holy" => "gold", "physical" => "steel", _ => "support" };
+        var (left, right, upper, lower) = kind switch { "gold" => (19, 19, 19, 18), "fire" => (27, 27, 30, 26), "poison" => (32, 31, 29, 32), _ => (27, 27, 26, 25) };
+        float scale = Math.Clamp(w / 220f, .25f, .65f);
+        var drawn = box;
+        if (lifted) drawn.Offset(0, -6);
+        if (lifted)
+        {
+            var glow = drawn;
+            glow.Inflate(3, 3);
+            Fill(glow, MenuGold);
+        }
+        DrawFrame("card_frame_" + kind, drawn, left, right, upper, lower, scale, Color.White);
+        int inset = Math.Max(6, (int)(left * scale) - 1), foot = Math.Clamp(drawn.Height / 3, 30, 66);
+        var picture = new Rectangle(drawn.X + inset, drawn.Y + (int)(upper * scale), w - 2 * inset, drawn.Height - foot - (int)((upper + lower) * scale));
+        Art("card_" + catalog.Art(card), picture, true);
+        Fill(new(picture.X, picture.Y, 22, 22), Ink);
+        MenuText(catalog.Cost(card).ToString(CultureInfo.InvariantCulture), new(picture.X, picture.Y, 22, 22), 14, MenuGold, true, 0);
+        var banner = new Rectangle(picture.X, picture.Bottom, picture.Width, foot);
+        Fill(banner, new Color(235, 214, 169));
+        int nameHeight = Math.Min(22, foot / 2);
+        MenuText(catalog.Name(card), new(banner.X + 2, banner.Y, banner.Width - 4, nameHeight), 13, BookInk, true, 0);
+        Fill(new(banner.X, banner.Y + nameHeight, banner.Width, foot - nameHeight), new Color(247, 230, 194));
+        MenuText(WrapSettingText(rulesOverride ?? catalog.Summary(card), banner.Width - 6, 11), new(banner.X + 3, banner.Y + nameHeight, banner.Width - 6, foot - nameHeight), 9, BookInk, false, 0);
+        if (power < catalog.Cost(card) || down) Fill(drawn, Color.Black * (down ? .6f : .38f));
+    }
+
     void DrawFightHand(Rectangle area, State state, bool down)
     {
         var hand = state.Hand.ToArray();
@@ -560,30 +589,7 @@ internal sealed partial class DesktopGame
         {
             var box = new Rectangle(x, area.Y + 4, w, area.Height - 8);
             x += w + spacing;
-            string kind = catalog.Element(card) switch { "fire" => "fire", "ice" => "ice", "poison" => "poison", "holy" => "gold", "physical" => "steel", _ => "support" };
-            var (left, right, upper, lower) = kind switch { "gold" => (19, 19, 19, 18), "fire" => (27, 27, 30, 26), "poison" => (32, 31, 29, 32), _ => (27, 27, 26, 25) };
-            float scale = Math.Clamp(w / 220f, .25f, .65f);
-            var drawn = box;
-            if (selected == card) drawn.Offset(0, -6);
-            if (selected == card)
-            {
-                var glow = drawn;
-                glow.Inflate(3, 3);
-                Fill(glow, MenuGold);
-            }
-            DrawFrame("card_frame_" + kind, drawn, left, right, upper, lower, scale, Color.White);
-            int inset = Math.Max(6, (int)(left * scale) - 1), foot = Math.Clamp(drawn.Height / 3, 30, 66);
-            var picture = new Rectangle(drawn.X + inset, drawn.Y + (int)(upper * scale), w - 2 * inset, drawn.Height - foot - (int)((upper + lower) * scale));
-            Art("card_" + catalog.Art(card), picture, true);
-            Fill(new(picture.X, picture.Y, 22, 22), Ink);
-            MenuText(catalog.Cost(card).ToString(CultureInfo.InvariantCulture), new(picture.X, picture.Y, 22, 22), 14, MenuGold, true, 0);
-            var banner = new Rectangle(picture.X, picture.Bottom, picture.Width, foot);
-            Fill(banner, new Color(235, 214, 169));
-            int nameHeight = Math.Min(22, foot / 2);
-            MenuText(catalog.Name(card), new(banner.X + 2, banner.Y, banner.Width - 4, nameHeight), 13, BookInk, true, 0);
-            Fill(new(banner.X, banner.Y + nameHeight, banner.Width, foot - nameHeight), new Color(247, 230, 194));
-            MenuText(WrapSettingText(catalog.Summary(card), banner.Width - 6, 11), new(banner.X + 3, banner.Y + nameHeight, banner.Width - 6, foot - nameHeight), 9, BookInk, false, 0);
-            if (power < catalog.Cost(card) || down) Fill(drawn, Color.Black * (down ? .6f : .38f));
+            DrawFightCard(box, card, power, down, selected == card);
             if (down) continue;
             buttons.Add((box, () =>
             {

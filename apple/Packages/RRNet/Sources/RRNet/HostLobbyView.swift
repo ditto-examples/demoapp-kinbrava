@@ -25,6 +25,7 @@ public struct HostLobbyView: View {
     /// System Configuration (the cog). `RR_CONFIG=1` (test runs) opens it at launch.
     /// The window's size, for System Configuration's sheet on a Mac (`ConfigLayout.sheetSize`).
     @State private var windowSize = CGSize(width: 1280, height: 800)
+    @State private var showTutorial = false
     @State private var showNetwork = ProcessInfo.processInfo.environment["RR_CONFIG"] == "1"
     @State private var scene = RaidScene()
     /// Event stats: the LEADERBOARD and CLAIM screens. `RR_STATS=leaderboard|claim` opens one at launch (test runs).
@@ -83,6 +84,7 @@ public struct HostLobbyView: View {
             }
         }
         // Full screen on an iPad (every section in view), a sheet the window's size on a Mac (`configCover`).
+        .configCover(isPresented: $showTutorial) { TutorialView() }
         .configCover(isPresented: $showNetwork) {
             HostConfigSheet(table: table, bootstrap: bootstrap,
                             raidPaused: table.pauseLine,
@@ -174,7 +176,7 @@ public struct HostLobbyView: View {
 
     private func pick(_ item: HostMenuItem) {
         switch item {
-        case .tutorial: break // built later
+        case .tutorial: showTutorial = true
         case .raid: enter(.raid)
         case .tournament: enter(.tournament)
         case .claim: showClaim = true
@@ -319,7 +321,7 @@ struct HostMainView: View {
         .safeAreaInset(edge: .bottom, spacing: 0) {
             VStack(spacing: 8) {
                 Divider().overlay(Palette.muted.opacity(0.4))
-                PoweredByDitto(version: true).padding(.bottom, 8)
+                PoweredByDitto(role: .server).padding(.bottom, 8)
             }
             .background(Palette.background)
         }

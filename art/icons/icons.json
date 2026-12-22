@@ -148,6 +148,51 @@
       "id": "tourney_leave_team",
       "name": "Leave team",
       "subject": "two small pennant banners on short wooden poles standing upright and far apart, a blue one on the left and a red one on the right, a snapped gold cord hanging loose between them with frayed ends, no text, no letters"
+    },
+    {
+      "id": "tutorial_practice",
+      "name": "Learn Raid",
+      "subject": "a fantasy wooden training dummy, a short straw scarecrow with a steel knight helmet and a round red and cream archery target on its wooden chest, chunky silhouette, no text, no letters"
+    },
+    {
+      "id": "tutorial_replay",
+      "name": "Play again",
+      "subject": "a single thick golden circular arrow curling clockwise around a glowing blue sapphire, ornate 16 bit RPG restart symbol, no text, no letters"
+    },
+    {
+      "id": "tutorial_interrupt",
+      "name": "Interrupt",
+      "subject": "a steel longsword snapped cleanly in two by a blazing red lightning bolt, bright orange sparks at the break, no text, no letters"
+    },
+    {
+      "id": "tutorial_refill",
+      "name": "Skip ahead",
+      "subject": "a squat golden hourglass, bright cyan blue magical sand trickling through clear glass, a few small star sparkles, no text, no letters"
+    },
+    {
+      "id": "effect_damage",
+      "name": "Damage",
+      "subject": "a single diagonal bright silver sword with a crimson red hilt slashing upwards, bold red impact burst behind the blade, simple chunky shape readable at tiny size, no text, no letters"
+    },
+    {
+      "id": "effect_heal",
+      "name": "Healing",
+      "subject": "a large emerald green heart with a single white medical plus sign in the middle, glowing mint highlights, simple chunky shape readable at tiny size, no text, no letters"
+    },
+    {
+      "id": "effect_shield",
+      "name": "Protection",
+      "subject": "a single cobalt blue kite shield with a thick bright silver rim and a small turquoise diamond at its center, simple chunky shape readable at tiny size, no text, no letters"
+    },
+    {
+      "id": "effect_power",
+      "name": "Power",
+      "subject": "a single bright golden lightning bolt with a lemon yellow center and orange rim, simple chunky shape readable at tiny size, no text, no letters"
+    },
+    {
+      "id": "effect_special",
+      "name": "Special effect",
+      "subject": "a large radiant violet magical four pointed star with a lavender core, two purple sparkles, simple chunky shape readable at tiny size, no text, no letters"
     }
   ]
 }

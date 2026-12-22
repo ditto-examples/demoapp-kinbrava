@@ -22,11 +22,11 @@ public enum MainMenu {
 
     /// The Main screen's buttons, top to bottom.
     public enum Item: String, CaseIterable, Sendable {
-        case demo, raid, arena, tournament, leaderboards, settings, presence
+        case tutorial, raid, arena, tournament, leaderboards, settings, presence
 
         public var title: String {
             switch self {
-            case .demo: return "DEMO"
+            case .tutorial: return "TUTORIAL"
             case .raid: return "RAID W/HOST"
             case .arena: return "ARENA PVP"
             case .tournament: return "TOURNAMENT"
@@ -39,7 +39,7 @@ public enum MainMenu {
         /// The button's pixel art (art/icons, installed by `install_art.py`).
         public var icon: String {
             switch self {
-            case .demo: return "menu_demo"
+            case .tutorial: return "menu_demo"
             case .raid: return "mode_raid"
             case .arena: return "mode_arena"
             case .tournament: return "menu_tournament"
@@ -49,8 +49,7 @@ public enum MainMenu {
             }
         }
 
-        /// DEMO is shown but does nothing yet.
-        public var opens: Bool { self != .demo }
+        public var opens: Bool { true }
     }
 
     /// The screen to show. The player's choice, except that play in progress always shows: an Arena match (created,

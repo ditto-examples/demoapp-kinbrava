@@ -75,7 +75,9 @@ int interval(const Json &q, int64_t age) {
 } // namespace
 Json names(const string &, const Json &);
 Json diagnostic(const string &, const Json &);
+Json tutorial(const Json &);
 Json utility(const string &op, const Json &q) {
+  if (op == "tutorial") return tutorial(q);
   if (op == "cardSummary")
     return cardSummary(q.at("card"), q.at("heal"));
   if (op == "targetHint" || op == "cardFacts") {

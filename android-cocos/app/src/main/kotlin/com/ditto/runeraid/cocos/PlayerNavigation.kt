@@ -19,6 +19,7 @@ import com.ditto.runeraid.net.SoundText
 import com.ditto.runeraid.net.HeroCharacter
 import com.ditto.runeraid.net.PlayerMetadata
 import com.ditto.runeraid.net.MainMenu
+import com.ditto.runeraid.rules.tutorialPage
 import com.ditto.runeraid.net.StatsRecords
 import com.ditto.runeraid.net.StreamTopic
 import com.ditto.runeraid.net.describeLinks
@@ -72,6 +73,8 @@ internal class PlayerNavigation(
     }
     private var scope: CoroutineScope? = null
     private var page = "MENU"
+    private var tutorial: JSONObject? = null
+    private var duelTickAt = 0L
     /** [page] as a flow, for the presence place (the Tournament lobby reports `lobby`). */
     private val pageFlow = MutableStateFlow(page)
     private var overlayReturn = "MENU"
@@ -86,6 +89,7 @@ internal class PlayerNavigation(
     private var mesh: CocosMeshScreen? = null
     private var visible = true
     fun setVisible(value: Boolean) {
+        if (value && !visible) duelTickAt = SystemClock.elapsedRealtime()
         visible = value
         observeMesh.value = visible && page == "PRESENCE"
         // In the background the booth ping's idle link closes (final review I1).
@@ -281,7 +285,9 @@ internal class PlayerNavigation(
         if (page == "PRESENCE" && mesh?.back() == true) { publish(); return outcome }
         if (page == "RAID" && table.state.value.phase != TablePhase.Idle) table.leave()
         if (page == "SETTINGS") saveSettings()
-        page = backTarget()
+        val target = backTarget()
+        if (page == "TUTORIAL" && target == "TUTORIAL") tutorial = JSONObject(table.balance.tutorialPage(""))
+        page = target
         if (settingsOverMatch && (page == "ARENA" || page == TOURNAMENT_PAGE)) {
             settingsOverMatch = false
             CocosReplayBridge.closeMatchSettings()
@@ -290,7 +296,10 @@ internal class PlayerNavigation(
         return CocosBack.Press.MOVED
     }
 
-    private fun backReturns() = CocosBack.Returns(board = boardReturn, lobby = lobby, overlay = overlayReturn, presence = presenceReturn)
+    private fun backReturns() = CocosBack.Returns(
+        board = boardReturn, lobby = lobby, overlay = overlayReturn, presence = presenceReturn,
+        backToTutorial = tutorial?.optBoolean("backToTutorial") == true,
+    )
 
     /** The page [back] returns to from this one (and its button's word, [backJson]). */
     private fun backTarget(): String = CocosBack.target(page, backReturns())
@@ -388,6 +397,28 @@ internal class PlayerNavigation(
             page == "PRESENCE" && id == "mesh/close" -> page = presenceReturn
             page == "PRESENCE" && id.startsWith("mesh/") -> mesh?.act(id.removePrefix("mesh/"))
             id == "back" -> back()
+            page == "TUTORIAL" && (id.startsWith("learn/") || id.startsWith("learnTick/")) -> {
+                var route = id.substringAfter('/')
+                val ticking = id.startsWith("learnTick/")
+                val previous = tutorial
+                if (ticking && (!visible || route != previous?.optString("tick"))) return
+                // A cast rebuilds the scene. Keep time across redraws and catch up
+                // after a drag so repeated taps cannot stall the Arena bot.
+                val now = SystemClock.elapsedRealtime()
+                val interval = previous?.optLong("tickMs") ?: 0L
+                if (interval > 0 && previous != null && previous.has("tick") && !route.endsWith("/")) {
+                    val log = previous.getString("tick").dropLast(1)
+                    if (route.startsWith("spar/") && !route.startsWith(log)) return
+                    val due = ((now - duelTickAt) / interval).coerceIn(0, 400).toInt()
+                    if (ticking && due == 0) return
+                    if (route.startsWith(log)) {
+                        route = log + ".".repeat(due) + if (ticking) "" else route.removePrefix(log)
+                        duelTickAt += due * interval
+                    }
+                } else duelTickAt = now
+                tutorial = CocosRaidScreen.practice(table.balance, JSONObject(table.balance.tutorialPage(route)))
+                    .put("reduced", CocosReplayBridge.isReducedEffects())
+            }
             page == TOURNAMENT_PAGE && id == CocosTournamentScreen.CODE -> tourneyLobby?.let {
                 val dialog = CocosTournamentScreen.teamCodeDialog(it.typed)
                 CocosReplayBridge.showTextInput(dialog.field, dialog.title, dialog.initial, dialog.hint, dialog.maxLength,
@@ -436,6 +467,7 @@ internal class PlayerNavigation(
                 overlayReturn = "MENU"
                 presenceReturn = "MENU"
                 page = item.name
+                if (page == "TUTORIAL") tutorial = JSONObject(table.balance.tutorialPage(""))
                 if (page == "LEADERBOARDS") {
                     boardReturn = "MENU"
                     allTime = false
@@ -627,6 +659,10 @@ internal class PlayerNavigation(
             rows.put(JSONObject().put("text", text).put("action", id).put("asset", asset).put("enabled", enabled))
         }
         val title = when (page) {
+            "TUTORIAL" -> {
+                emit(requireNotNull(tutorial).put("page", page).put("back", backJson()).toString())
+                return
+            }
             "MENU" -> {
                 emit(menuPage())
                 return
@@ -782,6 +818,7 @@ internal class PlayerNavigation(
                 .put("asset", "icons/${it.icon}.png").put("enabled", true))
         }
         return JSONObject().put("page", "MENU").put("title", "").put("rows", rows)
+            .put("clientVersion", "Client v${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE})")
             .put("device", service.deviceCode).toString()
     }
 

@@ -13,7 +13,7 @@ The approved gold pixel-art shield and silver sword carry four connected teal me
 
 The checked-in Xcode project includes the layered .icon in both host/player resource phases and selects it in all configurations. Xcode generates current and legacy iOS/iPadOS/macOS icon representations. Android's manifest selects adaptive icons on API 26+, a dedicated monochrome layer on API 33+, and density-specific legacy fallbacks. Store listing PNGs and the legacy Apple catalog remain export artifacts, not competing app icon inputs.
 
-`GameBrand` replaces the native menu title with the emblem and wordmark; the existing five-tap configuration shortcut remains on the player title. `DittoCredit` uses Pixelify Sans for “Build with” and the supplied Ditto logotype. Both platforms expose spoken names for image lettering. Launcher display names change to Kinbrava Mesh / Kinbrava Mesh Host; bundle IDs, targets, persistence and networking identifiers are unchanged.
+`GameBrand` replaces the native menu title with the emblem and wordmark; the existing five-tap configuration shortcut remains on the player title. The menu footer uses Pixelify Sans for “Powered by” alongside the supplied Ditto logotype. The version and build appear below the credit. Both platforms expose spoken names for image lettering. Launcher display names change to Kinbrava Mesh / Kinbrava Mesh Host; bundle IDs, targets, persistence and networking identifiers are unchanged.
 
 ## Starting-screen scope
 

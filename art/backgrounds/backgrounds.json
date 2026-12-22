@@ -29,6 +29,12 @@
       "name": "Lava Forge",
       "subject": "volcanic forge hall of near-black basalt, big glowing furnace in the center of the back wall, iron grey anvils and hanging chains only along the left and right walls, thin lava channels only at the far left and right edges, the whole center of the floor is empty flat dark stone tiles with no lava, no statues, no figures, no objects, glowing embers in the air",
       "seed": 33
+    },
+    {
+      "id": "training_hall",
+      "name": "Practice Raid",
+      "subject": "a medieval adventurer training hall, teal blue stone walls, tall timber beams, royal teal banners with golden sun embroidery, archery practice targets and weapon racks only at the far edges, warm gold torchlight on each side, high arched windows streaming cool daylight rays, wide empty flagstone floor with a subtle circular faded rune in the center. Empty center for a monster, rich atmospheric depth, no people, no text",
+      "seed": 71
     }
   ]
 }

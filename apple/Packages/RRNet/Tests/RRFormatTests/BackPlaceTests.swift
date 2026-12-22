@@ -5,6 +5,8 @@ import RRFormat
 struct BackPlaceTests {
     @Test func wordsAndLabels() {
         #expect(BackPlace.menu.title == "MENU")
+        #expect(BackPlace.tutorial.title == "TUTORIAL")
+        #expect(BackPlace.tutorial.spoken == "Back to the tutorial")
         #expect(BackPlace.menu.spoken == "Back to the menu")
         #expect(BackPlace.raid.spoken == "Back to the raid")
         #expect(BackPlace.tournament.title == "TOURNAMENT")

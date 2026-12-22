@@ -24,6 +24,7 @@
     <DesktopLibraryExtension Condition="$(RuntimeIdentifier.StartsWith('osx-'))">.dylib</DesktopLibraryExtension>
   </PropertyGroup>
   <ItemGroup>
+    <AssemblyMetadata Include="ClientVersion" Value="Client v$(Version) (build $(KinbravaBuildNumber))" />
     <!-- DesktopGL reads Icon.bmp from the entry assembly when it creates the native window. -->
     <EmbeddedResource Include="$(RepoRoot)art/branding/kinbrava/desktop/Icon.bmp" LogicalName="Icon.bmp" />
     <Content Include="$(RepoRoot)art/branding/kinbrava/apple/KinbravaMesh.icns" Link="KinbravaMesh.icns" Condition="$(RuntimeIdentifier.StartsWith('osx-'))" CopyToOutputDirectory="PreserveNewest" />
