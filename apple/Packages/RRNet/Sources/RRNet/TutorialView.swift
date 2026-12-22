@@ -12,9 +12,12 @@ struct TutorialView: View {
     var body: some View {
         VStack(spacing: 10) {
             HStack {
-                BackButton(place: .menu, escape: true) { dismiss() }
-                    .padding(.horizontal, 12)
-                    .background { FramePanel("button_frame", pixelScale: 0.32) }
+                BackButton(place: page.backToTutorial.flag ? .tutorial : .menu, escape: true) {
+                    if page.backToTutorial.flag { page = Self.load("") }
+                    else { dismiss() }
+                }
+                .padding(.horizontal, 12)
+                .background { FramePanel("button_frame", pixelScale: 0.32) }
                 Spacer()
                 Text(page.title.text).font(.px(.title2, .bold)).foregroundStyle(Palette.gold)
             }

@@ -176,8 +176,10 @@ Json guide(const Json &b, const string &route) {
   }
   rows.push_back(Json::array(
       {tile("Play tutorial", "start", false, "", "tutorial_practice")}));
-  return screen(word(hero, "name") + " / " + word(hero, "role"), tips.at(id),
-                rows);
+  auto page = screen(word(hero, "name") + " / " + word(hero, "role"),
+                     tips.at(id), rows);
+  page["backToTutorial"] = true;
+  return page;
 }
 
 Json practice(const Json &b, string route) {

@@ -69,8 +69,11 @@ internal sealed partial class DesktopGame
             throw new InvalidDataException("Healing Bram should start the Raid clock");
         Drag("Smite", "Werewolf");
         Press("Class guide");
+        Press(TutorialBackName);
+        if (page != Page.Tutorial || Text(tutorial, "title") != "TUTORIAL")
+            throw new InvalidDataException("Class guide should return to the Tutorial options");
+        Draw(new GameTime());
         StandardBack("Tutorial");
-        OpenTutorial("");
         Press("Learn 1v1 PvP");
         Drag("Firebolt", "Pip / Rogue bot");
         Drag("Mana Shield", Text(tutorial["rows"]![2]![0], "label"));
@@ -81,7 +84,7 @@ internal sealed partial class DesktopGame
         Press("Restart");
         Press("Class guide");
         if (!Text(tutorial, "title").Contains("Mage")) throw new InvalidDataException("Wrong duel class guide");
-        OpenTutorial("");
+        Press(TutorialBackName);
         Press("Practice 1v1 PvP");
         Press("Warrior");
         Press("Cleric");

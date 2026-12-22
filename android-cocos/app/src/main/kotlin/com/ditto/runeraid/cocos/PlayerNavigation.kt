@@ -285,7 +285,9 @@ internal class PlayerNavigation(
         if (page == "PRESENCE" && mesh?.back() == true) { publish(); return outcome }
         if (page == "RAID" && table.state.value.phase != TablePhase.Idle) table.leave()
         if (page == "SETTINGS") saveSettings()
-        page = backTarget()
+        val target = backTarget()
+        if (page == "TUTORIAL" && target == "TUTORIAL") tutorial = JSONObject(table.balance.tutorialPage(""))
+        page = target
         if (settingsOverMatch && (page == "ARENA" || page == TOURNAMENT_PAGE)) {
             settingsOverMatch = false
             CocosReplayBridge.closeMatchSettings()
@@ -294,7 +296,10 @@ internal class PlayerNavigation(
         return CocosBack.Press.MOVED
     }
 
-    private fun backReturns() = CocosBack.Returns(board = boardReturn, lobby = lobby, overlay = overlayReturn, presence = presenceReturn)
+    private fun backReturns() = CocosBack.Returns(
+        board = boardReturn, lobby = lobby, overlay = overlayReturn, presence = presenceReturn,
+        backToTutorial = tutorial?.optBoolean("backToTutorial") == true,
+    )
 
     /** The page [back] returns to from this one (and its button's word, [backJson]). */
     private fun backTarget(): String = CocosBack.target(page, backReturns())

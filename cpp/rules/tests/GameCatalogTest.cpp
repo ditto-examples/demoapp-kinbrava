@@ -280,6 +280,8 @@ static void tutorialTest(const Json &balance) {
   for (const auto &hero : balance.at("classes"))
     for (auto mode : {"deck", "arenaDeck", "arena2v2Deck"}) {
       auto guide = page(hero.at("id").get<std::string>() + "/" + mode);
+      check(guide.at("backToTutorial") == true && !home.contains("backToTutorial"),
+            "All class guide tabs return to the tutorial menu");
       Json ids = Json::array();
       for (const auto &row : guide.at("rows"))
         for (const auto &item : row)

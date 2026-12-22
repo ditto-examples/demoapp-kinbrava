@@ -6,6 +6,8 @@ import Foundation
 public enum BackPlace: String, CaseIterable, Sendable {
     /// The host's menu, or the phone's Main screen.
     case menu
+    /// The tutorial options above the class guide.
+    case tutorial
     /// The host's table screen in RAID mode.
     case raid
     /// The host's table screen in PVP TOURNAMENT mode.
@@ -19,6 +21,7 @@ public enum BackPlace: String, CaseIterable, Sendable {
     public var title: String {
         switch self {
         case .menu: "MENU"
+        case .tutorial: "TUTORIAL"
         case .raid: "RAID"
         case .tournament: "TOURNAMENT"
         case .lobby: "LOBBY"

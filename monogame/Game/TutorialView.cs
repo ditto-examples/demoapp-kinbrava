@@ -229,6 +229,15 @@ internal sealed partial class DesktopGame
         }
     }
 
+    const string TutorialBackName = "Back to the tutorial";
+    bool BackToTutorial => tutorial["backToTutorial"]?.GetValue<bool>() == true;
+
+    void LeaveTutorialPage()
+    {
+        if (BackToTutorial) OpenTutorial("");
+        else Home();
+    }
+
     void DrawTutorial()
     {
         if (tutorial["fight"] is JsonNode fight) DrawPractice(fight);
@@ -236,7 +245,8 @@ internal sealed partial class DesktopGame
         headerButtonStart = buttons.Count;
         Fill(new(0, 0, menuWidth, 56), LobbyBackground);
         DrawFrame("button_frame", new(16, 8, 40, 40), 28, 28, 24, 24, .28f, Color.White);
-        DrawRaidHeader(8, BackChevron(16, 8, Home).Right + 8, 16, Text(tutorial, "title"));
+        var back = BackChevron(16, 8, LeaveTutorialPage, BackToTutorial ? TutorialBackName : BackName);
+        DrawRaidHeader(8, back.Right + 8, 16, Text(tutorial, "title"));
     }
 
     void DrawTutorialList()

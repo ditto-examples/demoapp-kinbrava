@@ -354,6 +354,7 @@ internal sealed partial class DesktopGame : Game
             else if (correction != "") correction = "";
             else if (page == Page.Mesh && MeshEscape()) { }
             else if (page == Page.Home) back = false; // Like Swift (MainMenu.canGoBack(.menu) is false), Back never quits.
+            else if (page == Page.Tutorial) LeaveTutorialPage();
             else if (page == Page.Hero) CloseBook();
             else if (page == Page.Settings) { if (clearPrompt) clearPrompt = false; else if (clearingPlayers == null) CloseSettings(); else back = false; }
             else if (SeatedLobby) LeaveRaidLobby();

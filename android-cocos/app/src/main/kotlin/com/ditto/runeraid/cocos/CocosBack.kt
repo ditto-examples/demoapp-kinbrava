@@ -17,6 +17,7 @@ internal object CocosBack {
         val lobby: String = "MENU",
         val overlay: String = "MENU",
         val presence: String = "MENU",
+        val backToTutorial: Boolean = false,
     )
 
     /** The page Back goes to from [page]. */
@@ -25,6 +26,7 @@ internal object CocosBack {
         "HERO" -> returns.lobby
         "SETTINGS" -> returns.overlay
         "PRESENCE" -> returns.presence
+        "TUTORIAL" -> if (returns.backToTutorial) "TUTORIAL" else "MENU"
         else -> "MENU"
     }
 
@@ -61,6 +63,7 @@ internal object CocosBack {
      */
     fun place(target: String, raidInRoom: Boolean = false, overMatch: Boolean = false): BackPlace = when (target) {
         "MENU" -> BackPlace.MENU
+        "TUTORIAL" -> BackPlace.TUTORIAL
         "SETTINGS" -> BackPlace.SETTINGS
         "RAID" -> if (raidInRoom) BackPlace.GAME else BackPlace.LOBBY
         "ARENA", TOURNAMENT_PAGE -> if (overMatch) BackPlace.GAME else BackPlace.LOBBY
