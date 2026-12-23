@@ -758,7 +758,7 @@ internal object CocosReplaySnapshotFactory {
                         banner = style.banner,
                         cost = card.cost,
                         summary = CardText.duelSummary(card, balance.heal, solo = teams == null),
-                        tag = if (teams == null && !card.isAttack) "SELF" else CocosArenaAssets.tag(card),
+                        tag = CocosArenaAssets.tag(card, solo = teams == null),
                         element = card.element?.name?.lowercase(),
                         affordable = card.cost <= power + 0.001,
                         glowMatch = card.element != null && state.opponent.glowing &&

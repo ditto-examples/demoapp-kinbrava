@@ -116,7 +116,7 @@ struct Protection {
             damage = std::max(0, damage - ward);
             ward = 0;
         }
-        if (now >= reflectEnd || !damage) return 0;
+        if (now >= reflectEnd) return 0;
         reflectEnd = 0;
         int returned = cap ? std::min(damage, cap) : int(int64_t(damage) * percent / 100);
         damage -= returned;

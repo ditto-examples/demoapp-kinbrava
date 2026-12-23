@@ -401,6 +401,8 @@ struct YouCard<Vitals: View>: View {
                     if hero.bot { BotTag() }
                     Spacer(minLength: 2)
                     if hero.shielded { chip("SHIELD", RaidElement.holy.color) }
+                    if hero.regenTicks > 0 { chip("+×\(hero.regenTicks)", .green) }
+                    if hero.ward > 0 { chip("W\(hero.ward)", .cyan) }
                     if hero.guarded { chip("GUARDED", .orange) }
                     if hero.taunting { chip("TAUNT", Palette.warn) }
                 }

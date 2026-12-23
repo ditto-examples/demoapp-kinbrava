@@ -89,6 +89,9 @@ public struct RaidCard: Sendable, Identifiable, Equatable {
     public let freezes: Bool
     public let shatters: Bool
     public let targetsAll: Bool
+    /// Area damage can still place a setup on just the aimed monster.
+    let primaryOnly: Bool
+    var usesMonsterAim: Bool { isAttack && (!targetsAll || primaryOnly) }
     public private(set) var target: RaidCardTarget
     /// One line for the card face (shared `CardText.summary`).
     public private(set) var summary: String
@@ -122,12 +125,13 @@ public struct RaidCard: Sendable, Identifiable, Equatable {
     public var needsTeammate: Bool { target == .ally }
 
     public init(wireID: UInt32, name: String, cost: Int, element: RaidElement?, damage: Int, freezes: Bool, shatters: Bool,
-                targetsAll: Bool, target: RaidCardTarget = .monster, summary: String = "", duelSummary: String? = nil, targetHint: String = "a monster", cardID: String = "",
+                targetsAll: Bool, primaryOnly: Bool = false, target: RaidCardTarget = .monster, summary: String = "", duelSummary: String? = nil, targetHint: String = "a monster", cardID: String = "",
                 revive: Bool = false, healCatch: Bool = false, shields: Bool = false, selfHealPct: Int = 0, siphon: Bool = false) {
         self.wireID = wireID; self.name = name; self.cost = cost; self.element = element; self.cardID = cardID
         self.revive = revive; self.healCatch = healCatch
         self.shields = shields; self.selfHealPct = selfHealPct; self.siphon = siphon
         self.damage = damage; self.freezes = freezes; self.shatters = shatters; self.targetsAll = targetsAll
+        self.primaryOnly = primaryOnly
         self.target = target; self.summary = summary; self.duelSummary = duelSummary; self.targetHint = targetHint
     }
 }

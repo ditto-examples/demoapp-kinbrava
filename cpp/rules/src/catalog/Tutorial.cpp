@@ -84,8 +84,9 @@ Json cardEffects(const Json &b, const Json &c, const string &mode) {
     add("heal", string(duel ? "Heals you" : "Heals your team") + " for " +
                     to_string(n("partyHealPct")) + "% HP");
   if (n("selfHealPct") || n("soloHealPct"))
-    add("heal", string(!duel && !raid ? "Heals you or an ally for "
-                                      : "Heals you for ") +
+    add("heal", string(!duel && !raid && word(c, "target") == "allyOrSelf"
+                    ? "Heals you or an ally for "
+                    : "Heals you for ") +
                     to_string(n("selfHealPct") + n("soloHealPct")) + "% HP");
   if (raid && flag(c, "healCatch")) {
     const auto &heal = b.at("heal");
@@ -128,7 +129,7 @@ Json cardEffects(const Json &b, const Json &c, const string &mode) {
   if (n("regenPct"))
     add("heal", string(flag(c,"party") && !duel ? "Team " : "") + to_string(n("regenPct")) +
         "% HP every second for " + to_string(duel && n("soloTicks") ? n("soloTicks") : n("regenTicks")) + "s");
-  if (flag(c,"cleanse") || (duel && flag(c,"soloCleanse"))) add("heal", "Clear poison");
+  if (!raid && (flag(c,"cleanse") || (duel && flag(c,"soloCleanse")))) add("heal", "Clear poison");
   if (n("hpCostPct")) add("special", "Pay " + to_string(n("hpCostPct")) + "% HP");
   if (int ms = duel && n("soloReflectMs") ? n("soloReflectMs") : n("reflectMs"))
     add("shield", "Return " + (n("returnCap") ? "up to " + to_string(n("returnCap")) : to_string(number(fx,"reflectPct")) + "%") +

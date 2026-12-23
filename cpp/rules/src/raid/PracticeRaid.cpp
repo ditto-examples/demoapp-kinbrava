@@ -274,17 +274,23 @@ struct PracticeRaid {
         detail += " / " + (tell && tell->monster == i ? seconds(tell->end)
                            : glow                     ? weak
                                                       : seconds(m.attack));
+      if (const auto effects = m.chains.label(now); m.hp && !effects.empty())
+        detail += " / " + effects;
       return tile(str(def, "name"), actions[i],
                   "monster_" + to_string(num(*art, "wireId")), detail,
                   100 * m.hp / m.maxHp, actions[i] != miss);
     };
     auto enemy = foe(0);
-    auto you = tile("YOU / Cleric", actions[2], "class_cleric",
+    auto ward = [&](const auto &seat) -> string {
+      const auto &p = seat.protection;
+      return p.ward && now < p.wardEnd ? " / Ward " + to_string(p.ward) : "";
+    };
+    auto you = tile("YOU / Cleric" + ward(me), actions[2], "class_cleric",
                     to_string(me.hp) + " HP / Holy Light " + to_string(power) +
                         "/" + to_string(cap),
                     100 * power / cap, actions[2] != miss);
     auto ally = tile("Bram / Bot", actions[3], "class_warrior",
-                     to_string(bot.hp) + " / " + to_string(bot.maxHp) + " HP",
+                     to_string(bot.hp) + " / " + to_string(bot.maxHp) + " HP" + ward(bot),
                      100 * bot.hp / bot.maxHp, actions[3] != miss);
     Json rows = {{enemy}};
     if (interrupt)

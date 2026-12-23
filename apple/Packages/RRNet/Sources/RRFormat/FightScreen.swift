@@ -24,7 +24,7 @@ extension CardKind {
         case "allyOrSelf": return "ALLY · SELF"
         default:
             switch element {
-            case "fire", "ice", "holy", "poison": return element!.uppercased()
+            case "fire", "ice", "holy", "poison", "nature", "shadow": return element!.uppercased()
             default: return "STRIKE"
             }
         }
@@ -154,7 +154,7 @@ extension CardKind {
 
     /// The tag in the Arena (1v1, nobody else to help): a card that goes on an ally or yourself can only go on yourself.
     public static func tag(element: String?, target: String, arena: Bool) -> String {
-        arena && target == "allyOrSelf" ? "SELF" : tag(element: element, target: target)
+        arena && (target == "ally" || target == "allyOrSelf") ? "SELF" : tag(element: element, target: target)
     }
 }
 

@@ -1,4 +1,5 @@
 #include "Catalog.hpp"
+#include "../ArenaCards.hpp"
 #include <algorithm>
 #include <cctype>
 #include <memory>
@@ -96,8 +97,10 @@ struct PracticeDuel {
       const int id = hand().at(action - 'A');
       const int target =
           word(card(id), "target", "monster") == "monster" ? pip : heroSeat;
-      require(rr_room_cast(room.get(), heroSeat, id, target, now) == RR_CAST_OK,
-              "Invalid practice cast");
+      // A stale action can reach a stronger regeneration effect. Leave the
+      // hand and power intact, just as the live room does on a denied cast.
+      if (rr_room_cast(room.get(), heroSeat, id, target, now) != RR_CAST_OK)
+        return;
       ++casts;
     }
     rr_room_event event{};
@@ -229,6 +232,7 @@ struct PracticeDuel {
           !result.ended && !waiting && (required.empty() || name == required);
       const int payment = number(c, "hpCostPct");
       const bool playable = eligible && number(c, "cost") <= power &&
+          canProtect(room.get(), heroSeat, id) &&
           (!payment || (power < cap && me.hp > std::max(1, me.max_hp * payment / 100)));
       const string next = log + char('A' + cards.size());
       auto element = word(c, "element");
@@ -247,8 +251,8 @@ struct PracticeDuel {
                                                 {"duel", true}, {"solo", true}});
       cards.push_back(face);
     }
-    auto status = [](const rr_arena_view &v, const Json &hero,
-                     const string &weak) {
+    auto status = [&](int seat, const rr_arena_view &v, const Json &hero,
+                      const string &weak) {
       string line;
       if (v.shielded)
         line += word(hero, "id") == "rogue" ? " / DODGE" : " / SHIELD";
@@ -256,6 +260,9 @@ struct PracticeDuel {
         line += " / POISONED";
       if (v.marked)
         line += " / MARKED";
+      const string effects = rr_room_effects(room.get(), seat, std::max<int64_t>(0, now));
+      if (!effects.empty())
+        line += " / " + effects;
       if (!weak.empty())
         line += " / Weak to " + weak;
       return line;
@@ -264,10 +271,10 @@ struct PracticeDuel {
     auto enemy =
         tile("Pip / " + word(opponent, "name") + " bot", miss,
              portrait(opponent, true),
-             to_string(foe.hp) + " HP" + status(foe, opponent, enemyGlow),
+             to_string(foe.hp) + " HP" + status(pip, foe, opponent, enemyGlow),
              100 * foe.hp / foe.max_hp);
     auto you =
-        tile("YOU / " + word(player, "name") + status(me, player, myGlow), miss,
+        tile("YOU / " + word(player, "name") + status(heroSeat, me, player, myGlow), miss,
              portrait(player, false),
              to_string(me.hp) + " HP / " + resource + " " + to_string(power) +
                  "/" + to_string(cap),

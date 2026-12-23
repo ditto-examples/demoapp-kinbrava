@@ -18,9 +18,10 @@ Json Room::cast(const string& id, int wire, Time now, int index, optional<string
     auto s = seat(id);
     if (!s || over())
         return outcome("INVALID", wire);
+    advanceToHeals(now);
+    if (over()) return outcome("INVALID", wire);
     if (between())
         return outcome("NO_TARGET", wire);
-    regenerate(now);
     if (wire == num(raid(), "interruptWireId")) {
         if (s->interrupts >= num(raid(), "interruptsPerRun"))
             return outcome("INVALID", wire);
@@ -249,7 +250,10 @@ Json Room::support(Seat& s, const Json& c, Time now, optional<string> wanted) {
         return outcome("NO_POWER", wire);
     s.hp -= payment;
     for (auto& member : seats) if (eligible(member)) {
-        member.protection.apply(effect, now, member.hp * 2 < member.maxHp);
+        // Away clocks resume by shifting pending ticks by the full absence.
+        // Start a new or stronger heal at the frozen time, including party casts.
+        const Time applied = effect.regen && member.away ? member.awaySince : now;
+        member.protection.apply(effect, applied, member.hp * 2 < member.maxHp);
         if (effect.regen) member.protection.source = s.id;
     }
     if (num(c, "selfHealPct")) heal(s, num(c, "selfHealPct"), s.id, {});

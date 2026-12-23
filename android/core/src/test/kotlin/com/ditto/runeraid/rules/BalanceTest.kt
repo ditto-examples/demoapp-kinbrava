@@ -200,7 +200,7 @@ class BalanceTest {
         assertEquals(listOf("firebolt", "frost_lance", "scorch", "siphon", "mana_shield"), b.heroClass("mage").arenaDeck.take(5))
         assertEquals(listOf("smite", "radiant_mark", "holy_nova", "judgment", "heal", "divine_shield"), b.heroClass("cleric").arenaDeck.take(6))
         assertEquals(listOf("backstab", "poison_dagger", "exploit", "venom_cloud", "shadowstep", "bandage"), b.heroClass("rogue").arenaDeck.take(6))
-        assertEquals(13, b.version)
+        assertEquals(14, b.version)
     }
 
     @Test

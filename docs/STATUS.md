@@ -1,10 +1,17 @@
-# Status — 22 December 2026
+# Status — 23 December 2026
 
 ## Eight classes on the new-classes branch
 
-The expansion adds Druid, Warlock, Ranger and Monk. All eight classes have a 12-card deck for each format. See [classes and cards](guide/12-classes-and-cards.md) for the complete lists, combo rules and the tutorial. Update the KinBrava Mesh Server, player apps and desktop together for protocol 14 and balance 13. The new art includes 72 card pictures, four emblems and four selectable portraits. The player, mesh server and desktop use Kinbrava Pixel with fixed-width digits.
+The expansion adds Druid, Warlock, Ranger and Monk. All eight classes have a 12-card deck for each format. See [classes and cards](guide/12-classes-and-cards.md) for the complete lists, combo rules and the tutorial. Update the KinBrava Mesh Server, player apps and desktop together for protocol 14 and balance 14. The new art includes 72 card pictures, four emblems and four selectable portraits. The player, mesh server and desktop use Kinbrava Pixel with fixed-width digits.
 
 Before an event, check that the last class and portrait are selectable on the smallest phone. Play a practice fight and a Raid, compare the setup countdown and healing indicators on the phone and host, then check a tournament partner card. Review the [Raid](balance-sim.md) and [PvP](arena-sim.md) reports alongside human feedback.
+
+### Balance 14 production review
+
+- Practice checks regeneration eligibility and shows active effects. Mobile area attacks retain the chosen setup target. Raid healing resolves in timestamp order, including after reconnects. A ward that absorbs all damage uses up one-hit reflection. Revive deals a new weighted hand.
+- The Arena bots now use Imp Pact, Cover Trail and solo Soul Tether in their intended situations. [Arena simulations](arena-sim.md) put class averages at 44–56% across the three formats. Double Cleric reached the 70% team limit. Mage over Cleric remains the largest ordered peer matchup at 71%. All 18 [Raid checks](balance-sim.md) passed.
+- All 16 build steps passed. The checks included 1,337 Android core tests, 141 renderer tests, 751 Swift format tests, 95 Apple view tests, four iOS simulator render tests and desktop graphics checks.
+- Balance 14 installed on all nine connected devices. The physical iPad Pro hosted an Easy Raid with an iPhone 14 Cleric, Pixel 10 Ranger, Pixel 6a Druid and host Warlock. Bots played all four seats. The Pixel 6a reconnected after its live stream was closed. The group cleared three rooms with no knockdowns and scored 3,964. The iPhone 11, iPhone 13 Pro, Galaxy S20+, Pixel 6 and Fold5 received the build without a gameplay check. Pixel 10a was disconnected.
 
 ### Balance 13 and the holiday playtest
 

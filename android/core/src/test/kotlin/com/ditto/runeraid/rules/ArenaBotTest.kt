@@ -72,6 +72,24 @@ class ArenaBotTest {
 
     private fun view(vararg heroes: ArenaHeroView) = ArenaRoomView(heroes.toList(), 100_000, null)
 
+    @Test fun coverTrailCanProtectAnExposedPartner() {
+        val bot = ArenaBot(b)
+        val card = w("cover_trail")
+        val me = hero(power = 4_000, hand = listOf(card))
+        val v = view(me, hero(hp = 200), hero(), hero())
+        assertEquals(1, bot.target(v, 0, card))
+        assertEquals(card, bot.pick(v, 0))
+        assertNull(bot.target(view(me, hero(hp = 200, shielded = true), hero(), hero()), 0, card))
+    }
+
+    @Test fun impPactTradesOnlyWhenHealthyAndSavingPower() {
+        val hand = listOf(w("imp_pact"))
+        val bot = ArenaBot(b)
+        assertEquals(hand.single(), bot.pick(hand, 4_000, 800, false, null))
+        assertNull(bot.pick(hand, 4_000, 400, false, null))
+        assertNull(bot.pick(hand, 10_000, 800, false, null))
+    }
+
     @Test fun botTargetsTheGlowingWeakOpponent() {
         val v = view(hero(), hero(), hero(weakness = Element.FIRE, glowing = true), hero(hp = 100))
         assertEquals(2, ArenaBot(b).target(v, 0, w("firebolt")))

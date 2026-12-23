@@ -262,7 +262,8 @@ int32_t rr_arena_revive(rr_arena_hero *h, int32_t pct, int64_t now) {
     h->power = 0; h->anchor = now;
     h->play.chains = {};
     h->play.protection = {};
-    if (!h->play.draw.enabled()) h->order = h->deck;
+    if (h->play.draw.enabled()) h->play.draw.deal(h->order);
+    else h->order = h->deck;
     h->poison = h->mark = h->before_ko = h->heal_while_down = 0;
     h->block = h->dodge = h->reflect = 0;
     return h->hp;

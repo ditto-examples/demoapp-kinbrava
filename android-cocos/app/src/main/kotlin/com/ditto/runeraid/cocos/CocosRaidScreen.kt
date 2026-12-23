@@ -164,7 +164,7 @@ internal object CocosRaidScreen {
                 cell((def?.name ?: "Monster").uppercase(), status, "monster/${m.index}",
                     "monsters/monster_$art.png", m.alive, meter = m.hpPercent / 100f)
                     .put("boss", m.boss).put("glow", m.glow?.name.orEmpty()).put("index", m.index).put("statusElement", statusElement?.name.orEmpty())
-                    .put("armed", m.alive && selectedCard?.isAttack == true && !selectedCard.targetsAll)
+                    .put("armed", m.alive && selectedCard?.usesMonsterAim == true)
                     .put("accessibility", listOfNotNull("Boss".takeIf { m.boss }, "${m.hpPercent}%",
                         status.takeIf { it.isNotEmpty() }).joinToString(", "))
                     .put("artId", art).put("separateHitNumbers", def?.id == "adam_fish").put("ability", if (m.alive) m.ability else 0)

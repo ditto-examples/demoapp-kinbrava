@@ -20,5 +20,7 @@ const cards::Effect& heroEffect(const rr_arena_hero*, int);
 void configureBotCard(rr_arena_bot*, int, const cards::Effect&);
 void configureCards(rr_arena_hero*, ArenaCards);
 bool canProtect(rr_arena_hero*, int);
+struct rr_arena_room;
+bool canProtect(const rr_arena_room*, int seat, int card);
 void protectHero(rr_arena_hero*, int, int64_t);
 rr_arena_hit landCard(rr_arena_hero*, int32_t, float, int64_t, int32_t, bool);

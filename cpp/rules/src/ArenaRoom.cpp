@@ -38,7 +38,7 @@ struct rr_arena_room {
         std::vector<int32_t> policy;
         if (mask) for (const auto &c : cards) {
             int aim = c.hero.attack ? 0 : c.self ? 1 : c.ally ? 2 : c.ally_or_self ? 3 : 4;
-            int support = c.self && c.power_gift ? 5 : c.hero.solo_heal_pct || c.heal_catch ? 1 : c.guard_ms ? 2 : c.hero.block_ms ? 3 : c.power_gift ? 4 : 0;
+            int support = heroEffect(heroes[0], c.hero.id).hpCost ? 5 : c.hero.solo_heal_pct || c.heal_catch ? 1 : c.guard_ms ? 2 : c.hero.block_ms ? 3 : c.power_gift ? 4 : 0;
             policy.insert(policy.end(), {c.hero.id, c.hero.cost, c.hero.damage, c.hero.element, aim, c.revive, support});
         }
         for (int i = 0; i < count; ++i) {
@@ -223,6 +223,9 @@ rr_room_result rr_room_result_of(const rr_arena_room *r) { return r->result; }
 int32_t rr_room_event_next(rr_arena_room *r, rr_room_event *out) {
     if (r->events.empty()) return 0;
     *out = r->events.front(); r->events.pop_front(); return 1;
+}
+bool canProtect(const rr_arena_room *r, int seat, int card) {
+    return r->valid(seat) && canProtect(r->hero(seat), card);
 }
 const char *rr_room_effects(rr_arena_room *r, int32_t slot, int64_t now) {
     if (!r || !r->valid(slot)) return "";

@@ -87,6 +87,7 @@ void configureBotCard(rr_arena_bot *bot, int id, const cards::Effect &effect) {
     for (auto &c : bot->cards) if (c.id == id) {
         c.effect = effect;
         if (effect.regen) c.support = 1;
+        if (effect.ward && c.aim == 2 && !c.support) c.support = 3;
         return;
     }
 }
@@ -125,11 +126,12 @@ int rr_bot_pick(rr_arena_bot *bot, const int32_t *v, int n, int s, const int32_t
     for (int i = 0; i < count; ++i) {
         auto c = bot->card(hand[i]);
         if (!c || int64_t(c->cost) * 1000 > me.power) continue;
-        // A life-for-power trade is never a defensive play at low HP.
-        if (c->support == 5 && me.hp < 500) continue;
         int aim = target(*c,v,n,s,bot->max_power);
         int rank = 0, value = 0;
-        if (c->aim != 0) {
+        if (c->support == 5) {
+            // Trade only while saving power for attacks. Never pay life in a defensive emergency.
+            if (me.hp >= 500 && me.power < std::min(6, bot->max_power) * 1000) rank = 1;
+        } else if (c->aim != 0) {
             if (!solo && n == 4 && c->revive && aim == (s ^ 1)) rank = 6;
             else if (me.hp < 500 && !me.shield && (solo || aim == s)) rank = 5;
             else if (!solo && n == 4 && aim == (s ^ 1)) rank = 4;

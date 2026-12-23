@@ -175,6 +175,8 @@ class Room {
     void reset(Time);
     void start(Time, optional<string>);
     bool tick(Time);
+    bool tickAt(Time);
+    void advanceToHeals(Time);
     void regenerate(Time);
     void away(Seat&, bool, Time);
     std::pair<string, bool> weakness(const Monster&, Time) const;

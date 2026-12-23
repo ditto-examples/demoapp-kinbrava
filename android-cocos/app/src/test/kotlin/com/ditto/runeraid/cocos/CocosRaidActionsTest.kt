@@ -27,6 +27,17 @@ class CocosRaidActionsTest {
         assertEquals(RaidPlay.Cast(all), resolveRaidPlay(balance, table(all), "card/${all.wireId}", "release", 2))
     }
 
+    @Test fun setupAreaAttackPreservesTheSecondMonsterOnTapAndDrag() {
+        for (card in balance.cards.filter { it.primaryOnly && it.targetsAll }) {
+            val s = table(card)
+            val state = s.copy(raid = s.raid!!.copy(monsters = listOf(slime.copy(index = 0), slime)))
+            for (target in listOf("monster", "release")) {
+                assertEquals(RaidPlay.Cast(card, monster = 2),
+                    resolveRaidPlay(balance, state, "card/${card.wireId}", target, 2))
+            }
+        }
+    }
+
     @Test fun rechecksHandRoomAndPotionAtRelease() {
         val heal = balance.card("heal")
         val s = table(heal)

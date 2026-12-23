@@ -6,7 +6,7 @@
 #include <sstream>
 namespace rrgame {
 namespace {
-string cardSummary(const Json &c, const Json &heal) {
+string cardSummary(const Json &c, const Json &heal, bool duel) {
   vector<string> parts;
   auto n = [&](const char *key) { return number(c, key); };
   auto addNumber = [&](const char *key, const string &prefix,
@@ -56,7 +56,7 @@ string cardSummary(const Json &c, const Json &heal) {
   if (!word(c, "setup").empty()) parts.push_back("Set " + word(c, "setup"));
   addNumber("ward", flag(c, "party") ? "team ward " : "ward ", "");
   addNumber("hpCostPct", "pay ", "% HP");
-  addFlag("cleanse", "cleanse");
+  if (duel) addFlag("cleanse", "cleanse");
   if (n("regenPct"))
     parts.push_back(string(flag(c, "party") ? "team " : "") + std::to_string(n("regenPct")) + "%/s ×" + std::to_string(n("regenTicks")));
   if (n("reflectMs"))
@@ -91,7 +91,7 @@ Json utility(const string &op, const Json &q) {
   if (op == "tutorial") return tutorial(q);
   if (op == "cardSummary") {
     const auto &card = q.at("card");
-    if (!flag(q, "duel")) return cardSummary(card, q.at("heal"));
+    if (!flag(q, "duel")) return cardSummary(card, q.at("heal"), false);
     // Show only effects that the duel engine applies, including partner cards
     // that become personal defenses in a duel without a teammate.
     auto c = card;
@@ -115,7 +115,7 @@ Json utility(const string &op, const Json &q) {
         c["reflectMs"] = number(c, "soloReflectMs");
       }
     }
-    return cardSummary(c, q.at("heal"));
+    return cardSummary(c, q.at("heal"), true);
   }
   if (op == "targetHint" || op == "cardFacts") {
     const auto &c = q.at("card");

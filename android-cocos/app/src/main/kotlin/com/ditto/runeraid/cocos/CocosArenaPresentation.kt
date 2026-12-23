@@ -2,7 +2,8 @@ package com.ditto.runeraid.cocos
 
 import com.ditto.runeraid.replay.ArenaReplay
 import com.ditto.runeraid.rules.CardDef
-import com.ditto.runeraid.rules.CardTarget
+import com.ditto.runeraid.net.CardKind
+import com.ditto.runeraid.net.tag
 import com.ditto.runeraid.rules.Element
 import kotlin.math.roundToInt
 
@@ -285,15 +286,8 @@ object CocosArenaAssets {
         null -> "support"
     }
 
-    fun tag(card: CardDef): String = when (card.target) {
-        CardTarget.CASTER -> "SELF"
-        CardTarget.ALLY -> "ALLY"
-        CardTarget.ALLY_OR_SELF -> "SELF"
-        CardTarget.MONSTER -> when (val element = card.element) {
-            Element.FIRE, Element.ICE, Element.HOLY, Element.POISON, Element.NATURE, Element.SHADOW -> element.name
-            else -> "STRIKE"
-        }
-    }
+    fun tag(card: CardDef, solo: Boolean): String =
+        CardKind.tag(card.element?.name?.lowercase(), card.target.fightTarget, arena = solo)
 
     val replayStage: CocosArenaStage get() = forReplay()
     private fun forReplay(): CocosArenaStage =

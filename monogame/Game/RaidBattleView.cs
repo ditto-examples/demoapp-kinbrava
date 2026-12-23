@@ -113,7 +113,7 @@ internal sealed partial class DesktopGame
             string cls = h.HeroClass.ToString(), name = s == slot && host == null ? profile.Name : string.IsNullOrEmpty(h.Name) ? cls : h.Name;
             string image = h.PortraitId > 0 ? $"portrait_{h.PortraitId:00}" : s == slot && host == null ? $"portrait_{profile.Portrait:00}" : "class_" + cls.ToLowerInvariant();
             string status = h.Away ? "Away" : h.DownMs > 0 ? $"Revive {Math.Ceiling(h.DownMs / 1000f)}s" : h.Shielded ? "Shield" : h.Guarded ? "Guard" : h.Taunting ? "Taunt" : h.Bot ? "Bot" : "";
-            FighterCard(box, image, name, status, h.Hp, h.MaxHp, true);
+            FighterCard(box, image, name, WithProtection(status, h), h.Hp, h.MaxHp, true);
             targets.Add((box, s, true));
             buttons.Add((box, () => CastAt(s, true), name));
         }

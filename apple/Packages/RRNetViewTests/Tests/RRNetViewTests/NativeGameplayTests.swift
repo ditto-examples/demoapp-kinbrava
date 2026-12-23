@@ -8,6 +8,16 @@ struct NativeGameplayTests {
         String(decoding: try JSONSerialization.data(withJSONObject: document), as: UTF8.self)
     }
 
+    @Test func areaSetupCardsKeepTheAimedMonster() throws {
+        let cards = SharedGame.catalog.cards
+        for name in ["Spore Puff", "Fell Sparks", "Frost Net", "Wide Swing", "Coal Spray"] {
+            let card = try #require(cards.first { $0.name == name })
+            #expect(card.targetsAll && card.usesMonsterAim)
+        }
+        let fireball = try #require(cards.first { $0.name == "Fireball" })
+        #expect(fireball.targetsAll && !fireball.usesMonsterAim)
+    }
+
     @Test func raidAndPeerArenaUsePackagedBalance() throws {
         let raid = SharedRaidRules(seed: 123)
         #expect(!raid.started)

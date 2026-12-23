@@ -44,6 +44,7 @@ public enum SharedGame {
             return RaidCard(wireID: card.wireId.uint, name: card.name.text, cost: card.cost.int,
                 element: card.element.string.flatMap(RaidElement.init(rawValue:)), damage: card.damage.number?.intValue ?? 0,
                 freezes: (card.freezeMs.number?.int64Value ?? 0) > 0, shatters: card.shatters.flag, targetsAll: card.targetsAll.flag,
+                primaryOnly: card.primaryOnly.flag,
                 target: target, summary: NativeGame.query("cardSummary", ["card": card.raw, "heal": balance.heal.raw]).text,
                 duelSummary: NativeGame.query("cardSummary", ["card": card.raw, "heal": balance.heal.raw, "duel": true, "solo": solo]).text,
                 targetHint: NativeGame.query("targetHint", ["card": card.raw]).text, cardID: card.id.text, revive: card.revive.flag,

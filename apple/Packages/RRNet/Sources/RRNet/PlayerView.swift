@@ -695,7 +695,7 @@ public struct PlayerView: View {
     private func monsterPanel(_ raid: PlayerRaidView, catalog: RaidCatalog?, selectedCard: RaidCard?, layout: PlayerLayout, size: CGSize) -> some View {
         let office = client.roomWing == "office_cubes" && raid.monsters.count == 1
         return MonsterList(raid: raid, catalog: catalog, isWarrior: client.classID == "warrior", mySlot: client.mySlot,
-                    armed: selectedCard?.isAttack == true && selectedCard?.targetsAll == false,
+                    armed: selectedCard?.usesMonsterAim == true,
                     // One column: up to 240 pt on a phone, more on a tall window (an iPad in portrait).
                     artMax: layout.wide ? .infinity : max(240, size.height * 0.3),
                     onBackdrop: true, office: office,
@@ -800,6 +800,8 @@ public struct PlayerView: View {
             .onTapGesture { tapHero(me.slot, raid: raid, selectedCard: selectedCard) }
             .accessibilityElement(children: .combine)
             .accessibilityLabel("You, \(me.life == .up ? "\(NumberText.grouped(me.hp)) of \(NumberText.grouped(me.maxHp)) HP" : (me.life == .dead ? "dead" : "knocked down"))")
+            .accessibilityValue([me.regenTicks > 0 ? "\(me.regenTicks) healing ticks left" : nil,
+                                 me.ward > 0 ? "Ward \(me.ward)" : nil].compactMap { $0 }.joined(separator: ", "))
             .accessibilityAddTraits(.isButton)
             .accessibilityHint("Tap a card that goes on yourself, then this, to play it on you")
         }
@@ -989,7 +991,7 @@ public struct PlayerView: View {
             let x = rowFraction(point.x)
             let index = monsterUnder(point, raid: raid)
                 ?? (living.isEmpty ? nil : living[min(living.count - 1, max(0, Int(x * Double(living.count))))].index)
-            castCard(card, monster: card.targetsAll ? nil : index)
+            castCard(card, monster: card.usesMonsterAim ? index : nil)
         } else if card.target == .ally {
             let mates = client.teammates.filter { card.name == "Revive" ? $0.down : !$0.down }
             if mates.count == 1 { castCard(card, heroSlot: mates[0].slot) }

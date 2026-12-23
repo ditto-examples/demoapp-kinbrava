@@ -13,7 +13,20 @@ class DeckExpansionTest {
         assertEquals(14, current)
         assertTrue(!ArenaRules.sameProtocol(13, current))
         assertTrue(!ArenaRules.joinable(8, b.version))
+        assertTrue(!ArenaRules.joinable(13, b.version))
         assertTrue(ArenaRules.sameProtocol(current, current))
+    }
+
+    @Test fun revivalDealsAFreshWeightedHand() {
+        val hero = ArenaHero(b, "mage", 0, "revive/1")
+        val original = hero.view(0).hand
+        repeat(10) { hero.receiveHit(wire("eldritch_blast"), 3f, 0) }
+        assertTrue(hero.knockedOut)
+        hero.revive(20, 100)
+        val dealt = hero.view(100).hand
+        assertTrue(dealt != original)
+        assertEquals(4, dealt.toSet().size)
+        assertTrue(dealt.any { id -> b.cards.any { it.wireId == id && it.isAttack && it.cost <= 2 } })
     }
 
     @Test fun everyModeHasTwelveCardsAndAnAffordableOpening() {
@@ -98,6 +111,52 @@ class DeckExpansionTest {
             }
         }
         assertEquals(allyHits(false).map { it + 2 }, allyHits(true))
+    }
+
+    @Test fun raidResolvesRegenBeforeALaterLethalHitEvenOnALatePoll() {
+        fun hp(rainAt: Long, pollAtHeal: Boolean, castAtHit: Boolean = false): Int {
+            val room = RaidRoom(b, seed = 5)
+            room.addPlayer("a", "druid", 0)
+            room.setHostDifficulty(Difficulty.NORMAL)
+            room.startRoom(0)
+            room.setHeroHpForTest("a", 16)
+            assertEquals(CastStatus.OK, room.cast("a", wire("spring_rain"), rainAt).status)
+            if (pollAtHeal) room.tick(rainAt + 1000)
+            if (castAtHit) room.cast("a", -1, 28361)
+            room.tick(28361)
+            return room.view(28361).players.single().hp
+        }
+        assertEquals(5, hp(27300, true))
+        assertEquals(5, hp(27300, false))
+        // Damage takes priority on a tie, even when a command wakes the host.
+        assertEquals(0, hp(27361, false))
+        assertEquals(0, hp(27361, false, true))
+    }
+
+    @Test fun regenGrantedDuringAnAbsenceStartsOneSecondAfterReturn() {
+        val room = RaidRoom(b, seed = 5)
+        room.addPlayer("a", "druid", 0)
+        room.addPlayer("b", "mage", 0)
+        room.setHostDifficulty(Difficulty.NORMAL)
+        room.startRoom(0)
+        room.setHeroHpForTest("b", 100)
+        room.setAway("b", true, 100)
+        assertEquals(CastStatus.OK, room.cast("a", wire("spring_rain"), 5100, targetPlayerId = "b").status)
+        room.setAway("b", false, 6100)
+        room.tick(7099)
+        assertEquals(100, room.view(7099).players.single { it.id == "b" }.hp)
+        room.tick(7100)
+        assertEquals(106, room.view(7100).players.single { it.id == "b" }.hp)
+    }
+
+    @Test fun oneHitReflectExpiresEvenWhenAWardAbsorbsEverything() {
+        val hero = ArenaHero(b, "warlock", 0, listOf("veil", "dark_mirror", "hex", "soul_needle"))
+        assertEquals(CastStatus.OK, hero.prepareCast(wire("veil"), 0))
+        assertEquals(CastStatus.OK, hero.prepareCast(wire("dark_mirror"), 10))
+        val blocked = hero.receiveHit(wire("hex"), 1f, 100)
+        assertEquals(0, blocked.damage)
+        assertEquals(0, blocked.reflected)
+        assertEquals(0, hero.receiveHit(wire("eldritch_blast"), 1f, 200).reflected)
     }
 
     @Test fun rainStartsLateAndRefreshKeepsTheNextTick() {

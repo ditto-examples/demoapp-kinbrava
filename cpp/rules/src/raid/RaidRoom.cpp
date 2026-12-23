@@ -252,7 +252,26 @@ void Room::regenerate(Time now) {
             heal(s, p.takeTick(), p.source, {});
     }
 }
+// A late host poll must not let a later attack erase a due heal. At each
+// deadline tickAt resolves damage first, then all healing for that instant.
+// Only visit deadlines with an active recipient. Away clocks are frozen.
+void Room::advanceToHeals(Time through) {
+    while (!cleared && !over() && !monsters.empty()) {
+        optional<Time> next;
+        for (const auto& s : seats) {
+            const auto& p = s.protection;
+            if (s.active() && p.ticks && p.next <= through && (!next || p.next < *next))
+                next = p.next;
+        }
+        if (!next) return;
+        tickAt(*next);
+    }
+}
 bool Room::tick(Time now) {
+    if (now > std::numeric_limits<Time>::min()) advanceToHeals(now - 1);
+    return tickAt(now);
+}
+bool Room::tickAt(Time now) {
     if (over())
         return false;
     for (auto& s : seats)

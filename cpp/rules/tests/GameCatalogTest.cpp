@@ -28,6 +28,9 @@ static void drawTest(const Json &balance) {
                   {"heal", balance.at("heal")}, {"duel", true}, {"solo", solo}})
         .at("value").get<std::string>();
   };
+  check(query({{"op", "cardSummary"}, {"card", cards.at("cleanse")},
+               {"heal", balance.at("heal")}}).at("value") == "ward 7" &&
+            face("cleanse", false) == "ward 7 · cleanse", "Poison removal only in PvP");
   check(face("soul_tether", true) == "ward 7 · cleanse" &&
             face("soul_tether", false) == "+2 power · ward 5",
         "Solo protection and teammate power gift must have different text");
@@ -227,6 +230,25 @@ static void tutorialTest(const Json &balance) {
             "Restart the same matchup or choose another");
     }
   }
+  // The trailing C played Spring Rain. Slot C now contains the weaker Grove Song.
+  const std::string rain = "spar/druid/mage/......B....C....A....D....D....B....A....A....A....D....C....A....B....C....C";
+  const auto protectedPage = page(rain);
+  check(protectedPage.at("rows")[2][0].at("label").dump().find("Regen ") != std::string::npos &&
+            page("spar/druid/warlock/......A")["rows"][0][0]["detail"].dump().find("Seed ") != std::string::npos,
+        "Show active regeneration and setup timers during sparring");
+  check(page("runHE")["rows"][0][0]["detail"].dump().find("Echo ") != std::string::npos &&
+            page("runHEK")["rows"].dump().find("Ward ") != std::string::npos,
+        "Show setups and active wards during practice raids");
+  const auto &song = protectedPage.at("rows")[1][2];
+  check(song.at("label") == "Grove Song" && song.at("drops").empty() &&
+            song.at("action") == rain, "Weaker regen must not be offered in practice");
+  const auto rejected = page(rain + "C");
+  check(rejected.at("fight").at("power") == protectedPage.at("fight").at("power") &&
+            rejected.at("rows")[1][2].at("label") == "Grove Song",
+        "Replaying a rejected practice cast must not pay or replace the card");
+  const auto afterRain = page(rain + "........");
+  check(afterRain.at("rows")[1][2].at("drops").contains("you"),
+        "Grove Song becomes playable once Spring Rain expires");
   const std::string spar = "spar/mage/rogue/";
   auto fast = page(spar + std::string(16, '.'));
   check(fast.at("fight").at("hp") <
@@ -357,6 +379,13 @@ static void tutorialTest(const Json &balance) {
         return row[0];
     throw std::runtime_error("Missing " + name);
   };
+  for (const auto &card : {findCard("ranger/arena2v2Deck", "Field Wrap"),
+                           findCard("monk/arena2v2Deck", "Still Breath")})
+    check(card.at("effects")[0].at("text").get<std::string>().find("Heals you for ") == 0,
+          "Self-only heals in doubles");
+  check(findCard("rogue/deck", "Smoke Veil").at("effects").dump().find("Clear poison") == std::string::npos &&
+            findCard("cleric/arenaDeck", "Cleanse").at("effects").dump().find("Clear poison") != std::string::npos,
+        "Class guide distinguishes Raid and duel cleansing");
   const auto smite = findCard("cleric/deck", "Smite");
   check(smite.at("detail") == "Cost: 2 Holy Light" &&
             smite.at("modes").size() == 3 &&

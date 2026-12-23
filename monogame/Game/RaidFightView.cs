@@ -10,6 +10,14 @@ namespace RuneRaid;
 // Message, Party, Cards, Belt and You on the right. The party shows only the others; you have the You card.
 internal sealed partial class DesktopGame
 {
+    static string WithProtection(string status, HeroState hero)
+    {
+        if (hero.Life != HeroLife.Up || hero.Away) return status;
+        if (hero.RegenTicks > 0) status += $" +×{hero.RegenTicks}";
+        if (hero.Ward > 0) status += $" W{hero.Ward}";
+        return status.TrimStart();
+    }
+
     static readonly Color FightWarn = new(255, 122, 69), FightBlood = new(217, 64, 64), FightOk = new(115, 217, 140),
         FightIce = new(115, 199, 255), FightHoly = new(255, 214, 94), FightMuted = new(186, 173, 209), FightText = new(242, 235, 217);
     static readonly Color[] SlotColors = [new(255, 107, 92), new(92, 173, 255), new(115, 224, 122), new(255, 204, 77)];
@@ -446,7 +454,7 @@ internal sealed partial class DesktopGame
                 : h.Shielded ? "SHIELD" : h.Guarded ? "GUARDED" : h.Taunting ? "TAUNT" : $"{Grouped(h.Hp)} / {Grouped(h.MaxHp)}";
             int line = Math.Max(12, (box.Height - 22) / 2);
             MenuText(name, new(left, box.Y + 5, w, line), 14, color, true);
-            MenuText(status, new(left, box.Y + 5 + line, w, line), 11, h.Life == HeroLife.Up ? LobbyText : FightBlood);
+            MenuText(WithProtection(status, h), new(left, box.Y + 5 + line, w, line), 11, h.Life == HeroLife.Up ? LobbyText : FightBlood);
             FightBar(new(left, box.Bottom - 12, w, 6), h.Hp, h.MaxHp, h.Life == HeroLife.Up ? FightOk : FightBlood);
             if (armed && h.Life != HeroLife.Dead) Outline(new(box.X - 3, box.Y - 3, box.Width + 6, box.Height + 6), 2, FightOk);
             if (charge == (int)h.Slot && h.Life == HeroLife.Up) TargetTag(box);
@@ -484,6 +492,8 @@ internal sealed partial class DesktopGame
         if (me.Taunting) Chip("TAUNT", FightWarn);
         if (me.Guarded) Chip("GUARDED", new Color(255, 165, 0));
         if (me.Shielded) Chip("SHIELD", FightHoly);
+        if (me.RegenTicks > 0) Chip($"+×{me.RegenTicks}", FightOk);
+        if (me.Ward > 0) Chip($"W{me.Ward}", FightIce);
         MenuText(title, new(left, box.Y + 7, Math.Max(20, chips - left), 18), 12, SlotColors[me.Slot % SlotColors.Length], true);
         int barW = w;
         var hpBar = new Rectangle(left, box.Y + 28, barW, 8);
@@ -552,7 +562,7 @@ internal sealed partial class DesktopGame
     void DrawFightCard(Rectangle box, uint card, float power, bool down, bool lifted, string? rulesOverride = null)
     {
         int w = box.Width;
-        string kind = catalog.Element(card) switch { "fire" => "fire", "ice" => "ice", "poison" => "poison", "holy" => "gold", "physical" => "steel", _ => "support" };
+        string kind = CardFrameKind(catalog.Element(card));
         var (left, right, upper, lower) = kind switch { "gold" => (19, 19, 19, 18), "fire" => (27, 27, 30, 26), "poison" => (32, 31, 29, 32), _ => (27, 27, 26, 25) };
         float scale = Math.Clamp(w / 220f, .25f, .65f);
         var drawn = box;

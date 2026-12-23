@@ -25,7 +25,7 @@ A setup belongs to the target. Your teammate can use it. For example, **Snare Ar
 
 **Spring Rain** starts healing one second after the cast. At 200 max HP it restores up to 6 HP each second for four seconds. Use it before a charge, then keep attacking. The strongest regeneration rate applies. Refreshing an equal rate keeps the next tick on schedule. Healing stops at full HP for that tick and cannot revive a fallen hero. For immediate rescue, a Cleric can use **Heal**.
 
-**Wards** absorb damage from one direct hit within four seconds. A new ward replaces the old one. **Imp Pact** trades HP for power and fails at full power or if the payment would knock you out.
+**Wards** absorb damage from one direct hit within four seconds. A new ward replaces the old one. If a ward absorbs the entire hit, it also uses up one-hit reflection. **Imp Pact** trades HP for power and fails at full power or if the payment would knock you out.
 
 ## How the hand changes
 
@@ -112,7 +112,7 @@ Cast Toll, then spend Echo with Chime or Smite. Heal rescues a wounded ally. Rev
 | Toll | 1 | 1 | 1 | 4 holy. Set Echo |
 | Chime | 2 | 2 | 2 | 10 holy. Spend Echo for +6 |
 | Bell Spark | 1 | 1 | 1 | 5 holy. Spend Curse for +4. Or spend Echo for +3 |
-| Cleanse | 2 | 2 | 2 | Ward 7. Clear poison |
+| Cleanse | 2 | 2 | 2 | Ward 7. Clear poison in PvP |
 | Votive | 1 | 1 | — | Ward 5. 10 below half HP |
 | Dawn Ray | 2 | 2 | 2 | 11 fire. Spend Echo for +4 |
 | Judgment | — | 3 | 3 | 14 holy |
@@ -133,7 +133,7 @@ Nick leaves the enemy Open. Trip Cut sets Snare for a Ranger. Time Shadowstep to
 | Twist | 2 | 2 | 2 | 10 poison. Spend Open for +6 |
 | Trip Cut | 2 | 2 | 2 | 8 physical. Set Snare |
 | Parry | 2 | 2 | 2 | Return half of one hit |
-| Smoke Veil | 1 | 1 | 1 | Ward 3. Clear poison |
+| Smoke Veil | 1 | 1 | 1 | Ward 3. Clear poison in PvP |
 | Pinprick | 1 | 1 | 1 | 5 poison. Spend Open for +3 |
 | Bandage | — | 2 | 2 | Heal 15% |
 
@@ -233,7 +233,7 @@ As Monk, keep Ember Heel for the Fire glow on Warlock. Catch Blow can answer a h
 
 ## Hosting and testing
 
-Update the KinBrava Mesh Server and every phone together. Protocol 14 adds four class IDs and the Nature and Shadow elements. Balance version 13 sets the decks, timings and PvP matchups. The server's bot picker shows the selected class and tip. In Raid the server sends combo names and remaining seconds on monsters, plus healing ticks and ward strength on heroes.
+Update the KinBrava Mesh Server and every phone together. Protocol 14 adds four class IDs and the Nature and Shadow elements. Balance version 14 includes the corrected ward and reflection order. The server's bot picker shows the selected class and tip. In Raid the server sends combo names and remaining seconds on monsters, plus healing ticks and ward strength on heroes.
 
 In Arena and tournaments, read the setup countdown beside the target. Ward shows the remaining protection and Regen shows how many ticks remain. Spectators can see those effects, while hands stay private.
 

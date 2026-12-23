@@ -31,7 +31,7 @@ fun CardKind.Companion.pictureArt(cardId: String): String = "card_$cardId"
  */
 fun CardKind.Companion.tag(element: String?, target: String, arena: Boolean = false): String = when (target) {
     "self" -> "SELF"
-    "ally" -> "ALLY"
+    "ally" -> if (arena) "SELF" else "ALLY"
     // The Arena (1v1, nobody else to help): a card that goes on an ally or yourself can only go on yourself.
     "allyOrSelf" -> if (arena) "SELF" else "ALLY · SELF"
     else -> when (element) {

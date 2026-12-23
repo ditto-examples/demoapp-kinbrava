@@ -7,7 +7,7 @@ Rune Raid is a real-time card battler built with Ditto Data Streams. Start with 
 - **Tournament** uses the Mesh Server for singles, doubles and spectators.
 - **Tutorial** runs locally and includes practice fights, a class guide and a combo lesson.
 
-The current clients use protocol 14 and balance 13. Install matching builds on the host and players. See [ten simulated play styles](playtest-profiles.md) for the comparison with the old four-class build. Earlier design documents below preserve the original proposals.
+The current clients use protocol 14 and balance 14. Install matching builds on the host and players. See [ten simulated play styles](playtest-profiles.md) for the comparison with the old four-class build. Earlier design documents below preserve the original proposals.
 
 Desktop worktree build instructions and article draft are available in the [MonoGame guide](../monogame/README.md).
 

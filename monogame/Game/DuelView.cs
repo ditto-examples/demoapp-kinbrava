@@ -118,7 +118,7 @@ internal sealed partial class DesktopGame
         if (PlayingDuel && duelPress is { Dragging: true } drag && drag.Card == card)
             box.Offset(drag.Translation);
         int w = box.Width, x = box.X;
-        string kind = catalog.Element(card) switch { "fire" => "fire", "ice" => "ice", "poison" => "poison", "holy" => "gold", "physical" => "steel", _ => "support" };
+        string kind = CardFrameKind(catalog.Element(card));
         var (left, right, upper, lower) = kind switch { "gold" => (19, 19, 19, 18), "fire" => (27, 27, 30, 26), "poison" => (32, 31, 29, 32), _ => (27, 27, 26, 25) };
         float scale = Math.Clamp(w / 220f, .25f, .65f);
         if (selected == card)
@@ -178,7 +178,7 @@ internal sealed partial class DesktopGame
     // the cost and name bands, at `alpha`.
     void CardFlightFace(Rectangle box, uint card, float alpha)
     {
-        string kind = catalog.Element(card) switch { "fire" => "fire", "ice" => "ice", "poison" => "poison", "holy" => "gold", "physical" => "steel", _ => "support" };
+        string kind = CardFrameKind(catalog.Element(card));
         var (left, right, upper, lower) = kind switch { "gold" => (19, 19, 19, 18), "fire" => (27, 27, 30, 26), "poison" => (32, 31, 29, 32), _ => (27, 27, 26, 25) };
         float scale = Math.Clamp(box.Width / 220f, .1f, .65f);
         DrawFrame("card_frame_" + kind, box, left, right, upper, lower, scale, Color.White * alpha);

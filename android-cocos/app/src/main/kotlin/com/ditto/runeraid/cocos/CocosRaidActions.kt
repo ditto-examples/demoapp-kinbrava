@@ -132,6 +132,8 @@ private fun RaidView.hasItemOrCard(source: String): Boolean {
     }
 }
 
+internal val CardDef.usesMonsterAim get() = isAttack && (!targetsAll || primaryOnly)
+
 internal val CardTarget.fightTarget get() = when (this) {
     CardTarget.MONSTER -> "monster"
     CardTarget.CASTER -> "self"
@@ -160,7 +162,7 @@ internal fun resolveRaidPlay(balance: Balance, s: TableUiState, source: String, 
     if (target == "monster" && monster == null) return null
     if (card.isAttack) {
         val aim = monster ?: living.firstOrNull() ?: return null
-        return RaidPlay.Cast(card, monster = aim.index.takeUnless { card.targetsAll })
+        return RaidPlay.Cast(card, monster = aim.index.takeIf { card.usesMonsterAim })
     }
     if (FightDrop.selfLegal(balanceTarget)) return RaidPlay.Cast(card)
     val mates = s.teammates.filter(::accepts)
