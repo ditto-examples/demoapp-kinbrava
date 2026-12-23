@@ -13,10 +13,10 @@ class ArenaTest {
     @Test
     fun heroesStartWithArenaHpAndFivePower() {
         val w = ArenaHero(b, "warrior", 0).view(0)
-        assertEquals(420, w.maxHp)
-        assertEquals(420, w.hp)
+        assertEquals(280, w.maxHp)
+        assertEquals(280, w.hp)
         assertEquals(5_000, w.powerMilli)
-        assertEquals(300, ArenaHero(b, "mage", 0).maxHp)
+        assertEquals(273, ArenaHero(b, "mage", 0).maxHp)
     }
 
     @Test
@@ -40,7 +40,7 @@ class ArenaTest {
         val plain = mage.receiveHit(wire("frost_lance"), 1f, 6_500) // dark
         assertEquals(12, plain.damage)
         assertFalse(plain.weakness)
-        assertEquals(300 - 60, mage.hp)
+        assertEquals(mage.maxHp - 60, mage.hp)
     }
 
     @Test
@@ -51,6 +51,7 @@ class ArenaTest {
 
     @Test
     fun attackerPaysAndCyclesTheHand() {
+        val b = scriptedHands
         val mage = ArenaHero(b, "mage", 0)
         assertEquals(CastStatus.OK, mage.prepareCast(wire("frost_lance"), 0))
         assertEquals(2_000, mage.view(0).powerMilli)
@@ -132,26 +133,26 @@ class ArenaTest {
     }
 
     @Test
-    fun everyClassHasFourArenaAttacks() {
-        for (c in b.classes) assertEquals(4, ArenaHero.deck(b, c.id).count { b.card(it).isAttack }, c.id)
+    fun everyClassHasEightArenaAttacks() {
+        for (c in b.classes) assertEquals(8, ArenaHero.deck(b, c.id).count { b.card(it).isAttack }, c.id)
     }
 
     @Test
     fun arenaDecksMatchTheSpec() {
-        assertEquals(listOf("cleave", "shatter_strike", "flame_brand", "shield_bash", "shield_wall", "second_wind"), ArenaHero.deck(b, "warrior"))
-        assertEquals(listOf("smite", "radiant_mark", "holy_nova", "judgment", "heal", "divine_shield"), ArenaHero.deck(b, "cleric"))
-        assertEquals(listOf("backstab", "poison_dagger", "exploit", "venom_cloud", "shadowstep", "bandage"), ArenaHero.deck(b, "rogue"))
-        assertEquals(listOf("firebolt", "frost_lance", "scorch", "siphon", "mana_shield"), ArenaHero.deck(b, "mage"))
+        assertEquals(listOf("cleave", "shatter_strike", "flame_brand", "shield_bash", "shield_wall", "second_wind"), ArenaHero.deck(b, "warrior").take(6))
+        assertEquals(listOf("smite", "radiant_mark", "holy_nova", "judgment", "heal", "divine_shield"), ArenaHero.deck(b, "cleric").take(6))
+        assertEquals(listOf("backstab", "poison_dagger", "exploit", "venom_cloud", "shadowstep", "bandage"), ArenaHero.deck(b, "rogue").take(6))
+        assertEquals(listOf("firebolt", "frost_lance", "scorch", "siphon", "mana_shield"), ArenaHero.deck(b, "mage").take(5))
         assertTrue("fireball" in b.heroClass("mage").deck) // Raid keeps Fireball
         assertTrue(b.classes.none { "taunt" in ArenaHero.deck(b, it.id) })
     }
 
     @Test
-    fun raidDecksUnchanged() {
-        assertEquals(listOf("cleave", "shatter_strike", "shield_wall", "flame_brand", "guard_ally", "taunt"), b.heroClass("warrior").deck)
-        assertEquals(listOf("firebolt", "frost_lance", "fireball", "blizzard", "arcane_spark", "mana_gift"), b.heroClass("mage").deck)
-        assertEquals(listOf("smite", "heal", "radiant_mark", "divine_shield", "holy_nova", "revive"), b.heroClass("cleric").deck)
-        assertEquals(listOf("backstab", "poison_dagger", "shadowstep", "exploit", "fan_of_knives", "venom_cloud"), b.heroClass("rogue").deck)
+    fun raidDecksKeepOriginalCards() {
+        assertEquals(listOf("cleave", "shatter_strike", "shield_wall", "flame_brand", "guard_ally", "taunt"), b.heroClass("warrior").deck.take(6))
+        assertEquals(listOf("firebolt", "frost_lance", "fireball", "blizzard", "arcane_spark", "mana_gift"), b.heroClass("mage").deck.take(6))
+        assertEquals(listOf("smite", "heal", "radiant_mark", "divine_shield", "holy_nova", "revive"), b.heroClass("cleric").deck.take(6))
+        assertEquals(listOf("backstab", "poison_dagger", "shadowstep", "exploit", "fan_of_knives", "venom_cloud"), b.heroClass("rogue").deck.take(6))
     }
 
     /** Every class glows at least one element that another class's PvP deck deals, so its weakness can be hit. */
@@ -172,9 +173,10 @@ class ArenaTest {
         with(b.card("scorch")) { assertEquals(209, wireId); assertEquals(1, cost); assertEquals(8, damage); assertEquals(Element.FIRE, element); assertTrue(arenaOnly) }
         with(b.card("siphon")) { assertEquals(207, wireId); assertEquals(3, cost); assertEquals(17, damage); assertTrue(siphon); assertTrue(arenaOnly) }
         // PvP class numbers tuned with ./gradlew :android:core:simulateArena (docs/arena-sim.md).
-        assertEquals(300, b.heroClass("mage").arenaHp); assertEquals(listOf(Element.POISON, Element.ICE), b.heroClass("mage").arenaWeaknesses)
-        assertEquals(300, b.heroClass("cleric").arenaHp)
-        assertEquals(listOf(Element.FIRE, Element.ICE), b.heroClass("rogue").arenaWeaknesses)
+        assertEquals(273, b.heroClass("mage").arenaHp); assertEquals(listOf(Element.POISON, Element.ICE), b.heroClass("mage").arenaWeaknesses)
+        assertEquals(196, b.heroClass("cleric").arenaHp)
+        assertEquals(listOf(Element.FIRE, Element.ICE, Element.NATURE), b.heroClass("rogue").arenaWeaknesses)
+        assertEquals(listOf(Element.FIRE, Element.POISON, Element.ICE), b.heroClass("ranger").arenaWeaknesses)
     }
 
     @Test
@@ -188,6 +190,7 @@ class ArenaTest {
 
     @Test
     fun manaShieldBlocksOneHitLikeShieldWall() {
+        val b = scriptedHands
         val mage = ArenaHero(b, "mage", 0)
         // Cycle until Mana Shield is held (power is topped up by waiting between casts).
         var t = 0L
@@ -243,11 +246,10 @@ class ArenaTest {
 
     @Test
     fun validateRejectsUnequalArenaAttacks() {
-        val text = EMBEDDED_BALANCE_JSON.replace(
-            "\"arenaDeck\": [\"cleave\", \"shatter_strike\", \"flame_brand\", \"shield_bash\", \"shield_wall\", \"second_wind\"]",
-            "\"arenaDeck\": [\"cleave\", \"shatter_strike\", \"flame_brand\", \"shield_wall\", \"second_wind\", \"taunt\"]",
-        )
-        val e = assertFailsWith<IllegalArgumentException> { Balance.parse(text) }
+        val invalid = Balance.default.copy(classes = Balance.default.classes.map {
+            if (it.id == "warrior") it.copy(arenaDeck = it.arenaDeck - "cleave" + "taunt") else it
+        })
+        val e = assertFailsWith<IllegalArgumentException> { invalid.validate() }
         assertTrue("arenaDeck" in e.message.orEmpty(), e.message)
     }
 }

@@ -898,6 +898,7 @@ public final class TableHost {
             ms.frozen = m.frozen
             ms.poisoned = m.poisoned
             ms.marked = m.marked
+            ms.setups = m.setups
             ms.boss = m.boss
             if let t = m.telegraph {
                 // The countdown and sweep come from the rules' telegraph (freeze pauses included), not the event.
@@ -925,6 +926,8 @@ public final class TableHost {
             h.vote = seat.vote?.proto ?? .unspecified
             h.shielded = seat.shielded
             h.guarded = seat.guardedBy != nil
+            h.regenTicks = UInt32(seat.regenTicks)
+            h.ward = UInt32(seat.ward)
             h.taunting = seat.taunting
             h.name = player.deviceName // the hero name from presence metadata (StreamHub names), or the bot's
             h.bot = player.isBot

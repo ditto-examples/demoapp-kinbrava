@@ -9,7 +9,7 @@ import UIKit
 
 // The inspector's Peers tab: Edge Studio's "Peers" cards (ConnectedPeersView / PeerCard /
 // LocalPeerInfoCard), with Edge Studio's per-transport card colors inside our pixel card frame,
-// Pixelify text, and pixel art (hero portrait, class or mode icon, radio icons).
+// Kinbrava Pixel text, and pixel art (hero portrait, class or mode icon, radio icons).
 
 /// Presence + `system:data_sync_info`, kept live while the Peers tab is open.
 @MainActor

@@ -70,7 +70,7 @@ internal sealed class ArenaSession : Session
                     peerKey = key,
                     heroClass = profile.ClassId,
                     team = 0,
-                    protocol = 13
+                    protocol = 14
                 }
             };
             const string select = "SELECT * FROM arenaMatches WHERE _id.eventId = :eventId";
@@ -112,7 +112,7 @@ internal sealed class ArenaSession : Session
                     if (Rival(doc, player) is { } rival)
                     {
                         Seed = SafeJson.Int(doc, "seed") ?? 0;
-                        if (rival.Protocol != 13 || SafeJson.Int(doc, "rules") != version) { status = "Different game version"; return; }
+                        if (rival.Protocol != 14 || SafeJson.Int(doc, "rules") != version) { status = "Different game version"; return; }
                         if (created) await Write(new() { ["status"] = "live" });
                         Opponent = rival.Fighter;
                         await Fight(ditto, rival.Peer, (bool)GameRules.Call(new { op = "iConnect", myPeerKey = key, theirPeerKey = rival.Peer }), Write, player, rival.Id);
@@ -137,7 +137,7 @@ internal sealed class ArenaSession : Session
         docs.Where(d => MatchIdOf(d) != null && SafeJson.String(d, "status") == "lobby" && (SafeJson.String(d, "format") is null or "1v1") &&
                 SafeJson.Int(d, "rules") == version &&
                 SafeJson.Object(d, "players") is { Count: 1 } p && !p.ContainsKey(player) && p.First().Value is JsonObject host &&
-                SafeJson.Int(host, "protocol") == 13 && SafeJson.String(host, "peerKey") is { } peer && reachable.Contains(peer))
+                SafeJson.Int(host, "protocol") == 14 && SafeJson.String(host, "peerKey") is { } peer && reachable.Contains(peer))
             .Select(d => new ArenaListing(MatchIdOf(d)!, SafeJson.String(SafeJson.Object(d, "players")!.First().Value, "name") ?? "Hero")).ToArray();
 
     // ArenaClient.swift: the first other player (by id) with a string peer key; Swift's defaults for the rest.
@@ -176,7 +176,7 @@ internal sealed class ArenaSession : Session
             {
                 MatchId = MatchId,
                 PlayerId = profile.Hello.Hello.PlayerId,
-                ProtocolVersion = 13,
+                ProtocolVersion = 14,
                 HeroClass = profile.Class,
                 HeroId = profile.HeroId,
                 PortraitId = (uint)profile.Portrait,
@@ -357,7 +357,7 @@ internal sealed class ArenaAcceptor : Session
                                 last = e.Seq;
                                 if (e.ArenaHello != null)
                                 {
-                                    if (live || e.ArenaHello.MatchId != hello.ArenaHello.MatchId || e.ArenaHello.ProtocolVersion != 13) return;
+                                    if (live || e.ArenaHello.MatchId != hello.ArenaHello.MatchId || e.ArenaHello.ProtocolVersion != 14) return;
                                     Write(topic, hello.Clone());
                                 }
                                 if (live && e.Ping != null) { Write(topic, new() { Pong = new() { ClientTimeMs = e.Ping.ClientTimeMs, ResponderTimeMs = (ulong)Environment.TickCount64 } }); return; }

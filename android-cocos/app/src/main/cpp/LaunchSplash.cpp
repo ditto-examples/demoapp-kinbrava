@@ -107,7 +107,7 @@ void LaunchSplash::layout() {
     };
     auto word = logo("wordmark-stacked", large ? 230 : 190, true);
     auto emblem = logo("emblem", large ? 250 : 230, true);
-    auto credit = Label::createWithTTF("Powered by", "pixelify_sans_medium.ttf",
+    auto credit = Label::createWithTTF("Powered by", "kinbrava_pixel_regular.ttf",
                                        (large ? 17 : 15) * density * fontScale);
     if (credit) {
         art->addChild(credit);

@@ -144,7 +144,7 @@ enum DuelColors {
     static func of(_ c: Color) -> SKColor { SKColor(c) }
 }
 
-/// Pixelify text in the scene: line heights and the shrink-to-fit the SwiftUI views get from `minimumScaleFactor`.
+/// Kinbrava Pixel text in the scene: line heights and the shrink-to-fit the SwiftUI views get from `minimumScaleFactor`.
 @MainActor
 enum DuelType {
     private static var lineHeights: [String: CGFloat] = [:]
@@ -164,7 +164,7 @@ enum DuelType {
         CardRulesText.longestWordWidth(text, size: size, weight: weight, wholeLine: true)
     }
 
-    /// A Pixelify label, vertically centred on its position.
+    /// A Kinbrava Pixel label, vertically centred on its position.
     static func label(_ weight: Font.Weight, _ size: CGFloat, _ color: SKColor, _ align: SKLabelHorizontalAlignmentMode = .left) -> PixelLabel {
         PixelFont.register()
         let l = PixelLabel()

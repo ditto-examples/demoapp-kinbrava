@@ -36,12 +36,13 @@ public struct ArenaHeroSnapshot: Sendable, Equatable {
     public let reflecting: Bool
     public let poisoned: Bool
     public let marked: Bool
+    public let effects: String
 
     public init(hp: Int, maxHp: Int, powerMilli: Int, hand: [UInt32], weakness: RaidElement, glowing: Bool, knockedOut: Bool, hpPerMille: Int,
-                shielded: Bool = false, reflecting: Bool = false, poisoned: Bool = false, marked: Bool = false) {
+                shielded: Bool = false, reflecting: Bool = false, poisoned: Bool = false, marked: Bool = false, effects: String = "") {
         self.hp = hp; self.maxHp = maxHp; self.powerMilli = powerMilli; self.hand = hand
         self.weakness = weakness; self.glowing = glowing; self.knockedOut = knockedOut; self.hpPerMille = hpPerMille
-        self.shielded = shielded; self.reflecting = reflecting; self.poisoned = poisoned; self.marked = marked
+        self.shielded = shielded; self.reflecting = reflecting; self.poisoned = poisoned; self.marked = marked; self.effects = effects
     }
 }
 
@@ -103,17 +104,21 @@ public protocol ArenaRulesProvider: AnyObject {
     /// matches with the same one (`ArenaLobbyRules.joinable`).
     var rulesVersion: Int { get }
     func makeHero(classID: String, startMs: Int64) -> ArenaHeroRules
+    func makeHero(classID: String, startMs: Int64, drawKey: String) -> ArenaHeroRules
     func outcome(myHpPerMille: Int, myKo: Bool, theirHpPerMille: Int, theirKo: Bool) -> ArenaOutcome
     func iConnect(myPeerKey: String, theirPeerKey: String) -> Bool
     /// The auto-play bot's card choice for one match (the shared C++ `ArenaBot`); nil: no auto-play casting.
     func makeBot() -> ArenaBotRules?
     /// The replay check for an opponent of class `theirClassID`; nil: their claims are taken as they come.
-    func makeWitness(theirClassID: String) -> ArenaWitnessRules?
+    func makeWitness(theirClassID: String, drawKey: String) -> ArenaWitnessRules?
 }
 
 public extension ArenaRulesProvider {
+    func makeHero(classID: String, startMs: Int64, drawKey: String) -> ArenaHeroRules {
+        makeHero(classID: classID, startMs: startMs)
+    }
     func makeBot() -> ArenaBotRules? { nil }
-    func makeWitness(theirClassID: String) -> ArenaWitnessRules? { nil }
+    func makeWitness(theirClassID: String, drawKey: String) -> ArenaWitnessRules? { nil }
 }
 
 /// The shared `ArenaBot` (cpp/rules/src/ArenaBot.cpp): defend, then the glowing weakness, then an attack held for
@@ -151,6 +156,7 @@ public struct ArenaOpponent: Sendable, Equatable {
     public var glow: RaidElement?
     public var knockedOut = false
     public var shielded = false
+    public var effects = ""
     /// Card they're dragging at us (ArenaAim), and when we last heard.
     public var incomingCard: UInt32 = 0
     public var incomingAt: Date = .distantPast
@@ -660,10 +666,11 @@ public final class ArenaClient {
             }
             guard let self, let start = heroStart, let flow = self.startFlow else { return }
             self.heroStartMs = ArenaStartClock.clientMs(uptimeMs: start, clientStartUptimeMs: self.startUptimeMs)
-            self.hero = provider.makeHero(classID: self.classID, startMs: self.heroStartMs)
+            let key = (self.matchID ?? "") + "/"
+            self.hero = provider.makeHero(classID: self.classID, startMs: self.heroStartMs, drawKey: key + (self.smallerKey ? "0" : "1"))
             self.logSeq = 0
             // An opponent class this build doesn't know can't be replayed: its claims are taken as they come.
-            self.witness = self.opponent.flatMap { o in self.catalog?.heroClass(o.classID).flatMap { provider.makeWitness(theirClassID: $0.id) } }
+            self.witness = self.opponent.flatMap { o in self.catalog?.heroClass(o.classID).flatMap { provider.makeWitness(theirClassID: $0.id, drawKey: key + (self.smallerKey ? "1" : "0")) } }
             self.liveSince = self.date(uptimeMs: start)
             AppLog.log("arena \(self.matchID ?? ""): \(flow.logLine(heroStartLocalMs: start, offsetMs: self.offsetMs))")
             self.phase = .live
@@ -729,6 +736,7 @@ public final class ArenaClient {
             e.arenaState.glow = mine.glowing ? mine.weakness.proto : .unspecified
             e.arenaState.knockedOut = mine.knockedOut
             e.arenaState.shielded = mine.shielded
+            e.arenaState.effects = mine.effects
             hub.send(e, to: opponent.peerKey, on: .live)
         }
         // ArenaAim: only to the phone being aimed at (docs/02 topic table).
@@ -962,6 +970,7 @@ public final class ArenaClient {
             opponent.glow = RaidElement(proto: s.glow)
             opponent.knockedOut = s.knockedOut
             opponent.shielded = s.shielded
+            opponent.effects = String(s.effects.prefix(96))
             self.opponent = opponent
         case .arenaAim(let aim):
             opponent.incomingCard = aim.cardID
@@ -1216,7 +1225,7 @@ public final class ArenaClient {
         if let m = me {
             me = ArenaHeroSnapshot(hp: m.hp, maxHp: m.maxHp, powerMilli: (m.powerMilli + 60) % (max + 1), hand: m.hand, weakness: m.weakness,
                                    glowing: m.glowing, knockedOut: m.knockedOut, hpPerMille: m.hpPerMille, shielded: m.shielded,
-                                   reflecting: m.reflecting, poisoned: m.poisoned, marked: m.marked)
+                                   reflecting: m.reflecting, poisoned: m.poisoned, marked: m.marked, effects: m.effects)
         }
         teammates = teammates.map { var t = $0; t.powerMilli = (t.powerMilli + 45) % (max + 1); return t }
         if step % 30 == 0, var o = opponent { o.hp = o.hp > 60 ? o.hp - 12 : o.maxHp; opponent = o }

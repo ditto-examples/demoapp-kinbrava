@@ -44,7 +44,7 @@ Sprite* picture(Node* parent, const std::string& path, float width, float maxHei
 
 Label* label(Node* parent, const std::string& text, float size, const Color4B& color, bool bold) {
     const float density = JniHelper::callStaticFloatMethod(bridge, "displayDensity");
-    const char* face = bold ? "pixelify_sans_bold.ttf" : "pixelify_sans_regular.ttf";
+    const char* face = bold || size >= 22 ? "kinbrava_pixel_bold.ttf" : "kinbrava_pixel_regular.ttf";
     // Use Android font fallback for Unicode names, including combining characters and joined emoji.
     const bool needsShaping = std::any_of(text.begin(), text.end(), [](unsigned char c) { return c >= 0x80; });
     auto item = needsShaping ? Label::createWithSystemFont(text, face, size * density)

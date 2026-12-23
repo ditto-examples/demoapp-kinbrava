@@ -46,6 +46,20 @@ class BotBrainTest {
     private fun brain(skill: BotSkill = BotSkill.GOOD, classId: String = "cleric", seed: Long = 1) =
         BotBrain(b, skill, classId, seed, noMistakes = true)
 
+    @Test fun spendsSeedOnTheSeededMonsterAndRecognizesAlternateSetups() {
+        val marked = listOf(monster(0, hpPct = 20), monster(1).copy(setups = "Hunt +2 5s Seed 3s"))
+        val turn = view(listOf("vine_whip", "root_spike"), monsters = marked)
+        assertEquals(BotMove.CastCard(wire("vine_whip"), 1, null), brain(classId = "druid").decide(turn))
+    }
+
+    @Test fun druidNeverOverwritesRunningRegenOrTriesToRescueWithIt() {
+        val hand = listOf("spring_rain", "briar_seed")
+        fun act(mate: BotHero) = brain(classId = "druid").decide(view(hand, heroes = listOf(hero(0), mate)))
+        assertEquals(BotMove.CastCard(wire("spring_rain"), null, 1), act(hero(1, hp = 15)))
+        assertEquals(BotMove.CastCard(wire("briar_seed"), 0, null), act(hero(1, hp = 15).copy(regenTicks = 2)))
+        assertEquals(BotMove.CastCard(wire("briar_seed"), 0, null), act(hero(1, hp = 0, life = HeroLife.UNCONSCIOUS)))
+    }
+
     @Test fun answersAPendingCatchFirst() {
         val move = brain().decide(view(hand = listOf("smite", "heal", "radiant_mark", "divine_shield"), catchId = 7))
         assertIs<BotMove.Catch>(move)

@@ -458,7 +458,7 @@ public final class TourneyMatchClient: DuelModel {
         return ArenaHeroSnapshot(hp: h.hp, maxHp: h.maxHp, powerMilli: h.powerMilli, hand: h.hand.map { UInt32(clamping: $0) },
                                  weakness: RaidElement(rawValue: h.weakness) ?? .physical, glowing: h.glowing, knockedOut: h.knockedOut,
                                  hpPerMille: h.maxHp > 0 ? h.hp * 1000 / h.maxHp : 0, shielded: h.shielded, reflecting: h.reflecting,
-                                 poisoned: h.poisoned, marked: h.marked)
+                                 poisoned: h.poisoned, marked: h.marked, effects: h.effects)
     }
 
     public var opponent: ArenaOpponent? {
@@ -468,7 +468,7 @@ public final class TourneyMatchClient: DuelModel {
         return ArenaOpponent(playerID: seat.playerId, peerKey: "", name: seat.name, classID: seat.heroClass,
                              portraitID: seatInfo?.portraits[seat.playerId] ?? 1, hp: h?.hp ?? full, maxHp: max(1, h?.maxHp ?? full),
                              powerTenths: 0, glow: h.flatMap { $0.glowing ? RaidElement(rawValue: $0.weakness) : nil },
-                             knockedOut: h?.knockedOut ?? false, shielded: h?.shielded ?? false,
+                             knockedOut: h?.knockedOut ?? false, shielded: h?.shielded ?? false, effects: h?.effects ?? "",
                              incomingCard: watching ? 0 : UInt32(clamping: core.incomingCard),
                              incomingAt: watching || core.incomingCard == 0 ? .distantPast
                                 : Date(timeIntervalSinceNow: -Double(StreamHub.nowMs() - core.incomingAtMs) / 1000))
@@ -658,7 +658,7 @@ public final class TourneyMatchClient: DuelModel {
                         hasPower: isMe, weakness: h.flatMap { RaidElement(rawValue: $0.weakness) } ?? .physical,
                         glowing: h?.glowing ?? false, knockedOut: h?.knockedOut ?? false, shielded: h?.shielded ?? false,
                         reflecting: h?.reflecting ?? false, poisoned: h?.poisoned ?? false, marked: h?.marked ?? false,
-                        guarded: h?.guarded ?? false, isMe: isMe)
+                        guarded: h?.guarded ?? false, isMe: isMe, effects: h?.effects ?? "")
     }
 
     public func canTarget(card: UInt32, slot: Int) -> Bool { !watching && core.canTarget(card: Int(card), slot: slot) }

@@ -287,7 +287,7 @@ internal sealed class TournamentBooth : Session
     }
     void ReceiveHello(BoothStreams.Packet packet, TourneyHello hello, long now)
     {
-        if (packet.Topic != "rr_ctrl" || hello.ProtocolVersion != 13 || (string?)View?["id"] != hello.TournamentId) return;
+        if (packet.Topic != "rr_ctrl" || hello.ProtocolVersion != 14 || (string?)View?["id"] != hello.TournamentId) return;
         string peer = packet.Peer, player = Convert.ToHexStringLower(hello.PlayerId.Span);
         var streams = hub!;
         void WelcomeHello()

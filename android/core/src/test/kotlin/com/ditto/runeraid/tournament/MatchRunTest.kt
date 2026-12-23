@@ -118,6 +118,7 @@ class MatchRunTest {
     @Test fun a2v2BotPicksWithTheRoomsNumbers() {
         val b = balance.copy(
             power = balance.power.copy(start = 3),
+            effects = balance.effects.copy(quickWeight = 0),
             tournament = TournamentBalance(),
             twoVTwo = TwoVTwoBalance(cards = mapOf("divine_shield" to CardOverride(cost = 4)), arenaReviveHpPct = 25),
             classes = balance.classes.map { c -> if (c.id == "cleric") c.copy(arena2v2Deck = listOf("divine_shield") + (c.arena2v2Deck - "divine_shield")) else c },

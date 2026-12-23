@@ -672,7 +672,7 @@ public final class TourneyMatchClientCore {
             next[slot] = TourneyHeroSnapshot(hp: Int(h.hp), maxHp: Int(h.maxHp), powerMilli: mine ? Int(s.powerMilli) : 0,
                                              hand: mine ? s.hand.map { Int($0) } : [], weakness: h.weakness, glowing: h.glowing,
                                              knockedOut: h.knockedOut, shielded: h.shielded, reflecting: h.reflecting,
-                                             poisoned: h.poisoned, marked: h.marked, guarded: h.guarded)
+                                             poisoned: h.poisoned, marked: h.marked, guarded: h.guarded, effects: String(h.effects.prefix(96)))
         }
         heroes = next
         stateAtMs = at
@@ -1205,7 +1205,7 @@ public final class TourneyMatchClientCore {
         for h in s.heroes {
             next[Int(h.slot)] = TourneyHeroSnapshot(hp: Int(h.hp), maxHp: Int(h.maxHp), powerMilli: 0, hand: [], weakness: h.weakness,
                                                     glowing: h.glowing, knockedOut: h.knockedOut, shielded: h.shielded,
-                                                    reflecting: h.reflecting, poisoned: h.poisoned, marked: h.marked, guarded: h.guarded)
+                                                    reflecting: h.reflecting, poisoned: h.poisoned, marked: h.marked, guarded: h.guarded, effects: String(h.effects.prefix(96)))
         }
         f.heroes = next
         aims = Self.aims(s.aims)

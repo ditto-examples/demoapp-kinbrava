@@ -61,6 +61,31 @@ void base(const Json &b) {
   require(duration(b.at("combo"), "windowMs") >= 0 &&
               number(b.at("combo"), "shatterMultiplier") >= 1,
           "Bad combo settings");
+  auto &fx = b.at("effects");
+  if (number(fx, "quickWeight")) {
+    for (auto key : {"quickWeight","mediumWeight","heavyWeight","firstHeavyDraw","regenTickMs","setupMs","wardMs"})
+      require(between(number(fx,key),1,60000), "Bad draw or effect timing");
+    for (auto &cls : b.at("classes")) {
+      Strings attacks;
+      for (auto group : {"deck","arenaDeck","arena2v2Deck"}) {
+        Strings ids, hits;
+        int quick = 0;
+        for (auto &id : list(cls,group)) {
+          auto &c = lookup(b.at("cards"),id);
+          ids.insert(id);
+          if (word(c,"target","monster") == "monster") {
+            hits.insert(id);
+            quick += number(c,"cost") <= 2;
+          }
+        }
+        require(ids.size() == 12 && list(cls,group).size() == 12 && quick >= 2,
+                string(group) + " needs 12 unique cards and two quick attacks");
+        if (string(group) == "arenaDeck") attacks = hits;
+        if (string(group) == "arena2v2Deck")
+          require(attacks.size() == 8 && attacks == hits, "arenaDeck and arena2v2Deck need eight matching attacks");
+      }
+    }
+  }
   int maxMonsters = 0;
   require(!list(sc, "brackets").empty(), "No scaling brackets");
   for (auto &r : sc.at("brackets")) {
@@ -94,7 +119,8 @@ void base(const Json &b) {
         require(has(deck, id) || flag(card, "arenaOnly"),
                 string(group) +
                     " card is neither in its Raid deck nor arenaOnly");
-        require(two || target != "ally" || number(card, "soloHealPct") > 0,
+        require(two || target != "ally" || number(card, "soloHealPct") > 0 ||
+                    number(card, "soloWard") > 0 || number(card, "soloReflectMs") > 0,
                 "arenaDeck targets an ally with no soloHealPct");
         attacks += target == "monster";
         revive |= two && flag(card, "revive");

@@ -1,5 +1,6 @@
 #include "../../third_party/nlohmann/json.hpp"
 #include "rrraid_bot.h"
+#include "../CardEffects.hpp"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -60,6 +61,7 @@ int64_t bits(float f) {
 struct Card {
     int id, cost, damage, element;
     bool attack, ally, self, all, block, dodge, guard, taunt, freeze, heal, revive, party, weak;
+    cards::Effect effect;
 };
 struct Skill {
     int64_t reaction_min, reaction_max, read_min, read_max;
@@ -77,7 +79,7 @@ struct Profile {
     bool lethal;
 };
 int element(const string &word) {
-    static const vector<string> names{"", "physical", "fire", "ice", "holy", "poison"};
+    static const vector<string> names{"", "physical", "fire", "ice", "holy", "poison", "nature", "shadow"};
     auto it = std::find(names.begin(), names.end(), word);
     return it == names.end() ? 0 : int(it - names.begin());
 }
@@ -124,7 +126,8 @@ struct Balance {
                          x.value("healCatch", false),
                          x.value("revive", false),
                          x.value("partyHealPct", 0) > 0,
-                         x.value("alwaysWeakness", false)};
+                         x.value("alwaysWeakness", false),
+                         cards::Effect::read(x, j.at("effects"))};
             ids[x.at("id").get<string>()] = id;
         }
         for (const auto &x : j.at("classes")) {
@@ -187,6 +190,7 @@ std::shared_ptr<const Balance> balance_for(const char *ptr, int size) {
 struct Hero {
     int slot, hp, max, life;
     bool away, shield, taunt, guard;
+    int regen;
     int pct() const {
         return max > 0 ? int(int64_t(hp) * 100 / max) : 0;
     }
@@ -204,6 +208,10 @@ struct Monster {
     int target;
     bool boss;
     int damage, id;
+    string setups;
+    bool has(const string &name) const {
+        return !name.empty() && setups.find(" " + name + " ") != string::npos;
+    }
 };
 struct View {
     int slot = -1, power = 0, catch_id = -1;
@@ -233,17 +241,24 @@ struct View {
         for (int i = 6; i < 11; ++i)
             if (f[i] < 0 || f[i] > n)
                 return false;
-        if (11 + 13 * f[6] + 8 * f[7] + f[8] + f[9] + f[10] != n)
+        const auto fixed = 11 + 14 * f[6] + 9 * f[7] + f[8] + f[9] + f[10];
+        if (fixed > n)
             return false;
         auto p = f + 11;
         monsters.clear();
         heroes.clear();
-        for (int i = 0; i < f[6]; ++i, p += 13)
+        auto remaining = n - fixed;
+        for (int i = 0; i < f[6]; ++i) {
+            if (p[13] < 0 || p[13] > remaining) return false;
+            remaining -= p[13];
             monsters.push_back({int(p[0]), bool(p[1]), int(p[2]), int(p[3]), bool(p[4]), bool(p[5]), bool(p[6]),
-                                int(p[7]), p[8], int(p[9]), bool(p[10]), int(p[11]), int(p[12])});
-        for (int i = 0; i < f[7]; ++i, p += 8)
+                                int(p[7]), p[8], int(p[9]), bool(p[10]), int(p[11]), int(p[12]), " " + string(p + 14, p + 14 + p[13])});
+            p += 14 + p[13];
+        }
+        if (remaining) return false;
+        for (int i = 0; i < f[7]; ++i, p += 9)
             heroes.push_back(
-                {int(p[0]), int(p[1]), int(p[2]), int(p[3]), bool(p[4]), bool(p[5]), bool(p[6]), bool(p[7])});
+                {int(p[0]), int(p[1]), int(p[2]), int(p[3]), bool(p[4]), bool(p[5]), bool(p[6]), bool(p[7]), int(p[8])});
         hand.assign(p, p + f[8]);
         p += f[8];
         belt.assign(p, p + f[9]);
@@ -447,6 +462,19 @@ Move Brain::decide(const View &v, int64_t now) {
         if (auto c = find(v, [](auto &c) { return c.heal && c.self; }))
             if (!mistake())
                 return attack(*c);
+    // Regen cannot rescue a downed hero. Don't reset a running heal or
+    // choose a stronger ally when the caster needs the ticks more.
+    if (skill.combos) {
+        const Hero *patient = me->pct() < balance.heal_below && !me->regen ? me : nullptr;
+        for (const auto &h : v.heroes)
+            if (h.life == 1 && !h.away && !h.regen && h.pct() < balance.heal_below &&
+                (!patient || h.pct() < patient->pct()))
+                patient = &h;
+        if (patient) {
+            if (auto c = find(v, [&](const Card &c) { return c.effect.regen && (c.ally || c.effect.party || patient == me); }))
+                return attack(*c, -1, patient == me || c->effect.party ? -1 : patient->slot);
+        }
+    }
     if (low && !mistake()) {
         if (auto c = find(v, [](auto &c) { return c.heal; }))
             return attack(*c, -1, low->slot);
@@ -472,6 +500,8 @@ Move Brain::decide(const View &v, int64_t now) {
     }
     const Card *best_weak = nullptr, *best_combo = nullptr, *best = nullptr;
     int weak_target = -1, combo_target = -1, live = 0;
+    const Card *payoff = nullptr;
+    int payoff_target = -1, payoff_damage = 0;
     const Monster *weakest = nullptr;
     for (const auto &m : v.monsters) {
         if (!m.alive)
@@ -490,6 +520,15 @@ Move Brain::decide(const View &v, int64_t now) {
             if (!c.all && (c.weak || (m.glow && m.glow == c.element)) && (!best_weak || c.damage > best_weak->damage)) {
                 best_weak = &c;
                 weak_target = m.index;
+            }
+            if (skill.combos && !c.all) {
+                const auto &e = c.effect;
+                int extra = m.has(e.spend) ? e.bonus : m.has(e.alternate) ? e.altBonus : 0;
+                if ((extra || m.has("Hunt")) && c.damage + extra > payoff_damage) {
+                    payoff = &c;
+                    payoff_target = m.index;
+                    payoff_damage = c.damage + extra;
+                }
             }
             if (best_combo || !skill.combos)
                 continue;
@@ -511,6 +550,8 @@ Move Brain::decide(const View &v, int64_t now) {
     }
     if (best_weak && !mistake())
         return attack(*best_weak, weak_target);
+    if (payoff && !mistake())
+        return attack(*payoff, payoff_target);
     if (best_combo && !mistake())
         return attack(*best_combo, best_combo->all ? -1 : combo_target);
     if (me->pct() < balance.low && !me->covered()) {

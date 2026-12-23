@@ -35,7 +35,7 @@ fun CardKind.Companion.tag(element: String?, target: String, arena: Boolean = fa
     // The Arena (1v1, nobody else to help): a card that goes on an ally or yourself can only go on yourself.
     "allyOrSelf" -> if (arena) "SELF" else "ALLY · SELF"
     else -> when (element) {
-        "fire", "ice", "holy", "poison" -> element.uppercase()
+        "fire", "ice", "holy", "poison", "nature", "shadow" -> element.uppercase()
         else -> "STRIKE"
     }
 }

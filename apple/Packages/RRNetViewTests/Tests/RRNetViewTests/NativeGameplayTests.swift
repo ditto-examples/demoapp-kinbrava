@@ -54,10 +54,14 @@ struct NativeGameplayTests {
 
     @Test(arguments: [Float.nan, .infinity, -.infinity], [true, false])
     func catchWithNonfiniteAccuracy(accuracy: Float, success: Bool) throws {
-        let raid = SharedRaidRules(seed: 123)
-        #expect(raid.addPlayer(id: "healer", classID: "cleric", nowMs: 0))
-        #expect(raid.addPlayer(id: "target", classID: "mage", nowMs: 0))
-        raid.startRoom(nowMs: 0)
+        let candidate = (1...100).lazy.compactMap { seed -> SharedRaidRules? in
+            let room = SharedRaidRules(seed: Int64(seed))
+            guard room.addPlayer(id: "healer", classID: "cleric", nowMs: 0),
+                  room.addPlayer(id: "target", classID: "mage", nowMs: 0) else { return nil }
+            room.startRoom(nowMs: 0)
+            return room.snapshot(nowMs: 0).players[0].hand.contains { room.catalog.card($0)?.healCatch == true } ? room : nil
+        }.first
+        let raid = try #require(candidate)
         let heal = try #require(raid.catalog.cards.first { $0.cardID == "heal" })
         let cast = raid.cast(playerID: "healer", cardWireID: heal.wireID, monsterIndex: -1, targetPlayerID: "target", nowMs: 0)
         #expect(cast.status == .ok)

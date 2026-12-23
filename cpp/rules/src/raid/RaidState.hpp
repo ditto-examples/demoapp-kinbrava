@@ -1,6 +1,8 @@
 #pragma once
 #include "../../third_party/nlohmann/json.hpp"
 #include "rrraid.h"
+#include "../Draw.hpp"
+#include "../CardEffects.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -48,34 +50,6 @@ inline const Json* wire_def(const Json& defs, int id) {
             return &d;
     return nullptr;
 }
-struct Random {
-    uint64_t state;
-    uint64_t next() {
-        auto z = state += UINT64_C(0x9E3779B97F4A7C15);
-        z = (z ^ (z >> 30)) * UINT64_C(0xBF58476D1CE4E5B9);
-        z = (z ^ (z >> 27)) * UINT64_C(0x94D049BB133111EB);
-        return z ^ (z >> 31);
-    }
-    uint64_t below(uint64_t n) {
-        if (!n)
-            throw std::invalid_argument("Empty random range");
-        uint64_t r, limit = UINT64_MAX - UINT64_MAX % n;
-        do {
-            r = next();
-        } while (r >= limit);
-        return r % n;
-    }
-    Time between(Time a, Time b) {
-        if (b < a) throw std::invalid_argument("Empty random range");
-        auto span = uint64_t(b) - uint64_t(a) + 1;
-        return span == 0 ? Time(next()) : Time(uint64_t(a) + below(span));
-    }
-    template <class T> vector<T> shuffle(vector<T> v) {
-        for (size_t i = v.size(); i > 1; --i)
-            std::swap(v[i - 1], v[below(i)]);
-        return v;
-    }
-};
 struct Stats {
     int damage = 0, healing = 0, saves = 0;
     Json json() const { return {{"damage", damage}, {"healing", healing}, {"saves", saves}}; }
@@ -88,6 +62,8 @@ struct Seat {
     bool dead = false, away = false;
     optional<string> guard, vote;
     vector<string> deck;
+    Draw<string> draw;
+    cards::Protection protection;
     vector<int> belt;
     Stats room, run;
     bool up() const { return hp > 0 && !dead; }
@@ -104,6 +80,7 @@ struct Poison {
     int perTick;
 };
 struct Monster {
+    cards::Chains chains;
     const Json* def;
     int hp, maxHp, markPct = 0, uses = 0;
     Time cycle, attack, freezeUntil = 0, nextAbility = 0;
@@ -198,6 +175,7 @@ class Room {
     void reset(Time);
     void start(Time, optional<string>);
     bool tick(Time);
+    void regenerate(Time);
     void away(Seat&, bool, Time);
     std::pair<string, bool> weakness(const Monster&, Time) const;
     Json view(Time) const;
@@ -221,7 +199,7 @@ class Room {
     bool claim(Seat&, int);
     void tickPoison(int, Time);
     Json useItem(Seat&, const Json&, optional<string>, Time);
-    void hitMonster(int, Seat&, const Json&, Time, Json&, bool *backstabbed = nullptr);
+    void hitMonster(int, Seat&, const Json&, Time, Json&, bool *backstabbed = nullptr, bool primary = true);
     Json strike(int, Seat&, int, bool, Time);
     void basicAttack(int, Time);
     int abilityDamage(const Json&, int) const;

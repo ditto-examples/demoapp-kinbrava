@@ -14,13 +14,13 @@ import kotlinx.serialization.json.Json
  * effects (`healBy`, `shieldBy`, `giftPower`, `revive`, `receiveGuardedHit`) are only ever called by that room, never by
  * the phones' 1v1 Arena, so [ArenaWitness]'s replay log needs no entry for them.
  */
-class ArenaHero(private val balance: Balance, val classId: String, startMs: Long, deck: List<String>) {
-    constructor(balance: Balance, classId: String, startMs: Long) : this(balance, classId, startMs, deck(balance, classId))
+class ArenaHero(private val balance: Balance, val classId: String, startMs: Long, deck: List<String>, drawKey: String? = null) {
+    constructor(balance: Balance, classId: String, startMs: Long, drawKey: String = classId) : this(balance, classId, startMs, deck(balance, classId), drawKey)
 
     private val cls = balance.heroClass(classId)
     val maxHp: Int get() = cls.arenaHp
     internal val native = NativeArenaHero(balance.nativeJsonBytes, classId.encodeToByteArray(),
-        Json.encodeToString(deck).encodeToByteArray(), startMs)
+        (if (drawKey == null) Json.encodeToString(deck) else Json.encodeToString(mapOf("drawKey" to drawKey))).encodeToByteArray(), startMs)
 
     val hp: Int get() = native.hp()
     val damageDealt: Int get() = native.damage()
@@ -48,10 +48,11 @@ class ArenaHero(private val balance: Balance, val classId: String, startMs: Long
     internal fun giftPower(points: Int, nowMs: Long) = native.gift(points, nowMs)
     internal fun revive(pct: Int, nowMs: Long) = native.revive(pct, nowMs)
     fun tick(nowMs: Long) = native.tick(nowMs)
-    fun view(nowMs: Long): ArenaHeroView {
+    fun view(nowMs: Long, includeEffects: Boolean = true): ArenaHeroView {
         val v = native.snapshot(nowMs)
         return ArenaHeroView(v[0], v[1], v[2], native.hand().asList(), Element.entries[v[3]],
-            v[4] != 0, v[0] == 0, v[5] != 0, v[6] != 0, v[7] != 0, v[8] != 0)
+            v[4] != 0, v[0] == 0, v[5] != 0, v[6] != 0, v[7] != 0, v[8] != 0,
+            effects = if (includeEffects) native.effects(nowMs) else "")
     }
     companion object {
         fun deck(balance: Balance, classId: String): List<String> = balance.heroClass(classId).arenaDeck
@@ -84,6 +85,7 @@ data class ArenaHeroView(
     val marked: Boolean = false,
     /** 2v2: a partner's Guard Ally is up for this hero (set by [ArenaRoom]; always false in 1v1). */
     val guarded: Boolean = false,
+    val effects: String = "",
 ) {
     /** 0–1000, so ties at time-out are rare. */
     val hpPerMille: Int get() = if (maxHp == 0) 0 else hp * 1000 / maxHp

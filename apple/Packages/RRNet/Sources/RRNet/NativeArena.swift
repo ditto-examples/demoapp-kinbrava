@@ -1,7 +1,7 @@
 import Foundation
 import RRRules
 
-private let elements: [RaidElement] = [.physical, .fire, .ice, .holy, .poison]
+private let elements: [RaidElement] = [.physical, .fire, .ice, .holy, .poison, .nature, .shadow]
 private func ordinal(_ element: RaidElement?) -> Int32 { element.flatMap(elements.firstIndex).map(Int32.init) ?? -1 }
 private func perMille(_ hp: Int, _ maxHp: Int) -> Int { maxHp > 0 ? hp * 1000 / maxHp : 0 }
 private func hand(_ read: (UnsafeMutablePointer<Int32>?, Int32) -> Int32) -> [Int32] {
@@ -17,8 +17,11 @@ public final class SharedArenaRules: ArenaRulesProvider {
     public var countdownMs: Int64 { NativeGame.base.arena.countdownMs.long }
     public var rulesVersion: Int { NativeGame.base.version.int }
     public func makeHero(classID: String, startMs: Int64) -> ArenaHeroRules { NativeHero(classID, startMs)! }
-    public func makeWitness(theirClassID: String) -> ArenaWitnessRules? {
-        NativeHero(theirClassID, 0).map(NativeWitness.init)
+    public func makeHero(classID: String, startMs: Int64, drawKey: String) -> ArenaHeroRules {
+        NativeHero(classID, startMs, key: drawKey)!
+    }
+    public func makeWitness(theirClassID: String, drawKey: String) -> ArenaWitnessRules? {
+        NativeHero(theirClassID, 0, key: drawKey).map(NativeWitness.init)
     }
     public func makeBot() -> ArenaBotRules? { SharedArenaBot() }
     public func iConnect(myPeerKey: String, theirPeerKey: String) -> Bool {
@@ -42,9 +45,10 @@ private extension ArenaHitResult {
 
 private final class NativeHero: ArenaHeroRules {
     let handle: OpaquePointer
-    init?(_ classID: String, _ start: Int64) {
+    init?(_ classID: String, _ start: Int64, key: String? = nil) {
         let json = NativeGame.json
-        guard let ptr = rr_game_hero(json, Int32(json.utf8.count), classID, start, nil) else { return nil }
+        guard let options = try? JSONEncoder().encode(["drawKey": key ?? classID]),
+              let ptr = rr_game_hero(json, Int32(json.utf8.count), classID, start, String(decoding: options, as: UTF8.self)) else { return nil }
         handle = ptr
     }
     deinit { rr_arena_destroy(handle) }
@@ -70,7 +74,8 @@ private final class NativeHero: ArenaHeroRules {
         return ArenaHeroSnapshot(hp: Int(v.hp), maxHp: Int(v.max_hp), powerMilli: Int(v.power_milli),
             hand: hand { rr_arena_hand(handle, $0, $1) }.map(UInt32.init(bitPattern:)), weakness: elements[Int(v.weakness)],
             glowing: v.glowing != 0, knockedOut: v.hp == 0, hpPerMille: perMille(Int(v.hp), Int(v.max_hp)),
-            shielded: v.shielded != 0, reflecting: v.reflecting != 0, poisoned: v.poisoned != 0, marked: v.marked != 0)
+            shielded: v.shielded != 0, reflecting: v.reflecting != 0, poisoned: v.poisoned != 0, marked: v.marked != 0,
+            effects: String(cString: rr_arena_effects(handle, nowMs)))
     }
     var damageDealt: Int { Int(rr_arena_damage(handle)) }
     var weaknessHits: Int { Int(rr_arena_weakness_hits(handle)) }
@@ -195,7 +200,7 @@ public final class SharedTourneyMatchRules: TourneyMatchRules {
                 hand: own ? hand { rr_room_hand(room, Int32(i), $0, $1) }.map(Int.init) : [],
                 weakness: elements[Int(h.weakness)].rawValue, glowing: h.glowing != 0, knockedOut: h.hp == 0,
                 shielded: h.shielded != 0, reflecting: h.reflecting != 0, poisoned: h.poisoned != 0, marked: h.marked != 0,
-                guarded: rr_room_guarded(room, Int32(i)) != 0)
+                guarded: rr_room_guarded(room, Int32(i)) != 0, effects: String(cString: rr_room_effects(room, Int32(i), nowMs)))
         }
         return TourneyRoomSnapshot(heroes: heroes, remainingMs: rr_room_remaining(room), result: result,
             teamPerMille: [Int(rr_room_team_share(room, 0)), Int(rr_room_team_share(room, 1))])

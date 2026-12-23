@@ -390,7 +390,7 @@ final class DuelScene: SKScene {
             return
         }
         guard let catalog = m.catalogCards, let hand = m.me?.hand else { return }
-        let cards = hand.compactMap { catalog.card($0) }
+        let cards = hand.compactMap { catalog.card($0)?.duelFace(solo: teamsNow == nil) }
         guard !cards.isEmpty else { return }
         let n = CGFloat(cards.count)
         let gap = CGFloat(ArenaDuelLayout.cardGapDp)
@@ -555,7 +555,7 @@ final class DuelScene: SKScene {
                 guard let o = teams.opponents.first(where: { $0.slot == c.slot }) else { continue }
                 let look = OpponentLook(name: o.name, classID: o.classID, portraitID: o.portraitID, hp: o.hp, maxHp: o.maxHp,
                                         glow: o.glowing ? o.weakness : nil, knockedOut: o.knockedOut, shielded: o.shielded,
-                                        tag: o.guarded ? teams.guardedChip : nil)
+                                        tag: o.effects.isEmpty ? (o.guarded ? teams.guardedChip : nil) : o.effects + (o.guarded ? " · " + teams.guardedChip : ""))
                 let aimsAtMe = me != nil && teams.aims.contains { $0.caster == o.slot && $0.target == me }
                 let card = aimsAtMe ? incoming(m) : nil
                 let ring = dropRingColor(slot: o.slot) ?? card.map { SKColor($0.element?.color ?? Palette.gold) }

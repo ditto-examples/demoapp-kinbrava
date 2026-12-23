@@ -1,9 +1,17 @@
-#include "rrarena_bot.h"
+#include "ArenaCards.hpp"
 #include <algorithm>
 #include <vector>
 
 namespace {
-struct Card { int id, cost, damage, element, aim, revive, support; };
+struct Card {
+    int id, cost, damage, element, aim, revive, support;
+    cards::Effect effect;
+    int bonusAfter(const Card &starter) const {
+        const auto &setup = starter.effect.setup;
+        if (setup.empty()) return 0;
+        return setup == effect.spend ? effect.bonus : setup == effect.alternate ? effect.altBonus : 0;
+    }
+};
 struct View { int hp, power, glow, down, shield, guard; };
 View view(const int32_t *data, int slot) {
     auto p = data + slot * 6;
@@ -48,6 +56,8 @@ struct rr_arena_bot {
     int max_power, stale;
     std::vector<int32_t> hand, ages;
 
+    int pending = -1, pending_target = -1, previous = -1, previous_target = -1;
+
     const Card *card(int id) const {
         auto i = std::find_if(cards.begin(), cards.end(), [id](const Card &c) { return id == c.id; });
         return i == cards.end() ? nullptr : &*i;
@@ -57,8 +67,12 @@ struct rr_arena_bot {
         return i == hand.end() ? 0 : ages[i - hand.begin()];
     }
     void observe(const int32_t *next, int count) {
-        if (!count) { hand.clear(); ages.clear(); return; }
+        if (!count) { hand.clear(); ages.clear(); pending = previous = -1; return; }
         if (int(hand.size()) == count && std::equal(hand.begin(), hand.end(), next)) return;
+        // A poll isn't a cast. Only plan from a starter that actually left the hand.
+        previous = std::find(next, next + count, pending) == next + count ? pending : -1;
+        previous_target = pending_target;
+        pending = -1;
         std::vector<int32_t> next_ages(count, 0);
         for (int i = 0; i < count; ++i) {
             auto old = std::find(hand.begin(), hand.end(), next[i]);
@@ -69,13 +83,21 @@ struct rr_arena_bot {
     }
 };
 
+void configureBotCard(rr_arena_bot *bot, int id, const cards::Effect &effect) {
+    for (auto &c : bot->cards) if (c.id == id) {
+        c.effect = effect;
+        if (effect.regen) c.support = 1;
+        return;
+    }
+}
+
 rr_arena_bot *rr_bot_create(const int32_t *cards, int fields, int max_power, int stale) {
     if (!cards || fields <= 0 || fields % 7) return nullptr;
     try {
         std::vector<Card> catalog;
         for (int i = 0; i < fields; i += 7) {
             auto p = cards + i;
-            catalog.push_back({p[0],p[1],p[2],p[3],p[4],p[5],p[6]});
+            catalog.push_back({p[0],p[1],p[2],p[3],p[4],p[5],p[6],{}});
         }
         return new rr_arena_bot{std::move(catalog),max_power,stale,{},{}};
     } catch (...) { return nullptr; }
@@ -98,10 +120,13 @@ int rr_bot_pick(rr_arena_bot *bot, const int32_t *v, int n, int s, const int32_t
     if (!valid(v,n,s) || count < 0 || (!hand && count)) return -1;
     bot->observe(hand, count);
     const View me = view(v,s);
+    const auto *starter = bot->card(bot->previous);
     int best = -1, best_rank = 0, best_value = 0;
     for (int i = 0; i < count; ++i) {
         auto c = bot->card(hand[i]);
         if (!c || int64_t(c->cost) * 1000 > me.power) continue;
+        // A life-for-power trade is never a defensive play at low HP.
+        if (c->support == 5 && me.hp < 500) continue;
         int aim = target(*c,v,n,s,bot->max_power);
         int rank = 0, value = 0;
         if (c->aim != 0) {
@@ -109,13 +134,32 @@ int rr_bot_pick(rr_arena_bot *bot, const int32_t *v, int n, int s, const int32_t
             else if (me.hp < 500 && !me.shield && (solo || aim == s)) rank = 5;
             else if (!solo && n == 4 && aim == (s ^ 1)) rank = 4;
         } else if (aim >= 0 && c->element >= 0 && view(v,aim).glow == c->element) rank = 3;
-        else if (me.power >= 6000) {
+        else if (starter && aim >= 0 && aim == bot->previous_target && c->bonusAfter(*starter)) {
+            // Spend before the usual power threshold. A new glow or an urgent save still wins.
+            rank = 2;
+            value = c->damage + c->bonusAfter(*starter);
+        } else if (me.power >= 6000) {
             if (bot->ages[i] >= bot->stale) { rank = 2; value = bot->ages[i]; }
-            else { rank = 1; value = c->damage; }
+            else {
+                rank = 1;
+                value = c->damage;
+                // Compare the two casts with playing the finisher first, without
+                // assuming a power refill or that an unseen card will be drawn.
+                if (!c->effect.setup.empty()) for (int j = 0; j < count; ++j) {
+                    const auto *next = bot->card(hand[j]);
+                    if (j == i || !next || (int64_t(next->cost) + c->cost) * 1000 > me.power) continue;
+                    if (target(*next, v, n, s, bot->max_power) != aim) continue;
+                    value = std::max(value, c->damage + next->bonusAfter(*c));
+                }
+            }
         }
         if (rank > best_rank || (rank && rank == best_rank && value > best_value)) {
             best = c->id; best_rank = rank; best_value = value;
         }
+    }
+    if (best >= 0) {
+        bot->pending = best;
+        bot->pending_target = rr_bot_target(bot, v, n, s, best);
     }
     return best;
 }

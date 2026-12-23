@@ -31,9 +31,9 @@ public enum SharedGame {
         return (classes.first { $0.id.string == classID } ?? classes[0]).arenaHp.int
     }
     public static let catalog = makeCatalog(NativeGame.base)
-    public static let doublesCatalog = makeCatalog(NativeGame.doubles)
+    public static let doublesCatalog = makeCatalog(NativeGame.doubles, solo: false)
 
-    private static func makeCatalog(_ balance: RuleValue) -> RaidCatalog {
+    private static func makeCatalog(_ balance: RuleValue, solo: Bool = true) -> RaidCatalog {
         let monsters = balance.monsters.list
         let abilities = balance.abilities.list
         func names(_ entries: [RuleValue]) -> [UInt32: String] {
@@ -45,10 +45,12 @@ public enum SharedGame {
                 element: card.element.string.flatMap(RaidElement.init(rawValue:)), damage: card.damage.number?.intValue ?? 0,
                 freezes: (card.freezeMs.number?.int64Value ?? 0) > 0, shatters: card.shatters.flag, targetsAll: card.targetsAll.flag,
                 target: target, summary: NativeGame.query("cardSummary", ["card": card.raw, "heal": balance.heal.raw]).text,
+                duelSummary: NativeGame.query("cardSummary", ["card": card.raw, "heal": balance.heal.raw, "duel": true, "solo": solo]).text,
                 targetHint: NativeGame.query("targetHint", ["card": card.raw]).text, cardID: card.id.text, revive: card.revive.flag,
                 healCatch: card.healCatch.flag, shields: ["blockMs", "dodgeMs", "guardMs", "tauntMs"].contains { (card[$0].number?.int64Value ?? 0) > 0 },
                 selfHealPct: ["selfHealPct", "soloHealPct", "partyHealPct"].reduce(0) { $0 + (card[$1].number?.intValue ?? 0) }, siphon: card.siphon.flag)
-        }, classes: balance.classes.list.map { RaidClass(id: $0.id.text, name: $0.name.text, powerName: $0.powerName.text, role: $0.role.text) },
+        }, classes: balance.classes.list.map { RaidClass(id: $0.id.text, name: $0.name.text, powerName: $0.powerName.text, role: $0.role.text,
+            raidCardCount: $0.deck.list.count, tip: $0.tip.text) },
         monsterNames: names(monsters), lootNames: names(balance.loot.list), powerMax: balance.power.max.int,
         refillPerSecond: balance.power.refillPerSecond.int, healWindowMs: balance.heal.windowMs.int, beltSlots: balance.raid.beltSlots.int,
         reviveWindowMs: Dictionary(uniqueKeysWithValues: RaidDifficulty.allCases.map { ($0, balance.raid.reviveWindowMs[$0.rawValue].int) }),

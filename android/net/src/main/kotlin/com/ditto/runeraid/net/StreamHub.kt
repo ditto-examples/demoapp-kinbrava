@@ -611,7 +611,7 @@ class StreamHub(
          * 12: PvP Tournament 2v2 (TourneySeat.team, TourneyWelcome.team, TourneyOutcome.winner_team, TourneyHeroState.guarded, TourneyAssist, TourneyHit.aimed_slot).
          * 13: tournament booth ping (TourneyRole.LINKED).
          */
-        const val PROTOCOL_VERSION = 13
+        const val PROTOCOL_VERSION = StreamConstants.PROTOCOL_VERSION
         private const val SILENCE_LIMIT_MS = 3_000L
         /**
          * One stream quiet while its peer still talks on the other topic ([StreamLiveness]). 5 s = 4 lost Pings in a

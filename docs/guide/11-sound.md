@@ -263,6 +263,8 @@ live duel, no JSON parse per frame; id `tournament` = a tournament match).
 
 ## The cues
 
+The eight classes use the same cast, hit and support events. When testing new cards, listen for the hit when a combo lands, a single impact for Eldritch Blast and the start of Spring Rain. Check that healing ticks remain unobtrusive during a four-player Raid. See [classes and cards](12-classes-and-cards.md) for the card combinations.
+
 | Cue | When | Apple | Cocos | MonoGame |
 | --- | --- | --- | --- | --- |
 | `ui.tap` | any button press | `Tap.sound` around the actions of `PixelButton`, `MenuButton`, `TourneyActionButton` and the iPad host menu's `HostMenuButton` (on release), `ConfigPick` | `player::kit::pick` (every player-page action), `RaidPage::send` (every Raid button; not cards, targets or gestures), the mesh page, the settings sheet's dismiss | `PressButton` on the mouse-down dispatch (`Press()`); a card, target or gesture is not a button |

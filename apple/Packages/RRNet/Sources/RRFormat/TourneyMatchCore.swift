@@ -1650,7 +1650,7 @@ public final class TourneyMatchCore {
             var s = RRTourneyHeroState()
             s.slot = UInt32(i); s.hp = UInt32(clamping: max(0, h.hp)); s.maxHp = UInt32(clamping: max(0, h.maxHp))
             s.weakness = h.weakness; s.glowing = h.glowing; s.knockedOut = h.knockedOut; s.shielded = h.shielded
-            s.reflecting = h.reflecting; s.poisoned = h.poisoned; s.marked = h.marked; s.guarded = h.guarded
+            s.reflecting = h.reflecting; s.poisoned = h.poisoned; s.marked = h.marked; s.guarded = h.guarded; s.effects = h.effects
             return s
         }
     }

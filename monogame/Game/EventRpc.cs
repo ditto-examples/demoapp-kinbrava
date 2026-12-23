@@ -56,7 +56,7 @@ internal sealed partial class EventRpc : IDisposable
         var request = original.DeepClone().AsObject();
         request["now"] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         request["balance"] = tournamentBalance.Value.DeepClone();
-        request["protocol"] = 13;
+        request["protocol"] = 14;
         if ((string?)request["action"] == "booth/open")
         {
             request["newId"] = Guid.NewGuid().ToString();

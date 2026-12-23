@@ -12,7 +12,8 @@ public enum CardKind: String, Sendable, Equatable {
         case "fire": return .fire
         case "ice": return .ice
         case "holy": return .gold
-        case "poison": return .poison
+        case "poison", "nature": return .poison
+        case "shadow": return .support
         default: return .support
         }
     }

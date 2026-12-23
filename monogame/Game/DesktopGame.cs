@@ -167,9 +167,9 @@ internal sealed partial class DesktopGame : Game
         batch = new(GraphicsDevice);
         var fontSettings = new FontSystemSettings { FontResolutionFactor = 2 };
         fonts = new(fontSettings);
-        fonts.AddFont(File.ReadAllBytes(Path.Combine(assets, "PixelifySans-Regular.ttf")));
+        fonts.AddFont(File.ReadAllBytes(Path.Combine(assets, "KinbravaPixel-Regular.ttf")));
         boldFonts = new(fontSettings);
-        boldFonts.AddFont(File.ReadAllBytes(Path.Combine(assets, "PixelifySans-Bold.ttf")));
+        boldFonts.AddFont(File.ReadAllBytes(Path.Combine(assets, "KinbravaPixel-Bold.ttf")));
         foreach (var fallback in FontFallback.Fonts) { fonts.AddFont(fallback); boldFonts.AddFont(fallback); }
         menuScrim = new(GraphicsDevice, 1, 256);
         menuScrim.SetData(Enumerable.Range(0, 256)
@@ -271,7 +271,7 @@ internal sealed partial class DesktopGame : Game
 
     void Local(bool isRaid, int count)
     {
-        classes = new[] { profile.ClassId }.Concat(new[] { "warrior", "mage", "cleric", "rogue" }
+        classes = new[] { profile.ClassId }.Concat(catalog.Classes.Select(c => c.Id.ToString().ToLowerInvariant())
             .Where(c => c != profile.ClassId)).Take(count).ToArray();
         Start(isRaid ? Page.Raid : Page.Duel, () => RulesSession.Create(isRaid ? "raid" : "duel", classes));
     }

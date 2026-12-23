@@ -70,9 +70,12 @@ public final class CharacterRoster {
     public var cleanName: (String) -> String = { String($0.prefix(12)) }
     public var nameProblem: (String) -> String? = { $0.trimmingCharacters(in: .whitespaces).isEmpty ? "Give your hero a name" : nil }
 
-    private let defaults = UserDefaults.standard
+    private let defaults: UserDefaults
 
-    public init() {
+    public convenience init() { self.init(defaults: .standard) }
+
+    init(defaults: UserDefaults) {
+        self.defaults = defaults
         if let data = defaults.data(forKey: "characters"),
            let saved = try? JSONDecoder().decode([HeroCharacter].self, from: data) {
             characters = saved

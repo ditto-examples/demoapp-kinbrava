@@ -1,5 +1,7 @@
 #include "../third_party/nlohmann/json.hpp"
 #include "rrgame.h"
+#include "../src/Draw.hpp"
+#include <set>
 #include <fstream>
 #include <iostream>
 #include <memory>
@@ -18,18 +20,86 @@ static void check(bool condition, const char *message) {
   if (!condition)
     throw std::runtime_error(message);
 }
+static void drawTest(const Json &balance) {
+  std::map<std::string, Json> cards;
+  for (const auto &card : balance.at("cards")) cards[card.at("id")] = card;
+  auto face = [&](const char *id, bool solo) {
+    return query({{"op", "cardSummary"}, {"card", cards.at(id)},
+                  {"heal", balance.at("heal")}, {"duel", true}, {"solo", solo}})
+        .at("value").get<std::string>();
+  };
+  check(face("soul_tether", true) == "ward 7 · cleanse" &&
+            face("soul_tether", false) == "+2 power · ward 5",
+        "Solo protection and teammate power gift must have different text");
+  check(face("grove_song", true) == "2%/s ×6" &&
+            face("grove_song", false) == "team 2%/s ×3",
+        "Solo and team regeneration durations");
+  for (const auto &hero : balance.at("classes")) {
+    for (auto mode : {"deck", "arenaDeck", "arena2v2Deck"}) {
+      raid::Draw<int> deck;
+      for (const std::string id : hero.at(mode)) {
+        auto &c = cards.at(id);
+        auto cost = c.at("cost").get<int>();
+        auto &overrides = balance.at("twoVTwo").at("cards");
+        if (std::string(mode) == "arena2v2Deck" && overrides.contains(id))
+          cost = overrides.at(id).value("cost", cost);
+        deck.pool.push_back({c.at("wireId"), cost, c.value("target", "monster") == "monster"});
+      }
+      constexpr int samples = 512, refills = 12;
+      int quick = 0, heavy = 0;
+      std::vector<size_t> variety;
+      for (int seed = 0; seed < samples; ++seed) {
+        auto draw = deck;
+        draw.configure(balance.at("effects"), seed, "seat0");
+        raid::Random player{uint64_t(seed + samples)};
+        std::vector<int> hand;
+        draw.deal(hand);
+        std::set<int> seen(hand.begin(), hand.end());
+        for (int i = 0; i < refills; ++i) {
+          int played = hand[player.below(hand.size())];
+          draw.play(hand, played);
+          check(std::set<int>(hand.begin(), hand.end()).size() == 4 &&
+                    std::find(hand.begin(), hand.end(), played) == hand.end(),
+                "A refill repeated a held card or the last cast");
+          seen.insert(hand.back());
+          bool attack = false;
+          int big = 0;
+          for (auto c : draw.pool) {
+            if (c.id == hand.back()) {
+              quick += c.cost <= 2;
+              heavy += c.cost >= 4;
+            }
+            if (std::find(hand.begin(), hand.end(), c.id) == hand.end()) continue;
+            attack |= c.attack && c.cost <= 2;
+            big += c.cost >= 4;
+          }
+          check(attack && big <= 1, "Refill left an unplayable hand");
+        }
+        variety.push_back(seen.size());
+      }
+      std::sort(variety.begin(), variety.end());
+      std::cout << hero.at("id") << " " << mode << " median " << variety[samples / 2]
+                << " quick " << quick << " heavy " << heavy << " of " << samples * refills << "\n";
+      check(variety[samples / 2] >= 9, "Too few different cards by refill 12");
+      check(quick * 2 >= samples * refills && heavy * 100 <= 15 * samples * refills,
+            "Refill distribution outside the cost targets");
+    }
+  }
+}
 static void tutorialTest(const Json &balance) {
   auto page = [&](std::string route) {
     auto screen =
         query({{"op", "tutorial"}, {"route", route}, {"balance", balance}})
             .at("value");
-    for (const auto &row : screen.at("rows"))
+    for (const auto &row : screen.at("rows")) {
+      check(row.is_array() && !row.empty(), "Every tutorial row must be a nonempty array");
       for (const auto &item : row) {
         check(item.at("art") != "" && item.at("frame") != "",
               "Missing tutorial art");
         check(item.at("focus") == (item.at("frame") == "button_frame_on"),
               "Missing selection frame");
       }
+    }
     return screen;
   };
   auto home = page("");
@@ -38,12 +108,30 @@ static void tutorialTest(const Json &balance) {
             intro.find("PvP") != std::string::npos,
         "Tutorial intro covers both game modes");
   const auto &menu = home.at("rows");
-  check(menu.size() == 5 && menu[0][0]["label"] == "Learn Raid" &&
+  check(menu.size() == 6 && menu[0][0]["label"] == "Learn Raid" &&
             menu[1][0]["label"] == "Full practice Raid" &&
             menu[2][0]["label"] == "Learn 1v1 PvP" &&
             menu[3][0]["label"] == "Practice 1v1 PvP" &&
             menu[4][0]["label"] == "Class guide",
         "Tutorial menu order");
+  auto starters = page(menu[5][0]["action"])["rows"];
+  check(starters.size() == balance.at("classes").size(), "Combo lesson for each class");
+  for (const auto &starter : starters) {
+    auto lesson = page(starter[0]["action"]);
+    check(!lesson["rows"].empty(), "A starter must have a follow-up");
+    for (const auto &option : lesson["rows"])
+      check(page(option[0]["action"])["backToTutorial"], "Every follow-up opens a valid page");
+  }
+  auto hex = page(starters[0][0]["action"]);
+  for (auto &option : hex["rows"]) {
+    auto team = page(option[0]["action"]);
+    auto trap = page(team["rows"][0][0]["action"]);
+    for (auto &attack : trap["rows"]) {
+      auto rain = page(attack[0]["action"]);
+      check(rain["rows"][0][0]["label"] == "Spring Rain", "HoT lesson after trap");
+      check(page(rain["rows"][0][0]["action"])["backToTutorial"], "Combo lesson exit");
+    }
+  }
   const auto opening = page(menu[2][0]["action"]);
   auto cast = [&](const Json &state, const std::string &label,
                   const std::string &target) {
@@ -58,11 +146,19 @@ static void tutorialTest(const Json &balance) {
     throw std::runtime_error("Missing duel card " + label);
   };
   check(!opening.contains("tick") && opening["fight"]["fire"] &&
-            opening["rows"][1][1]["summary"] == "12 dmg",
+            opening["rows"][1][1]["summary"] == "12 dmg · Ember +4",
         "Paused opening and Arena card text");
+  auto stat = [&](const char *group, const char *id, const char *key) {
+    for (const auto &row : balance.at(group))
+      if (row.at("id") == id) return row.at(key).get<int>();
+    throw std::runtime_error(std::string("Missing tutorial data for ") + id);
+  };
+  const int multiplier = balance.at("weakness").at("multiplier");
+  const int afterFire = stat("classes", "rogue", "arenaHp") - multiplier * stat("cards", "firebolt", "damage");
+  const int afterIce = afterFire - multiplier * stat("cards", "frost_lance", "damage");
   const auto blocked = cast(opening, "Firebolt", "enemy");
   check(blocked["fight"]["power"] == 3 &&
-            blocked["rows"][0][0]["detail"] == "208 HP / Weak to FIRE",
+            blocked["rows"][0][0]["detail"] == std::to_string(afterFire) + " HP / Weak to FIRE",
         "Opening weakness hit and Mana cost");
   check(page(blocked["fight"]["miss"])["rows"] == blocked.at("rows"),
         "A missed cast spends nothing");
@@ -74,7 +170,7 @@ static void tutorialTest(const Json &balance) {
             warmup["fight"]["power"] == 4,
         "Shield stops Pip and Mana refills before ICE");
   const auto freePlay = cast(warmup, "Frost Lance", "enemy");
-  check(freePlay["rows"][0][0]["detail"] == "172 HP / Weak to ICE" &&
+  check(freePlay["rows"][0][0]["detail"] == std::to_string(afterIce) + " HP / Weak to ICE" &&
             freePlay.contains("tick"),
         "ICE damage starts free play");
   for (bool idle : {true, false}) {
@@ -98,13 +194,13 @@ static void tutorialTest(const Json &balance) {
     check(page(duel["award"]["action"]) == opening, "Clean Arena replay");
   }
   const auto setup = page(menu[3][0]["action"]);
-  check(setup["rows"].size() == 4, "Choose any Arena class");
+  check(setup["rows"].size() == balance.at("classes").size(), "Choose any Arena class");
   for (const auto &pick : setup.at("rows")) {
     const auto bots = page(pick[0]["action"]);
-    check(bots.at("rows").size() == 5 &&
-              page(bots["rows"][4][0]["action"]) == setup,
+    check(bots.at("rows").size() == setup["rows"].size() + 1 &&
+              page(bots["rows"].back()[0]["action"]) == setup,
           "Choose any opponent or change class");
-    for (int i = 0; i < 4; ++i) {
+    for (size_t i = 0; i < setup["rows"].size(); ++i) {
       const auto &choice = bots["rows"][i][0];
       const std::string start = choice["action"];
       const auto ready = page(start);
@@ -122,7 +218,7 @@ static void tutorialTest(const Json &balance) {
               "Any affordable opening card without hints");
       check(page(live.at("fight").at("miss")) == live,
             "No hint on missed drop");
-      auto attacked = page(live["rows"][1][1]["action"]);
+      auto attacked = page(live["rows"][1][0]["action"]);
       check(attacked["fight"]["power"] < live["fight"]["power"] &&
                 attacked["rows"][0][0]["meter"] < 100,
             "Choose a different opening attack");
@@ -132,10 +228,10 @@ static void tutorialTest(const Json &balance) {
     }
   }
   const std::string spar = "spar/mage/rogue/";
-  auto fast = page(spar + std::string(10, '.'));
+  auto fast = page(spar + std::string(16, '.'));
   check(fast.at("fight").at("hp") <
             page(spar + std::string(7, '.'))["fight"]["hp"],
-        "Normal Arena bot can cast twice by two seconds");
+        "Normal Arena bot attacks again within five seconds");
   const auto finished = page(spar + std::string(366, '.'));
   check(finished["award"]["lost"] == true && !finished.contains("tick") &&
             finished["prompt"] == "Pip knocked you out." &&
@@ -275,7 +371,7 @@ static void tutorialTest(const Json &balance) {
             shield.at("effects")[0].at("icon") == "effect_shield",
         "2v2 shield override");
   check(findCard("cleric/arena2v2Deck", "Heal").at("effects")[0].at("text") ==
-            "Heals you or an ally for 20% HP",
+            "Heals you or an ally for 15% HP",
         "2v2 heal override");
   for (const auto &hero : balance.at("classes"))
     for (auto mode : {"deck", "arenaDeck", "arena2v2Deck"}) {
@@ -304,6 +400,7 @@ int main(int argc, char **argv) {
     check(argc == 2, "Expected the balance file");
     std::ifstream file(argv[1]);
     auto balance = Json::parse(file);
+    drawTest(balance);
     tutorialTest(balance);
     check(
         query({{"op", "validateBalance"}, {"balance", balance}}).at("value") ==

@@ -33,6 +33,8 @@ rr_arena_hero *rr_arena_create(const rr_arena_config *config, const rr_arena_car
                                int32_t weakness_count, int64_t start_ms);
 void rr_arena_destroy(rr_arena_hero *hero);
 int32_t rr_arena_tick(rr_arena_hero *hero, int64_t now);
+// Public status text, valid until the next effects call on this thread.
+const char *rr_arena_effects(rr_arena_hero *hero, int64_t now);
 rr_arena_view rr_arena_snapshot(rr_arena_hero *hero, int64_t now);
 int32_t rr_arena_hand(const rr_arena_hero *hero, int32_t *out, int32_t capacity);
 int32_t rr_arena_attack(const rr_arena_hero *hero, int32_t card);

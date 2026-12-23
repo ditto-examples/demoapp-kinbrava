@@ -36,6 +36,7 @@ data class TourneyHeroSnapshot(
     val hp: Int, val maxHp: Int, val powerMilli: Int, val hand: List<Int>, val weakness: String, val glowing: Boolean,
     val knockedOut: Boolean, val shielded: Boolean = false, val reflecting: Boolean = false, val poisoned: Boolean = false,
     val marked: Boolean = false,
+    val effects: String = "",
     /** Phase 7: a partner's Guard Ally is up for this hero (`TourneyHeroState.guarded`). */
     val guarded: Boolean = false,
 )
@@ -631,7 +632,7 @@ class TourneyMatchClientCore(
             h.slot to TourneyHeroSnapshot(
                 hp = h.hp, maxHp = h.max_hp, powerMilli = if (mine) s.power_milli else 0, hand = if (mine) s.hand else emptyList(),
                 weakness = h.weakness, glowing = h.glowing, knockedOut = h.knocked_out, shielded = h.shielded,
-                reflecting = h.reflecting, poisoned = h.poisoned, marked = h.marked, guarded = h.guarded,
+                reflecting = h.reflecting, poisoned = h.poisoned, marked = h.marked, guarded = h.guarded, effects = h.effects,
             )
         }
         stateAtMs = at
@@ -1114,7 +1115,7 @@ class TourneyMatchClientCore(
             h.slot to TourneyHeroSnapshot(
                 hp = h.hp, maxHp = h.max_hp, powerMilli = 0, hand = emptyList(), weakness = h.weakness, glowing = h.glowing,
                 knockedOut = h.knocked_out, shielded = h.shielded, reflecting = h.reflecting, poisoned = h.poisoned, marked = h.marked,
-                guarded = h.guarded,
+                guarded = h.guarded, effects = h.effects,
             )
         }
         aims = aimsOf(s.aims)

@@ -19,7 +19,7 @@ internal sealed partial class DesktopGame
         returnCode = field;
         Home();
         newBook = hero == null;
-        bookDraft = hero ?? new(Guid.NewGuid().ToString(), "", HeroClass.Warrior, Random.Shared.Next(1, 25));
+        bookDraft = hero ?? new(Guid.NewGuid().ToString(), "", HeroClass.Warrior, Random.Shared.Next(1, 29));
         field = bookDraft.Name; editing = true; page = Page.Hero;
         bookProblem = ""; menuScroll = 0; focus = -1;
     }

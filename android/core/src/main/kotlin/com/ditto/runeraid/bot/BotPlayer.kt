@@ -94,9 +94,9 @@ class BotPlayer(private val balance: Balance, val skill: BotSkill, val classId: 
         powerMilli = state.your_power_tenths * 100, catchId = null, catchDeadlineMs = 0, interruptReady = state.interrupt_ready,
         monsters = state.monsters.mapIndexed { i, m ->
             BotMonster(i, m.hp_pct > 0, m.hp_pct, elementOf(m.glow), m.frozen, m.poisoned, m.marked,
-                m.ability, m.ability_ms.toLong(), m.ability_target - 1, m.boss, wireId = m.id)
+                m.ability, m.ability_ms.toLong(), m.ability_target - 1, m.boss, wireId = m.id, setups = m.setups)
         },
-        heroes = state.heroes.map { h -> BotHero(h.slot, h.hp, h.max_hp, lifeOf(h.life), h.away, h.shielded, h.taunting, h.guarded) },
+        heroes = state.heroes.map { h -> BotHero(h.slot, h.hp, h.max_hp, lifeOf(h.life), h.away, h.shielded, h.taunting, h.guarded, h.regen_ticks) },
     ).fields()
 
     fun tick(nowMs: Long): List<BotOutput> {
@@ -144,6 +144,8 @@ class BotPlayer(private val balance: Balance, val skill: BotSkill, val classId: 
             com.ditto.runeraid.proto.Element.ELEMENT_ICE -> Element.ICE
             com.ditto.runeraid.proto.Element.ELEMENT_HOLY -> Element.HOLY
             com.ditto.runeraid.proto.Element.ELEMENT_POISON -> Element.POISON
+            com.ditto.runeraid.proto.Element.ELEMENT_NATURE -> Element.NATURE
+            com.ditto.runeraid.proto.Element.ELEMENT_SHADOW -> Element.SHADOW
             else -> null
         }
 

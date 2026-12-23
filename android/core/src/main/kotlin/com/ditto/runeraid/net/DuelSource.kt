@@ -78,6 +78,7 @@ data class DuelHero(
     val guarded: Boolean,
     /** This phone's hero (fighting only). */
     val isMe: Boolean,
+    val effects: String = "",
 )
 
 /** Phase 7: one hero's aim ([caster] dragging [card] at [target], [progress] 0…1). Swift twin: `DuelAim`. */

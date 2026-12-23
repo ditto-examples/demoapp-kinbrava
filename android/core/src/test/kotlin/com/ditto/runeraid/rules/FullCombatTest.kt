@@ -9,7 +9,7 @@ import kotlin.test.assertTrue
 
 /** Combos and effects on one monster (Spore Toad: Fire glows 0–2000, Ice 3500–5500; other hits are resisted, 50 %). */
 class ComboTest {
-    private val b = Balance.default
+    private val b = scriptedHands
     /** A Spore Toad pinned at 132 HP (the original 4-player size), so the combo maths below stays readable. */
     private fun toad() = MonsterState.spawn(b.monster("spore_toad"), 4, 0, b).copy(maxHp = 132, hp = 132)
     private fun hit(m: MonsterState, player: String, card: String, at: Long) = Combat.resolveHit(m, Hit(player, card, at), b)
@@ -77,7 +77,7 @@ class ComboTest {
 
 /** A Raid room on the default difficulty (Normal); expected numbers come from balance.json. */
 class RaidFullCombatTest {
-    private val b = Balance.default
+    private val b = scriptedHands
     private fun wire(id: String) = b.card(id).wireId
     private val normal = b.difficulties.getValue(Difficulty.NORMAL)
 
@@ -337,14 +337,14 @@ class RaidFullCombatTest {
 }
 
 class ArenaEffectsTest {
-    private val b = Balance.default
+    private val b = scriptedHands
     private fun wire(id: String) = b.card(id).wireId
 
     @Test
     fun arenaDecksHoldNoTeammateOnlyCards() {
         for (c in b.classes) for (id in ArenaHero.deck(b, c.id)) {
             val card = b.card(id)
-            assertTrue(card.target != CardTarget.ALLY || card.soloHealPct > 0, "${c.id} $id")
+            assertTrue(card.target != CardTarget.ALLY || card.soloHealPct > 0 || card.soloWard > 0 || card.soloReflectMs > 0, "${c.id} $id")
         }
         assertFalse("mana_gift" in ArenaHero.deck(b, "mage"))
     }

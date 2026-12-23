@@ -2360,6 +2360,10 @@ class PocArenaSession(
         "mage" -> HeroClass.HERO_CLASS_MAGE
         "cleric" -> HeroClass.HERO_CLASS_CLERIC
         "rogue" -> HeroClass.HERO_CLASS_ROGUE
+        "druid" -> HeroClass.HERO_CLASS_DRUID
+        "warlock" -> HeroClass.HERO_CLASS_WARLOCK
+        "ranger" -> HeroClass.HERO_CLASS_RANGER
+        "monk" -> HeroClass.HERO_CLASS_MONK
         else -> HeroClass.HERO_CLASS_WARRIOR
     }
 
@@ -2369,6 +2373,8 @@ class PocArenaSession(
         com.ditto.runeraid.proto.Element.ELEMENT_ICE -> Element.ICE
         com.ditto.runeraid.proto.Element.ELEMENT_HOLY -> Element.HOLY
         com.ditto.runeraid.proto.Element.ELEMENT_POISON -> Element.POISON
+        com.ditto.runeraid.proto.Element.ELEMENT_NATURE -> Element.NATURE
+        com.ditto.runeraid.proto.Element.ELEMENT_SHADOW -> Element.SHADOW
         else -> null
     }
 
@@ -2378,6 +2384,8 @@ class PocArenaSession(
         Element.ICE -> com.ditto.runeraid.proto.Element.ELEMENT_ICE
         Element.HOLY -> com.ditto.runeraid.proto.Element.ELEMENT_HOLY
         Element.POISON -> com.ditto.runeraid.proto.Element.ELEMENT_POISON
+        Element.NATURE -> com.ditto.runeraid.proto.Element.ELEMENT_NATURE
+        Element.SHADOW -> com.ditto.runeraid.proto.Element.ELEMENT_SHADOW
     }
 
     private fun now() = SystemClock.elapsedRealtime()

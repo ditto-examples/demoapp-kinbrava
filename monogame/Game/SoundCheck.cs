@@ -572,6 +572,8 @@ internal static unsafe class SoundCheck
         Same("Element.Ice", (int)Element.Ice, rrsfx_element_from("ice"));
         Same("Element.Holy", (int)Element.Holy, rrsfx_element_from("holy"));
         Same("Element.Poison", (int)Element.Poison, rrsfx_element_from("poison"));
+        Same("Element.Nature", (int)Element.Nature, rrsfx_element_from("nature"));
+        Same("Element.Shadow", (int)Element.Shadow, rrsfx_element_from("shadow"));
 
         var phone = rrsfx_raid_phone_new();
         try

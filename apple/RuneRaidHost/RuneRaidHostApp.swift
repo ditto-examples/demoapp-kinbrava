@@ -58,7 +58,7 @@ struct RuneRaidHostApp: App {
                 _ = await botCleanup.performRemoval(token)
             }))
             .launchSplash(title: "KinBrava Mesh Server") // KinBrava Mesh Server / Powered by Ditto, each cold launch (RR_SPLASH=0 skips)
-            .pixelText() // Pixelify Sans without its "fi"/"fl" ligatures, which read as an "A" (PixelFont)
+            .pixelText()
             // Leaving during a run: save the run's record so far, so the players' codes find it (event stats).
             .onChange(of: scenePhase) { _, phase in
                 guard phase == .background else { return }

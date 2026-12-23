@@ -29,7 +29,7 @@ const Cue* cueAt(int index);
 
 // The same numbers as rrfx::Kind and rrfx::Element (pinned by the kindNumbersMatchRrfx test, which links both).
 enum class FxKind { Cast, Hit, Heal, Shield, Block, KnockOut, NoPower, Poison, PowerGift };
-enum class Element { None, Physical, Fire, Ice, Holy, Poison };
+enum class Element { None, Physical, Fire, Ice, Holy, Poison, Nature, Shadow };
 
 // One mapped effect event (rrfx_event's kind, element and flags). Plain ints, so any number from the C side is safe:
 // an unknown kind plays nothing, an unknown element on a hit is a physical hit.

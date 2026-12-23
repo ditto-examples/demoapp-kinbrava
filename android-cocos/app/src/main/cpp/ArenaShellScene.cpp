@@ -26,9 +26,9 @@
 USING_NS_CC;
 
 namespace {
-constexpr char kFont[] = "pixelify_sans_regular.ttf";
-constexpr char kMediumFont[] = "pixelify_sans_medium.ttf";
-constexpr char kBoldFont[] = "pixelify_sans_bold.ttf";
+constexpr char kFont[] = "kinbrava_pixel_regular.ttf";
+constexpr char kMediumFont[] = "kinbrava_pixel_regular.ttf";
+constexpr char kBoldFont[] = "kinbrava_pixel_bold.ttf";
 constexpr char kLogTag[] = "RuneRaidCocos";
 
 std::mutex replayMutex;

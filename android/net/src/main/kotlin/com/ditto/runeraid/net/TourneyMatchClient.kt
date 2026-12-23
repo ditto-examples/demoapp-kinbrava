@@ -510,7 +510,7 @@ class TourneyMatchClient(
         return DuelHero(slot, watchedName(slot), cls, portrait, h?.hp ?: full, maxOf(1, h?.maxHp ?: full),
             isMe, elementOf(h?.weakness) ?: Element.PHYSICAL, h?.glowing ?: false,
             h?.knockedOut ?: false, h?.shielded ?: false, h?.reflecting ?: false, h?.poisoned ?: false, h?.marked ?: false,
-            h?.guarded ?: false, isMe)
+            h?.guarded ?: false, isMe, h?.effects.orEmpty())
     }
 
     override fun canTarget(cardWireId: Int, slot: Int): Boolean = !watching && core.canTarget(cardWireId, slot)
@@ -627,7 +627,7 @@ class TourneyMatchClient(
             return ArenaHeroView(hp, hp, 0, emptyList(), Element.PHYSICAL, glowing = false, knockedOut = false)
         }
         return ArenaHeroView(h.hp, h.maxHp, h.powerMilli, h.hand, elementOf(h.weakness) ?: Element.PHYSICAL, h.glowing, h.knockedOut,
-            h.shielded, h.reflecting, h.poisoned, h.marked)
+            h.shielded, h.reflecting, h.poisoned, h.marked, effects = h.effects)
     }
 
     private fun opponentView(): ArenaClient.Opponent? {
@@ -638,7 +638,7 @@ class TourneyMatchClient(
             playerId = seat.playerId, peerKey = "", name = seat.name, classId = seat.heroClass,
             portraitId = seatInfo?.portraits?.get(seat.playerId) ?: 1, hp = h?.hp ?: full, maxHp = maxOf(1, h?.maxHp ?: full),
             glow = h?.let { if (it.glowing) elementOf(it.weakness) else null }, knockedOut = h?.knockedOut ?: false,
-            shielded = h?.shielded ?: false, incomingCard = if (watching) 0 else core.incomingCard,
+            shielded = h?.shielded ?: false, effects = h?.effects.orEmpty(), incomingCard = if (watching) 0 else core.incomingCard,
             incomingAtMs = if (watching || core.incomingCard == 0) 0 else core.incomingAtMs,
         )
     }

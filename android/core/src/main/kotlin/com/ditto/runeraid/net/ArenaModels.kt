@@ -44,6 +44,7 @@ data class ArenaOpponent(
     val shielded: Boolean = false,
     val incomingCard: Int = 0,
     val incomingAtMs: Long = 0,
+    val effects: String = "",
 )
 
 /** A teammate in the party area (2v2; today only [ArenaMock]). */
@@ -103,5 +104,7 @@ object ArenaProtocol {
         Element.ICE -> ProtoElement.ELEMENT_ICE
         Element.HOLY -> ProtoElement.ELEMENT_HOLY
         Element.POISON -> ProtoElement.ELEMENT_POISON
+        Element.NATURE -> ProtoElement.ELEMENT_NATURE
+        Element.SHADOW -> ProtoElement.ELEMENT_SHADOW
     }
 }

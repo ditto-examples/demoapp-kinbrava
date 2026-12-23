@@ -70,7 +70,7 @@ Node* RaidBadges::badge(Kind kind) {
     }
     const char* names[] = {"BOSS", "BOT", "", "", "", "", "SHIELD", "GUARDED", "TAUNT", "TARGET!"};
     const bool boss = kind == Boss;
-    auto label = Label::createWithTTF(names[kind], "pixelify_sans_bold.ttf",
+    auto label = Label::createWithTTF(names[kind], "kinbrava_pixel_bold.ttf",
                                       (boss || kind == Target ? 10 : 8) * density);
     label->setScale(1 / density);
     label->setTextColor(boss ? Color4B(gold) : Color4B(dark));

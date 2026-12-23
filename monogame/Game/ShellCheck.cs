@@ -95,19 +95,19 @@ internal static class ShellCheck
         const int version = 3;
         JsonNode?[] docs =
         [
-            JsonNode.Parse("""{"_id": {"matchId": 5}, "status": "lobby", "rules": 3, "players": {"x": {"protocol": 13, "peerKey": "host-a"}}}"""),
-            JsonNode.Parse("""{"_id": {"matchId": "BAD1"}, "status": "lobby", "rules": "3", "players": {"x": {"protocol": 13, "peerKey": "host-a"}}}"""),
-            JsonNode.Parse("""{"_id": {"matchId": "BAD2"}, "status": "lobby", "rules": 3, "players": {"x": {"protocol": "13", "peerKey": 1}}}"""),
+            JsonNode.Parse("""{"_id": {"matchId": 5}, "status": "lobby", "rules": 3, "players": {"x": {"protocol": 14, "peerKey": "host-a"}}}"""),
+            JsonNode.Parse("""{"_id": {"matchId": "BAD1"}, "status": "lobby", "rules": "3", "players": {"x": {"protocol": 14, "peerKey": "host-a"}}}"""),
+            JsonNode.Parse("""{"_id": {"matchId": "BAD2"}, "status": "lobby", "rules": 3, "players": {"x": {"protocol": "14", "peerKey": 1}}}"""),
             JsonNode.Parse("""{"_id": {"matchId": "BAD3"}, "status": "lobby", "rules": 3, "players": {"x": 4}}"""),
             JsonNode.Parse("""{"_id": "BAD4", "status": "lobby", "rules": 3, "players": []}"""),
-            JsonNode.Parse("""{"_id": {"matchId": "GOOD"}, "status": "lobby", "format": "1v1", "rules": 3, "players": {"x": {"protocol": 13, "peerKey": "host-b", "name": 9}}}"""),
+            JsonNode.Parse("""{"_id": {"matchId": "GOOD"}, "status": "lobby", "format": "1v1", "rules": 3, "players": {"x": {"protocol": 14, "peerKey": "host-b", "name": 9}}}"""),
             null
         ];
         var listings = ArenaSession.ParseListings(docs, version, "me", peers);
         Expect(listings is [{ Id: "GOOD", Name: "Hero" }], "a malformed arenaMatches row was listed or broke the list");
 
-        var rival = ArenaSession.Rival(JsonNode.Parse("""{"players": {"me": {}, "a": {"peerKey": 4}, "b": {"peerKey": "p", "name": 1, "portraitId": "x", "protocol": 13}}}"""), "me");
-        Expect(rival is { Id: "b", Peer: "p", Fighter: { Name: "?", Class: "warrior", Portrait: 1 }, Protocol: 13 }, "rival defaults");
+        var rival = ArenaSession.Rival(JsonNode.Parse("""{"players": {"me": {}, "a": {"peerKey": 4}, "b": {"peerKey": "p", "name": 1, "portraitId": "x", "protocol": 14}}}"""), "me");
+        Expect(rival is { Id: "b", Peer: "p", Fighter: { Name: "?", Class: "warrior", Portrait: 1 }, Protocol: 14 }, "rival defaults");
         Expect(ArenaSession.Rival(JsonNode.Parse("""{"players": {"me": {}, "a": "x"}}"""), "me") == null, "a rival without a peer key");
 
         var end = ArenaSession.EndOf(JsonNode.Parse("""{"ends": {"them": {"dead": "yes", "hp": 4000, "at": -5, "seq": 2}}}"""), "them");

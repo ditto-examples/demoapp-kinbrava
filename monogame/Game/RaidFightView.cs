@@ -366,7 +366,7 @@ internal sealed partial class DesktopGame
             else Art("monster_" + m.Id, art);
             if (!MonsterAlive(m)) Fill(art, Color.Black * .45f);
             RoundedPanel(tag, 6, Ink * .91f);
-            string detail = !MonsterAlive(m) ? "Defeated" : m.Frozen ? "Frozen" : m.Poisoned ? "Poison" : m.Marked ? "Marked" : m.Boss ? "BOSS" : "";
+            string detail = !MonsterAlive(m) ? "Defeated" : m.Setups.Length > 0 ? m.Setups : m.Frozen ? "Frozen" : m.Poisoned ? "Poison" : m.Marked ? "Marked" : m.Boss ? "BOSS" : "";
             MenuText(catalog.Name(m.Id), new(tag.X + 3, tag.Y + 2, labelW - 6, detail == "" ? 26 : 18), 15, MenuGold, true, 0);
             if (detail.Length > 0) MenuText(detail, new(tag.X + 3, tag.Y + 19, labelW - 6, 12), 11, m.Boss && detail == "BOSS" ? FightHoly : LobbyText, false, 0);
             FightBar(new(tag.X + 7, tag.Bottom - 7, labelW - 14, 5), m.HpPct, 100, Gold);

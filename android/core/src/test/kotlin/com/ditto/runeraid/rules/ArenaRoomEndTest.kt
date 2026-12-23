@@ -8,7 +8,7 @@ import kotlin.test.assertTrue
 class ArenaRoomEndTest {
     /** The file's numbers with no `tournament` overrides: a no-op while that section is empty, kept so these tests stay on today's Arena numbers if overrides return. */
     /** The mechanics on the plain Arena numbers: no `tournament` or `twoVTwo` overrides (the file's tuned 2v2 numbers are the simulator's). */
-    private val b = Balance.default.copy(tournament = TournamentBalance(), twoVTwo = TwoVTwoBalance(arenaReviveHpPct = Balance.default.twoVTwo.arenaReviveHpPct))
+    private val b = scriptedHands.copy(tournament = TournamentBalance(), twoVTwo = TwoVTwoBalance(arenaReviveHpPct = 25))
     private fun wire(id: String) = b.card(id).wireId
 
     /**

@@ -34,6 +34,7 @@ private object NativeHeroes {
 internal class NativeArenaHero(balance: ByteArray, classId: ByteArray, deck: ByteArray, start: Long) {
     @JvmField val handle = NativeHeroes.create(balance, classId, deck, start)
     init { NativeHeroes.own(this, handle) }
+    external fun effects(now: Long): String
     external fun hp(): Int
     external fun damage(): Int
     external fun weaknessHits(): Int

@@ -45,6 +45,10 @@ struct PracticeDuel {
 
   static string portrait(const Json &hero, bool bot) {
     const string id = word(hero, "id");
+    if (id == "druid") return "portrait_25";
+    if (id == "warlock") return "portrait_26";
+    if (id == "ranger") return "portrait_27";
+    if (id == "monk") return "portrait_28";
     if (id == "warrior")
       return bot ? "portrait_03" : "portrait_01";
     if (id == "cleric")
@@ -223,7 +227,9 @@ struct PracticeDuel {
       const bool attack = word(c, "target", "monster") == "monster";
       bool eligible =
           !result.ended && !waiting && (required.empty() || name == required);
-      const bool playable = eligible && number(c, "cost") <= power;
+      const int payment = number(c, "hpCostPct");
+      const bool playable = eligible && number(c, "cost") <= power &&
+          (!payment || (power < cap && me.hp > std::max(1, me.max_hp * payment / 100)));
       const string next = log + char('A' + cards.size());
       auto element = word(c, "element");
       std::transform(element.begin(), element.end(), element.begin(),
@@ -237,14 +243,8 @@ struct PracticeDuel {
       face["drops"] = Json::object();
       if (playable)
         face["drops"][attack ? "enemy" : "you"] = next;
-      // The shared Raid face would advertise a freeze that Arena doesn't apply.
-      if (number(c, "freezeMs") || flag(c, "shatters") || flag(c, "backstab"))
-        face["summary"] = to_string(number(c, "damage")) + " dmg";
-      if (number(c, "soloHealPct"))
-        face["summary"] = "heal " + to_string(number(c, "soloHealPct")) + "%";
-      if (number(c, "partyHealPct"))
-        face["summary"] = to_string(number(c, "damage")) + " dmg, heal " +
-                          to_string(number(c, "partyHealPct")) + "%";
+      face["summary"] = utility("cardSummary", {{"card", c}, {"heal", b.at("heal")},
+                                                {"duel", true}, {"solo", true}});
       cards.push_back(face);
     }
     auto status = [](const rr_arena_view &v, const Json &hero,
@@ -337,7 +337,15 @@ Json practiceArena(const Json &balance, string route) {
     bot = route.substr(split + 1, last - split - 1);
     start = last + 1;
   }
-  PracticeDuel duel(balance, hero, bot, route.substr(0, start));
+  auto rules = balance;
+  if (route.rfind("duel", 0) == 0) {
+    rules["effects"]["quickWeight"] = 0;
+    for (auto& cls : rules["classes"]) {
+      if (cls["id"] == "mage") cls["arenaDeck"] = {"firebolt","frost_lance","scorch","siphon","mana_shield"};
+      if (cls["id"] == "rogue") cls["arenaDeck"] = {"backstab","poison_dagger","exploit","venom_cloud","shadowstep","bandage"};
+    }
+  }
+  PracticeDuel duel(rules, hero, bot, route.substr(0, start));
   for (size_t i = start; i < route.size(); ++i)
     duel.advance(route[i]);
   return duel.page(route, retry);

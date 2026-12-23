@@ -62,7 +62,7 @@ internal sealed class Profile
         {
             PlayerId = ByteString.CopyFromUtf8(DeviceId),
             HeroId = HeroId,
-            ProtocolVersion = 13,
+            ProtocolVersion = 14,
             HeroClass = Class,
             PortraitId = (uint)Portrait,
             BotMode = AutoPlay,
@@ -227,6 +227,9 @@ internal sealed class Catalog
 {
     readonly Dictionary<uint, JsonNode> items = [];
     readonly Dictionary<uint, string> summaries = [];
+    readonly Dictionary<(uint Id, bool Team), (string Summary, int Cost)> duelFaces = [];
+    internal (string Summary, int Cost) DuelFace(uint id, bool team) =>
+        duelFaces.GetValueOrDefault((id, team), (Summary(id), Cost(id)));
     readonly Dictionary<string, string> powerNames = [];
     internal int MaxPower { get; }
     internal string Summary(uint id) => summaries.GetValueOrDefault(id, "");
@@ -239,6 +242,15 @@ internal sealed class Catalog
     public Catalog(string file)
     {
         var balance = JsonNode.Parse(File.ReadAllText(file))!;
+        foreach (bool team in new[] { false, true })
+        {
+            var rules = team ? GameRules.Call(new { op = "twoVTwoBalance", balance }) : balance;
+            foreach (var card in rules["cards"]!.AsArray())
+            {
+                string face = GameRules.Call(new { op = "cardSummary", card, heal = rules["heal"], duel = true, solo = !team }).GetValue<string>();
+                duelFaces[((uint)card!["wireId"]!, team)] = (face, (int)card["cost"]!);
+            }
+        }
         MaxPower = (int)balance["power"]!["max"]!;
         foreach (var (id, ms) in balance["raid"]!["reviveWindowMs"]!.AsObject())
             ReviveSeconds[Enum.Parse<Difficulty>(id, true)] = (int)ms! / 1000;

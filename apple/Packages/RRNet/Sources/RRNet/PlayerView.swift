@@ -1392,7 +1392,7 @@ struct MonsterTile: View {
                 .frame(height: Self.textRow)
                 let tags = [monster.frozen ? (isWarrior ? "FROZEN · SHATTER IT" : "FROZEN") : nil,
                             monster.poisoned ? "POISON · FIRE = FLARE" : nil,
-                            monster.marked ? "MARKED +50%" : nil].compactMap { $0 }
+                            monster.marked ? "MARKED +50%" : nil, monster.setups.isEmpty ? nil : monster.setups].compactMap { $0 }
                 Text(monster.alive && !tags.isEmpty ? tags.joined(separator: " · ") : " ").font(.px(.caption2, .bold))
                     .foregroundStyle(monster.frozen ? RaidElement.ice.color : (monster.marked ? RaidElement.holy.color : RaidElement.poison.color))
                     .multilineTextAlignment(.center)
@@ -1453,7 +1453,7 @@ struct MonsterTile: View {
         let tags = [weak,
                     monster.frozen ? (isWarrior ? "FROZEN · SHATTER IT" : "FROZEN") : nil,
                     monster.poisoned ? "POISON · FIRE = FLARE" : nil,
-                    monster.marked ? "MARKED +50%" : nil].compactMap { $0 }
+                    monster.marked ? "MARKED +50%" : nil, monster.setups.isEmpty ? nil : monster.setups].compactMap { $0 }
         let status = !monster.alive ? "DEFEATED" : (tags.isEmpty ? " " : tags.joined(separator: " · "))
         let statusColor = !monster.alive ? Palette.muted
             : (monster.frozen ? RaidElement.ice.color : (monster.marked ? RaidElement.holy.color
@@ -1601,6 +1601,8 @@ struct HeroCard: View {
                     HStack(spacing: 2) {
                         Text(name).font(.px(.caption2, .bold)).foregroundStyle(slotColor)
                         if hero.bot { BotTag() }
+                        if hero.regenTicks > 0 { Text("+×\(hero.regenTicks)").foregroundStyle(.green) }
+                        if hero.ward > 0 { Text("W\(hero.ward)").foregroundStyle(.cyan) }
                         if hero.guarded { Image(systemName: "person.2.fill").foregroundStyle(.orange) }
                         if hero.taunting { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Palette.warn) }
                     }
@@ -1633,7 +1635,9 @@ struct HeroCard: View {
             HStack(spacing: 3) {
                 Text(name).font(.px(.caption2, .bold)).foregroundStyle(slotColor)
                 if hero.bot { BotTag() }
-                if hero.guarded { Image(systemName: "person.2.fill").font(.px(size: 9)).foregroundStyle(.orange) }
+                if hero.regenTicks > 0 { Text("+×\(hero.regenTicks)").foregroundStyle(.green) }
+                        if hero.ward > 0 { Text("W\(hero.ward)").foregroundStyle(.cyan) }
+                        if hero.guarded { Image(systemName: "person.2.fill").font(.px(size: 9)).foregroundStyle(.orange) }
                 if hero.taunting { Image(systemName: "exclamationmark.triangle.fill").font(.px(size: 9)).foregroundStyle(Palette.warn) }
             }
             .lineLimit(1).minimumScaleFactor(0.7)

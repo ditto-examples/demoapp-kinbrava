@@ -112,7 +112,7 @@ class RaidWire(
         val monsters = v.monsters.map { m ->
             val t = m.telegraph
             MonsterState(id = m.wireId, hp_pct = m.hpPercent, glow = if (m.glowing) elementOf(m.weakness) else com.ditto.runeraid.proto.Element.ELEMENT_UNSPECIFIED,
-                frozen = m.frozen, poisoned = m.poisoned, marked = m.marked, boss = m.boss,
+                frozen = m.frozen, poisoned = m.poisoned, marked = m.marked, setups = m.setups, boss = m.boss,
                 ability = t?.abilityWireId ?: 0, ability_ms = t?.msLeft(now)?.toInt() ?: 0,
                 ability_windup_ms = t?.let { (it.landsAtMs - it.startMs).toInt() } ?: 0,
                 ability_target = t?.targetId?.let { slotOf(it)?.plus(1) } ?: 0)
@@ -121,7 +121,7 @@ class RaidWire(
             val s = slotOf(p.id) ?: return@mapNotNull null
             HeroState(slot = s, hero_class = classOf(p.classId), hp = maxOf(0, p.hp), max_hp = p.maxHp, down_ms = p.downMs.toInt(),
                 shielded = p.blocking || p.dodging, guarded = p.guardedBy != null, taunting = p.taunting, life = lifeOf(p.life),
-                revive_window_ms = p.reviveWindowMs.toInt(), away = p.away)
+                revive_window_ms = p.reviveWindowMs.toInt(), away = p.away, regen_ticks = p.regenTicks)
         }
         val loot = v.loot.map { LootDrop(loot_id = it.lootId, item_id = it.itemWireId, claimed = it.claimedBy != null,
             claimed_by = slotOf(it.claimedBy)?.plus(1) ?: 0) }
@@ -180,6 +180,8 @@ class RaidWire(
             Element.ICE -> com.ditto.runeraid.proto.Element.ELEMENT_ICE
             Element.HOLY -> com.ditto.runeraid.proto.Element.ELEMENT_HOLY
             Element.POISON -> com.ditto.runeraid.proto.Element.ELEMENT_POISON
+            Element.NATURE -> com.ditto.runeraid.proto.Element.ELEMENT_NATURE
+            Element.SHADOW -> com.ditto.runeraid.proto.Element.ELEMENT_SHADOW
         }
         private fun lifeOf(l: HeroLife) = when (l) {
             HeroLife.UP -> com.ditto.runeraid.proto.HeroLife.HERO_LIFE_UP
@@ -190,6 +192,10 @@ class RaidWire(
             "mage" -> HeroClass.HERO_CLASS_MAGE
             "cleric" -> HeroClass.HERO_CLASS_CLERIC
             "rogue" -> HeroClass.HERO_CLASS_ROGUE
+            "druid" -> HeroClass.HERO_CLASS_DRUID
+            "warlock" -> HeroClass.HERO_CLASS_WARLOCK
+            "ranger" -> HeroClass.HERO_CLASS_RANGER
+            "monk" -> HeroClass.HERO_CLASS_MONK
             else -> HeroClass.HERO_CLASS_WARRIOR
         }
     }

@@ -97,7 +97,7 @@ internal sealed partial class DesktopGame
             int labelW = Math.Min(box.Width, 220);
             var tag = new Rectangle(box.Center.X - labelW / 2, box.Bottom - 42, labelW, 42);
             RoundedPanel(tag, 6, Ink * .91f);
-            string detail = m.Frozen ? "Frozen" : m.Poisoned ? "Poison" : m.Marked ? "Marked" : m.Ability > 0 ? $"{catalog.Name(m.Ability)} · {m.AbilityMs / 1000f:0.0}s" : "";
+            string detail = m.Setups.Length > 0 ? m.Setups : m.Frozen ? "Frozen" : m.Poisoned ? "Poison" : m.Marked ? "Marked" : m.Ability > 0 ? $"{catalog.Name(m.Ability)} · {m.AbilityMs / 1000f:0.0}s" : "";
             MenuText(catalog.Name(m.Id), new(tag.X + 3, tag.Y, labelW - 6, detail == "" ? 29 : 19), 15, MenuGold, true, 0);
             if (detail.Length > 0) MenuText(detail, new(tag.X + 3, tag.Y + 18, labelW - 6, 14), 11, LobbyText, false, 0);
             HealthBar(new(tag.X + 7, tag.Bottom - 9, labelW - 14, 6), m.HpPct, 100, Gold);

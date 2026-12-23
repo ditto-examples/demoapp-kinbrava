@@ -12,8 +12,8 @@ option swift_prefix = "RR";
 
 // ---------- Enums ----------
 
-enum HeroClass { HERO_CLASS_UNSPECIFIED = 0; HERO_CLASS_WARRIOR = 1; HERO_CLASS_MAGE = 2; HERO_CLASS_CLERIC = 3; HERO_CLASS_ROGUE = 4; }
-enum Element { ELEMENT_UNSPECIFIED = 0; ELEMENT_PHYSICAL = 1; ELEMENT_FIRE = 2; ELEMENT_ICE = 3; ELEMENT_HOLY = 4; ELEMENT_POISON = 5; }
+enum HeroClass { HERO_CLASS_UNSPECIFIED = 0; HERO_CLASS_WARRIOR = 1; HERO_CLASS_MAGE = 2; HERO_CLASS_CLERIC = 3; HERO_CLASS_ROGUE = 4; HERO_CLASS_DRUID = 5; HERO_CLASS_WARLOCK = 6; HERO_CLASS_RANGER = 7; HERO_CLASS_MONK = 8; }
+enum Element { ELEMENT_UNSPECIFIED = 0; ELEMENT_PHYSICAL = 1; ELEMENT_FIRE = 2; ELEMENT_ICE = 3; ELEMENT_HOLY = 4; ELEMENT_POISON = 5; ELEMENT_NATURE = 6; ELEMENT_SHADOW = 7; }
 enum Phase { PHASE_UNSPECIFIED = 0; PHASE_LOBBY = 1; PHASE_ROOM = 2; PHASE_DOORS = 3; PHASE_BOSS = 4; PHASE_RESULTS = 5; }
 // A room background (Raid PhaseChange.wing). 5–7: the Morrowgrave castle (Easy); 8: Hard's boss room; 9–12: the Greenmaw jungle (Normal).
 enum Wing {
@@ -165,6 +165,7 @@ message MonsterState { uint32 id = 1; uint32 hp_pct = 2; Element glow = 3; bool 
   uint32 ability_windup_ms = 9; // the full wind-up (for the sweep)
   uint32 ability_target = 10;   // slot + 1 (0 = all heroes)
   bool boss = 11;
+  string setups = 12; // Active combo names and remaining seconds on the host clock.
 }
 message State {
   uint32 tick = 1;
@@ -191,6 +192,8 @@ message HeroState {
   HeroLife life = 11; uint32 revive_window_ms = 12; bool away = 13; uint32 shield_ms = 14; uint32 hit_by = 15;
   Difficulty vote = 16;  // this player's difficulty pick in the lobby (unspecified = none yet)
   bool bot = 17;         // a host bot (no phone): players show a BOT tag
+  uint32 regen_ticks = 18;
+  uint32 ward = 19;
 }
 // claimed_by: who took it, as the taker's slot + 1 (0 = on the floor, or the taker's seat is gone), so every phone's
 // TREASURE row can label a taken potion "YOU" or with the taker's name.
@@ -253,6 +256,7 @@ message ArenaState {
   bool stunned = 7;
   bool stun_immune = 8;
   uint32 stun_charges = 9;
+  string effects = 10; // Public setup timers, ward and regeneration ticks. Display only.
 }
 message ArenaAim { uint32 card_id = 1; float progress = 2; }  // only to the phone being aimed at; card_id 0 = stopped
 // A hybrid logical clock stamp on the match clock (the smaller peer key's monotonic ms; the other phone adds its
@@ -316,7 +320,7 @@ message TourneyCastResult { uint64 cast_id = 1; TourneyCastStatus status = 2; }
 // who lost the HP. Unset for every other hit (and always in 1v1).
 message TourneyHit { uint32 caster_slot = 1; uint32 target_slot = 2; uint32 card_id = 3; uint32 damage = 4; bool weakness = 5; bool blocked = 6; bool reflected = 7; bool knocked_out = 8; bool poison = 9; optional uint32 aimed_slot = 10; }
 // guarded (2v2): a partner's Guard Ally is up for this hero.
-message TourneyHeroState { uint32 slot = 1; uint32 hp = 2; uint32 max_hp = 3; string weakness = 4; bool glowing = 5; bool knocked_out = 6; bool shielded = 7; bool reflecting = 8; bool poisoned = 9; bool marked = 10; bool guarded = 11; }
+message TourneyHeroState { uint32 slot = 1; uint32 hp = 2; uint32 max_hp = 3; string weakness = 4; bool glowing = 5; bool knocked_out = 6; bool shielded = 7; bool reflecting = 8; bool poisoned = 9; bool marked = 10; bool guarded = 11; string effects = 12; }
 message TourneyAimLine { uint32 slot = 1; uint32 card_id = 2; uint32 target_slot = 3; uint32 progress = 4; }
 // A partner card that landed on the caster's partner (2v2; the shared ArenaRoomEvent.Assist). healed: HP gained (a heal,
 // a revive, Holy Nova's party heal); power: whole power points gained after the cap (Mana Gift); revived / shielded

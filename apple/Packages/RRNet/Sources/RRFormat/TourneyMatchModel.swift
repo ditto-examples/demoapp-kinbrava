@@ -249,13 +249,14 @@ public struct TourneyHeroSnapshot: Equatable, Sendable {
     public var marked: Bool
     /// Phase 7: a partner's Guard Ally is up for this hero (Kotlin `ArenaHeroView.guarded`).
     public var guarded: Bool
+    public var effects: String
 
     public init(hp: Int, maxHp: Int, powerMilli: Int, hand: [Int], weakness: String, glowing: Bool, knockedOut: Bool,
                 shielded: Bool = false, reflecting: Bool = false, poisoned: Bool = false, marked: Bool = false,
-                guarded: Bool = false) {
+                guarded: Bool = false, effects: String = "") {
         self.hp = hp; self.maxHp = maxHp; self.powerMilli = powerMilli; self.hand = hand; self.weakness = weakness
         self.glowing = glowing; self.knockedOut = knockedOut; self.shielded = shielded; self.reflecting = reflecting
-        self.poisoned = poisoned; self.marked = marked; self.guarded = guarded
+        self.poisoned = poisoned; self.marked = marked; self.guarded = guarded; self.effects = effects
     }
 }
 

@@ -191,6 +191,10 @@ enum ClassIcon {
         case "mage": return "wand.and.stars"
         case "cleric": return "sun.max.fill"
         case "rogue": return "eye.slash.fill"
+        case "druid": return "leaf.fill"
+        case "warlock": return "moon.fill"
+        case "ranger": return "scope"
+        case "monk": return "figure.martial.arts"
         default: return "shield.lefthalf.filled"
         }
     }

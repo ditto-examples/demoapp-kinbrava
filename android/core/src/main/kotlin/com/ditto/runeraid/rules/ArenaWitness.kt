@@ -25,8 +25,8 @@ package com.ditto.runeraid.rules
  *
  * All `localMs` are this phone's own clock. Not thread-safe: the owner calls it under its own lock.
  */
-class ArenaWitness(private val balance: Balance, theirClassId: String) {
-    private val shadow = ArenaHero(balance, theirClassId, 0)
+class ArenaWitness(private val balance: Balance, theirClassId: String, drawKey: String = theirClassId) {
+    private val shadow = ArenaHero(balance, theirClassId, 0, drawKey)
     private val engine = NativeWitness(shadow.native)
     val verified: Boolean get() = engine.verified()
     val dispute: String? get() = engine.dispute()

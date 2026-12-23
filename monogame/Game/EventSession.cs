@@ -218,7 +218,7 @@ internal sealed class EventSession : IDisposable, IAsyncDisposable
                                         PlayerId = profile.Hello.Hello.PlayerId,
                                         HeroId = profile.HeroId,
                                         TournamentId = SelectedId,
-                                        ProtocolVersion = 13,
+                                        ProtocolVersion = 14,
                                         Watch = watching
                                     }
                                 };

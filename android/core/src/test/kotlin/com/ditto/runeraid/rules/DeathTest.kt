@@ -7,12 +7,16 @@ import kotlin.test.assertTrue
 
 /** D&D-style death, saves, the potion belt, disconnected heroes, the lost raid and the locked table. */
 class RaidDeathTest {
-    private val b = Balance.default
+    private val b = scriptedHands
     /** Monsters that never hurt anyone, so only the test decides who falls and when. */
     private val harmless = b.copy(monsters = b.monsters.map { it.copy(damage = 0) })
     private fun wire(id: String) = b.card(id).wireId
     /** Monster HP for [players] on the default difficulty (Normal). */
-    private fun hpFor(baseHp: Int, players: Int) = Scaling.monsterHp(baseHp, players, b.scaling) * b.difficulties.getValue(Difficulty.NORMAL).hpPct / 100
+    private fun hpFor(baseHp: Int, players: Int): Int {
+        val normal = b.difficulties.getValue(Difficulty.NORMAL)
+        val pct = normal.hpPct * (normal.partyHpPct[players] ?: 100) / 100
+        return Scaling.monsterHp(baseHp, players, b.scaling) * pct / 100
+    }
     private val healthPotion = b.lootItem("health_potion").wireId
     private val surgePotion = b.lootItem("surge_potion").wireId
     private fun window(d: Difficulty) = b.raid.reviveWindowMs.getValue(d)

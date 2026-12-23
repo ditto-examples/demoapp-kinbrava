@@ -12,6 +12,8 @@ enum class Element {
     @SerialName("ice") ICE,
     @SerialName("holy") HOLY,
     @SerialName("poison") POISON,
+    @SerialName("nature") NATURE,
+    @SerialName("shadow") SHADOW,
 }
 
 @Serializable
@@ -118,7 +120,7 @@ data class DifficultyProfile(
     val partyHpPct: Map<Int, Int> = emptyMap(),
     /**
      * Per head count: the monsters' ordinary-attack interval × this % (a missing size = 100, the shared bracket's pace).
-     * Ditto Office slows Adam against a full table with it; the normal difficulties leave it empty.
+     * Ditto Office slows Adam against a full table with it; each difficulty can also set its own pace.
      */
     val partyAttackPct: Map<Int, Int> = emptyMap(),
     /** Per head count: the ability interval × this % on top of the bracket's `abilityEveryPct` (a missing size = 100). */
@@ -157,6 +159,14 @@ data class EffectsBalance(
     /** Backstab doubles when the monster attacked someone else this recently. */
     val backstabWindowMs: Long,
     val poisonTickMs: Long,
+    val practiceDamagePct: Int = 0,
+    val setupMs: Int = 0,
+    val wardMs: Int = 0,
+    val regenTickMs: Int = 0,
+    val quickWeight: Int = 0,
+    val mediumWeight: Int = 0,
+    val heavyWeight: Int = 0,
+    val firstHeavyDraw: Int = 0,
 )
 
 /** Heal is caught on the recipient's phone: perfect / caught / missed. */
@@ -319,6 +329,7 @@ data class HeroClassDef(
      * attacks; it may hold `ally` cards. Empty = the 1v1 deck (minimal test balances).
      */
     val arena2v2Deck: List<String> = emptyList(),
+    val tip: String = "",
 )
 
 @Serializable
@@ -374,6 +385,26 @@ data class CardDef(
     val alwaysWeakness: Boolean = false,
     /** Only in the Arena deck. */
     val arenaOnly: Boolean = false,
+    val setup: String = "",
+    val spend: String = "",
+    val spendAlt: String = "",
+    val party: Boolean = false,
+    val primaryOnly: Boolean = false,
+    val cleanse: Boolean = false,
+    val soloCleanse: Boolean = false,
+    val ward: Int = 0,
+    val lowWard: Int = 0,
+    val soloWard: Int = 0,
+    val regenPct: Int = 0,
+    val regenTicks: Int = 0,
+    val soloTicks: Int = 0,
+    val hpCostPct: Int = 0,
+    val bonus: Int = 0,
+    val bonusAlt: Int = 0,
+    val hitBonus: Int = 0,
+    val returnCap: Int = 0,
+    val reflectMs: Int = 0,
+    val soloReflectMs: Int = 0,
 ) {
     val isAttack: Boolean by lazy { GameRules.call("cardFacts", arrayOf("card" arg this)).jsonObject.getValue("isAttack").jsonPrimitive.boolean }
 }
@@ -524,7 +555,8 @@ data class Balance(
     fun wing(id: String): WingDef = wings.firstOrNull { it.id == id } ?: throw IllegalArgumentException("Unknown wing: $id")
     fun lootItem(id: String): LootDef = loot.firstOrNull { it.id == id } ?: throw IllegalArgumentException("Unknown loot: $id")
     fun ability(wireId: Int): AbilityDef? = abilities.firstOrNull { it.wireId == wireId }
-    fun cardByWireId(wireId: Int): CardDef? = cards.firstOrNull { it.wireId == wireId }
+    private val cardsByWire by lazy { cards.associateBy { it.wireId } }
+    fun cardByWireId(wireId: Int): CardDef? = cardsByWire[wireId]
     fun heroClass(id: String): HeroClassDef = classes.firstOrNull { it.id == id } ?: throw IllegalArgumentException("Unknown class: $id")
 
     /** A monster's weakness cycle: its own, or its home wing's. */
@@ -568,6 +600,8 @@ data class Balance(
 /** One short line per card for card faces, identical on every platform. Heal numbers come from [heal] (balance `heal`). */
 object CardText {
     fun summary(card: CardDef, heal: HealBalance): String = rule("cardSummary", "card" arg card, "heal" arg heal)
+    fun duelSummary(card: CardDef, heal: HealBalance, solo: Boolean): String =
+        rule("cardSummary", "card" arg card, "heal" arg heal, "duel" arg true, "solo" arg solo)
     fun healCatch(heal: HealBalance): String = rule("healCatch", "heal" arg heal)
     fun targetHint(card: CardDef): String = rule("targetHint", "card" arg card)
 }

@@ -3,7 +3,7 @@
 #include <string_view>
 
 namespace rrfx {
-enum class Element { None, Physical, Fire, Ice, Holy, Poison };
+enum class Element { None, Physical, Fire, Ice, Holy, Poison, Nature, Shadow };
 
 // The names are lowercase, as in the JSON; anything else is None.
 Element elementFrom(std::string_view name);

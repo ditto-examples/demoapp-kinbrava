@@ -5,6 +5,7 @@ import com.ditto.runeraid.rules.ArenaHeroView
 import com.ditto.runeraid.rules.ArenaHitOutcome
 import com.ditto.runeraid.rules.ArenaResult
 import com.ditto.runeraid.rules.Balance
+import com.ditto.runeraid.rules.Element
 import com.ditto.runeraid.rules.NativeArenaHero
 import com.ditto.runeraid.rules.NativeHandles
 
@@ -39,7 +40,7 @@ sealed interface ArenaReplayEvent {
  */
 object ArenaReplay {
     const val ID = "rogue_mage_v1"
-    const val BALANCE_VERSION = 8
+    const val BALANCE_VERSION = 13
     const val SEED = 3
     const val STAGE_ID = "lava_bridge"
     const val LOCAL_CLASS_ID = "rogue"
@@ -50,6 +51,7 @@ object ArenaReplay {
     const val OPPONENT_PORTRAIT_ID = 3
     const val DENSE_START_MS = 250L
     const val DENSE_END_MS = 4_750L
+    const val OPPONENT_HP = 300
     const val FINISH_MS = 28_500L
 
     internal val cardIds: Array<String> by lazy { ReplayNative.cardIds() }
@@ -98,8 +100,16 @@ data class ArenaReplayFrame(
 class ArenaReplayEngine(balance: Balance, private val startMs: Long) {
     init { ArenaReplay.validate(balance) }
 
-    private val local = ArenaHero(balance, ArenaReplay.LOCAL_CLASS_ID, startMs)
-    private val opponent = ArenaHero(balance, ArenaReplay.OPPONENT_CLASS_ID, startMs)
+    // Keep the historical benchmark's HP, weakness rotations and draw order stable across balance passes.
+    private val scenario = balance.copy(classes = balance.classes.map {
+        when (it.id) {
+            "rogue" -> it.copy(arenaHp = 250, arenaWeaknesses = listOf(Element.FIRE, Element.ICE))
+            "mage" -> it.copy(arenaHp = ArenaReplay.OPPONENT_HP, arenaWeaknesses = listOf(Element.POISON, Element.ICE))
+            else -> it
+        }
+    })
+    private val local = ArenaHero(scenario, ArenaReplay.LOCAL_CLASS_ID, startMs, listOf("backstab", "poison_dagger", "exploit", "venom_cloud", "shadowstep", "bandage"))
+    private val opponent = ArenaHero(scenario, ArenaReplay.OPPONENT_CLASS_ID, startMs, listOf("firebolt", "frost_lance", "scorch", "siphon", "mana_shield"))
     private val wireIds = ArenaReplay.cardIds.map { balance.card(it).wireId }.toIntArray()
     private val cursor = LongArray(4)
 

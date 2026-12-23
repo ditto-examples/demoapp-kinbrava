@@ -49,7 +49,7 @@ class RaidStateMerger(private val balance: Balance, private val nextPopId: () ->
         monsters = state.monsters.mapIndexed { i, m ->
             MonsterView(i, m.id, m.hp_pct, TableProtocol.elementOf(m.glow), m.frozen, m.poisoned, m.marked,
                 ability = m.ability, abilityMs = m.ability_ms, abilityWindupMs = m.ability_windup_ms,
-                abilityTarget = if (m.ability_target > 0) m.ability_target - 1 else null, boss = m.boss)
+                abilityTarget = if (m.ability_target > 0) m.ability_target - 1 else null, boss = m.boss, setups = m.setups)
         },
         heroes = state.heroes.map { h ->
             HeroView(h.slot, TableProtocol.classIdOf(h.hero_class), h.portrait_id, h.hp, h.max_hp, h.down_ms, h.shielded, h.guarded, h.taunting, h.name,
@@ -60,7 +60,7 @@ class RaidStateMerger(private val balance: Balance, private val nextPopId: () ->
                 },
                 reviveWindowMs = h.revive_window_ms, away = h.away, shieldMs = h.shield_ms,
                 hitBy = if (h.hit_by > 0) h.hit_by - 1 else null,
-                vote = difficultyOf(h.vote), bot = h.bot)
+                vote = difficultyOf(h.vote), bot = h.bot, regenTicks = h.regen_ticks, ward = h.ward)
         },
         loot = state.loot.filter { !it.claimed }.map { l -> LootView(l.loot_id, l.item_id, lootName(l.item_id)) },
         score = state.score,

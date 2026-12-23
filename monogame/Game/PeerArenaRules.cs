@@ -57,7 +57,7 @@ internal sealed partial class PeerArenaRules : IDisposable
         this.classId = classId;
         this.owner = owner;
         flow = new() { Owner = owner ? 1 : 0, Countdown = ArenaNumbers.CountdownMs };
-        var shadow = NativeArenaHero.Create(otherClass, 0);
+        var shadow = NativeArenaHero.Create(otherClass, 0, match + (owner ? "/1" : "/0"));
         uint hp = (uint)NativeArenaHero.rr_arena_snapshot(shadow, 0).MaxHp;
         remote = new() { Hp = hp, MaxHp = hp };
         witness = new(shadow);
@@ -91,7 +91,7 @@ internal sealed partial class PeerArenaRules : IDisposable
             if (e.Pong is { } pong) ObserveClock(now, pong);
             if (e.Ping is { } ping)
                 Messages.Enqueue(new() { Pong = new() { ClientTimeMs = ping.ClientTimeMs, ResponderTimeMs = (ulong)now } });
-            if (e.ArenaHello is { ProtocolVersion: 13 } hello && hello.MatchId == match && rr_start_countdown(ref flow, now) != 0)
+            if (e.ArenaHello is { ProtocolVersion: 14 } hello && hello.MatchId == match && rr_start_countdown(ref flow, now) != 0)
                 Messages.Enqueue(new() { ArenaStart = new() { StartMatchMs = (ulong)flow.Agreed } });
             if (e.ArenaStart is { } start)
                 rr_start_receive(ref flow, Signed(start.StartMatchMs), now, offset ?? 0, offset.HasValue ? 1 : 0);
@@ -99,7 +99,7 @@ internal sealed partial class PeerArenaRules : IDisposable
             if (hero != null) ReceiveLive(e, hero, now);
         }
         if (hero == null && rr_start_tick(ref flow, now, offset ?? 0, offset.HasValue ? 1 : 0) != 0)
-            hero = NativeArenaHero.Create(classId, flow.Target);
+            hero = NativeArenaHero.Create(classId, flow.Target, match + (owner ? "/0" : "/1"));
         if (hero == null) return;
         var view = NativeArenaHero.rr_arena_snapshot(hero, now);
         if (!mine.HasValue && (view.Hp == 0 || now - flow.Target >= ArenaNumbers.MatchMs || theirs.HasValue))
@@ -209,14 +209,15 @@ internal sealed partial class PeerArenaRules : IDisposable
     void PublishState(NativeArenaHero.View v, long now)
     {
         lastState = now;
+        string effects = System.Runtime.InteropServices.Marshal.PtrToStringUTF8(NativeArenaHero.rr_arena_effects(hero!, now)) ?? "";
         var glow = (Element)(v.Weakness + 1);
         Messages.Enqueue(new() { ArenaState = new() { Hp = (uint)v.Hp, MaxHp = (uint)v.MaxHp, PowerTenths = (uint)(v.PowerMilli / 100),
-            Glow = v.Glowing != 0 ? glow : Element.Unspecified, KnockedOut = v.Hp == 0, Shielded = v.Shielded != 0 } });
+            Glow = v.Glowing != 0 ? glow : Element.Unspecified, KnockedOut = v.Hp == 0, Shielded = v.Shielded != 0, Effects = effects } });
         var state = new TourneyState { MatchId = match, MsLeft = (uint)Math.Max(0, ArenaNumbers.MatchMs - (now - flow.Target)), PowerMilli = (uint)v.PowerMilli };
         state.Heroes.Add(new TourneyHeroState { Hp = (uint)v.Hp, MaxHp = (uint)v.MaxHp, Weakness = ArenaNumbers.Elements[v.Weakness],
-            Glowing = v.Glowing != 0, KnockedOut = v.Hp == 0, Shielded = v.Shielded != 0 });
+            Glowing = v.Glowing != 0, KnockedOut = v.Hp == 0, Shielded = v.Shielded != 0, Effects = effects });
         state.Heroes.Add(new TourneyHeroState { Slot = 1, Hp = remote.Hp, MaxHp = remote.MaxHp, Glowing = remote.Glow != Element.Unspecified,
-            Weakness = remote.Glow != Element.Unspecified ? remote.Glow.ToString().ToLowerInvariant() : "", KnockedOut = remote.KnockedOut, Shielded = remote.Shielded });
+            Weakness = remote.Glow != Element.Unspecified ? remote.Glow.ToString().ToLowerInvariant() : "", KnockedOut = remote.KnockedOut, Shielded = remote.Shielded, Effects = remote.Effects });
         state.Hand.Add(hero!.Hand().Select(id => (uint)id));
         Messages.Enqueue(new() { TourneyState = state });
     }

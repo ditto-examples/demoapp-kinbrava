@@ -188,7 +188,7 @@ struct Row {
 } // namespace
 
 Label* RaidPage::label(Node* parent, float sp) {
-    auto item = Label::createWithTTF("", "pixelify_sans_bold.ttf", sp * font * density);
+    auto item = Label::createWithTTF("", "kinbrava_pixel_bold.ttf", sp * font * density);
     item->setScale(1 / density);
     parent->addChild(item, 3);
     return item;
@@ -1156,7 +1156,7 @@ void RaidPage::apply(const rapidjson::Document& data) {
                 if (player && i >= 1 && i <= 3) {
                     scoreStat(t.name, t.ink, cellText, Size(width, row.height), picked, shortWindow, density, font);
                 } else if (player && ready && c.HasMember("continued") && c["continued"].GetBool()) {
-                    // Pixelify Sans has no checkmark glyph. Draw it at the score row's scale.
+                    // Kinbrava Pixel has no checkmark glyph. Draw it at the score row's scale.
                     t.name->setString("");
                     const Vec2 center(width / 2, row.height / 2);
                     const float k = std::min(width, row.height) / 20;

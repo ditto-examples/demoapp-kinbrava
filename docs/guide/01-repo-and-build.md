@@ -22,7 +22,7 @@ How the repo is laid out and how to build and install every app, as of 2026-11-1
 | `apple/Config/` | `Shared.xcconfig` (committed, blank), `Secrets.xcconfig.example`, `Secrets.xcconfig` (git-ignored) | Source / local secret |
 | `apple/Packages/RRNet/` | SwiftPM package: Ditto setup, `StreamHub`, `TableHost`, `TableClient`, `ArenaClient`, all SwiftUI/SpriteKit screens, `MeshGraph/`, art in `Sources/RRNet/Resources/` | Source; `Resources/` is filled by `tools/art/install_art.py` |
 | `apple/Packages/RRProto/` | SwiftPM package. `Sources/RRProto/runeraid/v1/messages.proto` is a symlink; swift-protobuf generates Swift at build time. `Tests/RRProtoTests/FixtureTests.swift` | Source + generated at build |
-| `art/` | PixelLab art sets with manifests: `portraits/`, `monsters/`, `backgrounds/`, `icons/`, `ui/`, plus `fonts/` (Pixelify Sans + `OFL.txt`) | Source (generated once by PixelLab, then kept) |
+| `art/` | PixelLab art sets with manifests: `portraits/`, `monsters/`, `backgrounds/`, `icons/`, `ui/`, plus `fonts/` (Kinbrava Pixel, Jersey sources, Pixelify Sans and their OFL licenses) | Source (generated once by PixelLab, then kept) |
 | `tools/` | `build-all.sh`, `link-skills.sh`, `install-ditto-skills.sh`, `fixturegen/` (Swift package), `art/*.py`, `latency/summarize.py` | Source |
 | `.agents/skills/` | Agent skills for every agent (8 pinned Ditto skills, Xcode skills, Android skills, this repo's own skills) | Ditto skills: installed copies, don't edit |
 | `.claude/skills/` | One symlink per skill into `.agents/skills/`, made by `tools/link-skills.sh` | Generated links |

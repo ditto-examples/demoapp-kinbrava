@@ -13,7 +13,7 @@ import kotlin.test.assertTrue
  * and connected continued, the timeout, or the host); the boss room's results lead into VICTORY.
  */
 class ResultsTest {
-    private val b = Balance.default
+    private val b = scriptedHands
     /** Monsters that never hurt anyone, so only the test decides who falls and when. */
     private val harmless = b.copy(monsters = b.monsters.map { it.copy(damage = 0) })
     private fun wire(id: String) = b.card(id).wireId

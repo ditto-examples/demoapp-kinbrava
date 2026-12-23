@@ -43,11 +43,12 @@ public final class SharedBotEngine: BotEngine {
         for (index, m) in v.monsters.enumerated() {
             fields += [Int64(index), m.hpPct > 0 ? 1 : 0, Int64(m.hpPct), Int64(m.glow.rawValue), m.frozen ? 1 : 0,
                        m.poisoned ? 1 : 0, m.marked ? 1 : 0, Int64(m.ability), Int64(m.abilityMs), Int64(m.abilityTarget) - 1,
-                       m.boss ? 1 : 0, 0, Int64(m.id)]
+                       m.boss ? 1 : 0, 0, Int64(m.id), Int64(m.setups.utf8.count)]
+            fields += m.setups.utf8.map { Int64($0) }
         }
         for h in v.heroes {
             fields += [Int64(h.slot), Int64(h.hp), Int64(h.maxHp), Int64((h.life == .unspecified ? RRHeroLife.up : h.life).rawValue),
-                       h.away ? 1 : 0, h.shielded ? 1 : 0, h.taunting ? 1 : 0, h.guarded ? 1 : 0]
+                       h.away ? 1 : 0, h.shielded ? 1 : 0, h.taunting ? 1 : 0, h.guarded ? 1 : 0, Int64(h.regenTicks)]
         }
         fields += v.hand.map(Int64.init)
         fields += v.belt.map(Int64.init)

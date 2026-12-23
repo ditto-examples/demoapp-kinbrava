@@ -45,8 +45,9 @@ object StreamConstants {
      *    older phone can't name, warn about or draw; PhaseChange.special_run.
      * 8: the Arena's kill order: ArenaCast.hlc and ArenaKo.hlc (a phone without them can't settle a double knockout the
      *    same way as its opponent) and Pong.responder_time_ms (the clock offset behind the stamps).
+     * 14: eight classes, two new elements and timed setup and healing state.
      */
-    const val PROTOCOL_VERSION = 8
+    const val PROTOCOL_VERSION = 14
     const val SILENCE_LIMIT_MS = 3_000L
     /**
      * One stream quiet while its peer still talks on the other topic ([StreamLiveness]). 5 s = 4 lost Pings in a

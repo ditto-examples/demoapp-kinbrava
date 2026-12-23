@@ -193,7 +193,7 @@ internal sealed class RaidTable : Session
 
     void Hello(BoothStreams.Packet p, Hello h)
     {
-        if (h.ProtocolVersion != 13 || h.PlayerId.IsEmpty || h.HeroClass == HeroClass.Unspecified || !Enum.IsDefined(h.HeroClass)) return;
+        if (h.ProtocolVersion != 14 || h.PlayerId.IsEmpty || h.HeroClass == HeroClass.Unspecified || !Enum.IsDefined(h.HeroClass)) return;
         var id = Convert.ToHexStringLower(h.PlayerId.Span);
         int slot = seats.FindIndex(s => s.Id == id);
         if (slot < 0)

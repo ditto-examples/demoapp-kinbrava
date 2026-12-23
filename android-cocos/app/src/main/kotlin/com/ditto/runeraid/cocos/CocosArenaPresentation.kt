@@ -221,12 +221,12 @@ data class CocosArenaFrameStyle(
     val banner: String,
 )
 
-/** Pixelify Sans is packaged from the canonical Android font assets by the existing Gradle source set. */
+/** Kinbrava Pixel is packaged from the canonical Android font assets by the existing Gradle source set. */
 object CocosArenaAssets {
-    const val FONT_REGULAR = "font/pixelify_sans_regular.ttf"
-    const val FONT_MEDIUM = "font/pixelify_sans_medium.ttf"
-    const val FONT_SEMI_BOLD = "font/pixelify_sans_semi_bold.ttf"
-    const val FONT_BOLD = "font/pixelify_sans_bold.ttf"
+    const val FONT_REGULAR = "font/kinbrava_pixel_regular.ttf"
+    const val FONT_MEDIUM = "font/kinbrava_pixel_regular.ttf"
+    const val FONT_SEMI_BOLD = "font/kinbrava_pixel_bold.ttf"
+    const val FONT_BOLD = "font/kinbrava_pixel_bold.ttf"
 
     fun portrait(id: Int): String = "portraits/portrait_${id.toString().padStart(2, '0')}.png"
     fun card(cardId: String): String = "cards/card_$cardId.png"
@@ -250,6 +250,8 @@ object CocosArenaAssets {
         Element.ICE -> "73C7FF"
         Element.HOLY -> "FFD75E"
         Element.POISON -> "73E066"
+        Element.NATURE -> "52E6B6"
+        Element.SHADOW -> "C89DFF"
     }
 
     /** Exact twin of android/net CardKind.framePixelScale. */
@@ -266,6 +268,8 @@ object CocosArenaAssets {
         Element.ICE -> CocosArenaFrameStyle(27, 26, 27, 25, "9EE3FF")
         Element.HOLY -> CocosArenaFrameStyle(19, 19, 19, 18, "FFD66B")
         Element.POISON -> CocosArenaFrameStyle(32, 29, 31, 32, "99E666")
+        Element.NATURE -> CocosArenaFrameStyle(32, 29, 31, 32, "52E6B6")
+        Element.SHADOW -> CocosArenaFrameStyle(32, 29, 31, 32, "C89DFF")
         null -> CocosArenaFrameStyle(27, 26, 27, 25, "CCB8FF")
     }
 
@@ -276,6 +280,8 @@ object CocosArenaAssets {
         Element.ICE -> "ice"
         Element.HOLY -> "gold"
         Element.POISON -> "poison"
+        Element.NATURE -> "poison"
+        Element.SHADOW -> "support"
         null -> "support"
     }
 
@@ -284,7 +290,7 @@ object CocosArenaAssets {
         CardTarget.ALLY -> "ALLY"
         CardTarget.ALLY_OR_SELF -> "SELF"
         CardTarget.MONSTER -> when (val element = card.element) {
-            Element.FIRE, Element.ICE, Element.HOLY, Element.POISON -> element.name
+            Element.FIRE, Element.ICE, Element.HOLY, Element.POISON, Element.NATURE, Element.SHADOW -> element.name
             else -> "STRIKE"
         }
     }

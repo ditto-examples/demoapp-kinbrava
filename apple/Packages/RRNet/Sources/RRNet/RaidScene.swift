@@ -636,7 +636,7 @@ private final class MonsterNode: SKNode {
                 sprite.colorBlendFactor = m.frozen && alive ? 0.55 : 0
             }
         }
-        statusLabel.text = [m.poisoned ? "POISONED" : nil, m.marked ? "MARKED" : nil].compactMap { $0 }.joined(separator: " · ")
+        statusLabel.text = [m.setups.isEmpty ? nil : m.setups, m.poisoned ? "POISONED" : nil, m.marked ? "MARKED" : nil].compactMap { $0 }.joined(separator: " · ")
         statusLabel.fontColor = m.marked ? SKColor(RaidElement.holy.color) : SKColor(RaidElement.poison.color)
     }
 
@@ -975,6 +975,8 @@ private final class SlotNode: SKNode {
             if seat.away { tags.append(seat.shieldMs > 0 ? "DISCONNECTED" : "AWAY") }
             if seat.life == .dead { tags.append("DEAD") }
             if seat.life == .unconscious { tags.append("DYING \(Int((Double(seat.downMs) / 1000).rounded(.up)))s") }
+            if seat.regenTicks > 0 { tags.append("HEAL ×\(seat.regenTicks)") }
+            if seat.ward > 0 { tags.append("WARD \(seat.ward)") }
             if seat.blocking { tags.append("SHIELD") }
             if seat.dodging { tags.append("DODGE") }
             if seat.taunting { tags.append("TAUNT") }

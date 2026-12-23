@@ -38,6 +38,9 @@ int hitCue(int element) {
     case static_cast<int>(Element::Fire): return i.hitFire;
     case static_cast<int>(Element::Ice): return i.hitIce;
     case static_cast<int>(Element::Holy): return i.hitHoly;
+    // Reuse approved cues. Keep one impact layer so weakness still fits.
+    case static_cast<int>(Element::Nature): return i.hitHoly;
+    case static_cast<int>(Element::Shadow): return i.hitPoison;
     case static_cast<int>(Element::Poison): return i.hitPoison;
     default: return i.hitPhysical; // Physical, None and any unknown number
     }
@@ -63,6 +66,8 @@ int elementFrom(std::string_view name) {
     if (name == "ice") return static_cast<int>(Element::Ice);
     if (name == "holy") return static_cast<int>(Element::Holy);
     if (name == "poison") return static_cast<int>(Element::Poison);
+    if (name == "nature") return static_cast<int>(Element::Nature);
+    if (name == "shadow") return static_cast<int>(Element::Shadow);
     return static_cast<int>(Element::None);
 }
 

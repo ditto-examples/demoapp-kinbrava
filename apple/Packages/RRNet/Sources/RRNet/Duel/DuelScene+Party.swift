@@ -21,7 +21,7 @@ extension DuelScene {
         if let teams = teamsNow {
             return teams.party.map { h in
                 var chips = ArenaChip.statuses(weakness: h.weakness, glowing: h.glowing, shielded: h.shielded, reflecting: h.reflecting,
-                                               poisoned: h.poisoned, marked: h.marked, knockedOut: h.knockedOut)
+                                               poisoned: h.poisoned, marked: h.marked, knockedOut: h.knockedOut, effects: h.effects)
                 if h.guarded { chips.append(ArenaChip(text: teams.guardedChip, color: Palette.gold)) }
                 let look = MemberCardNode.Look(name: h.name, portraitID: h.portraitID, classID: h.classID, isMe: h.isMe,
                                                watched: m.spectating, showsPower: h.hasPower, chips: chips)
@@ -37,7 +37,7 @@ extension DuelScene {
                    power: Double(t.powerMilli) / 1000)
         }
         let chips = ArenaChip.statuses(weakness: me.weakness, glowing: me.glowing, shielded: me.shielded, reflecting: me.reflecting,
-                                       poisoned: me.poisoned, marked: me.marked)
+                                       poisoned: me.poisoned, marked: me.marked, effects: me.effects)
         let look = m.partyLook
         let mine = MemberCardNode.Look(name: look?.name ?? m.playerName ?? "", portraitID: look?.portraitID ?? table.portraitID,
                                        classID: look?.classID ?? table.classID, isMe: true, watched: look != nil, showsPower: true,

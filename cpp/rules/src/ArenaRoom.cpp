@@ -1,4 +1,5 @@
 #include "rrarena_room.h"
+#include "ArenaCards.hpp"
 #include "rrarena_bot.h"
 #include "rrarena_arrays.h"
 #include <algorithm>
@@ -28,6 +29,7 @@ struct rr_arena_room {
     uint32_t bots;
     int64_t start, now, end;
     rr_room_result result{};
+    bool ticked = false;
     std::deque<rr_room_event> events;
 
     rr_arena_room(rr_room_config c, rr_arena_hero *const *heroes, int count, const rr_room_card *all,
@@ -36,7 +38,7 @@ struct rr_arena_room {
         std::vector<int32_t> policy;
         if (mask) for (const auto &c : cards) {
             int aim = c.hero.attack ? 0 : c.self ? 1 : c.ally ? 2 : c.ally_or_self ? 3 : 4;
-            int support = c.hero.solo_heal_pct || c.heal_catch ? 1 : c.guard_ms ? 2 : c.hero.block_ms ? 3 : c.power_gift ? 4 : 0;
+            int support = c.self && c.power_gift ? 5 : c.hero.solo_heal_pct || c.heal_catch ? 1 : c.guard_ms ? 2 : c.hero.block_ms ? 3 : c.power_gift ? 4 : 0;
             policy.insert(policy.end(), {c.hero.id, c.hero.cost, c.hero.damage, c.hero.element, aim, c.revive, support});
         }
         for (int i = 0; i < count; ++i) {
@@ -44,6 +46,8 @@ struct rr_arena_room {
             if (mask & (1u << i)) {
                 seats[i].bot.reset(rr_bot_create(policy.data(), int(policy.size()), config.max_power, 5));
                 if (!seats[i].bot) throw std::bad_alloc();
+                for (const auto &c : cards)
+                    configureBotCard(seats[i].bot.get(), c.hero.id, heroEffect(heroes[i], c.hero.id));
             }
         }
     }
@@ -71,7 +75,9 @@ struct rr_arena_room {
     }
     void finish(int winner, int reason, int64_t at) { result = {1, winner, reason, at}; rr_room_event e{}; e.kind = 6; events.push_back(e); }
     void tick(int64_t time) {
-        if (result.ended) return;
+        // Repeated reads of different seats at one instant share the clock update.
+        if (result.ended || (ticked && time <= now)) return;
+        ticked = true;
         now = std::max(time, now);
         const auto at = std::min(end, now);
         std::array<int64_t,2> hp{}, max{}, dealt{};
@@ -95,7 +101,7 @@ struct rr_arena_room {
         if (dealt[0] != dealt[1]) finish(dealt[0] > dealt[1] ? 0 : 1, 3, at);
         else finish(-1, 4, at);
     }
-    void strike(int s, int t, const rr_room_card &card) {
+    void strike(int s, int t, const rr_room_card &card, bool primary = true) {
         int hurt = t;
         float multiplier = 1;
         int weak = -1;
@@ -105,7 +111,7 @@ struct rr_arena_room {
             weak = rr_arena_weak_to(hero(t), card.hero.id, now);
             multiplier = config.guard_damage_pct / 100.f;
         }
-        auto hit = rr_arena_land(hero(hurt), card.hero.id, multiplier, now, weak);
+        auto hit = landCard(hero(hurt), card.hero.id, multiplier, now, weak, primary);
         if (!hit.blocked && !hit.knocked_out && card.hero.poison_per_tick > 0) seats[hurt].poisoner = s;
         rr_arena_record(hero(s), card.hero.id, &hit, now);
         rr_room_event e{};
@@ -134,13 +140,14 @@ struct rr_arena_room {
                 if (e.healed) { e.kind = 2; events.push_back(e); }
             }
             strike(s, t, *c);
-            if (c->targets_all) for (int i = 0; i < size(); ++i) if (i != t && opponent(s, i)) strike(s, i, *c);
+            if (c->targets_all) for (int i = 0; i < size(); ++i) if (i != t && opponent(s, i)) strike(s, i, *c, false);
             if (team_down(team(t))) finish(team(s), 1, now);
             else if (team_down(team(s))) finish(team(t), 1, now);
             return RR_CAST_OK;
         }
         if ((size() == 4 && valid(t) && team(t) != team(s)) || (c->ally && (!valid(mate) || t != mate))) return 3;
         if (valid(mate) && t == mate && (c->ally || c->ally_or_self)) {
+            if (!c->revive && !canProtect(hero(mate), id)) return 3;
             if (bool(c->revive) != down(mate)) return 3;
             auto paid = rr_arena_cast(hero(s), id, now, 1);
             if (paid != RR_CAST_OK) return paid;
@@ -150,6 +157,7 @@ struct rr_arena_room {
                 seats[mate].reported = false; seats[mate].poisoner = -1; seats[mate].guard = -1;
                 for (auto &seat : seats) if (seat.guard == mate) seat.guard = -1;
             } else {
+                protectHero(hero(mate), id, now);
                 e.healed = rr_arena_heal(hero(mate), c->hero.solo_heal_pct, now);
                 if (c->hero.block_ms > 0) { rr_arena_shield(hero(mate), c->hero.block_ms, now); e.shielded = 1; }
                 if (c->power_gift > 0) e.power = rr_arena_gift(hero(mate), c->power_gift, now);
@@ -158,7 +166,10 @@ struct rr_arena_room {
             events.push_back(e);
             return RR_CAST_OK;
         }
+        if (c->party && !canProtect(hero(s), id) && (!valid(mate) || !canProtect(hero(mate), id)))
+            return RR_CAST_INVALID;
         auto paid = rr_arena_cast(hero(s), id, now, 0);
+        if (paid == RR_CAST_OK && c->party && valid(mate) && !down(mate)) protectHero(hero(mate), id, now);
         if (paid == RR_CAST_OK) { e.kind = 4; e.target = s; events.push_back(e); }
         return paid;
     }
@@ -212,6 +223,11 @@ rr_room_result rr_room_result_of(const rr_arena_room *r) { return r->result; }
 int32_t rr_room_event_next(rr_arena_room *r, rr_room_event *out) {
     if (r->events.empty()) return 0;
     *out = r->events.front(); r->events.pop_front(); return 1;
+}
+const char *rr_room_effects(rr_arena_room *r, int32_t slot, int64_t now) {
+    if (!r || !r->valid(slot)) return "";
+    r->tick(now);
+    return rr_arena_effects(r->hero(slot), r->now);
 }
 rr_arena_view rr_room_view(rr_arena_room *r, int32_t s, int64_t now) {
     r->tick(now);

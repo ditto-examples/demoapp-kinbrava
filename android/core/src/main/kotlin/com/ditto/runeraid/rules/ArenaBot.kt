@@ -8,9 +8,9 @@ package com.ditto.runeraid.rules
  * In order, among the affordable cards in hand:
  * 1. below 50 % HP and not shielded: the first non-attack (defend);
  * 2. an attack of the opponent's glowing weakness;
- * 3. at [BIG_POWER]+ power, an attack that has sat in the hand for [staleAfter] of my own casts (the longest held;
+ * 3. a matching payoff on the previous target once its starter leaves the hand, or at [BIG_POWER]+ power, an attack that has sat in the hand for [staleAfter] of my own casts (the longest held;
  *    so a cheap jab such as Shield Bash or Radiant Mark is played instead of waiting forever behind bigger attacks);
- * 4. at [BIG_POWER]+ power, the biggest attack.
+ * 4. at [BIG_POWER]+ power, base damage plus the best setup bonus reachable with the remaining power.
  *
  * One instance per hero per match: it remembers how long each card has been in the hand by watching the hand change
  * between picks (every cast replaces a card), so it needs no other hook.
@@ -44,7 +44,7 @@ data class PhoneHero(
 
 class ArenaBot(private val balance: Balance, val staleAfter: Int = STALE_AFTER_CASTS) {
     private fun Boolean.bit() = if (this) 1 else 0
-    private val native = NativeArenaBot(balance.nativeJsonBytes, staleAfter)
+    internal val native = NativeArenaBot(balance.nativeJsonBytes, staleAfter)
 
     fun heldCasts(cardWireId: Int): Int = native.held(cardWireId)
 

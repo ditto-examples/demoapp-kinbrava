@@ -2,6 +2,21 @@
 
 How to drive the apps in test runs, read their logs, measure latency, make and install art, and follow the Ditto agent-skills test. As built on 2026-11-17. Repo build and install basics are in [01-repo-and-build.md](01-repo-and-build.md).
 
+## Parallel simulations and lab installs
+
+From the repo root on the lab Mac, run the full check in order. Each simulator runs many independent seeded matches in parallel. The Raid report covers all difficulty levels. The Arena report includes peer and host singles, plus all 64 ordered teams against every other team and themselves.
+
+```sh
+tools/build-all.sh &&
+  ./gradlew :android:core:simulate &&
+  ./gradlew :android:core:simulateArena &&
+  python3 tools/install-lab.py
+```
+
+The last command previews the targets and verifies the packaged balance against the checkout. It needs both Xcode and Android platform tools. Use `--skip-model "Pixel 10"` on both the preview and install commands to leave all phones of that model available for manual review. Use the exact model shown in the preview. Disconnect any devices outside the lab before running `python3 tools/install-lab.py --install`. It checks the inventory again, then updates connected physical iPads with the host and connected iPhones and authorized Android devices with the player in parallel. It skips simulators, emulators and offline devices. A failed install exits with an error after the remaining devices finish. A matching balance file alone cannot verify source changes, so start with the build even for an art or UI change.
+
+An install leaves the existing profiles in place. Launch the devices separately for the physical Raid and PvP checks below. Return the iPad to LABX and the phones to their original selections afterward.
+
 ## Test-run switches
 
 Apple switches are environment variables (Xcode scheme environment, `SIMCTL_CHILD_<NAME>` for `xcrun simctl launch`, `devicectl device process launch -e '{"RR_…":"…"}'` or `DEVICECTL_CHILD_<NAME>` for devices, or plain env when you run a Mac app's binary). The shared schemes set none. Android switches are intent extras on `adb shell am start -n com.ditto.runeraid.player/com.ditto.runeraid.cocos.MainActivity …`, read in `MainActivity.onCreate`. They are also read in `onNewIntent` when the app is already running (the activity is `singleTop`; `am start` prints "intent has been delivered to currently running top-most instance"). Before that change, a running app dropped them and kept its saved bot mode's table. A `joinCode` equal to the table the phone is already at is ignored.
@@ -375,7 +390,7 @@ Each set lives in `art/<set>/<set>.json`: shared `style`, `model`, size, `seed`,
 
 | Set | Items | Size | Files | Made by |
 | --- | --- | --- | --- | --- |
-| `portraits` | 24 | 320×320 | `portrait_NN.png` | `make_art.py` (pixen) |
+| `portraits` | 28 | 320×320 | `portrait_NN.png` | `make_art.py` (pixen) |
 | `monsters` | 16 (4 wings × 4) | 256×256, transparent | `<id>.png` | `make_art.py` |
 | `backgrounds` | 4 (one per wing) | 576×432 | `<id>.png` | `make_art.py` |
 | `booth` | 3 (`hall`, `bracket`, `champion`: the iPad tournament booth's backdrops, made 2026-12-04, one generation each, no text; `bracket` is an arena with a cheering crowd, and a row of crowd figures (backs, raised arms) runs along its bottom edge; the owner may regenerate it) | 576×432 | `<id>.png` | `make_art.py` |
@@ -387,10 +402,10 @@ Each set lives in `art/<set>/<set>.json`: shared `style`, `model`, size, `seed`,
 | `jungle_rooms` | 4 (approved 2026-11-19/20): `jungle_trail`, `jungle_ruin_crossing`, `jungle_temple_courtyard`, `jungle_boss_crater` | 576×432 | `<wing id>.png` | `make_art.py` |
 | `arenas` | 16 PvP arenas (approved 2026-11-22), in `ArenaStage` order: `colosseum` … `pirate_deck` | 576×432 | `<id>.png` = the `ArenaStage` id | `make_art.py` |
 | `menu` | 1 (the player apps' Main screen backdrop, installed as `Backgrounds/background_menu.png`) | 432×576 | `<id>.png` | `make_art.py` |
-| `icons` | 13 (modes, classes, cog, net_*, presence, menu_demo, menu_leaderboards) | 128×128, transparent | `<id>.png` | `make_art.py` |
+| `icons` | 41 (modes, classes, cog, net_*, presence, menu_demo, menu_leaderboards) | 128×128, transparent | `<id>.png` | `make_art.py` |
 | `ui` | 11: `hero_card_frame`, `button_frame`, `spellbook_page`; and (approved 2026-11-21) the six card frames `card_frame_{steel,fire,ice,gold,poison,support}`, `message_frame`, `you_card_frame` | varies; `nineSlice` per item; card frames 195×300 (lengthened, below) | `<id>.png` | `make_ui.py` (create_ui_asset); card frames then `stretch_frames.py` |
-| `cards` | 27 (approved 2026-11-21): one picture per balance card id (every Raid and Arena card) | `<id>.png` = the balance card id | `make_art.py` |
-| `fonts` | Pixelify Sans Regular/Medium/SemiBold/Bold + `OFL.txt` | — | `.ttf` | Downloaded, not generated |
+| `cards` | 103, one picture per balance card id (every Raid and Arena card) | `<id>.png` = the balance card id | `make_art.py` |
+| `fonts` | Kinbrava Pixel, Jersey sources and Pixelify Sans | — | `.ttf` | See Fonts below |
 
 ### Scripts (`tools/art/`)
 
@@ -428,7 +443,7 @@ It deletes old PNGs in each target folder before copying.
 | icons | `Icons/<id>.png` | `assets/icons/` |
 | ui | `UI/<id>.png` + `ui.json` (id, width, height, nineSlice) | `assets/ui/` same |
 | cards (approved) | `Cards/card_<card id>.png` (27) | `assets/cards/` same |
-| fonts | `Fonts/PixelifySans-*.ttf` + `OFL.txt` | `res/font/pixelify_sans_*.ttf`, `assets/fonts/OFL.txt` |
+| fonts | `Fonts/KinbravaPixel-*.ttf` + `Jersey-OFL.txt` | `res/font/kinbrava_pixel_*.ttf`, `assets/fonts/Jersey-OFL.txt` |
 
 RRNet declares the eight folders (with `Animations` and `Cards`) as `.copy` resources in `Package.swift`.
 
@@ -505,9 +520,14 @@ their own glow: iOS a soft circle plus a shadow that follows the art's alpha; An
 
 ### Fonts
 
-- Apple (`PixelFont.swift`): registers the four TTFs from `Bundle.module` at first use (no Info.plist entry). SwiftUI: `.font(.px(.caption, .bold))` or `.font(.px(size: 20, .bold))`; scales with Dynamic Type. SpriteKit labels: `PixelFont.name(.bold)`.
-- Android (`MainActivity.kt`): `Pixelify` `FontFamily` (Black maps to Bold) and `PixelTypography`, a Material 3 typography with every style in Pixelify, letter spacing 0 and `fontFeatureSettings = NO_LIGATURES` (`"liga 0"`).
-- **No ligatures.** Pixelify Sans draws "fi", "fl", "ff", "ffi", "ffl" as ligatures that read as an "A" ("3 more All a bracket", "ConAguration"). Apple: each app's root has `.pixelText()` (`PixelFont.swift`), a 0.001 pt tracking, which makes Core Text drop optional ligatures in every SwiftUI text, sheets and covers included, and keeps Dynamic Type; use `.tracking`, not `.kerning`, on a `Text` (this tracking wins over a kerning). Core Text measurements pass `kCTLigatureAttributeName: 0`. SpriteKit: every label is a `PixelLabel` (`RRNet/PixelLabel.swift`), an `SKLabelNode` that redraws `text` as `attributedText` with its font, colour and `.ligature: 0`; create scene labels with it, never a plain `SKLabelNode`. Text fields get the root tracking too (checked while typing). Android: the theme styles and every own `TextStyle(...)` (including `pixel()` in `presence/PresenceUi.kt`) set `fontFeatureSettings = NO_LIGATURES`; a new `TextStyle` must too.
+The apps use **Kinbrava Pixel**. Both faces are based on Jersey 10 from [Soft Type Jersey](https://github.com/scfried/soft-type-jersey). Bold capitals, all digits and both capital Bs use custom seven-row pixel shapes. Both faces use a cap height close to two thirds of the requested size. Digits have equal advances, so timers and HP values stay aligned. The straight left side of B and the opening in 6 distinguish them from 8. Keep platform fallback for unsupported symbols and player names.
+
+The upstream TTF in `art/fonts/jersey/` and the modified family ship under the SIL Open Font License in `art/fonts/Jersey-OFL.txt`. To rebuild, run `uv run --with fonttools tools/art/prepare_fonts.py`, then `python3 tools/art/install_art.py`. Pixelify Sans remains available for historical art previews.
+
+- Apple registers both faces from the RRNet bundle in `PixelFont.swift`. SwiftUI uses `.font(.px(.caption, .bold))` with Dynamic Type. SpriteKit uses `PixelFont.name(.bold)`. Keep optional ligatures disabled in measurement and rendering.
+- Android Cocos loads `kinbrava_pixel_regular.ttf` and `kinbrava_pixel_bold.ttf` from the packaged assets. Check the smallest rules text in a four-card hand.
+- MonoGame loads both TTFs in `DesktopGame.cs`. `EventUiCheck` verifies fallback symbols.
+- On a phone, compare **5 6 8 B**, a countdown, a changing HP value and a full hand. Use **Tutorial → Learn 1v1 PvP** for a paused opening hand.
 
 ### Palette
 

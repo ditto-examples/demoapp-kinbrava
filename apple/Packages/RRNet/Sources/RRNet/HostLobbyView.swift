@@ -561,6 +561,16 @@ struct HostBotsSection: View {
                             ForEach(table.catalog.classes, id: \.id) { Text($0.name).tag($0.id) }
                         }
                     }
+                    if let hero = table.catalog.heroClass(classID) {
+                        HStack(spacing: 8) {
+                            ClassEmblem(classID: classID, size: 30)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("\(hero.role) · \(hero.powerName) · \(hero.raidCardCount) cards")
+                                    .foregroundStyle(hero.powerColor)
+                                Text(hero.tip).fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+                    }
                     pickerRow("SKILL") {
                         Picker("Skill", selection: $level) {
                             ForEach(BotLevel.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }

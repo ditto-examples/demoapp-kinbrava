@@ -12,7 +12,7 @@ import kotlin.test.assertTrue
  * still caught. Guard Ally, Mana Gift and Revive stay teammate-only. A self-heal is healing, never a save.
  */
 class HealSelfTest {
-    private val b = Balance.default
+    private val b = scriptedHands
     /** Monsters that never hurt anyone, so only the test decides who is hurt. */
     private val harmless = b.copy(monsters = b.monsters.map { it.copy(damage = 0) })
     private fun wire(id: String) = b.card(id).wireId

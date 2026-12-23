@@ -29,6 +29,10 @@ TEST(cPaletteMatchesCpp) {
     CHECK(rrfx_element_color(RRFX_ELEMENT_PHYSICAL) == elementColor(Element::Physical));
     CHECK(rrfx_element_color(RRFX_ELEMENT_HOLY) == elementColor(Element::Holy));
     CHECK(rrfx_element_color(RRFX_ELEMENT_NONE) == palette::elementNone);
+    CHECK(rrfx_element_from("nature") == RRFX_ELEMENT_NATURE);
+    CHECK(rrfx_element_from("shadow") == RRFX_ELEMENT_SHADOW);
+    CHECK(rrfx_element_color(RRFX_ELEMENT_NATURE) == 0x52E6B6);
+    CHECK(rrfx_element_color(RRFX_ELEMENT_SHADOW) == 0xC89DFF);
     CHECK(rrfx_element_color(42) == palette::elementNone);
 
     CHECK(RRFX_HP_TRACK_ALPHA == palette::hpTrackAlpha && RRFX_HP_TRACK_ALPHA == 220);

@@ -17,10 +17,15 @@ struct PracticeRaid {
   static constexpr const char *keys[] = {"enemy", "other", "you", "ally"};
 
   explicit PracticeRaid(const Json &b) : room(b, 7) {
+    // Practice lets a new player read the hand between real attacks.
+    if (int pct = num(b.at("effects"), "practiceDamagePct"))
+      room.balance["difficulties"]["easy"]["damagePct"] = pct;
     room.hostPick("easy");
     room.addPlayer("you", "cleric", now);
     room.addPlayer("ally", "warrior", now);
     room.start(now, {});
+    // Teach the first catch, then use the ordinary weighted deck.
+    room.seats.front().deck = {"smite", "heal", "toll", "chime"};
     // Start at an actual hit so Heal always has a wounded target.
     room.seats[1].taunt = now + 1;
     room.monsters.front().attack = now;
@@ -40,8 +45,7 @@ struct PracticeRaid {
   }
   void help() {
     auto &bot = room.seats[1];
-    if (!bot.up() || room.between() || room.over() ||
-        (now - room.startTime) % 2000)
+    if (!bot.up() || room.between() || room.over())
       return;
     int best = 0, wire = 0, foe = 0;
     for (int i = 0; i < num(room.raid(), "handSize"); ++i) {
@@ -140,7 +144,7 @@ struct PracticeRaid {
     if (type == "monster")
       return target < 2 && target < int(room.monsters.size()) &&
              room.monsters[target].hp > 0;
-    if (target < 2 || (type == "ally" && target == 2))
+    if (target < 2 || (type == "ally" && target == 2) || (type == "self" && target != 2))
       return false;
     const auto &seat = room.seats[target - 2];
     return !seat.dead &&

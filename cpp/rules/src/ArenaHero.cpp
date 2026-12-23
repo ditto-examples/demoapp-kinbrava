@@ -1,4 +1,5 @@
 #include "rrrules.h"
+#include "ArenaCards.hpp"
 #include "rrscalars.h"
 #include <algorithm>
 #include <cmath>
@@ -17,6 +18,7 @@ int64_t after(int64_t now, int64_t duration) {
 }
 
 struct rr_arena_hero {
+    ArenaCards play;
     rr_arena_config config;
     std::vector<rr_arena_card> cards;
     std::vector<int32_t> deck, order, weaknesses;
@@ -68,7 +70,7 @@ rr_arena_hero *rr_arena_create(const rr_arena_config *c, const rr_arena_card *ca
 }
 void rr_arena_destroy(rr_arena_hero *h) { delete h; }
 
-int32_t rr_arena_tick(rr_arena_hero *h, int64_t now) {
+static int32_t tickPoison(rr_arena_hero *h, int64_t now) {
     if (h->hp == 0) h->poison = 0;
     if (h->next_poison > h->poison_end) h->poison = 0;
     if (!h->poison || h->next_poison > std::min(now, h->poison_end)) return 0;
@@ -90,11 +92,50 @@ int32_t rr_arena_tick(rr_arena_hero *h, int64_t now) {
     }
     return before - h->hp;
 }
+const cards::Effect& heroEffect(const rr_arena_hero* h, int id) {
+    return h->play.effect(id);
+}
+void configureCards(rr_arena_hero* h, ArenaCards play) {
+    h->play = std::move(play);
+    h->play.draw.deal(h->order);
+}
+
+int32_t rr_arena_tick(rr_arena_hero *h, int64_t now) {
+    auto& p = h->play.protection;
+    int damage = 0;
+    while (h->hp && p.ticks && p.next <= now) {
+        damage += tickPoison(h, p.next);
+        if (h->hp) h->heal(p.takeTick());
+    }
+    return damage + tickPoison(h, now);
+}
+
+bool canProtect(rr_arena_hero* h, int id) {
+    return h->hp && h->play.protection.accepts(h->play.effect(id));
+}
+void protectHero(rr_arena_hero* h, int id, int64_t now) {
+    auto& effect = h->play.effect(id);
+    h->play.protection.apply(effect, now, int64_t(h->hp)*2 < h->config.hp);
+    if (effect.cleanse) h->poison = 0;
+}
+const char *rr_arena_effects(rr_arena_hero *h, int64_t now) {
+    if (!h || !h->hp) return "";
+    thread_local std::string status;
+    status = h->play.chains.label(now);
+    const auto &p = h->play.protection;
+    auto add = [](const char *label, int n) {
+        if (!status.empty()) status += " ";
+        status += label + std::to_string(n);
+    };
+    if (p.ward && p.wardEnd > now) add("Ward ", p.ward);
+    if (p.ticks) add("Regen ", p.ticks);
+    return status.c_str();
+}
 rr_arena_view rr_arena_snapshot(rr_arena_hero *h, int64_t now) {
     rr_arena_tick(h, now);
     auto [element, glowing] = h->weakness(now);
     return {h->hp, h->config.hp, h->available(now), element, glowing && h->hp > 0,
-            h->hp > 0 && (now < h->block || now < h->dodge), h->hp > 0 && now < h->reflect,
+            h->hp > 0 && (now < h->block || now < h->dodge), h->hp > 0 && (now < h->reflect || now < h->play.protection.reflectEnd),
             h->poison != 0, h->mark > 0, h->damage_dealt, h->weakness_hits};
 }
 int32_t rr_arena_hand(const rr_arena_hero *h, int32_t *out, int32_t capacity) {
@@ -113,12 +154,18 @@ rr_hero_cast_status rr_arena_cast(rr_arena_hero *h, int32_t id, int64_t now, int
     if (!h->hp || !card || std::find(h->order.begin(), end, id) == end) return RR_CAST_INVALID;
     int32_t remaining = rr_power_spend(h->available(now), card->cost);
     if (remaining < 0) return RR_CAST_NO_POWER;
-    h->power = static_cast<int32_t>(remaining);
+    const auto& effect = h->play.effect(id);
+    int hpCost = effect.payment(h->config.hp);
+    if (hpCost && (hpCost >= h->hp || h->available(now) >= h->config.max_power * 1000))
+        return RR_CAST_INVALID;
+    if (!pay_only && !effect.party && !canProtect(h, id)) return RR_CAST_INVALID;
+    h->hp -= hpCost;
+    h->power = rr_power_gain(remaining, h->config.max_power, effect.gift);
     h->anchor = now;
-    h->order.erase(std::remove(h->order.begin(), h->order.end(), id), h->order.end());
-    h->order.push_back(id);
+    h->play.draw.play(h->order, id);
     if (!pay_only) {
         if (!card->attack) {
+            protectHero(h, id, now);
             if (card->block_ms > 0) h->block = after(now, card->block_ms);
             if (card->dodge_ms > 0) h->dodge = after(now, card->dodge_ms);
             if (card->taunt_ms > 0) h->reflect = after(now, card->taunt_ms);
@@ -134,6 +181,9 @@ int32_t rr_arena_weak_to(const rr_arena_hero *h, int32_t id, int64_t now) {
     return c && (c->always_weak || (glowing && element == c->element));
 }
 rr_arena_hit rr_arena_land(rr_arena_hero *h, int32_t id, float multiplier, int64_t now, int32_t override_weak) {
+    return landCard(h, id, multiplier, now, override_weak, true);
+}
+rr_arena_hit landCard(rr_arena_hero* h, int32_t id, float multiplier, int64_t now, int32_t override_weak, bool primary) {
     rr_arena_tick(h, now);
     auto c = h->find(id);
     if (!h->hp || !c || !c->attack) return {0, 0, !h->hp, 0, 0};
@@ -149,12 +199,14 @@ rr_arena_hit rr_arena_land(rr_arena_hero *h, int32_t id, float multiplier, int64
     }
     const float scaled = damage * std::clamp(multiplier, 0.0f, 3.0f);
     damage = std::isnan(scaled) ? 0 : bounded(static_cast<int64_t>(scaled));
-    int reflected = 0;
+    damage = bounded(int64_t(damage) + h->play.chains.land(h->play.effect(id), now, primary));
+    int reflected = h->play.protection.protect(damage, now, h->config.reflect_pct);
     if (now < h->reflect) {
         reflected = bounded(int64_t(damage) * h->config.reflect_pct / 100);
         damage -= reflected;
         h->reflect = 0;
     }
+    if (c->siphon) damage = std::min(damage, h->hp);
     h->lose(damage);
     if (h->hp > 0) {
         if (c->mark_pct > 0) h->mark = c->mark_pct;
@@ -208,7 +260,9 @@ int32_t rr_arena_revive(rr_arena_hero *h, int32_t pct, int64_t now) {
     if (h->hp) return 0;
     h->hp = static_cast<int>(std::clamp<int64_t>(int64_t(h->config.hp) * pct / 100, 1, h->config.hp));
     h->power = 0; h->anchor = now;
-    h->order = h->deck;
+    h->play.chains = {};
+    h->play.protection = {};
+    if (!h->play.draw.enabled()) h->order = h->deck;
     h->poison = h->mark = h->before_ko = h->heal_while_down = 0;
     h->block = h->dodge = h->reflect = 0;
     return h->hp;

@@ -5,6 +5,7 @@ void Room::knockDown(Seat& hero, Time now) {
     hero.unconsciousUntil = now + reviveWindow();
     hero.block = hero.dodge = hero.taunt = 0;
     hero.guard.reset();
+    hero.protection = {};
     ++roomDowns;
     ++totalDowns;
     heals.erase(std::remove_if(heals.begin(), heals.end(), [&](const Heal& h) { return h.to == hero.id; }),
@@ -31,6 +32,16 @@ Json Room::strike(int index, Seat& target, int base, bool guardable, Time now) {
                 base = max(1, base * num(balance.at("effects"), "guardDamagePct") / 100);
                 target.guard.reset();
                 target.guardUntil = 0;
+            }
+        }
+        int returned = hurt->protection.protect(base, now, num(balance.at("effects"), "reflectPct"));
+        auto& attacker = monsters[index];
+        if (returned && attacker.hp) {
+            credit(hurt->id, min(returned, attacker.hp));
+            attacker.hp = max(0, attacker.hp - returned);
+            if (!attacker.hp) {
+                addPoints(killPoints(attacker, now));
+                emit("MonsterDied", {{"monsterIndex", index}, {"byId", hurt->id}, {"cause", "card"}});
             }
         }
         hurt->hp = max(0, hurt->hp - base);

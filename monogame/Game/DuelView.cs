@@ -111,8 +111,9 @@ internal sealed partial class DesktopGame
     }
 
     // One card of a hand: the kind's frame, picture, cost, name banner and rules text; dim while it costs too much.
-    void PlayingCard(Rectangle rest, uint card, float power)
+    void PlayingCard(Rectangle rest, uint card, float power, bool? team = null)
     {
+        var (rules, cost) = team is bool doubles ? catalog.DuelFace(card, doubles) : (catalog.Summary(card), catalog.Cost(card));
         var box = rest;
         if (PlayingDuel && duelPress is { Dragging: true } drag && drag.Card == card)
             box.Offset(drag.Translation);
@@ -131,15 +132,15 @@ internal sealed partial class DesktopGame
         var picture = new Rectangle(x + inset, box.Y + (int)(upper * scale), w - 2 * inset, box.Height - foot - (int)((upper + lower) * scale));
         Art("card_" + catalog.Art(card), picture, true);
         Fill(new(picture.X, picture.Y, 22, 22), Ink);
-        MenuText(catalog.Cost(card).ToString(), new(picture.X, picture.Y, 22, 22), 14, MenuGold, true, 0);
+        MenuText(cost.ToString(), new(picture.X, picture.Y, 22, 22), 14, MenuGold, true, 0);
         var banner = new Rectangle(picture.X, picture.Bottom, picture.Width, foot);
         Fill(banner, new Color(235, 214, 169));
         int nameHeight = Math.Min(24, foot / 2);
         MenuText(catalog.Name(card), new(banner.X + 2, banner.Y, banner.Width - 4, nameHeight), 14, BookInk, true, 0);
-        string summary = WrapSettingText(catalog.Summary(card), banner.Width - 6, 12);
+        string summary = WrapSettingText(rules, banner.Width - 6, 12);
         Fill(new(banner.X, banner.Y + nameHeight, banner.Width, foot - nameHeight), new Color(247, 230, 194));
         MenuText(summary, new(banner.X + 3, banner.Y + nameHeight, banner.Width - 6, foot - nameHeight), 10, BookInk, false, 0);
-        if (power < catalog.Cost(card)) Fill(box, Color.Black * .38f);
+        if (power < cost) Fill(box, Color.Black * .38f);
         if (page != Page.Raid) { duelCards.Add((rest, card)); cardHomes[card] = rest; }
         buttons.Add((rest, () =>
         {

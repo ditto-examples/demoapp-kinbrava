@@ -1,4 +1,36 @@
-# Status — handoff (2026-12-06)
+# Status — 22 December 2026
+
+## Eight classes on the new-classes branch
+
+The expansion adds Druid, Warlock, Ranger and Monk. All eight classes have a 12-card deck for each format. See [classes and cards](guide/12-classes-and-cards.md) for the complete lists, combo rules and the tutorial. Update the KinBrava Mesh Server, player apps and desktop together for protocol 14 and balance 12. The new art includes 72 card pictures, four emblems and four selectable portraits. The player, mesh server and desktop use Kinbrava Pixel with fixed-width digits.
+
+Before an event, check that the last class and portrait are selectable on the smallest phone. Play a practice fight and a Raid, compare the setup countdown and healing indicators on the phone and host, then check a tournament partner card. Review the [Raid](balance-sim.md) and [PvP](arena-sim.md) reports alongside human feedback.
+
+### Balance 12 and the pixel font
+
+- Druid scored 52% against Ranger in peer Arena and 51% on the host, down from 77% and 79% across both seat orders. Ranger rotates through Fire, Poison and Ice. Rogue gains a Nature window. Adjusted Rogue HP in both formats and Ranger HP in doubles. The [Arena report](arena-sim.md) covers 416,000 singles and 409,600 doubles. Class scores were 46–53% in singles and 46–54% in doubles with reaction delays. The strongest doubles team was Cleric and Rogue at 60%. All 18 [Raid checks](balance-sim.md) passed with identical results over 14,400 runs.
+- A new regression check covers Druid versus Ranger alongside Warlock versus Monk. The desktop client now accepts Nature and Shadow in weakness rotations. Its checks cover all eight rotations and a Druid–Ranger duel.
+- [Kinbrava Pixel](guide/02-tools-testing-and-art.md#fonts) uses Jersey 10 with seven-row bold capitals, a straight-sided B, an open 6 and a narrow upper loop on 8. All digits have equal width. Compact Apple duel cards give up one point of padding above and below the content at enlarged text sizes so the power gauge fits in landscape.
+- All 16 build steps passed along with 1,326 core tests, 140 Android renderer tests and 92 Apple view tests. The physical Pixel 10 showed the revised menu and was left for manual review. Its build has the same fonts and rules as the other phones and predates a Settings baseline alignment adjustment.
+- On the Pixel 6a and Galaxy S20+, Ranger beat Druid with 16 HP left after 136 seconds. The physical iPad hosted the iPhone 14 and iPhone 11 in a doubles final against Rogue and Ranger. Both phones received the bots’ win. The same iPad then hosted both iPhones, a Pixel 6a Ranger and a Druid bot in an Easy Raid. All three rooms cleared without knockdowns for 4,433 points. Restored the saved rosters and selections and returned the host to LABX. The iPhone 13 Pro passed a launch check. The locked Pixel 6 and Fold5 received installs only.
+
+### Combo update and balance 11
+
+- Ranger’s Hunter’s Mark replaces Barbed Trap. Hunt adds 2 damage to every direct hit on the marked target for six seconds. Try Hunter’s Mark → Snare Arrow → Quick Shot. The tutorial has an entry for each class, and five more attacks can spend setups.
+- All 16 build steps, 1,326 Android core tests, 140 Android renderer tests and 92 Apple view tests passed. Both mobile resource sets match the 103 card images. The [lab installer](guide/02-tools-testing-and-art.md) previews connected devices and verifies the packaged balance before a parallel update.
+- The [Raid report](balance-sim.md) passed all 18 checks over 14,400 runs. The [Arena report](arena-sim.md) covers 416,000 singles and 409,600 doubles. Reaction-model class win rates were 47–55% in singles and 45–53% in doubles. Warlock won 55% against Monk on both engines. Double Cleric won 59% against the field. Prioritize Druid versus Ranger in human testing. Druid won 79% on peers and 80% on the host in the reported seat order.
+
+- The physical iPad Pro hosted a four-player Raid with the iPhone 14, iPhone 11, Pixel 6a Ranger and a Druid bot. The party cleared all three rooms without a knockdown. The Ranger saw Hunt, Ember and Seed on Count Vharos at the same time. The Galaxy S20+ completed the mark and trap lesson and opened the Ranger guide. The iPhone 13 Pro passed a launch check. The locked Pixel 6 and Fold5 received installs only.
+- The Pixel 6a and Galaxy S20+ agreed on a Warlock win over Monk with 75 HP left. The iPad hosted a doubles final between two Cleric bots and the iPhones’ Cleric and Mage. Both iPhones received the double Cleric victory. The automated checks generated no prize codes. The original selections and rosters were verified after relaunch, and the iPad returned to LABX.
+
+### Expansion verification on 22 December (balance 9)
+
+- All 16 build checks passed. The 1,323 Android core tests, 140 Android renderer tests, 92 Apple view tests and headless desktop checks passed. The card art is present in the shared source and both mobile resource sets.
+- All 18 [Raid checks](balance-sim.md) passed over 14,400 runs. The [Arena report](arena-sim.md) covers 416,000 singles and 409,600 doubles matches, including historical instant-bot comparisons. Reaction-model class rates were 47–53% in singles and 48–52% in doubles. Warlock versus Monk and double Cleric need human playtesting.
+- Installed the iPad host and eight phone clients. A physical iPad Pro hosted an iPhone 14, Pixel 10 and Pixel 6a plus a Warlock bot. The Ranger reconnected after its live stream closed. The party cleared all three rooms without a knockdown. An iPhone 11 and Galaxy S20+ played peer Arena. The phones also exercised tournament singles, doubles and spectating. In the final four-team bracket, two spectator phones became fighters in the next semifinal. Cleric and Druid won the final. The saved rosters and selections were checked after relaunch and the iPad returned to LABX. The S20+ and Pixel 6a completed both branches of the combo lesson between them.
+- The iPhone 13 Pro passed a launch check. The locked Fold5 and Pixel 6 received the install only. The Pixel 10a and Pixel Tablet were unavailable. Follow up on small-screen readability with people, closed-fold display performance and the paired study in the [design plan](superpowers/plans/2026-12-22-new-classes-and-card-play.md).
+
+## Previous handoff
 
 Where the Rune Raid prototype stands, for the next agent session (Claude Code on the Mac).
 Read `AGENTS.md` first, then this file, then `docs/07-prototype-plan.md` (Phase 0 checklist).

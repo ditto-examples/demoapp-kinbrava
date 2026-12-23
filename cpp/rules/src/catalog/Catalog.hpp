@@ -39,7 +39,7 @@ inline bool flag(const Json &obj, const char *key) {
 }
 string arenaElementName(int index);
 rr_arena_room *arenaRoom(const Json &b, const Json &ids, int64_t start,
-                         uint32_t bots);
+                         uint32_t bots, const string& drawSeed = "");
 Json practiceArena(const Json &balance, string route);
 Json balanceFor(const Json &balance, bool doubles);
 void validate(const Json &balance);

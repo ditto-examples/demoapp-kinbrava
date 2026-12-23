@@ -11,6 +11,14 @@ class ArenaBotTest {
     private fun w(id: String) = b.card(id).wireId
     private val warrior = listOf("cleave", "shatter_strike", "flame_brand", "shield_bash").map(::w)
 
+    @Test fun confirmedStarterLetsTheBotFinishBeforeSixPower() {
+        val bot = ArenaBot(b)
+        val pair = listOf("root_spike", "thorn_lash").map(::w)
+        assertEquals(w("root_spike"), bot.pick(pair, 6000, 1000, false, null))
+        assertNull(bot.pick(pair, 4000, 1000, false, null))
+        assertEquals(w("thorn_lash"), bot.pick(listOf(w("thorn_lash"), w("briar_seed")), 4000, 1000, false, null))
+    }
+
     @Test fun waitsBelowBigPowerWithNothingToAimAt() {
         assertNull(ArenaBot(b).pick(warrior, 5_000, 1000, false, null))
     }

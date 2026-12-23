@@ -6,7 +6,7 @@ import kotlin.test.assertTrue
 
 /** The rules events the Raid sounds hang on: they decode from the shared C++ room's JSON. */
 class SoundEventsTest {
-    private val b = Balance.default
+    private val b = scriptedHands
 
     @Test
     fun roomStartedDecodes() {

@@ -16,7 +16,8 @@ fun cardKindOf(element: String?): CardKind = when (element) {
     "fire" -> CardKind.Fire
     "ice" -> CardKind.Ice
     "holy" -> CardKind.Gold
-    "poison" -> CardKind.Poison
+    "poison", "nature" -> CardKind.Poison
+    "shadow" -> CardKind.Support
     else -> CardKind.Support
 }
 

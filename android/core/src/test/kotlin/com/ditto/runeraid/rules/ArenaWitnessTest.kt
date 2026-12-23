@@ -84,7 +84,7 @@ class ArenaWitnessTest {
         val out = hit(w, them, 1, "cleave", 51_000) { it.copy(damage = 0) }
         assertNotNull(w.dispute)
         assertTrue(out.damage > 0)                       // I count what the rules give
-        assertEquals(300 - out.damage, w.replayed(1_100).hp)
+        assertEquals(b.heroClass("mage").arenaHp - out.damage, w.replayed(1_100).hp)
     }
 
     @Test

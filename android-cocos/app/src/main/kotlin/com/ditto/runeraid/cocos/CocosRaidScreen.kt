@@ -76,7 +76,9 @@ internal object CocosRaidScreen {
         val chargeTarget = raid?.telegraph?.takeIf { balance.ability(it.ability)?.kind == AbilityKind.CHARGE }?.abilityTarget
         fun heroTile(h: HeroView, seated: Boolean): JSONObject {
             val health = if (h.away) "AWAY" else when (h.life) {
-                HeroLife.UP -> "${h.hp}/${h.maxHp} HP"
+                HeroLife.UP -> "${h.hp}/${h.maxHp} HP" +
+                    (if (h.regenTicks > 0) " +×${h.regenTicks}" else "") +
+                    (if (h.ward > 0) " W${h.ward}" else "")
                 HeroLife.UNCONSCIOUS -> "REVIVE · ${roomClockSeconds(h.downMs)} s"
                 HeroLife.DEAD -> "DEAD"
             }
@@ -150,7 +152,7 @@ internal object CocosRaidScreen {
                 val status = if (!m.alive) "DEFEATED" else listOfNotNull(
                     m.glow?.let { "WEAK: ${it.name}" },
                     if (m.frozen) (if (s.me?.classId == "warrior") "FROZEN · SHATTER IT" else "FROZEN") else null,
-                    "POISON · FIRE = FLARE".takeIf { m.poisoned }, "MARKED +50%".takeIf { m.marked }
+                    "POISON · FIRE = FLARE".takeIf { m.poisoned }, "MARKED +50%".takeIf { m.marked }, m.setups.takeIf { it.isNotEmpty() }
                 ).joinToString(" · ")
                 val statusElement = when {
                     !m.alive -> null

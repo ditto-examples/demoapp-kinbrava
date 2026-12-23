@@ -270,7 +270,7 @@ final class BoothFighterNode: SKNode {
         if let glow { glowRing.strokeColor = ko ? DuelTextures.greyed(SKColor(glow.color)) : SKColor(glow.color) }
         let list = new.map {
             ArenaChip.statuses(weakness: RaidElement(rawValue: $0.weakness) ?? .physical, glowing: $0.glowing, shielded: $0.shielded,
-                               reflecting: $0.reflecting, poisoned: $0.poisoned, marked: $0.marked, knockedOut: $0.knockedOut)
+                               reflecting: $0.reflecting, poisoned: $0.poisoned, marked: $0.marked, knockedOut: $0.knockedOut, effects: $0.effects)
         } ?? []
         chipsLabel.attributedText = list.isEmpty ? nil : BoothType.chips(list, size: 10 * s)
         chipsText = list.map(\.text).joined(separator: DuelText.separator)

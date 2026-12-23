@@ -14,7 +14,7 @@ import kotlin.test.assertTrue
  * below stay readable; damage % comes from balance.json.
  */
 class AbilityTest {
-    private val b = Balance.default.let { d ->
+    private val b = scriptedHands.let { d ->
         val pinnedPct = mapOf(1 to 160, 2 to 140)
         d.copy(
             difficulties = d.difficulties + (Difficulty.NORMAL to d.difficulties.getValue(Difficulty.NORMAL).copy(abilityEveryMs = 10_000, firstAbilityMs = 10_000, windupMs = 2_500, minQuietMs = 4_000)),

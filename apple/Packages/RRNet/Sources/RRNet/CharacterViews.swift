@@ -8,7 +8,7 @@ enum Ink {
     static let gold = Color(red: 0.72, green: 0.52, blue: 0.12)
 }
 
-/// A pixel-art button (PixelLab `button_frame`, 9-slice) with a Pixelify label.
+/// A pixel-art button (PixelLab `button_frame`, 9-slice) with a Kinbrava Pixel label.
 public struct PixelButton: View {
     let title: String
     var icon: String?
