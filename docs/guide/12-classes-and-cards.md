@@ -43,14 +43,14 @@ Every hand has a quick attack, four distinct cards and at most one card costing 
 
 | Class | Resource | Raid HP | 1v1 HP | 2v2 HP | PvP weaknesses |
 | --- | --- | ---: | ---: | ---: | --- |
-| [Warrior](#warrior) | Action | 360 | 288 | 437 | ice, fire |
-| [Mage](#mage) | Mana | 200 | 267 | 252 | poison, ice |
-| [Cleric](#cleric) | Holy Light | 210 | 200 | 221 | poison, fire |
+| [Warrior](#warrior) | Action | 360 | 280 | 425 | ice, fire, poison |
+| [Mage](#mage) | Mana | 200 | 273 | 260 | poison, ice |
+| [Cleric](#cleric) | Holy Light | 210 | 196 | 220 | poison, ice, fire, shadow |
 | [Rogue](#rogue) | Action | 200 | 205 | 230 | fire, ice, nature |
-| [Druid](#druid) | Mana | 210 | 256 | 304 | fire, poison |
-| [Warlock](#warlock) | Mana | 210 | 394 | 344 | holy, fire, poison |
-| [Ranger](#ranger) | Action | 200 | 330 | 293 | fire, poison, ice |
-| [Monk](#monk) | Chi | 240 | 314 | 329 | shadow, ice, poison |
+| [Druid](#druid) | Mana | 210 | 256 | 282 | fire, poison |
+| [Warlock](#warlock) | Mana | 210 | 410 | 354 | holy, fire, poison |
+| [Ranger](#ranger) | Action | 200 | 330 | 295 | fire, poison, ice |
+| [Monk](#monk) | Chi | 240 | 333 | 330 | shadow, ice, poison, fire |
 
 **1v1** covers peer Arena and tournament singles. **2v2** covers tournament doubles. Each PvP deck has the same eight attacks in both formats plus four support or defense cards. The numbers in the tables are power costs. A dash means that card is absent. See **Tutorial → Class guide** for the exact effects in each mode.
 
@@ -219,16 +219,24 @@ As Druid, look for Ranger’s Fire glow to cast Sun Fleck or the Ice glow to cas
 
 As Ranger, hit Druid with Hunter’s Mark during a Poison glow. While Hunt is active, follow up with Ember Arrow or Flint Arrow when Druid glows Fire.
 
+## Playing Mage against Warrior
+
+As Mage, save a matching hit for Ice or Fire. Poison gives Warrior a break from those two elements. As Warrior, watch for the change and line up your next attack while the Mage waits.
+
+## Playing Cleric against Druid
+
+As Druid, hold Moon Shard for Ice or use Briar Seed followed by Sun Fleck during Fire. Start regeneration early enough for the ticks to land. As Cleric, try Toll followed by Dawn Ray while Druid glows Fire.
+
 ## Playing Warlock against Monk
 
-As Monk, keep Ember Heel for the Fire glow on Warlock. Catch Blow can answer a heavy hit after Hex. As Warlock, watch for the Shadow glow on Monk before spending power on Eldritch Blast. Ice and Poison also take turns in that slot, so a Shadow window can be worth waiting for.
+As Monk, keep Ember Heel for the Fire glow on Warlock. Catch Blow can answer a heavy hit after Hex. As Warlock, watch for the Shadow glow on Monk before spending power on Eldritch Blast. Ice, Poison and Fire also take turns in that slot, so a Shadow window can be worth waiting for.
 
 ## Hosting and testing
 
-Update the KinBrava Mesh Server and every phone together. Protocol 14 adds four class IDs and the Nature and Shadow elements. Balance version 12 sets the decks, timings and PvP matchups. The server's bot picker shows the selected class and tip. In Raid the server sends combo names and remaining seconds on monsters, plus healing ticks and ward strength on heroes.
+Update the KinBrava Mesh Server and every phone together. Protocol 14 adds four class IDs and the Nature and Shadow elements. Balance version 13 sets the decks, timings and PvP matchups. The server's bot picker shows the selected class and tip. In Raid the server sends combo names and remaining seconds on monsters, plus healing ticks and ward strength on heroes.
 
 In Arena and tournaments, read the setup countdown beside the target. Ward shows the remaining protection and Regen shows how many ticks remain. Spectators can see those effects, while hands stay private.
 
 Use **Practice 1v1 PvP** for any two classes, including mirrors. **Full practice Raid** starts with a fixed Cleric hand for the first catch and reduced monster damage. The practice screens run locally and create no records.
 
-The [balance file](../../balance/balance.json) defines all card IDs and mode overrides. The shared [draw code](../../cpp/rules/src/Draw.hpp) gives each seat its own deterministic sequence. See the [Raid](../balance-sim.md) and [Arena](../arena-sim.md) reports for bot measurements.
+The [balance file](../../balance/balance.json) defines all card IDs and mode overrides. The shared [draw code](../../cpp/rules/src/Draw.hpp) gives each seat its own deterministic sequence. See the [Raid](../balance-sim.md) and [Arena](../arena-sim.md) reports for bot measurements. The [ten simulated play styles](../playtest-profiles.md) compare card variety and waiting time against the original four classes.

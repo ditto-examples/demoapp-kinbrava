@@ -2,9 +2,25 @@
 
 ## Eight classes on the new-classes branch
 
-The expansion adds Druid, Warlock, Ranger and Monk. All eight classes have a 12-card deck for each format. See [classes and cards](guide/12-classes-and-cards.md) for the complete lists, combo rules and the tutorial. Update the KinBrava Mesh Server, player apps and desktop together for protocol 14 and balance 12. The new art includes 72 card pictures, four emblems and four selectable portraits. The player, mesh server and desktop use Kinbrava Pixel with fixed-width digits.
+The expansion adds Druid, Warlock, Ranger and Monk. All eight classes have a 12-card deck for each format. See [classes and cards](guide/12-classes-and-cards.md) for the complete lists, combo rules and the tutorial. Update the KinBrava Mesh Server, player apps and desktop together for protocol 14 and balance 13. The new art includes 72 card pictures, four emblems and four selectable portraits. The player, mesh server and desktop use Kinbrava Pixel with fixed-width digits.
 
 Before an event, check that the last class and portrait are selectable on the smallest phone. Play a practice fight and a Raid, compare the setup countdown and healing indicators on the phone and host, then check a tournament partner card. Review the [Raid](balance-sim.md) and [PvP](arena-sim.md) reports alongside human feedback.
+
+### Balance 13 and the holiday playtest
+
+- [Ten simulated play styles](playtest-profiles.md) replaced the planned group session at the owner's request. Across the returning classes, distinct cards played rose from 4.03 to 7.07 over twelve casts. Extra waiting fell from 10.55 to 2.28 seconds. These simulations cannot measure enjoyment, learning or reading errors.
+- All 18 [Raid checks](balance-sim.md) passed. Ditto Office now uses separate HP scaling by party size and gives solo players slightly longer between abilities. Raid bots recognize setup payoffs and avoid refreshing an ally’s active regeneration. Arena bots can plan two affordable casts on one opponent.
+- The [Arena checks](arena-sim.md) now track Mage against Warrior and Cleric against Druid as well as Warlock against Monk and Druid against Ranger. Across both seats, Mage beats Warrior 57% on peers and 58% on the host. Cleric beats Druid 61% in both. All class averages are 47–53% across the three formats. Check Mage versus Cleric in the next playtest. An independent sample put Mage at 65.3%.
+- The Druid portrait is Fern (25). Existing Rowan (19) keeps the same name and ID. The art installer rejects duplicate portrait names. The desktop spellbook fits all eight classes and 28 portraits at 1024 × 640 and scrolls at 420 × 660.
+- All 16 builds and checks passed. The test suites include 1,331 Android core tests, 140 renderer tests, 751 Swift format tests, 94 Apple view tests and four iOS simulator render tests. Desktop checks passed for graphics, joining a local Raid, the two peers agreeing on an Arena result and both tournament formats. The networking tests used the cached, hash-verified native library for the pinned SDK revision.
+- The owner reviewed the revised font on Pixel 10. On Pixel 6a, a 20-second release replay in each Game Mode averaged 59.9 frames/s. App-side misses were 2.68% with reduced effects and 4.36% with full effects. The Fold5 performance check and hands-on screen-reader review remain open.
+
+#### Physical lab results
+
+- The final build installed on iPad Pro 11-inch (M4), iPhone 11, iPhone 13 Pro, iPhone 14, Pixel 10, Pixel 6, Pixel 6a, Galaxy S20+ and Galaxy Z Fold5. Pixel 6 and Fold5 remained locked. Pixel 10a was disconnected. Those three phones still need play checks.
+- Pixel 6a passed ten Android accessibility tests. The Pixel 6a Druid and Galaxy S20+ Cleric agreed on their Arena result after 83 seconds. Cleric had 1 HP left.
+- The iPad hosted a four-entry singles bracket. The semifinals used test results. The iPhone 11 and 13 Pro played the final with iPhone 14 watching. The iPhone 11 needed a second launch for doubles. The host resumed the same registration once both phones joined. The iPhone 14 and iPhone 11 played the final against two host bots and the host recorded the winning team.
+- The Pixel 6a Druid, iPhone 14 Cleric and iPhone 11 Mage joined the iPad’s Warlock in Easy Raid. The Pixel reconnected its live stream about 0.44 seconds after a deliberate close while the control stream stayed open. The party cleared all three rooms without a knockdown. The host recorded 4,726 points as a bot run and issued no prize codes. After testing, the saved phone rosters and selections matched their original values. The iPad was relaunched with only `RR_HOST_CODE=LABX`.
 
 ### Balance 12 and the pixel font
 

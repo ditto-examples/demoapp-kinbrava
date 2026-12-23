@@ -4,11 +4,11 @@ Design and delivery plan · 22 December 2026 · `new-classes` · baseline `df466
 
 ## Implementation status
 
-The [card guide](../../guide/12-classes-and-cards.md) and balance 12 supersede the proposal values below. The playable build uses protocol 14, 103 distinct cards, 28 portraits and Kinbrava Pixel with fixed-width digits.
+The [card guide](../../guide/12-classes-and-cards.md) and balance 13 supersede the proposal values below. The playable build uses protocol 14, 103 distinct cards, 28 portraits and Kinbrava Pixel with fixed-width digits.
 
 Balance 11 replaces the proposed Barbed Trap with Hunter’s Mark. The tutorial now offers a combo for each class and teaches the difference between a repeated hit bonus and a single-use setup.
 
-The native draw test sampled 512 hands for each of 24 decks and played 12 randomly chosen cards per hand. Across 147,456 replacements, each deck reached a median of 10 or 11 different cards. The share costing one or two power ranged from 67.2% to 86.7%. The share costing four or more ranged from 0% to 9.6%. Mage has no four-power attack in either PvP format. These measurements describe the draw rules. The proposed paired human study remains open.
+The native draw test sampled 512 hands for each of 24 decks and played 12 randomly chosen cards per hand. Across 147,456 replacements, each deck reached a median of 10 or 11 different cards. The share costing one or two power ranged from 67.2% to 86.7%. The share costing four or more ranged from 0% to 9.6%. Mage has no four-power attack in either PvP format. These measurements describe the draw rules. For the holiday playtest, the owner chose [ten simulated play styles](../../playtest-profiles.md). All ten played more distinct cards and waited less for power on the four returning classes. Human reading accuracy and preferences remain unknown.
 
 ### First 12 plays in a hand-only simulation
 
@@ -197,12 +197,12 @@ The first-big-card rule makes Eldritch Blast available in nearly every 12-refill
 
 ## Readability and art
 
-**Ship the type change independently.** Pixelify Sans is bundled in [art/fonts](../../../art/fonts). Code screens already use monospaced text in places because of similar glyphs. Keep the pixel face on large headings and compare the current rendering with a bundled high-legibility face such as Atkinson Hyperlegible for small labels, card names and rules, plus tabular figures for live values. Verify the candidate's license, glyph coverage, tabular support and actual rendering before adoption. Preserve the existing code font wherever it tests better.
+The production face is Kinbrava Pixel. The owner reviewed the updated pixel treatment on the Pixel 10. See [Fonts](../../guide/02-tools-testing-and-art.md#fonts) for the build instructions and license.
 
-- [ ] Capture the same small hand and duel on iPhone 14, Pixel 6a, Pixel 10a and closed Fold5, portrait and landscape. Include cost gems, HP and power, names, damage pops, timers, results, bracket and claim screens. Check the iPad from across the table and desktop at minimum window size.
-- [ ] Test randomized strings including `568`, `685`, `B8B`, `8B6`, `56/68`, `+58` and real card labels over light and dark scenes. Compare a 5 with a flat top, a 6 with an open upper stroke, an 8 with two clear counters and a B with a straight spine. Remove heavy outlines that fill the holes. Enlarge the gem or shorten the copy before shrinking text.
-- [ ] Counterbalance old and candidate screens for at least 10 readers. Record first-read errors and time separately for each glyph at normal viewing distance. Aim for ≥98% correct overall, ≥95% per glyph and no clipping at supported text scales. Recheck with VoiceOver, TalkBack, reduced motion and color removed. Do not rely on color alone for combos.
-- [ ] Route small text through common type roles. Cover SwiftUI and SpriteKit including the booth, Cocos `PlayingCard.cpp`, `PlayerWidgets`, `RaidFightHeader` and `ArenaShellScene`, plus MonoGame `DesktopGame.cs` and font loading. Package fonts and notices via [install_art.py](../../../tools/art/install_art.py) and the desktop asset build. Test assets and fallbacks in release builds.
+- [x] Check desktop geometry at 420 × 660, 1440 × 900 and 3840 × 2160. Run Apple view and iOS render tests and Android accessibility checks.
+- [x] Verify that 5, 6, 8 and B produce distinct raster masks in both weights at 10, 12, 14, 16, 18, 20, 24, 28 and 32 pixels. Check fixed-width digits and matching packaged fonts.
+- [ ] For a future human session, measure first-read accuracy and response time at normal viewing distance. Include 568, 685, B8B, 8B6 and actual hand labels. Check the smallest phones and folded cover in both orientations with VoiceOver or TalkBack. Simulated hands cannot score this.
+- [x] Install both font weights and notices into the mobile and desktop builds. Keep claim codes monospaced.
 
 **Approved production list.** Budget 72 new card pictures, 4 class icons and 4 new selectable portraits, **80 first-pass images**. Reuse existing pictures for existing cards in every mode. The portrait gallery stays independent of class. Add IDs 25–28 after checking all 24-item limits, including Cocos launch arguments, profile validation and selectors. Render simple combo badges with shared shapes. Reuse frames initially with distinct leaf and crescent symbols for Nature and Shadow. Explicitly map these frames everywhere, including the tutorial.
 
@@ -220,32 +220,33 @@ The first-big-card rule makes Eldritch Blast available in nearly every 12-refill
 
 ### 1 · Measure the current game and fix readability
 
-- [ ] Record a fresh v8 baseline for fixed seeds and current hardware. Measure distinct cards seen and played in the first 12 successful casts, time waiting for power, time without an affordable attack, expensive cards held, share of casts by card and Raid combo frequency. Use local test logs without player names.
-- [ ] Run the type comparison above, ship the readable treatment and retain before/after screenshots as test fixtures. Test it again with the longest proposed strings.
+- [x] Compare the original four classes with balance 8 using fixed seeds in every mode. [Profile results](../../playtest-profiles.md) cover variety, power wait, cost distribution and bonus hits.
+- [x] Package the revised pixel glyphs and review the result on Pixel 10.
 
 ### 2 · Prove the mechanics before producing the full set
 
-- [ ] Build a headless test with Warrior, Mage, Druid and Warlock using temporary catalog data. Compare fixed rotation against weighted draws with identical deck contents. Try Seed → Firebolt, Hex → Soul Needle versus saving for Blast, and Spring Rain before a hit. Include a bad opening, a missed window and a partner taking the payoff.
+- [x] Compare fixed rotation and weighted hands on the original classes (table above). The full catalog and native tests supersede the proposed temporary four-class prototype.
 - [x] Extend [catalog validation](../../../cpp/rules/src/catalog/Validation.cpp), factories, card summaries, C ABI and typed bindings. Keep all costs, weights, durations, stats and effect fields in `balance/balance.json` for production. Check unique IDs, legal targets, eligible refills, 12 distinct cards in every production deck, eight matching attacks per class across PvP formats, setup/payoff reachability and every weakness being hittable. Keep scenario-specific test catalogs usable.
 - [x] Implement shared draw, status and tick logic in `cpp/rules`. Integrate Raid seats, combat, views and results, then `ArenaHero.cpp`, `ArenaRoom.cpp` and `ArenaWitness.cpp`. Use one resolution order across engines. Cover the 2v2 partner payment path, per-target area attacks, guard, restart, revive, reconnect, timeout and late hit replay. Require deterministic replay of every accepted and refused cast.
 
 ### 3 · Integrate all eight classes and every mode together
 
 - [x] Enter the full card matrix. Preserve existing IDs. Allocate unused card IDs after checking historical reservations, loot, abilities and Interrupt 900. Start new classes at comparable roles' HP and tune from results. Try Druid Mana (fire/poison weaknesses), Warlock Mana (holy/ice), Ranger Action (nature/fire) and Monk Chi (shadow/ice). Add Nature and Shadow to selected monster and wing rotations. Audit weakness opportunities across all runs, including Ditto Office, so new elements have useful targets without starving existing classes.
-- [ ] In [messages.proto](../../../proto/runeraid/v1/messages.proto), append four HeroClass and two Element values. Carry necessary effect, source, timer and payoff state in Raid, Arena and tournament snapshots and hit events. Keep private hands private. Follow the project's networking and Ditto skills when implementing. Bump protocol 13 and balance version 8 for the incompatible release, regenerate fixtures with `swift run --package-path tools/fixturegen fixturegen` and update compatibility tests. Verify older peers see an update message and never silently map a new class to Warrior. Test persisted heroes, historical results, claims and tournament registration across versions.
-- [ ] Update Swift and Kotlin mappings together, JNI and MonoGame bindings, class colors and icons, hero creation, bot selection, join screens, spellbooks, combat, booth, watch mode and rankings. Replace fixed rosters including `DesktopGame.cs` and `ArenaSimTest.kt`. Keep four seats separate from eight available classes. Check layout and navigation to the last class on narrow screens.
-- [ ] Update [Tutorial.cpp](../../../cpp/rules/src/catalog/Tutorial.cpp), practice deals and class tips. Show a short card hint such as “Hexed? +9” with exact timing and full mode-specific rules in the guide. Highlight legal follow-ups while aiming. Teach one successful chain and one defensive response. Keep current scripted Heal, Mana Shield and Interrupt lessons solvable.
-- [ ] Complete the approved art list. Map new elements and outcomes in `cpp/fx` and `cpp/sfx`. Verify effect words, sounds and reduced motion. Avoid a separate loud cue for every heal tick. Update guides 03–07 and 11, relevant skills and status when behavior ships.
+- [x] Append four classes and two elements in [messages.proto](../../../proto/runeraid/v1/messages.proto). Use protocol 14 and balance 13. Check fixtures, stale versions, private hands and saved roster upgrades.
+- [x] Update Swift, Kotlin, JNI and MonoGame mappings, selection, combat, booth, spectator and ranking screens. Keep four seats separate from the eight choices.
+- [x] Update [Tutorial.cpp](../../../cpp/rules/src/catalog/Tutorial.cpp), class tips and practice. Teach eight example combos, including how repeated Hunt bonuses differ from a one-use payoff.
+- [x] Install all 80 new pictures. Map Nature and Shadow to separate colors and existing sound cues. Run native effects and sound tests.
 
 ### 4 · Balance and playtest
 
-- [ ] Teach Raid and Arena bots to recognize active effects, hold power when a payoff is reachable, avoid wasting heals and target partners. Compare with cheap-card spamming and a strategy that always waits for a big card. Include duplicate-class parties and parties with no Cleric. Preserve existing Raid difficulty, timing, Masher and Ditto Office gates.
+- [x] Teach bots to find setup payoffs and regeneration targets. Compare cheap-first, save-for-big-cards and three other policies at two speeds.
 - [x] Run all 64 ordered 1v1 matchups in peer and host engines and all 36 unordered 2v2 compositions including doubles, varying seat order. Keep each class at 40–60% in each PvP format, peer versus host difference ≤5 percentage points and no 2v2 composition above 70%. Inspect extreme individual matchups, draw rates, repeat healing stalls and first-player advantage even when averages pass.
-- [ ] Run a paired playtest with at least 10 people, including returning testers. Alternate old/new order and use the same original class first, then try a new one. Include Raid, peer Arena and tournament partner play. Check whether players can explain a setup, intentionally finish one without coaching and distinguish regeneration from rescue. Target at least 8 of 10 completing a deliberate combo and preferring the new hand variety.
+- [x] Substitute ten simulated profiles for the planned holiday player session at the owner’s request. The two planning profiles triggered at least one bonus hit in over 93% of original-class sequences. Preference, intentional play and uncoached learning remain open questions for real players.
 - [x] For each deck, target a median of at least 9 distinct cards seen by refill 12, at least half of replacements costing 1–2 and at most 15% costing 4+. Require four distinct cards in every hand and at least one quick attack. Compare wait time and actual cards **played** with baseline. If variety rises only on paper, adjust the overused cards or weights and repeat before release.
 
 ### 5 · Release checks
 
-- [ ] Run focused native rules, balance, draw, bot, tutorial, witness, fixture, accessibility and rendering tests. Bootstrap the renderer before standalone Android commands. Verify Apple scene tests, MonoGame checks and Android effects performance in both Game Modes.
+- [x] Check native rules, bots, tutorials, witnesses, fixtures, accessibility and rendering. Test both Android Game Modes on Pixel 6a. The locked Fold5 still needs its own performance run.
 - [x] Run `tools/build-all.sh` (16 passes), then `./gradlew :android:core:simulate` and `./gradlew :android:core:simulateArena`. Keep generated reports and review the hand-written tuning notes.
-- [ ] Install final builds on the physical iPad host, iPhone 14, Fold5, Pixel 10a and affected lab devices including Pixel 6a. Play a mixed-platform Raid, peer duel and hosted 1v1 and 2v2 with a spectator. Check real touch, tiny text, reconnect and timer alignment. Smoke-test desktop hosting and playing. Report hardware gaps, restore profiles and leave the iPad running with only `RR_HOST_CODE=LABX`.
+- [x] Install matching builds on all nine connected lab devices. Check peer Arena on Pixel 6a and Galaxy S20+, the iPad-hosted singles final with two fighters and a spectator, and a doubles final against two host bots. Check a mixed-platform Raid with an intentional live stream drop. See [status](../../STATUS.md) for the device list and results.
+- [ ] The Fold5 and Pixel 6 were locked during play tests. Pixel 10a was unavailable. Verify gameplay on those phones and check text and real touch latency with people when available.

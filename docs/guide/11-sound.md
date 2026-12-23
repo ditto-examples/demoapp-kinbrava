@@ -5,6 +5,8 @@ the Cocos Android player and the MonoGame desktop game. Where the files come fro
 (generation, review by ear, installation, the generated catalog) is in [02 — "Sound pipeline"](02-tools-testing-and-art.md#sound-pipeline-toolsaudio).
 Design: `docs/superpowers/specs/2026-12-07-game-sound-design.md`.
 
+Nature uses the existing Holy hit sound and Shadow uses Poison. The mapping lives in `cpp/sfx/src/Map.cpp`. Their hit colors are mint (`#52E6B6`) and violet (`#C89DFF`). The setup text and countdown identify each effect independently of color and audio.
+
 ## The shape
 
 ```
