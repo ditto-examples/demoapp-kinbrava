@@ -40,10 +40,21 @@ internal sealed partial class DesktopGame
                 game.graphics.ApplyChanges();
                 Frame();
                 bool rightColumn = game.buttons.All(b => b.Box.Left >= game.menuWidth / 2);
-                if (rightColumn != (w > h))
+                // The home screen splits only on short, wide windows. Taller windows
+                // use the centered, scrollable layout shared with the Apple player.
+                if (rightColumn != (w == 800 && h == 360))
                     throw new InvalidDataException($"Main menu chose the wrong columns at {w}×{h}");
-                if (game.menuScrollLimit > 0 || game.buttons.Any(b => b.Box.Top < 0 || b.Box.Bottom > game.menuHeight))
-                    throw new InvalidDataException($"Main menu actions did not fit at {w}×{h}");
+                if (game.buttons.Count != 7 || (rightColumn && game.menuScrollLimit > 0))
+                    throw new InvalidDataException($"Missing or overflowing home actions at {w}×{h}");
+                for (int index = 0; index < game.buttons.Count; ++index)
+                {
+                    game.RevealMenuButton(index);
+                    Frame();
+                    var box = game.buttons[index].Box;
+                    if (box.Top < 0 || box.Bottom > game.menuHeight || box.Left < 0 || box.Right > game.menuWidth)
+                        throw new InvalidDataException($"Cannot reach {game.buttons[index].Name} at {w}×{h}");
+                }
+                game.menuScroll = 0;
             }
             game.graphics.PreferredBackBufferWidth = launchBounds.Width;
             game.graphics.PreferredBackBufferHeight = launchBounds.Height;
@@ -108,16 +119,17 @@ internal sealed partial class DesktopGame
             {
                 Size((int)(width * dpi), (int)(height * dpi));
                 var face = buttons.Single(b => b.Name == faceNames.Values.First()).Box;
-                var calling = buttons.Single(b => b.Name == "Mage").Box;
+                var classes = catalog.Classes.Select(c => buttons.Single(b => b.Name == c.Name).Box).ToList();
+                var calling = classes.Last();
                 var save = buttons.Single(b => b.Name == "SAVE").Box;
                 if (faceNames.Values.Any(name => buttons.Count(b => b.Name == name) != 1) ||
                     buttons.Any(b => b.Box.Left < 0 || b.Box.Right > menuWidth || b.Box.Width <= 0))
                     throw new InvalidDataException($"Missing or clipped spellbook controls at {width}×{height}");
                 if (width >= 1024)
                 {
-                    if (face.Left < calling.Right || save.Bottom > menuHeight || menuScrollLimit > 0 ||
+                    if (classes.Any(tile => tile.Right > face.Left || tile.Bottom > save.Top) || save.Bottom > menuHeight || menuScrollLimit > 0 ||
                         face.Width * transform.M11 < 0.05f * GraphicsDevice.Viewport.Width)
-                        throw new InvalidDataException($"Laptop layout did not fit its portraits and actions at {width}×{height}");
+                        throw new InvalidDataException($"Laptop layout did not fit at {width}×{height}: {menuWidth}×{menuHeight}, portrait {face}, save {save}, scroll {menuScrollLimit}");
                 }
                 else
                 {

@@ -76,6 +76,8 @@ src = os.path.join(ROOT, 'art', 'portraits')
 spec = json.load(open(os.path.join(src, 'portraits.json')))
 entries = [{'id': i['id'], 'name': i['name']} for i in spec['items']
            if os.path.exists(os.path.join(src, f"portrait_{i['id']:02d}.png"))]
+if len({e['name'].casefold() for e in entries}) != len(entries):
+    raise ValueError("Portrait names must be unique for the hero picker")
 install('portraits', {f"portrait_{e['id']:02d}.png": os.path.join(src, f"portrait_{e['id']:02d}.png") for e in entries},
         {'portraits': entries})
 
