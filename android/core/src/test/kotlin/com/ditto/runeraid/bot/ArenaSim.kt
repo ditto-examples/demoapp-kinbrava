@@ -590,7 +590,10 @@ object ArenaSim {
     }
 
     /** Class averages can hide a one-sided matchup. Check both seat orders on each engine. */
-    val TRACKED_PAIRS = listOf("warlock" to "monk", "druid" to "ranger", "mage" to "warrior", "cleric" to "druid")
+    val TRACKED_PAIRS = listOf(
+        "warlock" to "monk", "druid" to "ranger", "mage" to "warrior", "cleric" to "druid",
+        "mage" to "cleric", "cleric" to "ranger", "monk" to "mage", "warrior" to "warlock",
+    )
     val PAIR_RANGE = 0.35..0.65
 
     fun pairRate(t: Table, a: String, b: String): Double {
@@ -703,6 +706,9 @@ object ArenaSim {
             val r = t.compositionRate.getValue(c)
             appendLine("| ${compositionName(balance, c)} | ${f(r)} | ${if (r <= COMPOSITION_MAX) "yes" else "**no**"} |")
         }
+        appendLine()
+        val clerics = t.compositionRate.getValue(composition(listOf("cleric", "cleric")))
+        appendLine("Double Cleric against the field: ${f(clerics)} (test range ${f(PAIR_RANGE.start)}–${f(PAIR_RANGE.endInclusive)}).")
         appendLine()
         val (best, rate) = bestComposition(t)
         appendLine("Best composition: ${compositionName(balance, best)} ${f(rate)}. Median match length: ${f(t.medianSec, 1)} s. Knockouts: ${f(t.koPct, 1)} %.")

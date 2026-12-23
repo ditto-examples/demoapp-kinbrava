@@ -264,7 +264,7 @@ class ArenaRoomTest {
         assertEquals(CastStatus.OK, room.cast(3, wire("exploit"), 1, 0))         // 30
         assertEquals(CastStatus.OK, room.cast(3, wire("backstab"), 1, 0))        // 14
         assertEquals(CastStatus.OK, room.cast(2, wire("firebolt"), 0, 0))        // 14
-        assertEquals(CastStatus.OK, room.cast(2, wire("frost_lance"), 0, 0))     // 12 (no glow on the Cleric's ice)
+        assertEquals(CastStatus.OK, room.cast(2, wire("frost_lance"), 0, 0))     // 12 (Cleric has no Ice weakness)
         assertEquals(listOf(274, 376, 300, 250), hp(room, 0)); room.drainEvents()
         assertEquals(CastStatus.OK, room.cast(0, wire("holy_nova"), 2, 0))
         val hits = room.drainEvents()

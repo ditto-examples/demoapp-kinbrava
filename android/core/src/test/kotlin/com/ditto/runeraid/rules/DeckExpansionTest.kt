@@ -14,6 +14,7 @@ class DeckExpansionTest {
         assertTrue(!ArenaRules.sameProtocol(13, current))
         assertTrue(!ArenaRules.joinable(8, b.version))
         assertTrue(!ArenaRules.joinable(13, b.version))
+        assertTrue(!ArenaRules.joinable(14, b.version))
         assertTrue(ArenaRules.sameProtocol(current, current))
     }
 

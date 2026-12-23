@@ -49,7 +49,7 @@ bool finish(rr_replay_cursor &cursor, rr_arena_hero *local, rr_arena_hero *oppon
 } // namespace
 
 int32_t rr_replay_supported(int32_t version, int64_t match_ms) {
-    return version == 14 && match_ms >= script[std::size(script) - 1].at;
+    return version == 15 && match_ms >= script[std::size(script) - 1].at;
 }
 int32_t rr_replay_card_count(void) { return int32_t(std::size(cards)); }
 const char *rr_replay_card(int32_t index) {

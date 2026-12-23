@@ -2,9 +2,19 @@
 
 ## Eight classes on the new-classes branch
 
-The expansion adds Druid, Warlock, Ranger and Monk. All eight classes have a 12-card deck for each format. See [classes and cards](guide/12-classes-and-cards.md) for the complete lists, combo rules and the tutorial. Update the KinBrava Mesh Server, player apps and desktop together for protocol 14 and balance 14. The new art includes 72 card pictures, four emblems and four selectable portraits. The player, mesh server and desktop use Kinbrava Pixel with fixed-width digits.
+The expansion adds Druid, Warlock, Ranger and Monk. All eight classes have a 12-card deck for each format. See [classes and cards](guide/12-classes-and-cards.md) for the complete lists, combo rules and the tutorial. Update the KinBrava Mesh Server, player apps and desktop together for protocol 14 and balance 15. The new art includes 72 card pictures, four emblems and four selectable portraits. The player, mesh server and desktop use Kinbrava Pixel with fixed-width digits.
 
 Before an event, check that the last class and portrait are selectable on the smallest phone. Play a practice fight and a Raid, compare the setup countdown and healing indicators on the phone and host, then check a tournament partner card. Review the [Raid](balance-sim.md) and [PvP](arena-sim.md) reports alongside human feedback.
+
+### Balance 15 PvP tuning
+
+- In the [Arena report](arena-sim.md), Mage wins 48% against Cleric on both engines across both seat orders. Double Cleric wins 62% against the field, down from 70%. All eight tracked singles pairings pass. Class averages are 47–54% across peer singles, hosted singles and doubles.
+- Cleric now glows Poison, Shadow, Fire and Nature. The [class guide](guide/12-classes-and-cards.md) lists the updated PvP HP. Raid settings, decks and card values are unchanged. All 18 [Raid checks](balance-sim.md) passed.
+- All 16 build checks passed, including 1,338 Android core tests and 141 renderer tests. The separate checks passed 751 Swift format tests, 95 Apple view tests, four iOS simulator render tests and desktop graphics tests.
+
+The build installed on all nine connected devices. On the iPad Pro, Mage and Ranger defeated double Cleric in a bot tournament. The Pixel 10 Mage and iPhone 14 Cleric found each other but the initial Arena streams failed with `PeerDisconnected`. With the lab’s direct LAN connection they agreed on a Cleric win at the time limit. The Pixel 10 displayed the new Nature weakness and 193 HP on the opposing Cleric.
+
+With normal discovery, the iPad hosted the iPhone 14, Pixel 10, Pixel 6a and a host Warlock for an automated Easy Raid. The Pixel 6a reconnected after a forced live stream closure. The party cleared all three rooms with no knockdowns and scored 5,035. The other five devices received installation checks only. Pixel 10a was disconnected. Human playtesting remains open.
 
 ### Balance 14 production review
 

@@ -13,8 +13,8 @@ class ArenaTest {
     @Test
     fun heroesStartWithArenaHpAndFivePower() {
         val w = ArenaHero(b, "warrior", 0).view(0)
-        assertEquals(280, w.maxHp)
-        assertEquals(280, w.hp)
+        assertEquals(270, w.maxHp)
+        assertEquals(w.maxHp, w.hp)
         assertEquals(5_000, w.powerMilli)
         assertEquals(273, ArenaHero(b, "mage", 0).maxHp)
     }
@@ -174,7 +174,9 @@ class ArenaTest {
         with(b.card("siphon")) { assertEquals(207, wireId); assertEquals(3, cost); assertEquals(17, damage); assertTrue(siphon); assertTrue(arenaOnly) }
         // PvP class numbers tuned with ./gradlew :android:core:simulateArena (docs/arena-sim.md).
         assertEquals(273, b.heroClass("mage").arenaHp); assertEquals(listOf(Element.POISON, Element.ICE), b.heroClass("mage").arenaWeaknesses)
-        assertEquals(196, b.heroClass("cleric").arenaHp)
+        assertEquals(193, b.heroClass("cleric").arenaHp)
+        assertEquals(listOf(Element.POISON, Element.SHADOW, Element.FIRE, Element.NATURE), b.heroClass("cleric").arenaWeaknesses)
+        assertEquals(212, b.forTwoVTwo().heroClass("cleric").arenaHp)
         assertEquals(listOf(Element.FIRE, Element.ICE, Element.NATURE), b.heroClass("rogue").arenaWeaknesses)
         assertEquals(listOf(Element.FIRE, Element.POISON, Element.ICE), b.heroClass("ranger").arenaWeaknesses)
     }

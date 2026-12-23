@@ -42,7 +42,7 @@ class ArenaMockTest {
             assertEquals(b.heroClass(o.classId).arenaHp, o.maxHp, o.name); assertTrue(o.hp in 1..o.maxHp, o.name)
         }
         for (t in s.teammates) { assertEquals(b.heroClass(t.classId).arenaHp, t.maxHp, t.name); assertTrue(t.hp in 1..t.maxHp) }
-        assertEquals(280, opps.first { it.name == "Mara" }.maxHp)
+        assertEquals(270, opps.first { it.name == "Mara" }.maxHp)
     }
     @Test fun namesPlayersByHeroNameNeverSlot() {
         val line = ArenaMock.state2v2(0).lastResult!!.text

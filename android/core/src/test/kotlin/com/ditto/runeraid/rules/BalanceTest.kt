@@ -200,7 +200,7 @@ class BalanceTest {
         assertEquals(listOf("firebolt", "frost_lance", "scorch", "siphon", "mana_shield"), b.heroClass("mage").arenaDeck.take(5))
         assertEquals(listOf("smite", "radiant_mark", "holy_nova", "judgment", "heal", "divine_shield"), b.heroClass("cleric").arenaDeck.take(6))
         assertEquals(listOf("backstab", "poison_dagger", "exploit", "venom_cloud", "shadowstep", "bandage"), b.heroClass("rogue").arenaDeck.take(6))
-        assertEquals(14, b.version)
+        assertEquals(15, b.version)
     }
 
     @Test
@@ -238,10 +238,11 @@ class BalanceTest {
             cards = mapOf("cleave" to CardOverride(damage = 20)), arenaReviveHpPct = 25)).validate()
         assertEquals(500, bal.forTwoVTwo().heroClass("warrior").arenaHp)
         assertEquals(bal.forTwoVTwo(), bal.forTwoVTwo().forTwoVTwo())   // applying it twice changes nothing
-        assertEquals(280, bal.forTournament().heroClass("warrior").arenaHp)
+        val soloHp = b.heroClass("warrior").arenaHp
+        assertEquals(soloHp, bal.forTournament().heroClass("warrior").arenaHp)
         assertEquals(500, ArenaRoom(bal, listOf("warrior", "mage", "cleric", "rogue"), 0).spectatorView(0).heroes[0].maxHp)
-        assertEquals(280, ArenaRoom(bal, listOf("warrior", "mage"), 0).spectatorView(0).heroes[0].maxHp)
-        assertEquals(280, ArenaHero(bal, "warrior", 0).maxHp)          // the phones' Arena never reads it
+        assertEquals(soloHp, ArenaRoom(bal, listOf("warrior", "mage"), 0).spectatorView(0).heroes[0].maxHp)
+        assertEquals(soloHp, ArenaHero(bal, "warrior", 0).maxHp)          // the phones' Arena never reads it
         val four = ArenaRoom(bal.copy(effects = scriptedHands.effects), listOf("warrior", "mage", "cleric", "rogue"), 0)
         four.cast(0, bal.card("cleave").wireId, 2, 0)
         assertEquals(20, four.drainEvents().filterIsInstance<ArenaRoomEvent.Hit>().single().damage)

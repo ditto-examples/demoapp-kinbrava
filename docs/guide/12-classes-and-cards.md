@@ -43,14 +43,14 @@ Every hand has a quick attack, four distinct cards and at most one card costing 
 
 | Class | Resource | Raid HP | 1v1 HP | 2v2 HP | PvP weaknesses |
 | --- | --- | ---: | ---: | ---: | --- |
-| [Warrior](#warrior) | Action | 360 | 280 | 425 | ice, fire, poison |
+| [Warrior](#warrior) | Action | 360 | 270 | 425 | ice, fire, poison |
 | [Mage](#mage) | Mana | 200 | 273 | 260 | poison, ice |
-| [Cleric](#cleric) | Holy Light | 210 | 196 | 220 | poison, ice, fire, shadow |
+| [Cleric](#cleric) | Holy Light | 210 | 193 | 212 | poison, shadow, fire, nature |
 | [Rogue](#rogue) | Action | 200 | 205 | 230 | fire, ice, nature |
 | [Druid](#druid) | Mana | 210 | 256 | 282 | fire, poison |
-| [Warlock](#warlock) | Mana | 210 | 410 | 354 | holy, fire, poison |
-| [Ranger](#ranger) | Action | 200 | 330 | 295 | fire, poison, ice |
-| [Monk](#monk) | Chi | 240 | 333 | 330 | shadow, ice, poison, fire |
+| [Warlock](#warlock) | Mana | 210 | 422 | 349 | holy, fire, poison |
+| [Ranger](#ranger) | Action | 200 | 344 | 308 | fire, poison, ice |
+| [Monk](#monk) | Chi | 240 | 328 | 330 | shadow, ice, poison, fire |
 
 **1v1** covers peer Arena and tournament singles. **2v2** covers tournament doubles. Each PvP deck has the same eight attacks in both formats plus four support or defense cards. The numbers in the tables are power costs. A dash means that card is absent. See **Tutorial → Class guide** for the exact effects in each mode.
 
@@ -223,9 +223,13 @@ As Ranger, hit Druid with Hunter’s Mark during a Poison glow. While Hunt is ac
 
 As Mage, save a matching hit for Ice or Fire. Poison gives Warrior a break from those two elements. As Warrior, watch for the change and line up your next attack while the Mage waits.
 
+## Playing Mage against Cleric
+
+Cleric cycles through Poison, Shadow, Fire and Nature. As Mage, use Kindle to set Ember and follow with Flash Frost. Hold Firebolt for the Fire glow when you can. As Cleric, save Divine Shield for that window.
+
 ## Playing Cleric against Druid
 
-As Druid, hold Moon Shard for Ice or use Briar Seed followed by Sun Fleck during Fire. Start regeneration early enough for the ticks to land. As Cleric, try Toll followed by Dawn Ray while Druid glows Fire.
+As Druid, use Briar Seed followed by Thorn Lash during Nature or save Sun Fleck for Fire. Start regeneration early enough for the ticks to land. As Cleric, try Toll followed by Dawn Ray while Druid glows Fire.
 
 ## Playing Warlock against Monk
 
@@ -233,7 +237,7 @@ As Monk, keep Ember Heel for the Fire glow on Warlock. Catch Blow can answer a h
 
 ## Hosting and testing
 
-Update the KinBrava Mesh Server and every phone together. Protocol 14 adds four class IDs and the Nature and Shadow elements. Balance version 14 includes the corrected ward and reflection order. The server's bot picker shows the selected class and tip. In Raid the server sends combo names and remaining seconds on monsters, plus healing ticks and ward strength on heroes.
+Update the KinBrava Mesh Server and every phone together. Protocol 14 adds four class IDs and the Nature and Shadow elements. Balance 15 changes PvP health and the Cleric weakness cycle. The server's bot picker shows the selected class and tip. In Raid the server sends combo names and remaining seconds on monsters, plus healing ticks and ward strength on heroes.
 
 In Arena and tournaments, read the setup countdown beside the target. Ward shows the remaining protection and Regen shows how many ticks remain. Spectators can see those effects, while hands stay private.
 

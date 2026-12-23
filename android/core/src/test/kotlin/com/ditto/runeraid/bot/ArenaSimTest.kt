@@ -197,6 +197,12 @@ class ArenaSimTest {
         for ((cls, rate) in teams.classRate) assertTrue(rate in ArenaSim.IN_RANGE, "$cls: $rate (all: ${teams.classRate})")
     }
 
+    /** Balance 14 let two Clerics reach the team ceiling while the class average still passed. */
+    @Test fun doubleClericStaysCompetitiveAgainstTheField() {
+        val rate = teams.compositionRate.getValue(ArenaSim.composition(listOf("cleric", "cleric")))
+        assertTrue(rate in ArenaSim.PAIR_RANGE, "Two Clerics against the field: $rate")
+    }
+
     /** No team composition wins above 0.70 against the field (every other composition, both sides). */
     @Test fun noTeamCompositionDominates() {
         for ((comp, rate) in teams.compositionRate) assertTrue(rate <= ArenaSim.COMPOSITION_MAX, "$comp: $rate (all: ${teams.compositionRate})")
