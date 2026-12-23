@@ -52,6 +52,18 @@ class BotBrainTest {
         assertEquals(BotMove.CastCard(wire("vine_whip"), 1, null), brain(classId = "druid").decide(turn))
     }
 
+    @Test fun warlockFreesADrawSlotInsteadOfCyclingTheOnlyQuickAttack() {
+        val bot = brain(classId = "warlock")
+        val hand = listOf("hex", "soul_tether", "veil", "imp_pact")
+        assertEquals(BotMove.Wait, bot.decide(view(hand, power = 1)))
+        assertEquals(BotMove.CastCard(wire("veil"), null, null), bot.decide(view(hand)))
+        val mirror = listOf("cinder", "imp_pact", "dark_mirror", "soul_tether")
+        assertEquals(BotMove.CastCard(wire("dark_mirror"), null, null),
+            bot.decide(view(mirror, heroes = listOf(hero(0, hp = 1)))))
+        val playable = listOf("hex", "soul_tether", "veil", "eldritch_blast")
+        assertEquals(BotMove.CastCard(wire("eldritch_blast"), 0, null), bot.decide(view(playable)))
+    }
+
     @Test fun druidNeverOverwritesRunningRegenOrTriesToRescueWithIt() {
         val hand = listOf("spring_rain", "briar_seed")
         fun act(mate: BotHero) = brain(classId = "druid").decide(view(hand, heroes = listOf(hero(0), mate)))

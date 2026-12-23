@@ -327,7 +327,10 @@ message TourneyAimLine { uint32 slot = 1; uint32 card_id = 2; uint32 target_slot
 // (Divine Shield) / guarded (Guard Ally): what the card did.
 message TourneyAssist { uint32 caster_slot = 1; uint32 target_slot = 2; uint32 card_id = 3; uint32 healed = 4; uint32 power = 5; bool revived = 6; bool shielded = 7; bool guarded = 8; }
 // hand / power_milli: only in a fighter's own copy (empty for a spectator).
-message TourneyState { string match_id = 1; uint32 ms_left = 2; repeated TourneyHeroState heroes = 3; repeated uint32 hand = 4 [packed = true]; uint32 power_milli = 5; repeated TourneyAimLine aims = 6; }
+message TourneyState { string match_id = 1; uint32 ms_left = 2; repeated TourneyHeroState heroes = 3; repeated uint32 hand = 4 [packed = true]; uint32 power_milli = 5; repeated TourneyAimLine aims = 6;
+  // Private to the fighter. Autoplay skips these hand cards while stronger regeneration is active.
+  repeated uint32 blocked_cards = 7 [packed = true];
+}
 
 // ---------- Items ----------
 

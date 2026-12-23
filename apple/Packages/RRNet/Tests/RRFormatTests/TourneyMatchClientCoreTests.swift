@@ -219,6 +219,28 @@ private func started(_ wire: Wire, slot: Int = 0) -> TourneyMatchClientCore {
         #expect(wire.casts.count == 2)
     }
 
+    @Test func autoPlaySkipsBlockedHealingUntilTheHostClearsIt() {
+        let wire = Wire()
+        let core = started(wire)
+        core.autoPick = { me, _ in me.hand.first }
+        core.receive(match(.live, msLeft: 180_000), live: false)
+        var e = RREnvelope()
+        e.tourneyState.matchID = "r1m0"
+        e.tourneyState.heroes = [RRTourneyHeroState(), RRTourneyHeroState()]
+        e.tourneyState.heroes[1].slot = 1
+        e.tourneyState.hand = [1012, 1001]
+        e.tourneyState.blockedCards = [1012]
+        core.receive(e, live: true)
+        core.tick()
+        #expect(wire.casts.map(\.cardID) == [1001])
+        #expect(core.me?.hand == [1012, 1001])
+        wire.nowMs += TourneyMatchClientCore.autoCastMs
+        e.tourneyState.blockedCards = []
+        core.receive(e, live: true)
+        core.tick()
+        #expect(wire.casts.map(\.cardID) == [1001, 1012])
+    }
+
     @Test func hitsBecomeFeedback() {
         let wire = Wire()
         let core = started(wire)
@@ -1710,6 +1732,19 @@ private func assist(caster: Int, target: Int, card: Int, healed: Int = 0, power:
         #expect(wire.casts.isEmpty)
         #expect(core.cast(card: 101, target: 3))
         #expect(wire.casts.map(\.targetSlot) == [3])
+    }
+
+    @Test func teamAutoPlayFiltersOnlyTheBotHand() {
+        let wire = Wire()
+        let core = live4(wire)
+        var state = state4()
+        state.tourneyState.hand = [1012, 101]
+        state.tourneyState.blockedCards = [1012]
+        core.receive(state, live: true)
+        core.autoPickTeam = { heroes, slot in heroes[slot]?.hand.first }
+        core.tick()
+        #expect(wire.casts.map(\.cardID) == [101])
+        #expect(core.me?.hand == [1012, 101])
     }
 
     /// Task 6 (Task 5 review, Minor 2): `RR_AUTOPLAY=1` in 2v2 casts the bot's pick (`autoPickTeam`, given every hero and my

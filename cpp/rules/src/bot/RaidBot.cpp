@@ -489,6 +489,20 @@ Move Brain::decide(const View &v, int64_t now) {
             }
         }
     }
+    // With three Warlock supports, playing the only attack forces another
+    // quick attack forever. Save up for a ward or mirror to free a draw slot.
+    if (foe && v.hand.size() == 4 && std::count_if(v.hand.begin(), v.hand.end(), [&](int id) {
+            auto it = balance.cards.find(id);
+            if (it == balance.cards.end()) return false;
+            const auto &c = it->second;
+            return !c.attack && (c.effect.ward || c.effect.reflectMs || c.effect.hpCost);
+        }) == 3) {
+        auto protection = [](const Card &c) { return c.self && (c.effect.ward || c.effect.reflectMs); };
+        if (auto c = find(v, protection))
+            return attack(*c);
+        if (find(v, protection, false))
+            return {Wait};
+    }
     // A healer reserves enough power for a save while another hero is in the room.
     int reserve = has_saves && has_mate ? skill.reserve * 1000 : 0;
     auto attackable = [&](const Card &c) { return c.attack && c.damage > 0 && v.power - c.cost * 1000 >= reserve; };

@@ -204,11 +204,13 @@ public final class SharedTourneyMatchRules: TourneyMatchRules {
             let h = rr_room_view(room, Int32(i), nowMs)
             let own = slot == i
             let sharedPower = own || (count == 4 && slot >= 0 && (slot ^ 1) == i)
-            return TourneyHeroSnapshot(hp: Int(h.hp), maxHp: Int(h.max_hp), powerMilli: sharedPower ? Int(h.power_milli) : 0,
+            var snapshot = TourneyHeroSnapshot(hp: Int(h.hp), maxHp: Int(h.max_hp), powerMilli: sharedPower ? Int(h.power_milli) : 0,
                 hand: own ? hand { rr_room_hand(room, Int32(i), $0, $1) }.map(Int.init) : [],
                 weakness: elements[Int(h.weakness)].rawValue, glowing: h.glowing != 0, knockedOut: h.hp == 0,
                 shielded: h.shielded != 0, reflecting: h.reflecting != 0, poisoned: h.poisoned != 0, marked: h.marked != 0,
                 guarded: rr_room_guarded(room, Int32(i)) != 0, effects: String(cString: rr_room_effects(room, Int32(i), nowMs)))
+            snapshot.blockedCards = snapshot.hand.filter { rr_room_accepts_regen(room, Int32(i), Int32($0)) == 0 }
+            return snapshot
         }
         return TourneyRoomSnapshot(heroes: heroes, remainingMs: rr_room_remaining(room), result: result,
             teamPerMille: [Int(rr_room_team_share(room, 0)), Int(rr_room_team_share(room, 1))])

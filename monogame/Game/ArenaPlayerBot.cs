@@ -63,7 +63,8 @@ internal sealed partial class NativeArenaBot : SafeHandleZeroOrMinusOneIsInvalid
         int count = state.Heroes.Count;
         Span<int> views = stackalloc int[24];
         if (state.Hand.Count == 0 || !ReadViews(state, slot, views)) return null;
-        int[] hand = state.Hand.Select(id => (int)id).ToArray();
+        int[] hand = state.Hand.Where(id => !state.BlockedCards.Contains(id)).Select(id => (int)id).ToArray();
+        if (hand.Length == 0) return null;
         fixed (int* v = views, h = hand)
         {
             int card = rr_bot_pick(this, v, count, slot, h, hand.Length, 0);

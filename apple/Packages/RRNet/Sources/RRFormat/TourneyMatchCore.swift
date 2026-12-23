@@ -1625,6 +1625,7 @@ public final class TourneyMatchCore {
             e.tourneyState.heroes = Self.heroStates(view)
             if seat.slot < view.heroes.count {
                 e.tourneyState.hand = view.heroes[seat.slot].hand.map { UInt32(clamping: $0) }
+                e.tourneyState.blockedCards = view.heroes[seat.slot].blockedCards.map { UInt32(clamping: $0) }
                 e.tourneyState.powerMilli = UInt32(clamping: max(0, view.heroes[seat.slot].powerMilli))
             }
             e.tourneyState.aims = aimLines

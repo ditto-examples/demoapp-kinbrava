@@ -226,6 +226,23 @@ class TourneyMatchClientCoreTest {
         assertEquals(2, wire.casts.size)
     }
 
+    @Test fun autoPlaySkipsBlockedHealingUntilTheHostClearsIt() {
+        val wire = Wire()
+        val core = started(wire)
+        core.autoPick = { mine, _ -> mine.hand.firstOrNull() }
+        core.receive(match(TourneyPhase.TOURNEY_PHASE_LIVE, msLeft = 180_000), live = false)
+        val state = TourneyState(match_id = "r1m0", heroes = listOf(TourneyHeroState(), TourneyHeroState(slot = 1)),
+            hand = listOf(1012, 1001), blocked_cards = listOf(1012))
+        core.receive(Envelope(tourney_state = state), live = true)
+        core.tick()
+        assertEquals(listOf(1001), wire.casts.map { it.card_id })
+        assertEquals(listOf(1012, 1001), core.me?.hand)
+        wire.nowMs += TourneyMatchClientCore.AUTO_CAST_MS
+        core.receive(Envelope(tourney_state = state.copy(blocked_cards = emptyList())), live = true)
+        core.tick()
+        assertEquals(listOf(1001, 1012), wire.casts.map { it.card_id })
+    }
+
     @Test fun hitsBecomeFeedback() {
         val wire = Wire()
         val core = started(wire)
@@ -1654,6 +1671,17 @@ class TourneyMatchClientCoreTest {
         assertTrue(wire.casts.isEmpty())
         assertTrue(core.cast(101, target = 3))
         assertEquals(listOf(3), wire.casts.map { it.target_slot })
+    }
+
+    @Test fun teamAutoPlayFiltersOnlyTheBotHand() {
+        val wire = Wire()
+        val core = live4(wire)
+        val state = requireNotNull(state4().tourney_state).copy(hand = listOf(1012, 101), blocked_cards = listOf(1012))
+        core.receive(Envelope(tourney_state = state), live = true)
+        core.autoPickTeam = { heroes, slot -> heroes[slot]?.hand?.firstOrNull() }
+        core.tick()
+        assertEquals(listOf(101), wire.casts.map { it.card_id })
+        assertEquals(listOf(1012, 101), core.me?.hand)
     }
 
     /**

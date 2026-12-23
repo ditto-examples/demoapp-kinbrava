@@ -2,9 +2,19 @@
 
 ## Eight classes on the new-classes branch
 
-The expansion adds Druid, Warlock, Ranger and Monk. All eight classes have a 12-card deck for each format. See [classes and cards](guide/12-classes-and-cards.md) for the complete lists, combo rules and the tutorial. Update the KinBrava Mesh Server, player apps and desktop together for protocol 14 and balance 16. The new art includes 72 card pictures, four emblems and four selectable portraits. The player, mesh server and desktop use Kinbrava Pixel with fixed-width digits.
+The expansion adds Druid, Warlock, Ranger and Monk. All eight classes have a 12-card deck for each format. See [classes and cards](guide/12-classes-and-cards.md) for the complete lists, combo rules and the tutorial. Update the KinBrava Mesh Server, player apps and desktop together for protocol 14 and balance 17. The new art includes 72 card pictures, four emblems and four selectable portraits. The player, mesh server and desktop use Kinbrava Pixel with fixed-width digits.
 
 Before an event, check that the last class and portrait are selectable on the smallest phone. Play a practice fight and a Raid, compare the setup countdown and healing indicators on the phone and host, then check a tournament partner card. Review the [Raid](balance-sim.md) and [PvP](arena-sim.md) reports alongside human feedback.
+
+### Balance 17 review fixes
+
+A standing Arena result keeps the HP that the player reported, even if a reflected hit or Siphon reply arrives late. Tournament autoplay skips weaker healing when the host says nobody can benefit. Raid Warlock bots can free a draw slot when three support cards would trap them in a cycle of quick attacks. Area cards now say which effects apply only to the main target. Card values and class health are unchanged.
+
+All 16 build steps passed. The final build passed 1,350 Android core tests, 141 renderer tests, 753 Swift format tests, 95 Apple view tests, four iOS rendering tests and the desktop graphics checks. The [Raid report](balance-sim.md) passed all 18 checks. The [Arena report](arena-sim.md) matched balance 16 across the board, including Druid’s roughly 68% win rate against Rogue. No matchup targets changed.
+
+All nine connected devices installed balance 17. The iPad hosted a three-minute tournament final between a Pixel 10 Druid and an iPhone 14 Cleric. Both reported the Cleric win on HP. The same phones verified the replay of a peer Arena knockout after three connection timeouts and a successful fourth attempt over direct LAN. Warlock and Monk beat Druid and Ranger in an iPad-hosted doubles final.
+
+A four-player Easy Raid on the physical iPad, iPhone 14, Pixel 10 and Pixel 6a cleared all three rooms with no knockdowns and scored 4,604. The Pixel 6a reconnected on the first attempt after a deliberate live-stream drop. The Warlock bot played Veil, Dark Mirror and Eldritch Blast. All runs used automated players. Human feedback is still outstanding.
 
 ### Balance 16 combat timing
 

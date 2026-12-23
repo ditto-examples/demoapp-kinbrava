@@ -49,7 +49,7 @@ Prepare the Android renderer with `python3 android-cocos/tools/bootstrap.py --ko
 
 ## Where things live (one source of truth each)
 
-- Balance 16 and protocol 14 support Druid, Warlock, Ranger and Monk. See [classes and cards](docs/guide/12-classes-and-cards.md). Each class has 12 cards per mode. The four-card hand uses weighted draws, with one quick attack always available. Keep the server and players on the same version.
+- Balance 17 and protocol 14 support Druid, Warlock, Ranger and Monk. See [classes and cards](docs/guide/12-classes-and-cards.md). Each class has 12 cards per mode. The four-card hand uses weighted draws, with one quick attack always available. Keep the server and players on the same version.
 
 - Stream messages are defined in `proto/runeraid/v1/messages.proto`. RRProto uses SwiftProtobuf, Android uses Wire in `:android:proto`, and MonoGame uses the .NET protobuf tooling. Regenerate `proto/fixtures` after a schema change. Repeated enum fields need `[packed = true]`.
 - Event records and prize codes: collections `runs` (host), `arenaResults` (each phone) and `claims` (any host) sync over the mesh; only a hash of a claim code is ever written. Code format, hash, document shapes and rankings are rules in `cpp/rules/src/Records.cpp` (Swift twins in `RRFormat`); see `docs/guide/10-records-leaderboard-claims.md`. When restoring a phone's prefs backup in tests, drop `claimCodeNext` (and `claimCodeNextRun`) or a spent code is reused.

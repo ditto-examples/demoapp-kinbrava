@@ -53,7 +53,10 @@ string cardSummary(const Json &c, const Json &heal, bool duel) {
   addFlag("revive", "revive");
   if (!word(c, "spend").empty()) addNumber("bonus", word(c, "spend") + " +", "");
   if (!word(c, "spendAlt").empty()) addNumber("bonusAlt", word(c, "spendAlt") + " +", "");
-  if (!word(c, "setup").empty()) parts.push_back("Set " + word(c, "setup"));
+  if (!word(c, "setup").empty()) {
+    const bool primary = flag(c, "targetsAll") && flag(c, "primaryOnly");
+    parts.push_back("Set " + word(c, "setup") + (primary ? " on main target" : ""));
+  }
   addNumber("ward", flag(c, "party") ? "team ward " : "ward ", "");
   addNumber("hpCostPct", "pay ", "% HP");
   if (duel) addFlag("cleanse", "cleanse");
@@ -122,6 +125,8 @@ Json utility(const string &op, const Json &q) {
     auto t = word(c, "target", "monster");
     if (op == "cardFacts")
       return Json{{"isAttack", t == "monster"}};
+    if (t == "monster" && flag(c, "targetsAll") && flag(c, "primaryOnly"))
+      return "the main target";
     return t == "monster"
                ? (flag(c, "targetsAll") ? "all monsters" : "a monster")
            : t == "self" ? "yourself"

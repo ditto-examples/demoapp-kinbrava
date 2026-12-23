@@ -250,6 +250,14 @@ public struct TourneyHeroSnapshot: Equatable, Sendable {
     /// Phase 7: a partner's Guard Ally is up for this hero (Kotlin `ArenaHeroView.guarded`).
     public var guarded: Bool
     public var effects: String
+    /// Private hand information from the host. The UI keeps the complete hand.
+    public var blockedCards: [Int] = []
+
+    var forBot: Self {
+        var result = self
+        result.hand.removeAll { blockedCards.contains($0) }
+        return result
+    }
 
     public init(hp: Int, maxHp: Int, powerMilli: Int, hand: [Int], weakness: String, glowing: Bool, knockedOut: Bool,
                 shielded: Bool = false, reflecting: Bool = false, poisoned: Bool = false, marked: Bool = false,

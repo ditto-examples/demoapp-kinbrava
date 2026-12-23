@@ -16,7 +16,34 @@ class DeckExpansionTest {
         assertTrue(!ArenaRules.joinable(13, b.version))
         assertTrue(!ArenaRules.joinable(14, b.version))
         assertTrue(!ArenaRules.joinable(15, b.version))
+        assertTrue(!ArenaRules.joinable(16, b.version))
         assertTrue(ArenaRules.sameProtocol(current, current))
+    }
+
+    @Test fun areaCardsSayWhichTargetReceivesTheSetup() {
+        for (id in listOf("spore_puff", "fell_sparks", "frost_net", "wide_swing", "coal_spray")) {
+            val card = b.card(id)
+            assertTrue("on main target" in CardText.summary(card, b.heal))
+            assertTrue("on main target" in CardText.duelSummary(card, b.heal, solo = false))
+            assertTrue("main target" !in CardText.duelSummary(card, b.heal, solo = true))
+            assertEquals("the main target", CardText.targetHint(card))
+        }
+        assertEquals("all monsters", CardText.targetHint(b.card("crane_sweep")))
+        assertEquals("9 to all · Set Kick", CardText.summary(b.card("crane_sweep"), b.heal))
+    }
+
+    @Test fun lateRepliesKeepCreditWithoutChangingStandingResultHp() {
+        val hero = ArenaHero(b, "mage", 0)
+        hero.receiveHit(wire("cleave"), 1f, 100)
+        hero.recordHit(wire("cleave"), 7, false, 6, 200)
+        val standing = hero.hp
+        hero.seal(300)
+        hero.recordHit(wire("cleave"), 7, true, 6, 400)
+        assertEquals(standing, hero.hp)
+        hero.recordHit(wire("siphon"), 10, false, 0, 500)
+        assertEquals(standing, hero.hp)
+        assertEquals(24, hero.damageDealt)
+        assertEquals(1, hero.weaknessHits)
     }
 
     @Test fun revivalDealsAFreshWeightedHand() {

@@ -378,7 +378,10 @@ internal sealed class TournamentBooth : Session
                 foreach (var g in guests.Values.Where(g => g.Slot == (int)e.Slot && g.Role == TourneyRole.Fighter)) hub.Transmit(g.Peer, "rr_live", e);
                 if (e.Slot == 0)
                 {
-                    var publicView = e.Clone(); publicView.TourneyState.Hand.Clear(); publicView.TourneyState.PowerMilli = 0;
+                    var publicView = e.Clone();
+                    publicView.TourneyState.Hand.Clear();
+                    publicView.TourneyState.BlockedCards.Clear();
+                    publicView.TourneyState.PowerMilli = 0;
                     newestPublicState = publicView;
                     Messages.Enqueue(publicView);
                 }

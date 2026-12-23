@@ -25,6 +25,7 @@ struct rr_arena_hero {
     int32_t hp, power, mark = 0, damage_dealt = 0, weakness_hits = 0;
     int32_t before_ko = 0, heal_while_down = 0, poison = 0;
     int64_t deadline = INT64_MAX;
+    bool sealedStanding = false;
     int64_t start, anchor, block = 0, dodge = 0, reflect = 0, next_poison = 0, poison_end = 0;
 
     rr_arena_hero(const rr_arena_config &c, const rr_arena_card *all, int count, const int32_t *d, int n,
@@ -105,6 +106,7 @@ void configureCards(rr_arena_hero* h, ArenaCards play, int64_t matchMs) {
 void rr_arena_seal(rr_arena_hero *h, int64_t now) {
     h->deadline = std::min(h->deadline, now);
     rr_arena_tick(h, h->deadline);
+    h->sealedStanding = h->hp > 0;
 }
 int32_t rr_arena_tick(rr_arena_hero *h, int64_t now) {
     // Peer snapshots also run while waiting for the opponent's result.
@@ -240,6 +242,9 @@ void rr_arena_record(rr_arena_hero *h, int32_t id, const rr_arena_hit *hit, int6
     rr_arena_tick(h, now);
     h->damage_dealt = bounded(int64_t(h->damage_dealt) + hit->damage);
     if (hit->weak) ++h->weakness_hits;
+    // Keep credit for replies in flight, but preserve the HP sent in a standing
+    // result. A voided knockout can still recover its pending Siphon below.
+    if (h->sealedStanding) return;
     auto c = h->find(id);
     if (c && c->siphon) {
         if (h->hp == 0) h->heal_while_down = bounded(int64_t(h->heal_while_down) + hit->damage);

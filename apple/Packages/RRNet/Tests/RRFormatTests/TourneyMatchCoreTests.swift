@@ -64,9 +64,11 @@ private final class FakeRoom: TourneyMatchRules {
     }
     func view(slot: Int, nowMs: Int64) -> TourneyRoomSnapshot {
         let hero = { (i: Int) in
-            TourneyHeroSnapshot(hp: self.down.contains(i) ? 0 : 80, maxHp: 100, powerMilli: i == slot ? 3000 : 0,
+            var hero = TourneyHeroSnapshot(hp: self.down.contains(i) ? 0 : 80, maxHp: 100, powerMilli: i == slot ? 3000 : 0,
                                 hand: i == slot ? [101, 102] : [], weakness: "fire", glowing: false, knockedOut: self.down.contains(i),
                                 guarded: self.guarded.contains(i))
+            if i == slot { hero.blockedCards = [102] }
+            return hero
         }
         return TourneyRoomSnapshot(heroes: broken ? [] : (0..<count).map(hero), remainingMs: broken ? 0 : 170_000, result: result,
                                    teamPerMille: broken ? [] : teamShares)
@@ -511,6 +513,7 @@ struct TourneyMatchCoreTests {
         let toA = states.filter { $0.peer == peerA }.compactMap { if case .tourneyState(let s) = $0.envelope.body { return s }; return nil }
         #expect(!toA.isEmpty)
         #expect(toA.last?.hand == [101, 102])
+        #expect(toA.last?.blockedCards == [102])
         #expect(toA.last?.heroes.count == 2)
         // A hit goes to both fighters on rr_ctrl.
         rig.cast(1, from: peerA)
@@ -1099,7 +1102,7 @@ struct TourneyMatchCoreTests {
             return false
         }
         #expect(stateSends.allSatisfy { $0.live })
-        #expect(toC.allSatisfy { $0.hand.isEmpty && $0.powerMilli == 0 && $0.heroes.count == 2 && $0.matchID == "r1m0" })
+        #expect(toC.allSatisfy { $0.hand.isEmpty && $0.blockedCards.isEmpty && $0.powerMilli == 0 && $0.heroes.count == 2 && $0.matchID == "r1m0" })
         #expect(toC.last?.msLeft == 170_000)
         // The fighters' aims reach the spectators too.
         rig.aim(from: peerA)

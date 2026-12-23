@@ -18,6 +18,7 @@ internal sealed partial class NativeArenaRoom : SafeHandleZeroOrMinusOneIsInvali
     [LibraryImport("rrrules")] private static partial void rr_room_tick(NativeArenaRoom room, long now);
     [LibraryImport("rrrules")] private static partial NativeArenaHero.View rr_room_view(NativeArenaRoom room, int slot, long now);
     [LibraryImport("rrrules")] private static partial nint rr_room_effects(NativeArenaRoom room, int slot, long now);
+    [LibraryImport("rrrules")] private static partial int rr_room_accepts_regen(NativeArenaRoom room, int slot, int card);
     [LibraryImport("rrrules")] private static partial int rr_room_guarded(NativeArenaRoom room, int slot);
     [LibraryImport("rrrules")] private static partial int rr_room_damage(NativeArenaRoom room, int slot);
     [LibraryImport("rrrules")] private static unsafe partial int rr_room_hand(NativeArenaRoom room, int slot, int* hand, int count);
@@ -77,6 +78,7 @@ internal sealed partial class NativeArenaRoom : SafeHandleZeroOrMinusOneIsInvali
             var state = new TourneyState { MatchId = match, MsLeft = (uint)rr_room_remaining(this), PowerMilli = (uint)views[seat].PowerMilli };
             state.Heroes.Add(heroes);
             state.Hand.Add(Hand(seat).Select(id => (uint)id));
+            state.BlockedCards.Add(state.Hand.Where(id => rr_room_accepts_regen(this, seat, (int)id) == 0));
             emit(new() { Slot = (uint)seat, TourneyState = state });
         }
         var result = rr_room_result_of(this);
