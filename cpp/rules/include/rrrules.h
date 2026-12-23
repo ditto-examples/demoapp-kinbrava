@@ -33,6 +33,12 @@ rr_arena_hero *rr_arena_create(const rr_arena_config *config, const rr_arena_car
                                int32_t weakness_count, int64_t start_ms);
 void rr_arena_destroy(rr_arena_hero *hero);
 int32_t rr_arena_tick(rr_arena_hero *hero, int64_t now);
+// Stop timed effects when the local match ends before the deadline.
+void rr_arena_seal(rr_arena_hero *hero, int64_t now);
+// Check healing strength separately so the bot still tracks held cards at full power.
+int32_t rr_arena_accepts_regen(const rr_arena_hero *hero, int32_t card);
+// Additional conditions on a solo card after ticking. Empty when eligible.
+const char *rr_arena_refusal(const rr_arena_hero *hero, int32_t card, int64_t now);
 // Public status text, valid until the next effects call on this thread.
 const char *rr_arena_effects(rr_arena_hero *hero, int64_t now);
 rr_arena_view rr_arena_snapshot(rr_arena_hero *hero, int64_t now);

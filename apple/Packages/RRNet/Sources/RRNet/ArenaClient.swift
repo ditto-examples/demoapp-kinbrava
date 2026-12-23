@@ -61,6 +61,9 @@ public struct ArenaHitResult: Sendable {
 
 /// One phone's hero; implemented over the shared C++ `ArenaHero` (NativeArena.swift).
 public protocol ArenaHeroRules: AnyObject {
+    func seal(nowMs: Int64)
+    func acceptsRegen(cardWireID: UInt32) -> Bool
+    func refusal(cardWireID: UInt32, nowMs: Int64) -> String?
     func prepareCast(cardWireID: UInt32, nowMs: Int64) -> RaidCastStatus
     func receiveHit(cardWireID: UInt32, multiplier: Float, nowMs: Int64) -> ArenaHitResult
     func recordHit(cardWireID: UInt32, damage: Int, weakness: Bool, reflected: Int, nowMs: Int64)
@@ -770,6 +773,7 @@ public final class ArenaClient {
     private func endMine(dead: Bool) {
         guard ends.mine == nil, let hero, let matchID else { return }
         let t = nowMs
+        hero.seal(nowMs: t)
         let end = dead ? ArenaEnd(death: clock.tick(nowMs: matchNowMs), hpPerMille: 0)
                        : ArenaEnd(death: nil, hpPerMille: hero.snapshot(nowMs: t).hpPerMille)
         guard ends.iEnded(end, nowMs: t) else { return }
@@ -1100,7 +1104,8 @@ public final class ArenaClient {
             lastResult = feedback(id: 0, text: "\(card.name): not enough power", good: false, combo: false)
             fxNoPower(card)
         default:
-            break
+            let reason = hero.refusal(cardWireID: card.wireID, nowMs: t) ?? "Card unavailable"
+            lastResult = feedback(id: 0, text: "\(card.name): \(reason)", good: false, combo: false)
         }
     }
 
@@ -1167,7 +1172,8 @@ public final class ArenaClient {
         guard autoPlay, let catalog, let opponent, Date().timeIntervalSince(lastAutoCast) > 1.5 else { return }
         // The shared ArenaBot (the same choice as Kotlin's ArenaClient and ArenaSim), one per match.
         if bot == nil { bot = provider?.makeBot() }
-        guard let wireID = bot?.pick(hand: mine.hand, powerMilli: mine.powerMilli, hpPerMille: mine.hpPerMille,
+        let available = mine.hand.filter { hero?.acceptsRegen(cardWireID: $0) == true }
+        guard let wireID = bot?.pick(hand: available, powerMilli: mine.powerMilli, hpPerMille: mine.hpPerMille,
                                      shielded: mine.shielded, opponentGlow: opponent.glow),
               let pick = catalog.card(wireID) else { return }
         lastAutoCast = Date()

@@ -24,6 +24,7 @@ struct rr_arena_hero {
     std::vector<int32_t> deck, order, weaknesses;
     int32_t hp, power, mark = 0, damage_dealt = 0, weakness_hits = 0;
     int32_t before_ko = 0, heal_while_down = 0, poison = 0;
+    int64_t deadline = INT64_MAX;
     int64_t start, anchor, block = 0, dodge = 0, reflect = 0, next_poison = 0, poison_end = 0;
 
     rr_arena_hero(const rr_arena_config &c, const rr_arena_card *all, int count, const int32_t *d, int n,
@@ -95,12 +96,19 @@ static int32_t tickPoison(rr_arena_hero *h, int64_t now) {
 const cards::Effect& heroEffect(const rr_arena_hero* h, int id) {
     return h->play.effect(id);
 }
-void configureCards(rr_arena_hero* h, ArenaCards play) {
+void configureCards(rr_arena_hero* h, ArenaCards play, int64_t matchMs) {
+    h->deadline = after(h->start, matchMs);
     h->play = std::move(play);
     h->play.draw.deal(h->order);
 }
 
+void rr_arena_seal(rr_arena_hero *h, int64_t now) {
+    h->deadline = std::min(h->deadline, now);
+    rr_arena_tick(h, h->deadline);
+}
 int32_t rr_arena_tick(rr_arena_hero *h, int64_t now) {
+    // Peer snapshots also run while waiting for the opponent's result.
+    now = std::min(now, h->deadline);
     auto& p = h->play.protection;
     int damage = 0;
     while (h->hp && p.ticks && p.next <= now) {
@@ -111,7 +119,7 @@ int32_t rr_arena_tick(rr_arena_hero *h, int64_t now) {
 }
 
 bool canProtect(rr_arena_hero* h, int id) {
-    return h->hp && h->play.protection.accepts(h->play.effect(id));
+    return h->hp && rr_arena_accepts_regen(h, id);
 }
 void protectHero(rr_arena_hero* h, int id, int64_t now) {
     auto& effect = h->play.effect(id);
@@ -128,7 +136,7 @@ const char *rr_arena_effects(rr_arena_hero *h, int64_t now) {
         status += label + std::to_string(n);
     };
     if (p.ward && p.wardEnd > now) add("Ward ", p.ward);
-    if (p.ticks) add("Regen ", p.ticks);
+    if (p.ticks && now < h->deadline) add("Regen ", p.ticks);
     return status.c_str();
 }
 rr_arena_view rr_arena_snapshot(rr_arena_hero *h, int64_t now) {
@@ -147,6 +155,18 @@ int32_t rr_arena_attack(const rr_arena_hero *h, int32_t card) {
     auto c = h->find(card);
     return c && c->attack;
 }
+int32_t rr_arena_accepts_regen(const rr_arena_hero *h, int32_t id) {
+    return h->play.protection.accepts(h->play.effect(id));
+}
+const char *rr_arena_refusal(const rr_arena_hero *h, int32_t id, int64_t now) {
+    const auto& effect = h->play.effect(id);
+    if (int cost = effect.payment(h->config.hp)) {
+        if (cost >= h->hp) return "Not enough HP";
+        if (h->available(now) >= h->config.max_power * 1000) return "Power is already full";
+    }
+    if (!effect.party && !rr_arena_accepts_regen(h, id)) return "Stronger healing is active";
+    return "";
+}
 rr_hero_cast_status rr_arena_cast(rr_arena_hero *h, int32_t id, int64_t now, int32_t pay_only) {
     rr_arena_tick(h, now);
     auto card = h->find(id);
@@ -156,9 +176,7 @@ rr_hero_cast_status rr_arena_cast(rr_arena_hero *h, int32_t id, int64_t now, int
     if (remaining < 0) return RR_CAST_NO_POWER;
     const auto& effect = h->play.effect(id);
     int hpCost = effect.payment(h->config.hp);
-    if (hpCost && (hpCost >= h->hp || h->available(now) >= h->config.max_power * 1000))
-        return RR_CAST_INVALID;
-    if (!pay_only && !effect.party && !canProtect(h, id)) return RR_CAST_INVALID;
+    if ((!pay_only || hpCost) && *rr_arena_refusal(h, id, now)) return RR_CAST_INVALID;
     h->hp -= hpCost;
     h->power = rr_power_gain(remaining, h->config.max_power, effect.gift);
     h->anchor = now;

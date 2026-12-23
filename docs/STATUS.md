@@ -2,9 +2,19 @@
 
 ## Eight classes on the new-classes branch
 
-The expansion adds Druid, Warlock, Ranger and Monk. All eight classes have a 12-card deck for each format. See [classes and cards](guide/12-classes-and-cards.md) for the complete lists, combo rules and the tutorial. Update the KinBrava Mesh Server, player apps and desktop together for protocol 14 and balance 15. The new art includes 72 card pictures, four emblems and four selectable portraits. The player, mesh server and desktop use Kinbrava Pixel with fixed-width digits.
+The expansion adds Druid, Warlock, Ranger and Monk. All eight classes have a 12-card deck for each format. See [classes and cards](guide/12-classes-and-cards.md) for the complete lists, combo rules and the tutorial. Update the KinBrava Mesh Server, player apps and desktop together for protocol 14 and balance 16. The new art includes 72 card pictures, four emblems and four selectable portraits. The player, mesh server and desktop use Kinbrava Pixel with fixed-width digits.
 
 Before an event, check that the last class and portrait are selectable on the smallest phone. Play a practice fight and a Raid, compare the setup countdown and healing indicators on the phone and host, then check a tournament partner card. Review the [Raid](balance-sim.md) and [PvP](arena-sim.md) reports alongside human feedback.
+
+### Balance 16 combat timing
+
+Arena stops healing at the match deadline or an earlier local finish, even if the next poll arrives late. In Raid, healing due before a catch or disconnect counts before that action. Druid bots skip a weaker heal when no one can benefit. Card values and class health are unchanged from balance 15. Update the host and players together.
+
+All 18 [Raid checks](balance-sim.md) and all eight tracked 1v1 matchups on both engines passed. In the [Arena report](arena-sim.md), singles class averages range from 46% to 56% and doubles from 47% to 54%. Druid versus Rogue merits a human playtest. Druid won about 68% across both seat orders in both simulations. This pair has no dedicated test threshold.
+
+All 16 build checks passed with 1,345 Android core tests and 141 renderer tests. Separate checks passed 751 Swift format tests, 95 Apple view tests, four iOS rendering tests and desktop graphics checks. All 3,200 matched phone and host simulations agreed under the existing comparison rules.
+
+All nine connected devices installed balance 16. The Pixel 10 Druid and iPhone 14 Cleric connected on the fourth handshake attempt with a direct LAN connection. Both verified the replay and agreed on a Druid win. Warlock and Monk beat Druid and Ranger in the iPad doubles tournament. The iPad then hosted a four-seat Easy Raid with the iPhone 14, Pixel 10, Pixel 6a and a host Warlock. The Pixel 6a reconnected after a deliberate live-stream interruption. The bots cleared all three rooms with no knockdowns and scored 4,072.
 
 ### Balance 15 PvP tuning
 

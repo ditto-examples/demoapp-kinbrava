@@ -224,6 +224,8 @@ void Room::start(Time now, optional<string> roomKind) {
 void Room::away(Seat& s, bool value, Time now) {
     if (s.away == value)
         return;
+    // Settle due ticks before changing who is active or shifting the clock.
+    advanceToHeals(now);
     if (!value && s.protection.ticks) s.protection.next += now - s.awaySince;
     s.away = value;
     if (value) {
@@ -422,6 +424,7 @@ Json Room::command(const Json& q) {
         auto s = seat(id);
         return s && claim(*s, num(q, "lootId"));
     } else if (op == "catchResult") {
+        advanceToHeals(now);
         for (auto h : heals)
             if (h.id == num(q, "catchId") && h.to == id)
                 return resolve(h, !flag(q, "success") ? "MISSED"

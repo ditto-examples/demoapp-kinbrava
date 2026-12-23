@@ -350,6 +350,19 @@ internal sealed partial class DesktopGame
         DrawMessageCard(message, state, me);
     }
 
+    // The player has a separate wind-up panel. On the host the countdown
+    // lives here, and a combo timer must never replace it.
+    (string Status, string Setups) MonsterDetails(MonsterState m, bool showAbility)
+    {
+        if (!MonsterAlive(m)) return ("Defeated", "");
+        string status = string.Join(" · ", new[] {
+            showAbility && m.Ability > 0 ? $"{catalog.Name(m.Ability)} {m.AbilityMs / 1000f:0.0}s" : null,
+            m.Frozen ? "Frozen" : null, m.Poisoned ? "Poison" : null, m.Marked ? "Marked" : null
+        }.Where(s => s != null));
+        if (status.Length == 0 && !showAbility && m.Boss) status = "BOSS";
+        return status.Length == 0 ? (m.Setups, "") : (status, m.Setups);
+    }
+
     void DrawFightMonsters(Rectangle panel, string backdrop, State state)
     {
         bool office = phase?.Wing == Wing.OfficeCubes && state.Monsters.Count == 1;
@@ -363,7 +376,8 @@ internal sealed partial class DesktopGame
             var m = state.Monsters[i];
             int index = i;
             var box = new Rectangle(panel.X + i * cell + 3, panel.Y + 8, cell - 6, panel.Height - 8);
-            int labelW = Math.Min(box.Width, 220), tagHeight = 40;
+            var (detail, setups) = MonsterDetails(m, showAbility: false);
+            int labelW = Math.Min(box.Width, 220), tagHeight = setups.Length > 0 ? 53 : 40;
             var tag = new Rectangle(box.Center.X - labelW / 2, box.Y, labelW, tagHeight);
             var art = new Rectangle(box.X, tag.Bottom + 2, box.Width, Math.Max(8, box.Bottom - tag.Bottom - 2));
             if (m.Id == boss.Monster)
@@ -374,9 +388,9 @@ internal sealed partial class DesktopGame
             else Art("monster_" + m.Id, art);
             if (!MonsterAlive(m)) Fill(art, Color.Black * .45f);
             RoundedPanel(tag, 6, Ink * .91f);
-            string detail = !MonsterAlive(m) ? "Defeated" : m.Setups.Length > 0 ? m.Setups : m.Frozen ? "Frozen" : m.Poisoned ? "Poison" : m.Marked ? "Marked" : m.Boss ? "BOSS" : "";
             MenuText(catalog.Name(m.Id), new(tag.X + 3, tag.Y + 2, labelW - 6, detail == "" ? 26 : 18), 15, MenuGold, true, 0);
             if (detail.Length > 0) MenuText(detail, new(tag.X + 3, tag.Y + 19, labelW - 6, 12), 11, m.Boss && detail == "BOSS" ? FightHoly : LobbyText, false, 0);
+            if (setups.Length > 0) MenuText(setups, new(tag.X + 3, tag.Y + 32, labelW - 6, 12), 11, Jade, false, 0);
             FightBar(new(tag.X + 7, tag.Bottom - 7, labelW - 14, 5), m.HpPct, 100, Gold);
             if (armed && MonsterAlive(m)) Outline(box, 2, FightWarn * .8f);
             targets.Add((box, index, false));

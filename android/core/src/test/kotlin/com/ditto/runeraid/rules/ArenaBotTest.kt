@@ -72,6 +72,19 @@ class ArenaBotTest {
 
     private fun view(vararg heroes: ArenaHeroView) = ArenaRoomView(heroes.toList(), 100_000, null)
 
+    @Test fun soloDefensesTargetSelfOnlyInSingles() {
+        val bot = ArenaBot(b)
+        for (name in listOf("soul_tether", "cover_trail", "catch_blow")) {
+            val card = w(name)
+            val me = hero(hp = 80, power = 3000, hand = listOf(card))
+            val duel = view(hero(), me)
+            assertEquals(card, bot.pick(duel, 1))
+            assertEquals(1, bot.target(duel, 1, card))
+            assertEquals(TapAim.PARTNER, bot.tapAim(card))
+            assertEquals(0, bot.target(view(hero(hp = 50), me, hero(), hero()), 1, card))
+        }
+    }
+
     @Test fun coverTrailCanProtectAnExposedPartner() {
         val bot = ArenaBot(b)
         val card = w("cover_trail")

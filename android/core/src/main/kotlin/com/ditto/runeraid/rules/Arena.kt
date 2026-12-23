@@ -27,6 +27,9 @@ class ArenaHero(private val balance: Balance, val classId: String, startMs: Long
     val weaknessHits: Int get() = native.weaknessHits()
     val knockedOut: Boolean get() = hp <= 0
     fun sendsToOpponent(cardWireId: Int) = native.attack(cardWireId) != 0
+    fun seal(nowMs: Long) = native.seal(nowMs)
+    fun acceptsRegen(cardWireId: Int) = native.acceptsRegen(cardWireId)
+    fun refusal(cardWireId: Int, nowMs: Long) = native.refusal(cardWireId, nowMs)
     fun prepareCast(cardWireId: Int, nowMs: Long) = CastStatus.entries[native.cast(cardWireId, nowMs, 0)]
     internal fun pay(cardWireId: Int, nowMs: Long) = CastStatus.entries[native.cast(cardWireId, nowMs, 1)]
     fun receiveHit(cardWireId: Int, multiplier: Float, nowMs: Long) = land(cardWireId, multiplier, nowMs, -1)

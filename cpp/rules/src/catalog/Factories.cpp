@@ -36,6 +36,9 @@ int element(const string &text) {
   auto it = std::find(elements.begin(), elements.end(), text);
   return it == elements.end() ? -1 : static_cast<int>(it - elements.begin());
 }
+bool soloSelf(const Json &c) {
+  return number(c, "soloWard") || number(c, "soloReflectMs");
+}
 rr_room_card roomCard(const Json &c) {
   const auto target = word(c, "target", "monster");
   rr_room_card row{};
@@ -93,7 +96,7 @@ rr_arena_hero *hero(const Json &b, const Json &cls, const Json &deck,
   auto result = std::unique_ptr<rr_arena_hero, decltype(&rr_arena_destroy)>(
       rr_arena_create(&config, cards.data(), cards.size(), ids.data(),
                        ids.size(), weak.data(), weak.size(), start), rr_arena_destroy);
-  if (result) configureCards(result.get(), std::move(play));
+  if (result) configureCards(result.get(), std::move(play), duration(arena, "matchMs"));
   return result.release();
 }
 const Json &read(const char *data, int32_t size, int seats = 0) {
@@ -140,7 +143,7 @@ rr_arena_room *arenaRoom(const Json &b, const Json &ids, int64_t start,
   for (const auto &c : b.at("cards"))
     {
       auto card = roomCard(c);
-      if (ids.size() == 2 && (number(c,"soloWard") || number(c,"soloReflectMs"))) {
+      if (ids.size() == 2 && soloSelf(c)) {
         card.ally = 0;
         card.self = 1;
       }
@@ -211,7 +214,7 @@ rr_arena_bot *rr_game_arena_bot(const char *data, int32_t size, int32_t stale) {
         rr_bot_create(fields.data(), fields.size(), number(b.at("power"), "max"), stale), rr_bot_destroy);
     if (bot)
       for (const auto &c : b.at("cards"))
-        configureBotCard(bot.get(), number(c, "wireId"), cards::Effect::read(c, b.at("effects")));
+        configureBotCard(bot.get(), number(c, "wireId"), cards::Effect::read(c, b.at("effects")), soloSelf(c));
     return bot.release();
   } catch (...) {
     return nullptr;

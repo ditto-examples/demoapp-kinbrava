@@ -249,6 +249,20 @@ static void tutorialTest(const Json &balance) {
   const auto afterRain = page(rain + "........");
   check(afterRain.at("rows")[1][2].at("drops").contains("you"),
         "Grove Song becomes playable once Spring Rain expires");
+  // Force a first-turn reflected double knockout. The attack lands first.
+  auto mirror = balance;
+  mirror["effects"]["quickWeight"] = 0;
+  for (auto &cls : mirror["classes"]) {
+    cls["arenaHp"] = 2;
+    if (cls["id"] == "warlock")
+      cls["arenaDeck"] = {"dark_mirror", "hex", "soul_needle", "veil"};
+  }
+  const auto doubleKO = query({{"op", "tutorial"}, {"route", "spar/warlock/warrior/......A.."},
+                               {"balance", mirror}}).at("value");
+  check(doubleKO.at("award").at("detail") == "Pip wins" &&
+            doubleKO.at("prompt") == "Pip knocked you out.",
+        "Practice must respect the room winner on a reflected double knockout");
+
   const std::string spar = "spar/mage/rogue/";
   auto fast = page(spar + std::string(16, '.'));
   check(fast.at("fight").at("hp") <

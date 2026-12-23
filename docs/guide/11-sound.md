@@ -78,7 +78,7 @@ and the Director plays them. Two detectors in `cpp/sfx/rrsfx/Raid.h` produce the
 | Event | Fields | When |
 | --- | --- | --- |
 | `RoomStarted` | `roomIndex`, `kind`, `wing`, `runStart` | the end of `Room::start`; `runStart` is true when this room began a run |
-| `MonsterDied` | `monsterIndex`, `byId`, `cause` (`card`, `splash`, `poison`) | each card, splash or poison kill; before the `CastLanded` of the same cast |
+| `MonsterDied` | `monsterIndex`, `byId`, `cause` (`card`, `splash`, `poison`, `reflect`) | A direct or splash kill precedes the corresponding `CastLanded`. Poison and reflection can kill between casts. |
 | `CastLanded` | `byId`, `cardWireId`, `element` (or `none`), `attack`, `weaknessHit`, `kills`, `heal` | once per card cast whose outcome is OK, after its effect |
 
 `attack` means the card targets a monster (a support card can have an element: Divine Shield is holy). `heal` is true
@@ -98,7 +98,7 @@ seat 0's feedback.
 | --- | --- |
 | `RoomStarted` | `runStart` → RUN_START; room kind `boss` → BOSS_ENTER (both are possible) |
 | `CastLanded` | attack: kills > 0 → CAST_KILL(element), else CAST_HIT(element, weakness). Support: heal → CAST_HEAL, else OWN_CAST |
-| `MonsterDied` | cause `card` or `splash` → none (both are in the cast's `CastLanded` kills, so its CAST_KILL has the death; the hosts set `cause_cast` for every cause but `poison`); `poison` → MONSTER_DEATH |
+| `MonsterDied` | The cast’s CAST_KILL covers `card` and `splash` deaths. A `poison` or `reflect` death plays MONSTER_DEATH once. |
 | `MonsterAttack` | blocked, dodged or a guard took it → CAST_BLOCKED; else damage > 0 → HIT_ON_ME; else none |
 | `AbilityTelegraph` / `AbilityLanded` / `AbilityInterrupted` | TARGETED / MONSTER_ABILITY when it struck a hero (`hits`, the event's `hits` length, above 0; a monster's heal or a charge whose target left plays nothing) / CAST_BLOCKED |
 | `Healed` | quality CAUGHT or PERFECT → CAST_HEAL; anything else none (the cast already played) |

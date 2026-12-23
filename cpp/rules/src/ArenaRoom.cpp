@@ -166,7 +166,7 @@ struct rr_arena_room {
             events.push_back(e);
             return RR_CAST_OK;
         }
-        if (c->party && !canProtect(hero(s), id) && (!valid(mate) || !canProtect(hero(mate), id)))
+        if (c->party && !rr_room_accepts_regen(this, s, id))
             return RR_CAST_INVALID;
         auto paid = rr_arena_cast(hero(s), id, now, 0);
         if (paid == RR_CAST_OK && c->party && valid(mate) && !down(mate)) protectHero(hero(mate), id, now);
@@ -185,10 +185,13 @@ struct rr_arena_room {
         }
         std::vector<int32_t> hand(rr_arena_hand(hero(s), nullptr, 0));
         rr_arena_hand(hero(s), hand.data(), int(hand.size()));
+        hand.erase(std::remove_if(hand.begin(), hand.end(), [&](int id) {
+            return !rr_room_accepts_regen(this, s, id);
+        }), hand.end());
         const int id = rr_bot_pick(seat.bot.get(), views.data(), size(), s, hand.data(), int(hand.size()), 0);
         if (id < 0) return;
         const int aim = rr_bot_target(seat.bot.get(), views.data(), size(), s, id);
-        if (aim >= 0) { seat.bot_cast = now; cast(s, id, aim, now); }
+        if (aim >= 0 && cast(s, id, aim, now) == RR_CAST_OK) seat.bot_cast = now;
     }
 };
 rr_arena_room *rr_room_create(const rr_room_config *c, rr_arena_hero *const *h, int32_t n,
@@ -223,6 +226,13 @@ rr_room_result rr_room_result_of(const rr_arena_room *r) { return r->result; }
 int32_t rr_room_event_next(rr_arena_room *r, rr_room_event *out) {
     if (r->events.empty()) return 0;
     *out = r->events.front(); r->events.pop_front(); return 1;
+}
+int32_t rr_room_accepts_regen(const rr_arena_room *r, int32_t slot, int32_t id) {
+    if (!r || !r->valid(slot)) return 0;
+    const auto& effect = heroEffect(r->hero(slot), id);
+    if (!effect.regen || canProtect(r, slot, id)) return 1;
+    // A party heal still helps a standing partner with weaker regeneration.
+    return effect.party && canProtect(r, r->partner(slot), id);
 }
 bool canProtect(const rr_arena_room *r, int seat, int card) {
     return r->valid(seat) && canProtect(r->hero(seat), card);

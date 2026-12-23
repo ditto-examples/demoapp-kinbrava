@@ -123,7 +123,7 @@ struct ArenaChip: Hashable {
          effects.isEmpty ? nil : ArenaChip(text: effects, color: Palette.gold),
          glowing ? ArenaChip(text: "WEAK: \(weakness.label.uppercased())", color: weakness.color) : nil,
          shielded ? ArenaChip(text: "SHIELD UP", color: Palette.gold) : nil,
-         reflecting ? ArenaChip(text: "TAUNT: reflecting", color: Palette.gold) : nil,
+         reflecting ? ArenaChip(text: "REFLECTING", color: Palette.gold) : nil,
          poisoned ? ArenaChip(text: "POISONED", color: Palette.warn) : nil,
          marked ? ArenaChip(text: "MARKED", color: Palette.warn) : nil].compactMap { $0 }
     }

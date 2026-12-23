@@ -19,6 +19,9 @@ struct ArenaMockTests {
     }
 
     final class FakeHero: ArenaHeroRules {
+        func seal(nowMs: Int64) {}
+        func acceptsRegen(cardWireID: UInt32) -> Bool { true }
+        func refusal(cardWireID: UInt32, nowMs: Int64) -> String? { nil }
         let maxHp: Int
         init(maxHp: Int) { self.maxHp = maxHp }
         func prepareCast(cardWireID: UInt32, nowMs: Int64) -> RaidCastStatus { .ok }

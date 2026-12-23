@@ -162,7 +162,7 @@ sealed class RaidEvent {
     @SerialName("RoomStarted")
     data class RoomStarted(val roomIndex: Int, val kind: String, val wing: String, val runStart: Boolean) : RaidEvent()
 
-    /** Monster [monsterIndex] died to [byId]'s card, splash or poison ([cause] `card | splash | poison`). */
+    /** Monster [monsterIndex] died to [byId]'s card, splash, poison or reflection ([cause] `card | splash | poison | reflect`). */
     @Serializable
     @SerialName("MonsterDied")
     data class MonsterDied(val monsterIndex: Int, val byId: String, val cause: String) : RaidEvent()

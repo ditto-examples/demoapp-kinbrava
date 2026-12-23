@@ -649,6 +649,7 @@ class ArenaClient(
         val hero = hero ?: return
         val id = matchId ?: return
         val t = now()
+        hero.seal(t)
         val end = if (dead) ArenaEnd(clock.tick(matchNowMs()), 0) else ArenaEnd(null, hero.view(t).hpPerMille)
         if (!ends.iEnded(end, t)) return
         endAtMs = t - heroStartMs; endLogSeq = logSeq
@@ -988,7 +989,11 @@ class ArenaClient(
                     it.copy(lastResult = TableClient.CastFeedback(0, "${card.name}: not enough power", false, false, seq = nextFeedbackSeq.getAndIncrement()),
                         fxInputs = fx.noPower(it.fxInputs, card))
                 }
-                else -> {}
+                else -> {
+                    val reason = hero.refusal(card.wireId, t) ?: "Card unavailable"
+                    updateState { it.copy(lastResult = TableClient.CastFeedback(0, "${card.name}: $reason",
+                        false, false, seq = nextFeedbackSeq.getAndIncrement())) }
+                }
             }
         }
     }
@@ -1023,7 +1028,9 @@ class ArenaClient(
     private fun autoPlayTick(mine: ArenaHeroView, opponent: Opponent) {
         if (!autoPlay || now() - lastAutoCastMs < 1_500) return
         val bot = bot ?: com.ditto.runeraid.rules.ArenaBot(balance).also { bot = it }
-        val wireId = bot.pick(mine.hand, mine.powerMilli, mine.hpPerMille, mine.shielded, opponent.glow) ?: return
+        val active = hero ?: return
+        val available = mine.hand.filter(active::acceptsRegen)
+        val wireId = bot.pick(available, mine.powerMilli, mine.hpPerMille, mine.shielded, opponent.glow) ?: return
         val pick = balance.cardByWireId(wireId) ?: return
         lastAutoCastMs = now()
         aim(pick.wireId, 1f)

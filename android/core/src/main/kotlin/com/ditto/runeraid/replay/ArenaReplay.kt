@@ -40,7 +40,7 @@ sealed interface ArenaReplayEvent {
  */
 object ArenaReplay {
     const val ID = "rogue_mage_v1"
-    const val BALANCE_VERSION = 15
+    const val BALANCE_VERSION = 16
     const val SEED = 3
     const val STAGE_ID = "lava_bridge"
     const val LOCAL_CLASS_ID = "rogue"

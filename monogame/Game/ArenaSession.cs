@@ -28,6 +28,8 @@ internal sealed class ArenaSession : Session
     public volatile ArenaFighter? Opponent;
     public volatile string MatchId = "";
     internal volatile bool ResultPublished;
+    // The worker owns the live hero. Publish only the card IDs the bot must skip.
+    internal volatile uint[] BotUnavailable = [];
     // The result's prize code, shown once a synced Arena record holds its hash (Swift ClaimCodeCard).
     volatile RaidPrizeView? resultPrize;
     internal RaidPrizeView? ResultPrize { get => resultPrize; set => resultPrize = value; }
@@ -252,7 +254,11 @@ internal sealed class ArenaSession : Session
                 rules.Poll(Environment.TickCount64);
                 while (rules.Messages.TryDequeue(out var e))
                 {
-                    if (e.TourneyState is { Heroes.Count: > 0 } state) hp = state.Heroes[0].Hp;
+                    if (e.TourneyState is { Heroes.Count: > 0 } state)
+                    {
+                        hp = state.Heroes[0].Hp;
+                        if (profile.AutoPlay) BotUnavailable = state.Hand.Where(id => !rules.AcceptsRegen(id)).ToArray();
+                    }
                     if (e.TourneyHit is { CasterSlot: 0 } hit) damage += hit.Damage;
                     if (e.TourneyMatch is { Phase: TourneyPhase.Finished } finished)
                     {

@@ -38,6 +38,8 @@ int32_t rr_room_event_next(rr_arena_room *room, rr_room_event *out);
 const char *rr_room_effects(rr_arena_room *room, int32_t slot, int64_t now);
 rr_arena_view rr_room_view(rr_arena_room *room, int32_t slot, int64_t now);
 int32_t rr_room_guarded(const rr_arena_room *room, int32_t slot);
+// Whether regeneration on this card has an eligible recipient in the current room.
+int32_t rr_room_accepts_regen(const rr_arena_room *room, int32_t slot, int32_t card);
 int32_t rr_room_hand(const rr_arena_room *room, int32_t slot, int32_t *out, int32_t capacity);
 int32_t rr_room_damage(const rr_arena_room *room, int32_t slot);
 int64_t rr_room_remaining(const rr_arena_room *room);

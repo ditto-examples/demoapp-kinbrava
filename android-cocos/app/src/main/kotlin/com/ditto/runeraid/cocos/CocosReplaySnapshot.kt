@@ -872,7 +872,7 @@ internal object CocosReplaySnapshotFactory {
         if (view.effects.isNotEmpty()) CocosReplayChip(view.effects, GOLD) else null,
         if (view.glowing) CocosReplayChip("WEAK: ${view.weakness.name}", CocosArenaAssets.elementColor(view.weakness)) else null,
         if (view.shielded) CocosReplayChip("SHIELD UP", GOLD) else null,
-        if (view.reflecting) CocosReplayChip("TAUNT: reflecting", GOLD) else null,
+        if (view.reflecting) CocosReplayChip("REFLECTING", GOLD) else null,
         if (view.poisoned) CocosReplayChip("POISONED", WARN) else null,
         if (view.marked) CocosReplayChip("MARKED", WARN) else null,
     )

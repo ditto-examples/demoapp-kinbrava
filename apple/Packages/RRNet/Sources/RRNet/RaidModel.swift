@@ -666,7 +666,7 @@ public enum RaidHostEvent: Sendable {
     case resultsUpdated(roomIndex: Int)
     /// Room `roomIndex` began (`kind` normal / elite / treasure / boss, in `wing`); `runStart` when it began the run.
     case roomStarted(roomIndex: Int, kind: String, wing: String, runStart: Bool)
-    /// A monster died to `byID`'s card, splash or poison (`cause` card / splash / poison).
+    /// A monster died to `byID`'s card, splash, poison or reflection (`cause` card / splash / poison / reflect).
     case monsterDied(monsterIndex: Int, byID: String, cause: String)
     /// `byID`'s card was cast and accepted; after the cast's deaths, splash and heals. `heal`: a support card that restores HP.
     case castLanded(byID: String, cardWireID: UInt32, element: String, attack: Bool, weakness: Bool, kills: Int, heal: Bool)

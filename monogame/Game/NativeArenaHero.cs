@@ -19,6 +19,8 @@ internal sealed partial class NativeArenaHero : SafeHandleZeroOrMinusOneIsInvali
     private static unsafe partial nint rr_game_hero(byte* balance, int size, string classId, long start, string? deckJson);
     [LibraryImport("rrrules")] private static partial void rr_arena_destroy(nint hero);
     [LibraryImport("rrrules")] internal static partial nint rr_arena_effects(NativeArenaHero hero, long now);
+    [LibraryImport("rrrules")] internal static partial int rr_arena_accepts_regen(NativeArenaHero hero, int card);
+    [LibraryImport("rrrules")] internal static partial void rr_arena_seal(NativeArenaHero hero, long now);
     [LibraryImport("rrrules")] internal static partial View rr_arena_snapshot(NativeArenaHero hero, long now);
     [LibraryImport("rrrules")] private static unsafe partial int rr_arena_hand(NativeArenaHero hero, int* output, int capacity);
     [LibraryImport("rrrules")] internal static partial int rr_arena_cast(NativeArenaHero hero, int card, long now, int payOnly);

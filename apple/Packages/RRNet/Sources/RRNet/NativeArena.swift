@@ -52,6 +52,14 @@ private final class NativeHero: ArenaHeroRules {
         handle = ptr
     }
     deinit { rr_arena_destroy(handle) }
+    func seal(nowMs: Int64) { rr_arena_seal(handle, nowMs) }
+    func acceptsRegen(cardWireID: UInt32) -> Bool {
+        rr_arena_accepts_regen(handle, Int32(bitPattern: cardWireID)) != 0
+    }
+    func refusal(cardWireID: UInt32, nowMs: Int64) -> String? {
+        let reason = String(cString: rr_arena_refusal(handle, Int32(bitPattern: cardWireID), nowMs))
+        return reason.isEmpty ? nil : reason
+    }
     func prepareCast(cardWireID: UInt32, nowMs: Int64) -> RaidCastStatus {
         switch rr_arena_cast(handle, Int32(bitPattern: cardWireID), nowMs, 0) {
         case RR_CAST_OK: .ok

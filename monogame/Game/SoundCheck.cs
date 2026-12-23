@@ -122,6 +122,7 @@ internal static unsafe class SoundCheck
         Want("MonsterDied card", Rules("""{"type":"MonsterDied","monsterIndex":0,"byId":"a","cause":"card"}"""));
         // A Steam Burst splash kill is in the cast's CastLanded kills (its CAST_KILL): no second death. Poison is no cast's.
         Want("MonsterDied splash", Rules("""{"type":"MonsterDied","monsterIndex":0,"byId":"a","cause":"splash"}"""));
+        Want("MonsterDied reflect", Rules("""{"type":"MonsterDied","monsterIndex":0,"byId":"a","cause":"reflect"}"""), (RaidMonsterDeath, ElementNone, false));
         Want("MonsterDied poison", Rules("""{"type":"MonsterDied","monsterIndex":0,"byId":"a","cause":"poison"}"""), (RaidMonsterDeath, ElementNone, false));
         Want("AbilityLanded slam", Rules("""{"type":"AbilityLanded","monsterIndex":0,"abilityWireId":3,"hits":[{"targetId":"a","damage":9}]}"""),
             (RaidMonsterAbility, ElementNone, false));

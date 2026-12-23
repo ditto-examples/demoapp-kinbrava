@@ -41,7 +41,7 @@ Json Room::strike(int index, Seat& target, int base, bool guardable, Time now) {
             attacker.hp = max(0, attacker.hp - returned);
             if (!attacker.hp) {
                 addPoints(killPoints(attacker, now));
-                emit("MonsterDied", {{"monsterIndex", index}, {"byId", hurt->id}, {"cause", "card"}});
+                emit("MonsterDied", {{"monsterIndex", index}, {"byId", hurt->id}, {"cause", "reflect"}});
             }
         }
         hurt->hp = max(0, hurt->hp - base);

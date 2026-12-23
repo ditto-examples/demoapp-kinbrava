@@ -146,7 +146,7 @@ internal sealed partial class DesktopGame
         {
             if (page == Page.Raid) PickUpRaidCard(card);
             else TapDuelCard(card);
-        }, $"{catalog.Name(card)}, {catalog.Cost(card)} power"));
+        }, $"{catalog.Name(card)}, {cost} power"));
     }
 
     // Where each duel card was last drawn at rest: a card flight leaves from there, though its card may have left the hand.

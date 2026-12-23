@@ -17,8 +17,8 @@ struct ArenaCards {
     }
 };
 const cards::Effect& heroEffect(const rr_arena_hero*, int);
-void configureBotCard(rr_arena_bot*, int, const cards::Effect&);
-void configureCards(rr_arena_hero*, ArenaCards);
+void configureBotCard(rr_arena_bot*, int, const cards::Effect&, bool soloSelf = false);
+void configureCards(rr_arena_hero*, ArenaCards, int64_t matchMs);
 bool canProtect(rr_arena_hero*, int);
 struct rr_arena_room;
 bool canProtect(const rr_arena_room*, int seat, int card);

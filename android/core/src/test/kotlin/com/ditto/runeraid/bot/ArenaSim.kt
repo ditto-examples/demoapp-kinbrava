@@ -169,7 +169,7 @@ object ArenaSim {
             val first = rng.nextInt(2)
             for (i in listOf(first, 1 - first)) {
                 if (t - lastCast[i] < timing.gapMs[i]) continue
-                val view = room.view(i, t)
+                val view = room.botView(i, t)
                 val mine = view.heroes[i]
                 val theirs = view.heroes[1 - i]
                 val glow = if (theirs.glowing) theirs.weakness else null
@@ -235,7 +235,8 @@ object ArenaSim {
         val mine = me.view(nowMs, includeEffects = false)
         val theirs = them.view(nowMs, includeEffects = false)
         val glow = if (theirs.glowing) theirs.weakness else null
-        return bot.pick(mine.hand, mine.powerMilli, mine.hpPerMille, mine.shielded, glow)?.let { balance.cardByWireId(it) }
+        val available = mine.hand.filter(me::acceptsRegen)
+        return bot.pick(available, mine.powerMilli, mine.hpPerMille, mine.shielded, glow)?.let { balance.cardByWireId(it) }
     }
 
     /** `ArenaClient.cast` → the target's `ArenaCast` handler → the caster's `ArenaHit` handler. */
@@ -311,7 +312,7 @@ object ArenaSim {
             for (k in 3 downTo 1) { val j = rng.nextInt(k + 1); val x = order[k]; order[k] = order[j]; order[j] = x }
             for (i in order) {
                 if (t - lastCast[i] < timing.gapMs[i]) continue
-                val view = room.view(i, t)
+                val view = room.botView(i, t)
                 val me = view.heroes[i]
                 if (me.knockedOut) continue
                 dead[i] += deadCards(numbers, view, i).toDouble(); samples[i]++

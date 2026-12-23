@@ -168,7 +168,7 @@ Json utility(const string &op, const Json &q) {
                 {"incoming", "INCOMING! {0}"}, {"incomingElement", "INCOMING! {0} ({1})"},
                 {"you", "{0} (you)"}, {"opponentFallback", "Opponent"},
                 {"power", "{0} / {1}"}, {"powerFallback", "Power"},
-                {"chipWeak", "WEAK: {0}"}, {"chipShield", "SHIELD UP"}, {"chipTaunt", "TAUNT: reflecting"},
+                {"chipWeak", "WEAK: {0}"}, {"chipShield", "SHIELD UP"}, {"chipTaunt", "REFLECTING"},
                 {"chipPoisoned", "POISONED"}, {"chipMarked", "MARKED"},
                 {"poisonTaken", "Poison: {0:N0}"}, {"blockedTheirs", "Blocked {0}'s {1}!"},
                 {"hitYou", "{0} hit you with {1}: {2:N0}"}, {"weaknessTaken", " · WEAKNESS"},

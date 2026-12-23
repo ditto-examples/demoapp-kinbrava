@@ -15,6 +15,7 @@ class DeckExpansionTest {
         assertTrue(!ArenaRules.joinable(8, b.version))
         assertTrue(!ArenaRules.joinable(13, b.version))
         assertTrue(!ArenaRules.joinable(14, b.version))
+        assertTrue(!ArenaRules.joinable(15, b.version))
         assertTrue(ArenaRules.sameProtocol(current, current))
     }
 
@@ -134,6 +135,36 @@ class DeckExpansionTest {
         assertEquals(0, hp(27361, false, true))
     }
 
+    @Test fun goingAwaySettlesTheDueTickAndPausesOnlyTheRemainingTime() {
+        val room = RaidRoom(b, seed = 5)
+        room.addPlayer("a", "druid", 0)
+        room.addPlayer("b", "mage", 0)
+        room.setHostDifficulty(Difficulty.NORMAL)
+        room.startRoom(0)
+        room.setHeroHpForTest("b", 100)
+        assertEquals(CastStatus.OK, room.cast("a", wire("spring_rain"), 0, targetPlayerId = "b").status)
+        room.setAway("b", true, 1010)
+        fun hp(now: Long) = room.view(now).players.single { it.id == "b" }.hp
+        assertEquals(106, hp(1010))
+        room.setAway("b", false, 5010)
+        room.tick(5999)
+        assertEquals(106, hp(5999))
+        room.tick(6000)
+        assertEquals(112, hp(6000))
+    }
+
+    @Test fun spectatorAndPlayerSeeTheSameEffectsButOnlyThePlayerSeesTheirHand() {
+        val room = ArenaRoom(b, listOf("warlock", "mage"), 0)
+        val hex = wire("hex")
+        assertTrue(hex in room.view(0, 0).heroes.first().hand)
+        assertEquals(CastStatus.OK, room.cast(0, hex, 1, 0))
+        assertEquals("Curse 6s", room.view(0, 0).heroes[1].effects)
+        val watching = room.spectatorView(1000)
+        assertEquals("Curse 5s", watching.heroes[1].effects)
+        assertTrue(watching.heroes.all { it.hand.isEmpty() && it.powerMilli == 0 })
+        assertEquals("", room.spectatorView(6000).heroes[1].effects)
+    }
+
     @Test fun regenGrantedDuringAnAbsenceStartsOneSecondAfterReturn() {
         val room = RaidRoom(b, seed = 5)
         room.addPlayer("a", "druid", 0)
@@ -158,6 +189,65 @@ class DeckExpansionTest {
         assertEquals(0, blocked.damage)
         assertEquals(0, blocked.reflected)
         assertEquals(0, hero.receiveHit(wire("eldritch_blast"), 1f, 200).reflected)
+    }
+
+    @Test fun aLateArenaPollCannotAddHealingAfterTheDeadlineOrAnEarlyEnd() {
+        val start = 4300L
+        val limit = start + b.arena.matchMs
+        fun wounded(rainAt: Long): ArenaHero {
+            val h = ArenaHero(b, "druid", start, listOf("spring_rain", "grove_song", "root_spike", "wildwood"))
+            h.receiveHit(wire("cleave"), 3f, rainAt)
+            assertEquals(CastStatus.OK, h.prepareCast(wire("spring_rain"), rainAt))
+            return h
+        }
+        val late = wounded(limit - 990)
+        val before = late.hp
+        assertEquals(before, late.view(limit + 20).hp)
+        val exact = wounded(limit - 1000)
+        assertEquals(before + exact.maxHp * 3 / 100, exact.view(limit + 5000).hp)
+        val early = wounded(start + 100)
+        early.seal(start + 900)
+        assertEquals(before, early.view(start + 6000).hp)
+    }
+
+    @Test fun aCatchBetweenPollsOnlyGetsCreditAfterDueRain() {
+        // Put both healing spells in hand, independent of the opening draw.
+        val room = RaidRoom(b.copy(raid = b.raid.copy(handSize = 12)), seed = 5)
+        room.addPlayer("a", "druid", 0)
+        room.addPlayer("b", "mage", 0)
+        room.addPlayer("c", "cleric", 0)
+        room.setHostDifficulty(Difficulty.NORMAL)
+        room.startRoom(0)
+        room.setHeroHpForTest("b", 194)
+        assertEquals(CastStatus.OK, room.cast("a", wire("spring_rain"), 0, targetPlayerId = "b").status)
+        val prompt = room.cast("c", wire("heal"), 500, targetPlayerId = "b")
+        assertEquals(CastStatus.OK, prompt.status)
+        assertEquals(0, room.catchResult("b", prompt.catchId, true, 1f, 1010))
+        val heals = room.drainEvents().filterIsInstance<RaidEvent.Healed>()
+        assertEquals(listOf("a" to 6, "c" to 0), heals.map { it.fromId to it.amount })
+    }
+
+    @Test fun botsSkipWeakerRegenerationUnlessItCanHelpAPartner() {
+        val spells = listOf("spring_rain", "grove_song", "root_spike", "wildwood", "briar_seed")
+        val rules = scriptedHands.copy(classes = scriptedHands.classes.map {
+            if (it.id == "druid") it.copy(arenaDeck = spells, arena2v2Deck = spells) else it
+        })
+        val rain = wire("spring_rain")
+        val song = wire("grove_song")
+        val hero = ArenaHero(rules, "druid", 0, spells)
+        assertEquals(CastStatus.OK, hero.prepareCast(rain, 0))
+        assertEquals("Stronger healing is active", hero.refusal(song, 100))
+        assertTrue(!hero.acceptsRegen(song))
+        val duel = ArenaRoom(rules, listOf("druid", "mage"), 0)
+        assertEquals(CastStatus.OK, duel.cast(0, rain, 0, 0))
+        assertTrue(song in duel.view(0, 0).heroes[0].hand)
+        assertTrue(song !in duel.botView(0, 0).heroes[0].hand)
+        assertTrue(song in duel.botView(0, 4000).heroes[0].hand)
+        val team = ArenaRoom(rules, listOf("druid", "druid", "mage", "mage"), 0)
+        assertEquals(CastStatus.OK, team.cast(0, rain, 0, 0))
+        assertTrue(song in team.botView(0, 0).heroes[0].hand)
+        assertEquals(CastStatus.OK, team.cast(1, rain, 1, 0))
+        assertTrue(song !in team.botView(0, 0).heroes[0].hand)
     }
 
     @Test fun rainStartsLateAndRefreshKeepsTheNextTick() {
@@ -186,6 +276,8 @@ class DeckExpansionTest {
         assertEquals(12, h.receiveHit(wire("cleave"), 1f, 2400).damage)
         val capped = h.view(10000)
         assertEquals(CastStatus.INVALID, h.prepareCast(wire("imp_pact"), 10000))
+        assertEquals("Power is already full", h.refusal(wire("imp_pact"), 10000))
+        assertTrue(h.acceptsRegen(wire("imp_pact"))) // still held for bot hand tracking
         assertEquals(capped, h.view(10000))
     }
 }

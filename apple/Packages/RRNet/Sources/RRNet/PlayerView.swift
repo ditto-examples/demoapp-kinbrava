@@ -800,8 +800,7 @@ public struct PlayerView: View {
             .onTapGesture { tapHero(me.slot, raid: raid, selectedCard: selectedCard) }
             .accessibilityElement(children: .combine)
             .accessibilityLabel("You, \(me.life == .up ? "\(NumberText.grouped(me.hp)) of \(NumberText.grouped(me.maxHp)) HP" : (me.life == .dead ? "dead" : "knocked down"))")
-            .accessibilityValue([me.regenTicks > 0 ? "\(me.regenTicks) healing ticks left" : nil,
-                                 me.ward > 0 ? "Ward \(me.ward)" : nil].compactMap { $0 }.joined(separator: ", "))
+            .accessibilityValue(me.protectionDescription)
             .accessibilityAddTraits(.isButton)
             .accessibilityHint("Tap a card that goes on yourself, then this, to play it on you")
         }
@@ -1413,6 +1412,7 @@ struct MonsterTile: View {
                                                            lineWidth: armed || (telegraph != nil && monster.alive) ? 3 : 2))
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(monster.boss ? "Boss " : "")\(name), \(monster.hpPercent) percent\(monster.glow.map { ", weak to \($0.label)" } ?? "")\(telegraph.map { ", winding up \($0.name) on \($0.target)" } ?? "")")
+        .accessibilityValue(monster.alive ? monster.setups : "")
     }
 
     private var figure: some View {
@@ -1536,6 +1536,13 @@ struct PartyStrip: View {
     }
 }
 
+extension PlayerHero {
+    var protectionDescription: String {
+        [regenTicks > 0 ? "\(regenTicks) healing ticks left" : nil,
+         ward > 0 ? "Ward \(ward)" : nil].compactMap { $0 }.joined(separator: ", ")
+    }
+}
+
 struct HeroCard: View {
     let hero: PlayerHero
     let isMe: Bool
@@ -1553,6 +1560,7 @@ struct HeroCard: View {
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(isMe ? "You" : name), \(hero.classID), \(stateText)")
+        .accessibilityValue(hero.protectionDescription)
         .accessibilityAddTraits(.isButton)
     }
 

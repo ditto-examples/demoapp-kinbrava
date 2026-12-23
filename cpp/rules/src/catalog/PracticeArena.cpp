@@ -308,9 +308,13 @@ struct PracticeDuel {
       // tiebreak).
       const int mine = me.hp * 1000 / me.max_hp,
                 theirs = foe.hp * 1000 / foe.max_hp;
-      const bool won = mine > theirs, draw = mine == theirs;
+      // A reflected hit can knock out both heroes. The room knows
+      // which knockout happened first, even when both HP shares are zero.
+      const bool knockout = result.reason == 1;
+      const bool won = knockout ? result.winner == heroSeat : mine > theirs;
+      const bool draw = !knockout && mine == theirs;
       page["prompt"] =
-          result.reason == 1
+          knockout
               ? (won       ? "You knocked Pip out!"
                  : !guided ? "Pip knocked you out."
                            : "Pip knocked you out. Try timing Mana "

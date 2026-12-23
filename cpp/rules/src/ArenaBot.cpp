@@ -6,6 +6,7 @@ namespace {
 struct Card {
     int id, cost, damage, element, aim, revive, support;
     cards::Effect effect;
+    bool soloSelf = false;
     int bonusAfter(const Card &starter) const {
         const auto &setup = starter.effect.setup;
         if (setup.empty()) return 0;
@@ -35,7 +36,7 @@ int target(const Card &c, const int32_t *v, int n, int s, int max_power) {
         return best;
     }
     const int self = c.aim == 1 || c.aim == 3 ? s : -1;
-    if (n != 4) return self;
+    if (n != 4) return c.soloSelf ? s : self;
     const int partner = s ^ 1;
     const View mate = view(v, partner), me = view(v, s);
     if (c.revive) return mate.down ? partner : -1;
@@ -83,9 +84,10 @@ struct rr_arena_bot {
     }
 };
 
-void configureBotCard(rr_arena_bot *bot, int id, const cards::Effect &effect) {
+void configureBotCard(rr_arena_bot *bot, int id, const cards::Effect &effect, bool soloSelf) {
     for (auto &c : bot->cards) if (c.id == id) {
         c.effect = effect;
+        c.soloSelf = soloSelf;
         if (effect.regen) c.support = 1;
         if (effect.ward && c.aim == 2 && !c.support) c.support = 3;
         return;

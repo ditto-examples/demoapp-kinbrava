@@ -63,6 +63,7 @@ internal sealed partial class PeerArenaRules : IDisposable
         witness = new(shadow);
     }
 
+    internal bool AcceptsRegen(uint card) => hero != null && NativeArenaHero.rr_arena_accepts_regen(hero, (int)card) != 0;
     internal void Send(Envelope packet) => inbox.Enqueue(packet);
     long MatchClock(long now) => now + (owner ? 0 : offset ?? 0);
     static long Signed(ulong wire) => (long)Math.Min(wire, (ulong)long.MaxValue);
@@ -106,6 +107,7 @@ internal sealed partial class PeerArenaRules : IDisposable
         {
             var end = new End { Dead = view.Hp == 0 ? 1 : 0, Hp = (int)((long)view.Hp * 1000 / view.MaxHp) };
             if (end.Dead != 0) end.Stamp = clock = rr_clock_tick(clock, MatchClock(now));
+            NativeArenaHero.rr_arena_seal(hero, now);
             mine = end;
             sinceEnd = now;
             endPacket = new() { Standing = end.Dead == 0, HpPerMille = (uint)end.Hp, AtMs = (uint)(now - flow.Target), LogSeq = sequence };
@@ -204,7 +206,8 @@ internal sealed partial class PeerArenaRules : IDisposable
 
     void EmitHit(uint caster, uint card, NativeArenaHero.Hit hit) =>
         Messages.Enqueue(new() { TourneyHit = new() { CasterSlot = caster, TargetSlot = 1 - caster, CardId = card,
-            Damage = (uint)hit.Damage, Weakness = hit.Weak != 0, Blocked = hit.Blocked != 0, KnockedOut = hit.KnockedOut != 0 } });
+            Damage = (uint)hit.Damage, Weakness = hit.Weak != 0, Blocked = hit.Blocked != 0, Reflected = hit.Reflected != 0,
+            KnockedOut = hit.KnockedOut != 0 } });
 
     void PublishState(NativeArenaHero.View v, long now)
     {
@@ -215,7 +218,7 @@ internal sealed partial class PeerArenaRules : IDisposable
             Glow = v.Glowing != 0 ? glow : Element.Unspecified, KnockedOut = v.Hp == 0, Shielded = v.Shielded != 0, Effects = effects } });
         var state = new TourneyState { MatchId = match, MsLeft = (uint)Math.Max(0, ArenaNumbers.MatchMs - (now - flow.Target)), PowerMilli = (uint)v.PowerMilli };
         state.Heroes.Add(new TourneyHeroState { Hp = (uint)v.Hp, MaxHp = (uint)v.MaxHp, Weakness = ArenaNumbers.Elements[v.Weakness],
-            Glowing = v.Glowing != 0, KnockedOut = v.Hp == 0, Shielded = v.Shielded != 0, Effects = effects });
+            Glowing = v.Glowing != 0, KnockedOut = v.Hp == 0, Shielded = v.Shielded != 0, Reflecting = v.Reflecting != 0, Effects = effects });
         state.Heroes.Add(new TourneyHeroState { Slot = 1, Hp = remote.Hp, MaxHp = remote.MaxHp, Glowing = remote.Glow != Element.Unspecified,
             Weakness = remote.Glow != Element.Unspecified ? remote.Glow.ToString().ToLowerInvariant() : "", KnockedOut = remote.KnockedOut, Shielded = remote.Shielded, Effects = remote.Effects });
         state.Hand.Add(hero!.Hand().Select(id => (uint)id));

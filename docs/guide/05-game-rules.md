@@ -94,11 +94,13 @@ Time is host milliseconds. Phones never run `RaidRoom`.
 
 ### Hand
 
-[Draw.hpp](../../cpp/rules/src/Draw.hpp) deals four distinct cards from a 12-card pool. A successful cast keeps the three held cards and draws a different fourth card. Every hand includes a 1–2 power attack and at most one 4+ card. The opening hand includes a second cheap card. Per-card weights for 1–2, 3 and 4+ power are 4, 2 and 1. If no big card has appeared, prioritize it from refill ten when eligible. Failed casts, potions and Interrupt leave the sequence alone.
+[Draw.hpp](../../cpp/rules/src/Draw.hpp) deals four distinct cards from a 12-card pool. The validator requires at least four cards below 4 power per weighted deck, including after overrides. With an expensive card held, the other two held cards and the card just played are unavailable for the refill. A successful cast keeps the three held cards and draws a different fourth card. Every hand includes a 1–2 power attack and at most one 4+ card. The opening hand includes a second cheap card. Per-card weights for 1–2, 3 and 4+ power are 4, 2 and 1. If no big card has appeared, prioritize it from refill ten when eligible. Failed casts, potions and Interrupt leave the sequence alone.
 
 Hunter’s Mark uses the target’s shared combo state. Its first hit sets Hunt for six seconds. Each subsequent direct hit on that target earns the flat bonus after multipliers. A blocked or dodged hit skips it. Wards can still absorb the resulting damage. Poison ticks and reflected damage do not earn the bonus. A recast can benefit from an existing mark and restarts the timer. The bonus never stacks with itself. Radiant Mark still affects one hit and uses its own separate state.
 
 Each seat uses a separate SplitMix64 stream. Raid seeds it from the room RNG state and player ID without consuming monster or loot randomness. Arena peers and witnesses use the match ID and the clock-owner seat order. An explicit replay order bypasses weighting. [CardEffects.hpp](../../cpp/rules/src/CardEffects.hpp) handles per-target setups, regeneration, wards and reflection. See the [combo and deck reference](12-classes-and-cards.md) for examples.
+
+A Raid catch or disconnect resolves healing ticks already due before it changes the recipient. During a disconnect, only the remaining time until the next tick is paused. In peer Arena, the shared rules stop scheduled ticks at the deadline or the earlier local finish. A late poll still applies a tick exactly on the deadline.
 
 ### Power
 
@@ -386,6 +388,8 @@ Rules:
 - **A dispute** (`ArenaWitness.dispute`, the first problem found) is written to the log (`arena <id> DISPUTED: …`, and `replay verified` / `not verified` on the `finished:` line) and to that phone's `results.<playerId>` as `dispute`; `verified` there says whether the whole log arrived. Nothing is shown to the player. On a booth with our own builds a dispute means a bug of ours (a hero change without a log entry), so look at it.
 - **When it can't check:** a log entry that never arrives (a lost message, a reconnect) stops the replay (`verified` false) and the claims are taken as they come, without a dispute. An end read from the document is used only after `DOC_END_AFTER_MS` (1.5 s) without the stream's copy, which arrives after the whole log.
 - **What it does not do:** it doesn't stop or correct a modified app (the Tournament mode, with a host as referee, is where results become authoritative), and it can't see a hit shifted by less than the link's round trip.
+
+The peer and host bots skip Grove Song while Spring Rain is stronger. In doubles, Grove Song stays available if a standing partner can benefit. In singles, Soul Tether, Cover Trail and Catch Blow target the caster.
 
 Each match gets one `ArenaBot` (see `rules/ArenaBot.kt` and `ArenaBotTest`). Both clients and `ArenaSim` share the card selection rules. Swift uses `ArenaRulesProvider.makeBot`. The clients play at most once every 1.5 seconds.
 

@@ -97,13 +97,21 @@ class ArenaRoom internal constructor(fileBalance: Balance, classIds: List<String
         return ArenaRoomResult(r[1].toInt().takeIf { it >= 0 }, ArenaRoomEnd.entries[r[2].toInt() - 1], hp,
             (0 until slots).map(native::damage), r[3]).also { finalResult = it }
     }
-    fun view(slot: Int, nowMs: Long): ArenaRoomView {
+    fun view(slot: Int, nowMs: Long) = readView(slot, nowMs, forBot = false)
+    internal fun botView(slot: Int, nowMs: Long) = readView(slot, nowMs, forBot = true)
+    private fun readView(slot: Int, nowMs: Long, forBot: Boolean): ArenaRoomView {
         val partner = partnerOf(slot)
         val heroes = (0 until slots).map { i ->
             val v = native.view(i, nowMs)
+            val hand = when {
+                i != slot -> emptyList()
+                forBot -> native.hand(i).filter { native.acceptsRegen(i, it) }
+                else -> native.hand(i).asList()
+            }
             ArenaHeroView(v[0], v[1], if (i == slot || i == partner) v[2] else 0,
-                if (i == slot) native.hand(i).asList() else emptyList(), Element.entries[v[3]],
-                v[4] != 0, v[0] == 0, v[5] != 0, v[6] != 0, v[7] != 0, v[8] != 0, v[9] != 0)
+                hand, Element.entries[v[3]],
+                v[4] != 0, v[0] == 0, v[5] != 0, v[6] != 0, v[7] != 0, v[8] != 0, v[9] != 0,
+                effects = if (forBot) "" else native.effects(i, nowMs))
         }
         return ArenaRoomView(heroes, native.remaining(), result)
     }

@@ -31,6 +31,24 @@ class BalanceTest {
     }
 
     @Test
+    fun weightedDecksMustSupportTheOpeningAndEveryRefill() {
+        val deck = b.heroClass("druid").deck
+        fun heavyAfter(n: Int) = deck.drop(n).associateWith { CardOverride(cost = 4) }
+        for (n in 2..3) {
+            val cards = heavyAfter(n)
+            // Two quick attacks are enough for the first two slots. With only
+            // three non-heavy cards the opener works but the first refill can fail.
+            val altered = b.copy(cards = b.cards.map { if (it.id in cards) it.copy(cost = 4) else it })
+            for (candidate in listOf(altered, b.copy(tournament = b.tournament.copy(cards = cards)),
+                b.copy(twoVTwo = b.twoVTwo.copy(cards = cards)))) {
+                val error = assertFailsWith<IllegalArgumentException> { candidate.validate() }
+                assertTrue(error.message.orEmpty().contains("four cards below 4 power"))
+            }
+        }
+        b.copy(twoVTwo = b.twoVTwo.copy(cards = heavyAfter(4))).validate()
+    }
+
+    @Test
     fun everyDeckCardExists() {
         b.classes.flatMap { it.deck }.forEach { b.card(it) }
     }
@@ -200,7 +218,7 @@ class BalanceTest {
         assertEquals(listOf("firebolt", "frost_lance", "scorch", "siphon", "mana_shield"), b.heroClass("mage").arenaDeck.take(5))
         assertEquals(listOf("smite", "radiant_mark", "holy_nova", "judgment", "heal", "divine_shield"), b.heroClass("cleric").arenaDeck.take(6))
         assertEquals(listOf("backstab", "poison_dagger", "exploit", "venom_cloud", "shadowstep", "bandage"), b.heroClass("rogue").arenaDeck.take(6))
-        assertEquals(15, b.version)
+        assertEquals(16, b.version)
     }
 
     @Test

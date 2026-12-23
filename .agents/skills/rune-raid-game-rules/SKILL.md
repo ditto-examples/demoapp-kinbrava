@@ -119,7 +119,7 @@ parse; `Balance.validate()` rejects bad ids and ranges. **Rebuild after editing 
 1. Each class has 12 distinct cards per mode. Both PvP decks share eight attacks plus four utility cards. Preserve existing wire IDs and test each mode with `DeckExpansionTest`.
 2. Use [the card guide](../../../docs/guide/12-classes-and-cards.md) and `balance/balance.json` to check mode-specific changes. Shared card numbers affect Raid too. Solo effects such as `soloWard` let a partner card work in singles.
 3. `Draw.hpp` owns the weighted hand and `CardEffects.hpp` owns timed chains, wards and regeneration. Test successful and refused casts, time boundaries, spectator labels, and identical seeded hands across peers, witnesses and the tournament host.
-4. Bump the balance version (currently 12) for changes that affect peer Arena play. Clients check the `rules` field in `arenaMatches`. Test compatibility and update the rules banner.
+4. Bump the balance version (currently 16) for changes that affect peer Arena play. Clients check the `rules` field in `arenaMatches`. Test compatibility and update the rules banner.
 5. Run the core tests and both simulators. Require 40–60% per class, at most five percentage points between phone and host and at most 70% for each of the 36 doubles compositions. See `docs/arena-sim.md` for measurements.
 6. New card art goes through `tools/art/make_art.py cards <ids>` (ask first; PixelLab generations cost credits).
 

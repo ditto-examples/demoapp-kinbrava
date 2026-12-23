@@ -69,10 +69,11 @@ void base(const Json &b) {
       Strings attacks;
       for (auto group : {"deck","arenaDeck","arena2v2Deck"}) {
         Strings ids, hits;
-        int quick = 0;
+        int quick = 0, nonHeavy = 0;
         for (auto &id : list(cls,group)) {
           auto &c = lookup(b.at("cards"),id);
           ids.insert(id);
+          nonHeavy += number(c, "cost") < 4;
           if (word(c,"target","monster") == "monster") {
             hits.insert(id);
             quick += number(c,"cost") <= 2;
@@ -80,6 +81,9 @@ void base(const Json &b) {
         }
         require(ids.size() == 12 && list(cls,group).size() == 12 && quick >= 2,
                 string(group) + " needs 12 unique cards and two quick attacks");
+        // With a heavy card held, the other two held cards and the
+        // just-played card are all ineligible. A fourth must be available.
+        require(nonHeavy >= 4, string(group) + " needs four cards below 4 power");
         if (string(group) == "arenaDeck") attacks = hits;
         if (string(group) == "arena2v2Deck")
           require(attacks.size() == 8 && attacks == hits, "arenaDeck and arena2v2Deck need eight matching attacks");

@@ -23,6 +23,12 @@ internal sealed partial class DesktopGame
         {
             using var game = new DesktopGame();
             game.RunOneFrame();
+            var boss = new Runeraid.V1.MonsterState { HpPct = 50, Setups = "Hunt +2 5s", Poisoned = true, Ability = 701, AbilityMs = 2000 };
+            var hostDetails = game.MonsterDetails(boss, showAbility: true);
+            var playerDetails = game.MonsterDetails(boss, showAbility: false);
+            if (!hostDetails.Status.Contains($"{2.0:0.0}s") || !playerDetails.Status.Contains("Poison") ||
+                hostDetails.Setups != boss.Setups || playerDetails.Setups != boss.Setups)
+                throw new InvalidDataException("A combo must not hide monster status or the host countdown");
             void Frame() => game.Draw(new Microsoft.Xna.Framework.GameTime());
             void Press(string label)
             {

@@ -529,6 +529,8 @@ internal sealed partial class DesktopGame : Game
             playerBot ??= session is MeshSession ? new RaidPlayerBot(profile.ClassId, skill: profile.BotSkill) : new ArenaPlayerBot(tournament: session is not ArenaSession);
             var observed = e.Clone();
             observed.Slot = slot;
+            if (session is ArenaSession peer && observed.TourneyState is { } duelState)
+                foreach (uint id in peer.BotUnavailable) duelState.Hand.Remove(id);
             playerBot.Send(observed);
         }
         NoteDuelFeedback(e);

@@ -41,6 +41,16 @@ JNIEXPORT jlong JNICALL Java_com_ditto_runeraid_rules_NativeHeroes_create(JNIEnv
 JNIEXPORT void JNICALL Java_com_ditto_runeraid_rules_NativeHeroes_release(JNIEnv *, jobject, jlong handle) {
     rr_arena_destroy(reinterpret_cast<rr_arena_hero *>(handle));
 }
+JNIEXPORT void JNICALL HERO(seal)(JNIEnv *env, jobject owner, jlong now) {
+    rr_arena_seal(peer(env, owner), now);
+}
+JNIEXPORT jboolean JNICALL HERO(acceptsRegen)(JNIEnv *env, jobject owner, jint card) {
+    return rr_arena_accepts_regen(peer(env, owner), card);
+}
+JNIEXPORT jstring JNICALL HERO(refusal)(JNIEnv *env, jobject owner, jint card, jlong now) {
+    const char *reason = rr_arena_refusal(peer(env, owner), card, now);
+    return *reason ? env->NewStringUTF(reason) : nullptr;
+}
 JNIEXPORT jstring JNICALL HERO(effects)(JNIEnv *env, jobject owner, jlong now) {
     return env->NewStringUTF(rr_arena_effects(peer(env, owner), now));
 }
@@ -179,6 +189,12 @@ JNIEXPORT jlongArray JNICALL ROOM(result)(JNIEnv *env, jobject owner) {
 JNIEXPORT jlongArray JNICALL ROOM(nextEvent)(JNIEnv *env, jobject owner) {
     int64_t out[16];
     return rr_room_event_fields(room(env, owner), out) ? longs(env, out, 16) : nullptr;
+}
+JNIEXPORT jboolean JNICALL ROOM(acceptsRegen)(JNIEnv *env, jobject owner, jint slot, jint card) {
+    return rr_room_accepts_regen(room(env, owner), slot, card);
+}
+JNIEXPORT jstring JNICALL ROOM(effects)(JNIEnv *env, jobject owner, jint slot, jlong now) {
+    return env->NewStringUTF(rr_room_effects(room(env, owner), slot, now));
 }
 JNIEXPORT jintArray JNICALL ROOM(view)(JNIEnv *env, jobject owner, jint slot, jlong now) {
     int32_t out[10];
@@ -570,7 +586,10 @@ Java_com_ditto_runeraid_bot_ArenaSim_runTeam(JNIEnv* env, jobject, jobject owner
                 const int aim = rr_bot_tap(p.agent, id);
                 if (down ? aim == 1 : aim == 2) ++p.dead;
             }
-            int id = rr_bot_pick(p.agent, fields, 4, i, hand, 4, 0);
+            auto legal = std::remove_if(hand, hand + 4, [&](int id) {
+                return !rr_room_accepts_regen(r, i, id);
+            });
+            int id = rr_bot_pick(p.agent, fields, 4, i, hand, int(legal - hand), 0);
             int aim = id < 0 ? -1 : rr_bot_target(p.agent, fields, 4, i, id);
             if (aim < 0) { p.due = -1; continue; }
             if (p.due < 0) p.due = t + rr_random_range(&timing, low, high);
