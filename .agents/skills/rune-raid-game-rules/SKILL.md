@@ -119,7 +119,7 @@ parse; `Balance.validate()` rejects bad ids and ranges. **Rebuild after editing 
 1. Each class has 12 distinct cards per mode. Both PvP decks share eight attacks plus four utility cards. Preserve existing wire IDs and test each mode with `DeckExpansionTest`.
 2. Use [the card guide](../../../docs/guide/12-classes-and-cards.md) and `balance/balance.json` to check mode-specific changes. Shared card numbers affect Raid too. Solo effects such as `soloWard` let a partner card work in singles.
 3. `Draw.hpp` owns the weighted hand and `CardEffects.hpp` owns timed chains, wards and regeneration. Test successful and refused casts, time boundaries, spectator labels, and identical seeded hands across peers, witnesses and the tournament host.
-4. Bump the balance version (currently 17) for changes that affect peer Arena play. Clients check the `rules` field in `arenaMatches`. Test compatibility and update the rules banner.
+4. Bump the balance version (currently 18) for changes that affect peer Arena play. Clients check the `rules` field in `arenaMatches`. Test compatibility and update the rules banner.
 5. Run the core tests and both simulators. Require 40–60% per class, at most five percentage points between phone and host and at most 70% for each of the 36 doubles compositions. See `docs/arena-sim.md` for measurements.
 6. New card art goes through `tools/art/make_art.py cards <ids>` (ask first; PixelLab generations cost credits).
 
@@ -177,6 +177,6 @@ parse; `Balance.validate()` rejects bad ids and ranges. **Rebuild after editing 
   rest of the ability pool, elite affixes and two-phase bosses are slice 2.
 - Thin gate margins (Hard Expert×3 +1–3 points, Easy Good gate test +2, Hard Masher×3 1 % (test 2 %, limit 5)); no human playtest; the Lich Queen is unused by any difficulty
   of the slice-1 balance yet.
-- PvP balance (decided 2026-11-26): both modes play today's Arena numbers (`tournament` empty), gated with reaction-delay bots; a simple bot model, not people. Smallest margins over three seed sets: .040 to the band (Rogue, host-run), .036 to 0.05 between the engines (Rogue). Pairs are one-sided and not gated (Mage over Cleric about .91, Rogue over Mage .85–.86, Warrior over Rogue .82–.84). Don't widen the 0.05 or the 0.40–0.60 band. Notes in `docs/arena-sim.md` (2026-11-26, later).
+- PvP balance (decided 2026-11-26): both modes play today's Arena numbers (`tournament` empty), gated with reaction-delay bots; a simple bot model, not people. Smallest margins over three seed sets: .040 to the band (Rogue, host-run), .036 to 0.05 between the engines (Rogue). Each matchup in `ArenaSim.TRACKED_PAIRS` must stay within 0.35–0.65 across both seat orders on each engine. Don't widen the 0.05 or the 0.40–0.60 band. Notes in `docs/arena-sim.md` (2026-11-26, later).
 - Arena: 1v1 only, no items/stuns; fair but not cheat-proof (the replay check only logs); freeze, Backstab ×2 and combos do nothing 1v1.
 - `PlayerNames.problem` strips digits before its leetspeak replacements, so `sh1t` passes.

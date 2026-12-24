@@ -34,7 +34,7 @@ static void drawTest(const Json &balance) {
   check(face("soul_tether", true) == "ward 7 · cleanse" &&
             face("soul_tether", false) == "+2 power · ward 5",
         "Solo protection and teammate power gift must have different text");
-  check(face("grove_song", true) == "2%/s ×6" &&
+  check(face("grove_song", true) == "2%/s ×5" &&
             face("grove_song", false) == "team 2%/s ×3",
         "Solo and team regeneration durations");
   for (const auto &hero : balance.at("classes")) {
@@ -400,6 +400,13 @@ static void tutorialTest(const Json &balance) {
   check(findCard("rogue/deck", "Smoke Veil").at("effects").dump().find("Clear poison") == std::string::npos &&
             findCard("cleric/arenaDeck", "Cleanse").at("effects").dump().find("Clear poison") != std::string::npos,
         "Class guide distinguishes Raid and duel cleansing");
+  check(findCard("druid/arenaDeck", "Grove Song").at("effects")[0].at("text") ==
+            "2% HP every second for 5s",
+        "Grove Song duration in the singles guide");
+  for (const auto &route : {"druid/deck", "druid/arena2v2Deck"})
+    check(findCard(route, "Grove Song").at("effects")[0].at("text") ==
+              "Team 2% HP every second for 3s",
+          "Grove Song duration in the Raid and doubles guides");
   const auto smite = findCard("cleric/deck", "Smite");
   check(smite.at("detail") == "Cost: 2 Holy Light" &&
             smite.at("modes").size() == 3 &&

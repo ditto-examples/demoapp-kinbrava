@@ -17,6 +17,7 @@ class DeckExpansionTest {
         assertTrue(!ArenaRules.joinable(14, b.version))
         assertTrue(!ArenaRules.joinable(15, b.version))
         assertTrue(!ArenaRules.joinable(16, b.version))
+        assertTrue(!ArenaRules.joinable(17, b.version))
         assertTrue(ArenaRules.sameProtocol(current, current))
     }
 
@@ -216,6 +217,33 @@ class DeckExpansionTest {
         assertEquals(0, blocked.damage)
         assertEquals(0, blocked.reflected)
         assertEquals(0, hero.receiveHit(wire("eldritch_blast"), 1f, 200).reflected)
+    }
+
+    @Test fun groveSongStopsAfterFiveSoloTicksAndThreeTeamTicks() {
+        val spells = listOf("spring_rain", "grove_song", "root_spike", "wildwood")
+        val song = wire("grove_song")
+        val hero = ArenaHero(b, "druid", 0, spells)
+        hero.receiveHit(wire("cleave"), 3f, 0)
+        val start = hero.hp
+        val tick = hero.maxHp * 2 / 100
+        assertEquals(CastStatus.OK, hero.prepareCast(song, 0))
+        assertEquals(start + 4 * tick, hero.view(4999).hp)
+        assertEquals(start + 5 * tick, hero.view(5000).hp)
+        assertEquals(start + 5 * tick, hero.view(6000).hp)
+
+        val rules = scriptedHands.copy(classes = scriptedHands.classes.map {
+            if (it.id == "druid") it.copy(arenaDeck = spells, arena2v2Deck = spells) else it
+        })
+        val room = ArenaRoom(rules, List(4) { "druid" }, 0)
+        for (slot in 2..3) assertEquals(CastStatus.OK, room.cast(slot, wire("wildwood"), 0, 0))
+        val allies = room.view(0, 0).heroes.take(2)
+        assertEquals(CastStatus.OK, room.cast(0, song, 0, 0))
+        for (second in 1..4) {
+            val now = second * 1000L
+            room.tick(now)
+            val expected = allies.map { it.hp + minOf(second, 3) * (it.maxHp * 2 / 100) }
+            assertEquals(expected, room.view(0, now).heroes.take(2).map { it.hp })
+        }
     }
 
     @Test fun aLateArenaPollCannotAddHealingAfterTheDeadlineOrAnEarlyEnd() {

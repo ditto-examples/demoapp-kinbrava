@@ -154,7 +154,7 @@ Cast Spring Rain before damage. Plant Seed for Thorn Lash or a teammate’s Fire
 | Spring Rain | 2 | 2 | 2 | Heal 3% × 4 |
 | Oakskin | 2 | 2 | 2 | Ward 10 |
 | Hare Form | 2 | 2 | 2 | Dodge one hit |
-| Grove Song | 3 | 3 | 3 | Team Heal 2% × 3 (× 6 in 1v1) |
+| Grove Song | 3 | 3 | 3 | Team Heal 2% × 3 (× 5 in 1v1) |
 
 ## Warlock
 
@@ -237,7 +237,7 @@ As Monk, keep Ember Heel for the Fire glow on Warlock. Catch Blow can answer a h
 
 ## Hosting and testing
 
-Update the KinBrava Mesh Server and every phone together. Protocol 14 adds four class IDs and the Nature and Shadow elements. Balance 15 changes PvP health and the Cleric weakness cycle. Balance 16 stops timed effects at the Arena deadline or an earlier local finish. Balance 17 preserves the HP of a standing player when late hit replies arrive. The server's bot picker shows the selected class and tip. In Raid the server sends combo names and remaining seconds on monsters, plus healing ticks and ward strength on heroes.
+Update the KinBrava Mesh Server and every phone together. Protocol 14 adds four class IDs and the Nature and Shadow elements. Balance 15 changes PvP health and the Cleric weakness cycle. Balance 16 stops timed effects at the Arena deadline or an earlier local finish. Balance 17 preserves the HP of a standing player when late hit replies arrive. Balance 18 shortens Grove Song from six ticks to five in 1v1. The server's bot picker shows the selected class and tip. In Raid the server sends combo names and remaining seconds on monsters, plus healing ticks and ward strength on heroes.
 
 In Arena and tournaments, read the setup countdown beside the target. Ward shows the remaining protection and Regen shows how many ticks remain. Spectators can see those effects, while hands stay private.
 

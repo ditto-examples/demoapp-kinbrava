@@ -2,9 +2,21 @@
 
 ## Eight classes on the new-classes branch
 
-The expansion adds Druid, Warlock, Ranger and Monk. All eight classes have a 12-card deck for each format. See [classes and cards](guide/12-classes-and-cards.md) for the complete lists, combo rules and the tutorial. Update the KinBrava Mesh Server, player apps and desktop together for protocol 14 and balance 17. The new art includes 72 card pictures, four emblems and four selectable portraits. The player, mesh server and desktop use Kinbrava Pixel with fixed-width digits.
+The expansion adds Druid, Warlock, Ranger and Monk. All eight classes have a 12-card deck for each format. See [classes and cards](guide/12-classes-and-cards.md) for the complete lists, combo rules and the tutorial. Update the KinBrava Mesh Server, player apps and desktop together for protocol 14 and balance 18. The new art includes 72 card pictures, four emblems and four selectable portraits. The player, mesh server and desktop use Kinbrava Pixel with fixed-width digits.
 
 Before an event, check that the last class and portrait are selectable on the smallest phone. Play a practice fight and a Raid, compare the setup countdown and healing indicators on the phone and host, then check a tournament partner card. Review the [Raid](balance-sim.md) and [PvP](arena-sim.md) reports alongside human feedback.
+
+### Balance 18 · Druid in singles
+
+Grove Song heals 2% of maximum HP each second for five seconds in 1v1, down from six. Raid and 2v2 keep three team ticks. The [Arena report](arena-sim.md#tuning-notes-hand-written) compares the two versions. Druid against Rogue and Druid against Warlock now have regression checks on both duel engines.
+
+On the same 200,000 standard bot duels, Druid's win rate against Rogue fell from 65.35% to 62.19%. The smaller sample in the generated report gave 64.7% on peers and 64.2% on the host. All ten tracked pairs passed on both engines, and Druid averaged 51% across opponents. The [Raid report](balance-sim.md) passed all 18 checks. All Raid and 2v2 results matched balance 17.
+
+All 16 build steps passed, including 1,351 Android core tests, 141 renderer tests and the native checks for the card face and tutorial. Separate checks passed 753 Swift format tests, 95 Apple view tests, four iOS rendering tests and the desktop graphics checks.
+
+All nine connected devices installed balance 18. In an automated final on the iPad host, the Pixel 10 Druid beat the Pixel 6a Rogue by knockout. Both phones agreed on the result and the Pixel 10 showed `2%/s ×5` on Grove Song. The Pixel 10 had Bluetooth and Nearby Wi-Fi permissions off, so those transports remain unverified.
+
+An Easy Raid on the same iPad, iPhone 14, Pixel 10 and Pixel 6a with a host Warlock cleared three rooms without knockdowns and scored 4,315. The Pixel 6a Druid reconnected after a deliberate stream drop and used both Grove Song and Spring Rain. The runs used autoplay. The original rosters and normal launch settings were restored.
 
 ### Balance 17 review fixes
 

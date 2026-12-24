@@ -594,6 +594,7 @@ object ArenaSim {
     val TRACKED_PAIRS = listOf(
         "warlock" to "monk", "druid" to "ranger", "mage" to "warrior", "cleric" to "druid",
         "mage" to "cleric", "cleric" to "ranger", "monk" to "mage", "warrior" to "warlock",
+        "druid" to "rogue", "druid" to "warlock",
     )
     val PAIR_RANGE = 0.35..0.65
 

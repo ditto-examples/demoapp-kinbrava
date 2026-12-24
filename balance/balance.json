@@ -1,5 +1,5 @@
 {
-  "version": 17,
+  "version": 18,
   "power": {
     "max": 10,
     "start": 5,
@@ -268,7 +268,7 @@
     { "id": "spring_rain", "wireId": 1009, "name": "Spring Rain", "cost": 2, "target": "allyOrSelf", "regenPct": 3, "regenTicks": 4 },
     { "id": "oakskin", "wireId": 1010, "name": "Oakskin", "cost": 2, "target": "allyOrSelf", "ward": 10 },
     { "id": "hare_form", "wireId": 1011, "name": "Hare Form", "cost": 2, "target": "self", "dodgeMs": 2000 },
-    { "id": "grove_song", "wireId": 1012, "name": "Grove Song", "cost": 3, "target": "self", "party": true, "regenPct": 2, "regenTicks": 3, "soloTicks": 6 },
+    { "id": "grove_song", "wireId": 1012, "name": "Grove Song", "cost": 3, "target": "self", "party": true, "regenPct": 2, "regenTicks": 3, "soloTicks": 5 },
     { "id": "hex", "wireId": 1101, "name": "Hex", "cost": 1, "element": "shadow", "damage": 3, "setup": "Curse" },
     { "id": "cinder", "wireId": 1102, "name": "Cinder", "cost": 1, "element": "fire", "damage": 6 },
     { "id": "soul_needle", "wireId": 1103, "name": "Soul Needle", "cost": 2, "element": "shadow", "damage": 10, "spend": "Curse", "bonus": 5 },
