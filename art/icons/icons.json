@@ -193,6 +193,26 @@
       "id": "effect_special",
       "name": "Special effect",
       "subject": "a large radiant violet magical four pointed star with a lavender core, two purple sparkles, simple chunky shape readable at tiny size, no text, no letters"
+    },
+    {
+      "id": "class_druid",
+      "name": "Druid",
+      "subject": "golden acorn sprouting two brilliant emerald leaves between branching wooden antlers"
+    },
+    {
+      "id": "class_warlock",
+      "name": "Warlock",
+      "subject": "a dark violet horned obsidian skull with a cracked glowing purple crystal in its forehead"
+    },
+    {
+      "id": "class_ranger",
+      "name": "Ranger",
+      "subject": "curved yew bow with bright amber string and crossed green fletched silver arrows"
+    },
+    {
+      "id": "class_monk",
+      "name": "Monk",
+      "subject": "raised fighting fist wrapped in ivory linen with flowing orange ribbons and wooden prayer beads"
     }
   ]
 }

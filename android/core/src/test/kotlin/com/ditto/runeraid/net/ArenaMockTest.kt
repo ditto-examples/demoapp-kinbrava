@@ -33,7 +33,7 @@ class ArenaMockTest {
             assertEquals(4, hand.size, cls.id); assertTrue(deck.containsAll(hand), "${cls.id}: $hand not in $deck")
         }
     }
-    /** Final review: the mock's Warrior had 360 max HP while the Warrior's PvP HP is 420; every member reads `arenaHp`. */
+    /** Final review: the mock's Warrior had 360 max HP while the Warrior's PvP HP differs; every member reads `arenaHp`. */
     @Test fun membersHaveTheirClassesArenaHp() {
         val b = com.ditto.runeraid.rules.Balance.default
         val s = ArenaMock.state2v2(0)
@@ -42,7 +42,7 @@ class ArenaMockTest {
             assertEquals(b.heroClass(o.classId).arenaHp, o.maxHp, o.name); assertTrue(o.hp in 1..o.maxHp, o.name)
         }
         for (t in s.teammates) { assertEquals(b.heroClass(t.classId).arenaHp, t.maxHp, t.name); assertTrue(t.hp in 1..t.maxHp) }
-        assertEquals(420, opps.first { it.name == "Mara" }.maxHp)
+        assertEquals(270, opps.first { it.name == "Mara" }.maxHp)
     }
     @Test fun namesPlayersByHeroNameNeverSlot() {
         val line = ArenaMock.state2v2(0).lastResult!!.text

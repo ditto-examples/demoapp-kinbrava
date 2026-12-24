@@ -68,6 +68,16 @@ bool Room::addPlayer(const string& id, const string& cls, Time now) {
     s.cls = cls;
     s.hp = s.maxHp = num(*def, "raidHp");
     s.deck = def->at("deck").get<vector<string>>();
+    s.draw.configure(balance.at("effects"), rng.state, id);
+    if (num(raid(), "handSize") == 4 && s.draw.quick) {
+        for (const auto& key : s.deck) {
+            const auto* card = find_def(balance.at("cards"), key);
+            if (!card) return false;
+            const auto& c = *card;
+            s.draw.pool.push_back({key, num(c, "cost"), str(c, "target", "monster") == "monster"});
+        }
+        s.draw.deal(s.deck);
+    }
     s.anchor = now;
     s.power = num(balance.at("power"), "start") * 1000;
     if (existing)
@@ -214,6 +224,9 @@ void Room::start(Time now, optional<string> roomKind) {
 void Room::away(Seat& s, bool value, Time now) {
     if (s.away == value)
         return;
+    // Settle due ticks before changing who is active or shifting the clock.
+    advanceToHeals(now);
+    if (!value && s.protection.ticks) s.protection.next += now - s.awaySince;
     s.away = value;
     if (value) {
         s.awaySince = now;
@@ -233,7 +246,34 @@ void Room::away(Seat& s, bool value, Time now) {
     if (between())
         emit("ResultsUpdated", {{"roomIndex", roomIndex}});
 }
+void Room::regenerate(Time now) {
+    if (cleared || over()) return;
+    for (auto& s : seats) {
+        auto& p = s.protection;
+        while (s.active() && p.ticks && p.next <= now)
+            heal(s, p.takeTick(), p.source, {});
+    }
+}
+// A late host poll must not let a later attack erase a due heal. At each
+// deadline tickAt resolves damage first, then all healing for that instant.
+// Only visit deadlines with an active recipient. Away clocks are frozen.
+void Room::advanceToHeals(Time through) {
+    while (!cleared && !over() && !monsters.empty()) {
+        optional<Time> next;
+        for (const auto& s : seats) {
+            const auto& p = s.protection;
+            if (s.active() && p.ticks && p.next <= through && (!next || p.next < *next))
+                next = p.next;
+        }
+        if (!next) return;
+        tickAt(*next);
+    }
+}
 bool Room::tick(Time now) {
+    if (now > std::numeric_limits<Time>::min()) advanceToHeals(now - 1);
+    return tickAt(now);
+}
+bool Room::tickAt(Time now) {
     if (over())
         return false;
     for (auto& s : seats)
@@ -265,6 +305,7 @@ bool Room::tick(Time now) {
         for (int i = 0; i < int(monsters.size()); ++i)
             basicAttack(i, now);
         abilities(now);
+        regenerate(now);
         checkClear(now);
     }
     if (won)
@@ -298,6 +339,7 @@ void Room::leaveResults(Time now) {
     auto at = results->opened;
     auto gap = max<Time>(0, now - at);
     for (auto& s : seats) {
+        s.protection = {};
         s.power = rr_power_gain(power(s, at), num(balance.at("power"), "max"), num(raid(), "betweenRoomPower"));
         s.anchor = now;
         if (s.unconscious() && !s.away)
@@ -382,6 +424,7 @@ Json Room::command(const Json& q) {
         auto s = seat(id);
         return s && claim(*s, num(q, "lootId"));
     } else if (op == "catchResult") {
+        advanceToHeals(now);
         for (auto h : heals)
             if (h.id == num(q, "catchId") && h.to == id)
                 return resolve(h, !flag(q, "success") ? "MISSED"

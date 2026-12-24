@@ -182,7 +182,7 @@ internal sealed partial class DesktopGame
             int x = x0 + (column - (w * n + ArenaDuelLayout.CardGapDp * (n - 1))) / 2;
             foreach (uint card in hand)
             {
-                PlayingCard(new(x, handTop + (handH - h) / 2, w, h), card, duel.PowerMilli / 1000f);
+                PlayingCard(new(x, handTop + (handH - h) / 2, w, h), card, duel.PowerMilli / 1000f, two);
                 x += w + ArenaDuelLayout.CardGapDp;
             }
         }
@@ -238,7 +238,8 @@ internal sealed partial class DesktopGame
         DuelLabel(DuelHeroName(s), new(tx, ty, tw, nameH), nameSize, DuelTextColor, true);
         string guarded = (string?)TeamDuelWords.Value["guarded"] ?? "GUARDED";
         string classLine = ClassTitle(s < classes.Length ? classes[s] : "") + (h.Shielded ? DuelWord("separator") + DuelWord("shielded") : "") +
-            (two && h.Guarded ? DuelWord("separator") + guarded : "");
+            (two && h.Guarded ? DuelWord("separator") + guarded : "") +
+            (h.Effects.Length > 0 ? DuelWord("separator") + h.Effects : "");
         DuelLabel(classLine, new(tx, ty + nameH, tw, smallH), small, h.Shielded || two && h.Guarded ? DuelGold : DuelMuted);
         if (h.Glowing) DuelLabel(DuelWord("weak", ElementLabel(h.Weakness).ToUpperInvariant()), new(tx, ty + nameH + smallH, tw, smallH), small, ElementColor(h.Weakness), true);
         else DuelLabel(h.KnockedOut ? DuelWord("knockedOut") : DuelWord("noWeak"), new(tx, ty + nameH + smallH, tw, smallH), small, DuelMuted);
@@ -289,6 +290,7 @@ internal sealed partial class DesktopGame
         var chips = new List<(string, Color)>();
         if (team && h.KnockedOut) chips.Add((DuelWord("knockedOut"), DuelWarn));
         if (h.Glowing) chips.Add((DuelWord("chipWeak", ElementLabel(h.Weakness).ToUpperInvariant()), ElementColor(h.Weakness)));
+        if (h.Effects.Length > 0) chips.Add((h.Effects, DuelGold));
         if (h.Shielded) chips.Add((DuelWord("chipShield"), DuelGold));
         if (h.Reflecting) chips.Add((DuelWord("chipTaunt"), DuelGold));
         if (h.Poisoned) chips.Add((DuelWord("chipPoisoned"), DuelWarn));

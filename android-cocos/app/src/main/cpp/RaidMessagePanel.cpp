@@ -110,7 +110,7 @@ void RaidMessagePanel::apply(const rapidjson::Value& cells, Size size, float d, 
     const float scale = textScale(font);
     auto prepare = [&](Label*& label, Node* parent, float sp) {
         if (!label) {
-            label = Label::createWithTTF("", "pixelify_sans_bold.ttf", sp * density);
+            label = Label::createWithTTF("", "kinbrava_pixel_bold.ttf", sp * density);
             label->setOverflow(Label::Overflow::SHRINK);
             label->enableWrap(false);
             parent->addChild(label, 4);

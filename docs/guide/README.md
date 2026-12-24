@@ -22,6 +22,7 @@ Start with [00-architecture.md](00-architecture.md).
 | [09-known-gaps.md](09-known-gaps.md) | Code vs design differences, bugs and leftovers found while writing this guide |
 | [10-records-leaderboard-claims.md](10-records-leaderboard-claims.md) | Run and Arena records, prize codes, the leaderboard, CLAIM, the `runs` / `arenaResults` / `claims` collections |
 | [11-sound.md](11-sound.md) | Game sound: the shared Director, the Apple and Cocos players, which screen plays what, the cues, SOUND settings, switches and the log |
+| [12-classes-and-cards.md](12-classes-and-cards.md) | All eight classes, card costs by mode, weighted draws, combos, healing over time and hosting |
 
 ## Agent skills for this repo
 

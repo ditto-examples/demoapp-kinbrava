@@ -370,6 +370,690 @@
       "approved": true,
       "job_id": "b4a526d0-f636-46f9-b17e-9ef9d05e08c3",
       "approvedOn": "2026-11-23"
+    },
+    {
+      "id": "briar_seed",
+      "name": "Briar Seed",
+      "element": "nature",
+      "frame": "card_frame_poison",
+      "subject": "Druid spell, a glowing seed with curling thorny vines",
+      "approved": true,
+      "approvedOn": "2026-12-22"
+    },
+    {
+      "id": "sun_fleck",
+      "name": "Sun Fleck",
+      "element": "fire",
+      "frame": "card_frame_fire",
+      "subject": "Druid spell, a brilliant golden sunbeam breaking through green leaves",
+      "approved": true,
+      "approvedOn": "2026-12-22"
+    },
+    {
+      "id": "thorn_lash",
+      "name": "Thorn Lash",
+      "element": "nature",
+      "frame": "card_frame_poison",
+      "subject": "Druid spell, a single long green whip covered in hooked thorns",
+      "approved": true,
+      "approvedOn": "2026-12-22"
+    },
+    {
+      "id": "root_spike",
+      "name": "Root Spike",
+      "element": "nature",
+      "frame": "card_frame_poison",
+      "subject": "Druid spell, sharp tree roots bursting through cracked cobblestones",
+      "seed": 7,
+      "job_id": "b01c163e-a1e5-4c9e-8d4a-a1094a0444b3",
+      "approved": true,
+      "approvedOn": "2026-12-22"
+    },
+    {
+      "id": "spore_puff",
+      "name": "Spore Puff",
+      "element": "nature",
+      "frame": "card_frame_poison",
+      "subject": "Druid spell, green luminous mushroom releasing a cloud of glowing spores",
+      "approved": true,
+      "approvedOn": "2026-12-22"
+    },
+    {
+      "id": "vine_whip",
+      "name": "Vine Whip",
+      "element": "nature",
+      "frame": "card_frame_poison",
+      "subject": "Druid spell, coiling ivy vine with a spiked bulb whipping sideways",
+      "approved": true,
+      "approvedOn": "2026-12-22"
+    },
+    {
+      "id": "moon_shard",
+      "name": "Moon Shard",
+      "element": "ice",
+      "frame": "card_frame_ice",
+      "subject": "Druid spell, crescent moon carved of blue ice",
+      "approved": true,
+      "approvedOn": "2026-12-22"
+    },
+    {
+      "id": "wildwood",
+      "name": "Wildwood",
+      "element": "nature",
+      "frame": "card_frame_poison",
+      "subject": "Druid spell, an enormous ancient oak tree awakened with glowing green eyes and branches like hands",
+      "seed": 7,
+      "job_id": "b327f6d7-307f-47f4-b539-02f73eadddab",
+      "approved": true,
+      "approvedOn": "2026-12-22"
+    },
+    {
+      "id": "spring_rain",
+      "name": "Spring Rain",
+      "element": "support",
+      "frame": "card_frame_support",
+      "subject": "Druid spell, drops of turquoise rain falling on a sprouting plant",
+      "approved": true,
+      "approvedOn": "2026-12-22"
+    },
+    {
+      "id": "oakskin",
+      "name": "Oakskin",
+      "element": "support",
+      "frame": "card_frame_support",
+      "subject": "Druid spell, wooden shield made of rugged oak bark and leaves",
+      "approved": true,
+      "approvedOn": "2026-12-22"
+    },
+    {
+      "id": "hare_form",
+      "name": "Hare Form",
+      "element": "support",
+      "frame": "card_frame_support",
+      "subject": "Druid spell, leaping white hare with green spirit trail",
+      "approved": true,
+      "approvedOn": "2026-12-22"
+    },
+    {
+      "id": "grove_song",
+      "name": "Grove Song",
+      "element": "support",
+      "frame": "card_frame_support",
+      "subject": "Druid spell, a glowing emerald lyre made of flowering branches",
+      "seed": 7,
+      "job_id": "aaa3e332-a8c4-4ae6-92fb-9d051fb7e6d3",
+      "approved": true,
+      "approvedOn": "2026-12-22"
+    },
+    {
+      "id": "hex",
+      "name": "Hex",
+      "element": "shadow",
+      "frame": "card_frame_support",
+      "subject": "Warlock spell, a purple burning ring of curse magic surrounding a staring eye",
+      "approved": true,
+      "approvedOn": "2026-12-22"
+    },
+    {
+      "id": "cinder",
+      "name": "Cinder",
+      "element": "fire",
+      "frame": "card_frame_fire",
+      "subject": "Warlock spell, small orange ember floating in a black gauntlet",
+      "approved": true,
+      "approvedOn": "2026-12-22"
+    },
+    {
+      "id": "soul_needle",
+      "name": "Soul Needle",
+      "element": "shadow",
+      "frame": "card_frame_support",
+      "subject": "Warlock spell, a long narrow violet crystal needle with spectral purple wisps",
+      "approved": true,
+      "approvedOn": "2026-12-22"
+    },
+    {
+      "id": "ash_sigil",
+      "name": "Ash Sigil",
+      "element": "fire",
+      "frame": "card_frame_fire",
+      "subject": "Warlock spell, a red burning sigil on a floating charcoal stone",
+      "seed": 7,
+      "job_id": "3b86d639-1123-484e-b2d0-7202d1697ad5",
+      "approved": true,
+      "approvedOn": "2026-12-22"
+    },
+    {
+      "id": "imp_sting",
+      "name": "Imp Sting",
+      "element": "shadow",
+      "frame": "card_frame_support",
+      "subject": "Warlock spell, a little winged purple imp with a pointed tail",
+      "approved": true,
+      "approvedOn": "2026-12-22"
+    },
+    {
+      "id": "fell_sparks",
+      "name": "Fell Sparks",
+      "element": "fire",
+      "frame": "card_frame_fire",
+      "subject": "Warlock spell, shower of red hot cursed sparks spraying from obsidian wand",
+      "approved": true,
+      "approvedOn": "2026-12-22"
+    },
+    {
+      "id": "life_thread",
+      "name": "Life Thread",
+      "element": "shadow",
+      "frame": "card_frame_support",
+      "subject": "Warlock spell, a crimson strand of life draining into a glowing orb",
+      "approved": true,
+      "approvedOn": "2026-12-22"
+    },
+    {
+      "id": "eldritch_blast",
+      "name": "Eldritch Blast",
+      "element": "shadow",
+      "frame": "card_frame_support",
+      "subject": "Warlock spell, three white hot violet beams converging into an explosive purple star",
+      "seed": 7,
+      "job_id": "dee0da65-511d-4eea-a746-96410bcedb5f",
+      "approved": true,
+      "approvedOn": "2026-12-22"
+    },
+    {
+      "id": "veil",
+      "name": "Veil",
+      "element": "support",
+      "frame": "card_frame_support",
+      "subject": "Warlock spell, a midnight purple hood dissolving into mist",
+      "approved": true,
+      "approvedOn": "2026-12-22"
+    },
+    {
+      "id": "imp_pact",
+      "name": "Imp Pact",
+      "element": "support",
+      "frame": "card_frame_support",
+      "subject": "Warlock spell, a grinning imp holding out a rolled parchment",
+      "approved": true,
+      "approvedOn": "2026-12-22"
+    },
+    {
+      "id": "dark_mirror",
+      "name": "Dark Mirror",
+      "element": "support",
+      "frame": "card_frame_support",
+      "subject": "Warlock spell, an oval black mirror with a reflected purple fireball",
+      "approved": true,
+      "approvedOn": "2026-12-22"
+    },
+    {
+      "id": "soul_tether",
+      "name": "Soul Tether",
+      "element": "support",
+      "frame": "card_frame_support",
+      "subject": "Warlock spell, a luminous violet chain connecting two floating spirit orbs",
+      "seed": 7,
+      "job_id": "5ee30ddb-59a2-4425-a326-607358fb2296",
+      "approved": true,
+      "approvedOn": "2026-12-22"
+    },
+    {
+      "id": "quick_shot",
+      "name": "Quick Shot",
+      "element": "physical",
+      "frame": "card_frame_steel",
+      "subject": "Ranger spell, a fast silver arrow and bright white speed lines",
+      "approved": true,
+      "approvedOn": "2026-12-22"
+    },
+    {
+      "id": "snare_arrow",
+      "name": "Snare Arrow",
+      "element": "physical",
+      "frame": "card_frame_steel",
+      "subject": "Ranger spell, an arrow trailing a coiled rope noose",
+      "approved": true,
+      "approvedOn": "2026-12-22"
+    },
+    {
+      "id": "split_shaft",
+      "name": "Split Shaft",
+      "element": "physical",
+      "frame": "card_frame_steel",
+      "subject": "Ranger spell, two golden arrows diverging",
+      "approved": true,
+      "approvedOn": "2026-12-22"
+    },
+    {
+      "id": "hunters_mark",
+      "name": "Hunter’s Mark",
+      "element": "poison",
+      "frame": "card_frame_poison",
+      "subject": "Ranger magic, glowing emerald green circular targeting rune with four inward arrowheads around a single golden arrow struck into its bullseye, dark forest backdrop",
+      "seed": 7,
+      "job_id": "ad5aef8f-b771-49a7-89c9-a5722e7ab0a8",
+      "approved": true,
+      "approvedOn": "2026-12-22"
+    },
+    {
+      "id": "flint_arrow",
+      "name": "Flint Arrow",
+      "element": "fire",
+      "frame": "card_frame_fire",
+      "subject": "Ranger spell, flint tipped arrow striking sparks",
+      "approved": true,
+      "approvedOn": "2026-12-22"
+    },
+    {
+      "id": "frost_net",
+      "name": "Frost Net",
+      "element": "ice",
+      "frame": "card_frame_ice",
+      "subject": "Ranger spell, glowing woven net made of frost crystals",
+      "approved": true,
+      "approvedOn": "2026-12-22"
+    },
+    {
+      "id": "ember_arrow",
+      "name": "Ember Arrow",
+      "element": "fire",
+      "frame": "card_frame_fire",
+      "subject": "Ranger spell, a blazing orange arrow leaving spiral trail of fire",
+      "approved": true,
+      "approvedOn": "2026-12-22"
+    },
+    {
+      "id": "long_shot",
+      "name": "Long Shot",
+      "element": "physical",
+      "frame": "card_frame_steel",
+      "subject": "Ranger spell, arched wooden longbow drawn with glowing gold arrow",
+      "seed": 7,
+      "job_id": "987dbb90-b8da-44ba-b3da-7bd77bf60aec",
+      "approved": true,
+      "approvedOn": "2026-12-22"
+    },
+    {
+      "id": "tripwire",
+      "name": "Tripwire",
+      "element": "support",
+      "frame": "card_frame_support",
+      "subject": "Ranger spell, a taut tripwire between wooden stakes with tiny brass bells",
+      "approved": true,
+      "approvedOn": "2026-12-22"
+    },
+    {
+      "id": "sidestep",
+      "name": "Sidestep",
+      "element": "support",
+      "frame": "card_frame_support",
+      "subject": "Ranger spell, green leather boot dashing sideways in clouds of dust",
+      "approved": true,
+      "approvedOn": "2026-12-22"
+    },
+    {
+      "id": "field_wrap",
+      "name": "Field Wrap",
+      "element": "support",
+      "frame": "card_frame_support",
+      "subject": "Ranger spell, bundle of white bandages with green healing herbs",
+      "approved": true,
+      "approvedOn": "2026-12-22"
+    },
+    {
+      "id": "cover_trail",
+      "name": "Cover Trail",
+      "element": "support",
+      "frame": "card_frame_support",
+      "subject": "Ranger spell, crossed pine branches over covered footprints",
+      "seed": 7,
+      "job_id": "606283ea-a233-46cf-b7ce-4443e39bcc5d",
+      "approved": true,
+      "approvedOn": "2026-12-22"
+    },
+    {
+      "id": "jab",
+      "name": "Jab",
+      "element": "physical",
+      "frame": "card_frame_steel",
+      "subject": "Monk spell, a bandaged fist punching forward with orange speed streaks",
+      "approved": true,
+      "approvedOn": "2026-12-22"
+    },
+    {
+      "id": "low_kick",
+      "name": "Low Kick",
+      "element": "physical",
+      "frame": "card_frame_steel",
+      "subject": "Monk spell, a linen wrapped foot sweeping low over stone floor",
+      "approved": true,
+      "approvedOn": "2026-12-22"
+    },
+    {
+      "id": "palm_strike",
+      "name": "Palm Strike",
+      "element": "physical",
+      "frame": "card_frame_steel",
+      "subject": "Monk spell, an open palm radiating brilliant golden chi",
+      "approved": true,
+      "approvedOn": "2026-12-22"
+    },
+    {
+      "id": "ember_heel",
+      "name": "Ember Heel",
+      "element": "fire",
+      "frame": "card_frame_fire",
+      "subject": "Monk spell, a kicking heel wreathed in flames",
+      "seed": 7,
+      "job_id": "2338705d-1933-4c29-bab2-aa434fa5121b",
+      "approved": true,
+      "approvedOn": "2026-12-22"
+    },
+    {
+      "id": "tiger_palm",
+      "name": "Tiger Palm",
+      "element": "physical",
+      "frame": "card_frame_steel",
+      "subject": "Monk spell, a glowing tiger spirit emerging from a palm",
+      "approved": true,
+      "approvedOn": "2026-12-22"
+    },
+    {
+      "id": "hook_kick",
+      "name": "Hook Kick",
+      "element": "physical",
+      "frame": "card_frame_steel",
+      "subject": "Monk spell, a monk kicking with a hooked white motion arc",
+      "approved": true,
+      "approvedOn": "2026-12-22"
+    },
+    {
+      "id": "crane_sweep",
+      "name": "Crane Sweep",
+      "element": "physical",
+      "frame": "card_frame_steel",
+      "subject": "Monk spell, a white crane sweeping wings through a circle of air",
+      "approved": true,
+      "approvedOn": "2026-12-22"
+    },
+    {
+      "id": "sky_kick",
+      "name": "Sky Kick",
+      "element": "physical",
+      "frame": "card_frame_steel",
+      "subject": "Monk spell, a sandaled foot kicking upwards against a sunburst",
+      "seed": 7,
+      "job_id": "7411cc11-f933-44a8-8258-bd384f98cdfc",
+      "approved": true,
+      "approvedOn": "2026-12-22"
+    },
+    {
+      "id": "soft_guard",
+      "name": "Soft Guard",
+      "element": "support",
+      "frame": "card_frame_support",
+      "subject": "Monk spell, two wrapped forearms crossed in a guard",
+      "approved": true,
+      "approvedOn": "2026-12-22"
+    },
+    {
+      "id": "still_breath",
+      "name": "Still Breath",
+      "element": "support",
+      "frame": "card_frame_support",
+      "subject": "Monk spell, a meditating saffron monk surrounded by jade aura",
+      "approved": true,
+      "approvedOn": "2026-12-22"
+    },
+    {
+      "id": "flow_step",
+      "name": "Flow Step",
+      "element": "support",
+      "frame": "card_frame_support",
+      "subject": "Monk spell, a monk sandal dancing on flowing water",
+      "approved": true,
+      "approvedOn": "2026-12-22"
+    },
+    {
+      "id": "catch_blow",
+      "name": "Catch Blow",
+      "element": "support",
+      "frame": "card_frame_support",
+      "subject": "Monk spell, a hand catching the blade of a sword between two palms",
+      "seed": 7,
+      "job_id": "8b33104b-7428-46f7-93f5-81fc4ae3e28d",
+      "approved": true,
+      "approvedOn": "2026-12-22"
+    },
+    {
+      "id": "pommel_tap",
+      "name": "Pommel Tap",
+      "element": "physical",
+      "frame": "card_frame_steel",
+      "subject": "Warrior spell, a sword hilt striking with the golden pommel",
+      "approved": true,
+      "approvedOn": "2026-12-22"
+    },
+    {
+      "id": "riposte",
+      "name": "Riposte",
+      "element": "physical",
+      "frame": "card_frame_steel",
+      "subject": "Warrior spell, a thin steel blade deflecting a heavy axe with sparks",
+      "approved": true,
+      "approvedOn": "2026-12-22"
+    },
+    {
+      "id": "shield_edge",
+      "name": "Shield Edge",
+      "element": "physical",
+      "frame": "card_frame_steel",
+      "subject": "Warrior spell, razor edge of a round iron shield cutting sideways",
+      "approved": true,
+      "approvedOn": "2026-12-22"
+    },
+    {
+      "id": "wide_swing",
+      "name": "Wide Swing",
+      "element": "physical",
+      "frame": "card_frame_steel",
+      "subject": "Warrior spell, broad sword sweeping in a wide arc of silver light",
+      "seed": 7,
+      "job_id": "fd037dfd-bf10-4abb-af22-b562bae1ae21",
+      "approved": true,
+      "approvedOn": "2026-12-22"
+    },
+    {
+      "id": "brace",
+      "name": "Brace",
+      "element": "support",
+      "frame": "card_frame_support",
+      "subject": "Warrior spell, a clenched iron gauntlet bracing against rock",
+      "approved": true,
+      "approvedOn": "2026-12-22"
+    },
+    {
+      "id": "rally",
+      "name": "Rally",
+      "element": "support",
+      "frame": "card_frame_support",
+      "subject": "Warrior spell, a crimson banner with golden trim fluttering high",
+      "approved": true,
+      "approvedOn": "2026-12-22"
+    },
+    {
+      "id": "kindle",
+      "name": "Kindle",
+      "element": "fire",
+      "frame": "card_frame_fire",
+      "subject": "Mage spell, a tiny flame igniting between gloved fingertips",
+      "approved": true,
+      "approvedOn": "2026-12-22"
+    },
+    {
+      "id": "flash_frost",
+      "name": "Flash Frost",
+      "element": "ice",
+      "frame": "card_frame_ice",
+      "subject": "Mage spell, a burst of sharp ice crystals",
+      "seed": 7,
+      "job_id": "d596901c-fa51-4e24-95e8-22ca94bcd7d3",
+      "approved": true,
+      "approvedOn": "2026-12-22"
+    },
+    {
+      "id": "coal_spray",
+      "name": "Coal Spray",
+      "element": "fire",
+      "frame": "card_frame_fire",
+      "subject": "Mage spell, a spray of red hot coals erupting",
+      "approved": true,
+      "approvedOn": "2026-12-22"
+    },
+    {
+      "id": "ice_shell",
+      "name": "Ice Shell",
+      "element": "support",
+      "frame": "card_frame_support",
+      "subject": "Mage spell, a protective dome made of blue glacial ice",
+      "approved": true,
+      "approvedOn": "2026-12-22"
+    },
+    {
+      "id": "blink",
+      "name": "Blink",
+      "element": "support",
+      "frame": "card_frame_support",
+      "subject": "Mage spell, a wizard hat disappearing in blue teleportation stars",
+      "approved": true,
+      "approvedOn": "2026-12-22"
+    },
+    {
+      "id": "glass_ward",
+      "name": "Glass Ward",
+      "element": "support",
+      "frame": "card_frame_support",
+      "subject": "Mage spell, a bright prism reflecting a red bolt",
+      "seed": 7,
+      "job_id": "6642e631-9cce-4ceb-a08b-bb9a3f9620df",
+      "approved": true,
+      "approvedOn": "2026-12-22"
+    },
+    {
+      "id": "toll",
+      "name": "Toll",
+      "element": "holy",
+      "frame": "card_frame_gold",
+      "subject": "Cleric spell, a heavy bronze temple bell ringing",
+      "approved": true,
+      "approvedOn": "2026-12-22"
+    },
+    {
+      "id": "chime",
+      "name": "Chime",
+      "element": "holy",
+      "frame": "card_frame_gold",
+      "subject": "Cleric spell, a silver wind chime glowing golden",
+      "approved": true,
+      "approvedOn": "2026-12-22"
+    },
+    {
+      "id": "bell_spark",
+      "name": "Bell Spark",
+      "element": "holy",
+      "frame": "card_frame_gold",
+      "subject": "Cleric spell, a tiny golden hand bell crackling with white lightning",
+      "approved": true,
+      "approvedOn": "2026-12-22"
+    },
+    {
+      "id": "cleanse",
+      "name": "Cleanse",
+      "element": "support",
+      "frame": "card_frame_support",
+      "subject": "Cleric spell, a vial pouring pure luminous water over a poisoned leaf",
+      "seed": 7,
+      "job_id": "a65f0fb8-6f96-4ce6-8483-bc38e60f4254",
+      "approved": true,
+      "approvedOn": "2026-12-22"
+    },
+    {
+      "id": "votive",
+      "name": "Votive",
+      "element": "support",
+      "frame": "card_frame_support",
+      "subject": "Cleric spell, a single ivory candle with a radiant golden flame",
+      "approved": true,
+      "approvedOn": "2026-12-22"
+    },
+    {
+      "id": "dawn_ray",
+      "name": "Dawn Ray",
+      "element": "fire",
+      "frame": "card_frame_fire",
+      "subject": "Cleric spell, sunrise sending a bright golden ray through clouds",
+      "approved": true,
+      "approvedOn": "2026-12-22"
+    },
+    {
+      "id": "nick",
+      "name": "Nick",
+      "element": "physical",
+      "frame": "card_frame_steel",
+      "subject": "Rogue spell, a short curved dagger making a thin red slash",
+      "approved": true,
+      "approvedOn": "2026-12-22"
+    },
+    {
+      "id": "twist",
+      "name": "Twist",
+      "element": "poison",
+      "frame": "card_frame_poison",
+      "subject": "Rogue spell, a twisting corkscrew dagger with green venom",
+      "seed": 7,
+      "job_id": "dad411d0-b898-4686-923b-34478f046a40",
+      "approved": true,
+      "approvedOn": "2026-12-22"
+    },
+    {
+      "id": "trip_cut",
+      "name": "Trip Cut",
+      "element": "physical",
+      "frame": "card_frame_steel",
+      "subject": "Rogue spell, a low slash of a curved blade cutting a rope",
+      "approved": true,
+      "approvedOn": "2026-12-22"
+    },
+    {
+      "id": "parry",
+      "name": "Parry",
+      "element": "support",
+      "frame": "card_frame_support",
+      "subject": "Rogue spell, two short daggers crossing to parry a sword",
+      "approved": true,
+      "approvedOn": "2026-12-22"
+    },
+    {
+      "id": "smoke_veil",
+      "name": "Smoke Veil",
+      "element": "support",
+      "frame": "card_frame_support",
+      "subject": "Rogue spell, a dark hood emerging from billowing purple smoke",
+      "approved": true,
+      "approvedOn": "2026-12-22"
+    },
+    {
+      "id": "pinprick",
+      "name": "Pinprick",
+      "element": "poison",
+      "frame": "card_frame_poison",
+      "subject": "Rogue spell, a sharp silver pin with a green venom drop",
+      "seed": 7,
+      "job_id": "9643c1b1-a99d-4b84-954b-c976a57277db",
+      "approved": true,
+      "approvedOn": "2026-12-22"
     }
   ],
   "record_jobs": true

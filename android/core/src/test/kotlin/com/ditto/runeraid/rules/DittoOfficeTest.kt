@@ -16,7 +16,7 @@ import kotlin.test.assertTrue
  * Always Rock, Vulcan Salute and the once-per-fight Executive Recovery that heals him to 75 % and starts phase two.
  */
 class DittoOfficeTest {
-    private val b = Balance.default
+    private val b = scriptedHands
     private val office = b.specialRuns.getValue(RaidRoom.DITTO_OFFICE)
     private val adam = b.monster("adam_fish")
     private val chop = b.abilities.first { it.id == "karate_chop" }
@@ -356,8 +356,10 @@ class DittoOfficeTest {
     fun theRecoveryRoundsDown() {
         // A party size whose max HP isn't a multiple of 4: 75 % is rounded down.
         val classes = listOf("warrior", "mage", "cleric", "rogue")
-        val n = (1..4).first { (Scaling.monsterHp(adam.hp, it, b.scaling) * office.hpPct / 100) * 75 % 100 != 0 }
-        val r = officeRoom(*classes.take(n).mapIndexed { i, c -> "p$i" to c }.toTypedArray(), balance = calm.sturdy())
+        // Read actual HP so the party-size override and its rounding are included.
+        val r = (1..4).asSequence().map { size ->
+            officeRoom(*classes.take(size).mapIndexed { i, c -> "p$i" to c }.toTypedArray(), balance = calm.sturdy())
+        }.first { it.adamView(0).maxHp % 4 != 0 }
         val max = r.adamView(0).maxHp
         r.setMonsterHpForTest(0, 1)
         val t = r.nextTelegraph(50)
@@ -487,9 +489,9 @@ class DittoOfficeTest {
 
     @Test
     fun windupsUnderTheReadableMinimumAreRejected() {
-        val quick = b.copy(abilities = b.abilities.map { if (it.id == "karate_chop") it.copy(windupMs = b.raid.minWindupMs - 1) else it })
+        val quick = Balance.default.copy(abilities = b.abilities.map { if (it.id == "karate_chop") it.copy(windupMs = b.raid.minWindupMs - 1) else it })
         assertFailsWith<IllegalArgumentException> { quick.validate() }
-        val hurried = b.copy(monsters = b.monsters.map { if (it.id == "adam_fish") it.copy(phaseTwoWindupPct = 10) else it })
+        val hurried = Balance.default.copy(monsters = b.monsters.map { if (it.id == "adam_fish") it.copy(phaseTwoWindupPct = 10) else it })
         // Phase two clamps at the minimum rather than failing: it's a % of each tell.
         hurried.validate()
         val r = officeRoom("a" to "warrior", balance = hurried.copy(monsters = hurried.monsters.map { if (it.id == "adam_fish") it.copy(damage = 0) else it }).sturdy())
@@ -529,7 +531,7 @@ class DittoOfficeTest {
     @Test
     fun aHiddenBossMustNotShareAGroupWithANormalRun() {
         // Adam and his run both moved into the dungeon group: only the hidden-group rule can catch it.
-        val leaked = b.copy(
+        val leaked = Balance.default.copy(
             monsters = b.monsters.map { if (it.id == "adam_fish") it.copy(group = "dungeon") else it },
             specialRuns = b.specialRuns.mapValues { (_, p) -> p.copy(group = "dungeon") },
         )

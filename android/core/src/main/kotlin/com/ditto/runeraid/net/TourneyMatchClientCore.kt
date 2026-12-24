@@ -36,9 +36,14 @@ data class TourneyHeroSnapshot(
     val hp: Int, val maxHp: Int, val powerMilli: Int, val hand: List<Int>, val weakness: String, val glowing: Boolean,
     val knockedOut: Boolean, val shielded: Boolean = false, val reflecting: Boolean = false, val poisoned: Boolean = false,
     val marked: Boolean = false,
+    val effects: String = "",
     /** Phase 7: a partner's Guard Ally is up for this hero (`TourneyHeroState.guarded`). */
     val guarded: Boolean = false,
-)
+    /** Private hand information from the host. The UI keeps the complete hand. */
+    val blockedCards: List<Int> = emptyList(),
+) {
+    fun forBot() = if (blockedCards.isEmpty()) this else copy(hand = hand.filterNot { it in blockedCards })
+}
 
 /**
  * Phase 6: a match result as the phone shows it: the winning team (side; in 1v1 also the winner's slot, phase 7) and
@@ -631,7 +636,8 @@ class TourneyMatchClientCore(
             h.slot to TourneyHeroSnapshot(
                 hp = h.hp, maxHp = h.max_hp, powerMilli = if (mine) s.power_milli else 0, hand = if (mine) s.hand else emptyList(),
                 weakness = h.weakness, glowing = h.glowing, knockedOut = h.knocked_out, shielded = h.shielded,
-                reflecting = h.reflecting, poisoned = h.poisoned, marked = h.marked, guarded = h.guarded,
+                reflecting = h.reflecting, poisoned = h.poisoned, marked = h.marked, guarded = h.guarded, effects = h.effects,
+                blockedCards = if (mine) s.blocked_cards else emptyList(),
             )
         }
         stateAtMs = at
@@ -940,9 +946,9 @@ class TourneyMatchClientCore(
         val due = step == TourneyMatchStep.Live && (lastAutoMs?.let { at - it >= AUTO_CAST_MS } ?: true) && mine != null && !mine.knockedOut
         val teamPick = autoPickTeam
         val slot = mySlot
-        if (due && twoVTwo && teamPick != null && slot != null) {
+        if (due && twoVTwo && teamPick != null && slot != null && mine != null) {
             // Phase 7: the shared bot's room-view pick, cast where its own rule aims.
-            teamPick(heroes, slot)?.let { card ->
+            teamPick(heroes + (slot to mine.forBot()), slot)?.let { card ->
                 val to = targets?.botTarget(heroes, slot, card) ?: defaultTarget(card) ?: return@let
                 lastAutoMs = at
                 aim(card, to, 1f)
@@ -952,7 +958,7 @@ class TourneyMatchClientCore(
         } else if (due && !twoVTwo && mine != null) {
             val pick = autoPick ?: return
             val glow = opponent?.let { if (it.glowing) it.weakness else null }
-            pick(mine, glow)?.let { card ->
+            pick(mine.forBot(), glow)?.let { card ->
                 lastAutoMs = at
                 aim(card, 1f)
                 cast(card)
@@ -1114,7 +1120,7 @@ class TourneyMatchClientCore(
             h.slot to TourneyHeroSnapshot(
                 hp = h.hp, maxHp = h.max_hp, powerMilli = 0, hand = emptyList(), weakness = h.weakness, glowing = h.glowing,
                 knockedOut = h.knocked_out, shielded = h.shielded, reflecting = h.reflecting, poisoned = h.poisoned, marked = h.marked,
-                guarded = h.guarded,
+                guarded = h.guarded, effects = h.effects,
             )
         }
         aims = aimsOf(s.aims)

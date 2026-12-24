@@ -4,6 +4,12 @@ Use the SwiftUI player as the reference for Android screen and animation changes
 
 On Android, **net** is the production Ditto client in `android/net/`. **Core** is the Android model and presentation logic in `android/core/`. The Cocos player lives in `android-cocos/app/`: renderer files are under `src/main/cpp/`, and the Kotlin code that supplies screen state and dispatches actions is under `src/main/kotlin/com/ditto/runeraid/cocos/`. The production networking flavor is `kotlinDitto`. The Compose reference used for comparisons is available at commit `2158818`.
 
+## Classes and cards
+
+[Classes and cards](12-classes-and-cards.md) lists every deck. Change costs and effects in `balance/balance.json`. Shared draw weights and effect timing live in `cpp/rules/src/Draw.hpp` and `CardEffects.hpp`. `Presentation.cpp` generates card text for Raid, singles and doubles. `Tutorial.cpp` supplies the class guide and lessons.
+
+Card art, class icons and portrait manifests live under `art/`. Install them with `tools/art/install_art.py`. On small labels use the bundled Kinbrava Pixel fonts. Check 5, 6, 8 and B in HP bars, cards and join codes.
+
 ## Networking and data
 
 | Concern | Apple | Android | Must match? |
@@ -60,7 +66,7 @@ On Android, **net** is the production Ditto client in `android/net/`. **Core** i
 
 | | Apple | Android |
 | --- | --- | --- |
-| Font | Pixelify Sans, `Font.px(.caption, .bold)` / `.px(size:)` (`PixelFont.swift`); SpriteKit labels use `PixelFont.name(...)` | Pixelify Sans from `android/player-resources/res/font/`, packaged for the native renderer |
+| Font | Kinbrava Pixel, `Font.px(.caption, .bold)` / `.px(size:)` (`PixelFont.swift`); SpriteKit labels use `PixelFont.name(...)` | Kinbrava Pixel from `android/player-resources/res/font/`, packaged for the native renderer |
 | Colors | `Palette` (`background`, `panel`, `gold`, `text`, `muted`, `warn`, `ok`, `slots`) | Renderer colors in `PlayerPage.cpp`, `RaidPage.cpp`, and `ArenaShellScene.cpp` |
 | Art | `Resources/{Portraits,Monsters,Backgrounds,UI,Icons,Fonts}` loaded by `Portraits`, `UIArt.icon`, `FramePanel` | `assets/{portraits,monsters,backgrounds,ui,icons}`, `Portraits.kt` |
 

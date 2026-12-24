@@ -83,7 +83,7 @@ internal static class StreamCheck
             booth.Accept(candidate.PeerKey, topic, receive =>
             {
                 // Exercise the SDK's synchronous drain order deterministically on an actual stream.
-                receive(new Envelope { TourneyHello = new() { ProtocolVersion = 13 } }.ToByteArray());
+                receive(new Envelope { TourneyHello = new() { ProtocolVersion = 14 } }.ToByteArray());
                 receive(new Envelope { TourneyReady = new() { MatchId = "r1m0" } }.ToByteArray());
                 return candidate.Open(inbound => receive(inbound.Payload));
             }));
@@ -97,7 +97,7 @@ internal static class StreamCheck
             received.AddRange(booth.Drain());
             if (received.All(packet => packet.Message.Ping == null)) await Task.Delay(20, token);
         }
-        if (received.Count != 3 || received[0].Message.TourneyHello?.ProtocolVersion != 13 ||
+        if (received.Count != 3 || received[0].Message.TourneyHello?.ProtocolVersion != 14 ||
             received[1].Message.TourneyReady?.MatchId != "r1m0" || received[2].Message.Ping?.ClientTimeMs != 42 ||
             received.Any(packet => packet.Topic != topic || packet.Stream != received[0].Stream))
             throw new InvalidDataException("Buffered opening messages did not arrive once, in order, on the accepted stream");

@@ -105,7 +105,7 @@ class CocosReplaySnapshotTest {
             assertEquals(card.wireId, balance.cardByWireId(card.wireId)?.wireId)
             assertEquals(card.name, renderCard.name)
             assertEquals("cards/card_${card.id}.png", renderCard.art)
-            assertEquals(CardText.summary(card, balance.heal), renderCard.summary)
+            assertEquals(CardText.duelSummary(card, balance.heal, solo = true), renderCard.summary)
             assertEquals(card.cost, renderCard.cost)
             assertEquals(card.element?.name?.lowercase(), renderCard.element)
             assertEquals(card.cost <= snapshot.local.power + 0.001, renderCard.affordable)

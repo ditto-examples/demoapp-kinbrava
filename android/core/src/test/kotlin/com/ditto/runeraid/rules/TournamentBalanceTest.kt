@@ -107,7 +107,7 @@ class TournamentBalanceTest {
     }
 
     @Test fun aRoomAppliesTheOverridesItself() {
-        val tb = b.copy(tournament = TournamentBalance(
+        val tb = b.copy(effects = scriptedHands.effects, tournament = TournamentBalance(
             classes = mapOf("mage" to ClassOverride(arenaHp = 500)),
             cards = mapOf("cleave" to CardOverride(damage = 40)),
         )).validate()
@@ -115,7 +115,7 @@ class TournamentBalanceTest {
         assertEquals(500, room.spectatorView(0).heroes[1].maxHp)
         assertEquals(CastStatus.OK, room.cast(0, b.card("cleave").wireId, 1, 2_100))   // the Mage's weakness glows poison, then dark
         assertEquals(40, room.drainEvents().filterIsInstance<ArenaRoomEvent.Hit>().single().damage)
-        assertEquals(300, ArenaHero(tb, "mage", 0).maxHp)                        // the same Balance on a phone: unchanged
+        assertEquals(b.heroClass("mage").arenaHp, ArenaHero(tb, "mage", 0).maxHp)                        // the same Balance on a phone: unchanged
         assertNotEquals(tb.forTournament(), tb)
     }
 }

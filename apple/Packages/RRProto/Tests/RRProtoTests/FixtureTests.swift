@@ -67,6 +67,8 @@ struct FixtureTests {
         #expect(finished.seats.map(\.team) == [0, 0] && finished.outcome.winnerTeam == 0)
         #expect(try load("TourneyWelcome_Fighter").tourneyWelcome.team == 0)
         #expect(try !load("TourneyHit").tourneyHit.hasAimedSlot)
+        #expect(try load("TourneyState_Fighter").tourneyState.blockedCards == [1012])
+        #expect(try load("TourneyState_Spectator").tourneyState.blockedCards.isEmpty)
         #expect(try load("TourneyState_Fighter").tourneyState.heroes.allSatisfy { !$0.guarded })
     }
 

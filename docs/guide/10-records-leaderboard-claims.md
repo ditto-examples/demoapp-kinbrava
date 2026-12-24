@@ -114,7 +114,7 @@ On VICTORY (under the run totals), DEFEAT, END RAID and the Arena result (Apple 
 
 A run or match with a bot also says "Bots played, so this one isn't on the leaderboard." A claimed code shows "CLAIMED by …". A phone in bot mode never gets a card.
 
-**Codes are monospaced.** The phone card, MY CODES and the host's code field use a monospaced font, not Pixelify. This is a deliberate exception: on a real iPad screen Pixelify's 2 and 8, and 5 and S, looked alike. Everything else keeps Pixelify and the palette. Numbers use `NumberText.grouped`.
+**Codes are monospaced.** The phone card, MY CODES and the host's code field use a monospaced font, not Pixelify. This is a deliberate exception: on a real iPad screen Pixelify's 2 and 8, and 5 and S, looked alike. Other labels use Kinbrava Pixel. Numbers use `NumberText.grouped`.
 
 ### Phone: MY CODES and LEADERBOARD
 

@@ -1,17 +1,21 @@
-# Rune Raid — Design & Planning Docs
+# Rune Raid documentation
 
-Rune Raid is a pixel-art, real-time co-op card battler built to show off **Ditto Data Streams** (SDK 5.2+, Swift and Kotlin). It has two modes:
+Rune Raid is a real-time card battler built with Ditto Data Streams. Start with [current status](STATUS.md), the [architecture](guide/00-architecture.md) or the [class and card guide](guide/12-classes-and-cards.md).
 
-- **Raid** — 2 to 4 players on phones fight through a dungeon on rails, with an iPad or Mac as the shared host screen.
-- **Arena** — 1v1 or 2v2 PvP between phones only, with no host, so every phone talks directly to every other phone.
+- **Raid** brings up to four heroes to the KinBrava Mesh Server on iPad or Mac.
+- **Arena** connects two players directly for 1v1.
+- **Tournament** uses the Mesh Server for singles, doubles and spectators.
+- **Tutorial** runs locally and includes practice fights, a class guide and a combo lesson.
 
-Status: **pre-prototype**. These docs are the agreed concept to prototype against. Expect them to change after the first playtests.
+The current clients use protocol 14 and balance 18. Install matching builds on the host and players. See [ten simulated play styles](playtest-profiles.md) for the comparison with the old four-class build. Earlier design documents below preserve the original proposals.
 
 Desktop worktree build instructions and article draft are available in the [MonoGame guide](../monogame/README.md).
 
 ## Documents
 
 **Current status / handoff:** [STATUS.md](STATUS.md)
+
+**Playtest proposal** · [Eight classes, more playable hands and clearer cards](superpowers/plans/2026-12-22-new-classes-and-card-play.md) covers the proposed card lists, draw experiment, combos, typography and rollout.
 
 **How the code works today (as built):** [guide/](guide/README.md) — architecture, networking, messages, rules, screens, build/test, mesh graph, records/leaderboard/claims. Agent skills for this repo: `.agents/skills/rune-raid-*`.
 

@@ -176,6 +176,7 @@ data class MonsterView(
     val abilityTarget: Int? = null,
     /** The run's boss. */
     val boss: Boolean = false,
+    val setups: String = "",
 ) {
     val alive: Boolean get() = hpPercent > 0
     /** Winding up an ability right now. */
@@ -207,6 +208,8 @@ data class HeroView(
     val vote: Difficulty? = null,
     /** A host bot (no phone): shown with a BOT tag. */
     val bot: Boolean = false,
+    val regenTicks: Int = 0,
+    val ward: Int = 0,
 ) {
     /** Can't act: unconscious or dead. */
     val down: Boolean get() = life != HeroLife.UP
@@ -293,6 +296,8 @@ object TableProtocol {
         ProtoElement.ELEMENT_ICE -> Element.ICE
         ProtoElement.ELEMENT_HOLY -> Element.HOLY
         ProtoElement.ELEMENT_POISON -> Element.POISON
+        ProtoElement.ELEMENT_NATURE -> Element.NATURE
+        ProtoElement.ELEMENT_SHADOW -> Element.SHADOW
         else -> null
     }
 
@@ -300,6 +305,10 @@ object TableProtocol {
         "mage" -> HeroClass.HERO_CLASS_MAGE
         "cleric" -> HeroClass.HERO_CLASS_CLERIC
         "rogue" -> HeroClass.HERO_CLASS_ROGUE
+        "druid" -> HeroClass.HERO_CLASS_DRUID
+        "warlock" -> HeroClass.HERO_CLASS_WARLOCK
+        "ranger" -> HeroClass.HERO_CLASS_RANGER
+        "monk" -> HeroClass.HERO_CLASS_MONK
         else -> HeroClass.HERO_CLASS_WARRIOR
     }
 
@@ -307,6 +316,10 @@ object TableProtocol {
         HeroClass.HERO_CLASS_MAGE -> "mage"
         HeroClass.HERO_CLASS_CLERIC -> "cleric"
         HeroClass.HERO_CLASS_ROGUE -> "rogue"
+        HeroClass.HERO_CLASS_DRUID -> "druid"
+        HeroClass.HERO_CLASS_WARLOCK -> "warlock"
+        HeroClass.HERO_CLASS_RANGER -> "ranger"
+        HeroClass.HERO_CLASS_MONK -> "monk"
         else -> "warrior"
     }
 

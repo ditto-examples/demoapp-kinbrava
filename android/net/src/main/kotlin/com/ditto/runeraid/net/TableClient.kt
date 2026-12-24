@@ -1145,6 +1145,8 @@ class TableClient(
             com.ditto.runeraid.proto.Element.ELEMENT_ICE -> Element.ICE
             com.ditto.runeraid.proto.Element.ELEMENT_HOLY -> Element.HOLY
             com.ditto.runeraid.proto.Element.ELEMENT_POISON -> Element.POISON
+            com.ditto.runeraid.proto.Element.ELEMENT_NATURE -> Element.NATURE
+            com.ditto.runeraid.proto.Element.ELEMENT_SHADOW -> Element.SHADOW
             else -> null
         }
         private const val REVERT_AFTER_MS = 8_000L
@@ -1154,6 +1156,10 @@ class TableClient(
             "mage" -> HeroClass.HERO_CLASS_MAGE
             "cleric" -> HeroClass.HERO_CLASS_CLERIC
             "rogue" -> HeroClass.HERO_CLASS_ROGUE
+            "druid" -> HeroClass.HERO_CLASS_DRUID
+            "warlock" -> HeroClass.HERO_CLASS_WARLOCK
+            "ranger" -> HeroClass.HERO_CLASS_RANGER
+            "monk" -> HeroClass.HERO_CLASS_MONK
             else -> HeroClass.HERO_CLASS_WARRIOR
         }
 
@@ -1161,6 +1167,10 @@ class TableClient(
             HeroClass.HERO_CLASS_MAGE -> "mage"
             HeroClass.HERO_CLASS_CLERIC -> "cleric"
             HeroClass.HERO_CLASS_ROGUE -> "rogue"
+            HeroClass.HERO_CLASS_DRUID -> "druid"
+            HeroClass.HERO_CLASS_WARLOCK -> "warlock"
+            HeroClass.HERO_CLASS_RANGER -> "ranger"
+            HeroClass.HERO_CLASS_MONK -> "monk"
             else -> "warrior"
         }
 

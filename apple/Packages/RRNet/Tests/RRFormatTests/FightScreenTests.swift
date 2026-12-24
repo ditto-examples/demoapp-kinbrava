@@ -26,6 +26,9 @@ struct FightScreenTests {
         #expect(CardKind.tag(element: nil, target: "monster") == "STRIKE") // Exploit
         #expect(CardKind.tag(element: "fire", target: "monster") == "FIRE")
         #expect(CardKind.tag(element: "holy", target: "monster") == "HOLY")
+        #expect(CardKind.tag(element: "nature", target: "monster") == "NATURE")
+        #expect(CardKind.tag(element: "shadow", target: "monster") == "SHADOW")
+        #expect(CardKind.tag(element: nil, target: "ally", arena: true) == "SELF")
         #expect(CardKind.tag(element: nil, target: "self") == "SELF")
         #expect(CardKind.tag(element: nil, target: "ally") == "ALLY")
         #expect(CardKind.tag(element: "holy", target: "allyOrSelf") == "ALLY · SELF") // Divine Shield

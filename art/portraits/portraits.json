@@ -125,6 +125,26 @@
       "id": 24,
       "name": "Sir Bones",
       "subject": "friendly skeleton knight with glowing blue eyes in the skull, dented helmet, tattered cape"
+    },
+    {
+      "id": 25,
+      "name": "Fern",
+      "subject": "brown skinned druid woman with curly silver hair, twig antler crown, leafy green moss cloak and golden acorn clasp"
+    },
+    {
+      "id": 26,
+      "name": "Vesper",
+      "subject": "arcane warlock man with indigo skin and short swept horns, bright violet eyes under a black hood and gold collar"
+    },
+    {
+      "id": 27,
+      "name": "Kestrel",
+      "subject": "stern auburn haired woman ranger, amber hood lined in green and quiver of broad arrows on her shoulder"
+    },
+    {
+      "id": 28,
+      "name": "Anik",
+      "subject": "bald dark skinned young monk man with a saffron robe, wooden bead necklace, focused gaze, one linen wrapped fist"
     }
   ]
 }

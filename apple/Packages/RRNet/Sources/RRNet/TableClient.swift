@@ -28,6 +28,7 @@ public struct PlayerMonster: Sendable, Equatable, Identifiable {
     public var abilityTarget: Int?
     /// The run's boss.
     public var boss = false
+    public var setups = ""
     public var alive: Bool { hpPercent > 0 }
     /// Winding up an ability right now.
     public var telegraphing: Bool { ability != 0 && alive }
@@ -109,6 +110,8 @@ public struct PlayerHero: Sendable, Equatable, Identifiable {
     public var vote: RaidDifficulty?
     /// A host bot (no phone): shown with a BOT tag.
     public var bot = false
+    public var regenTicks = 0
+    public var ward = 0
     /// Can't act: unconscious or dead.
     public var down: Bool { life != .up }
     public var hpFraction: Double { maxHp == 0 ? 0 : Double(hp) / Double(maxHp) }
@@ -1014,7 +1017,7 @@ public final class TableClient {
                 PlayerMonster(index: i, wireID: m.id, hpPercent: Int(m.hpPct), glow: RaidElement(proto: m.glow),
                               frozen: m.frozen, poisoned: m.poisoned, marked: m.marked,
                               ability: m.ability, abilityMs: Int(m.abilityMs), abilityWindupMs: Int(m.abilityWindupMs),
-                              abilityTarget: m.abilityTarget > 0 ? Int(m.abilityTarget) - 1 : nil, boss: m.boss)
+                              abilityTarget: m.abilityTarget > 0 ? Int(m.abilityTarget) - 1 : nil, boss: m.boss, setups: m.setups)
             }
             view.heroes = state.heroes.map { h in
                 PlayerHero(slot: Int(h.slot), classID: RaidClass.id(for: h.heroClass) ?? "warrior", portraitID: Int(h.portraitID),
@@ -1022,7 +1025,7 @@ public final class TableClient {
                            guarded: h.guarded, taunting: h.taunting, name: h.name,
                            life: RaidHeroLife(proto: h.life), reviveWindowMs: Int(h.reviveWindowMs), away: h.away,
                            shieldMs: Int(h.shieldMs), hitBy: h.hitBy > 0 ? Int(h.hitBy) - 1 : nil,
-                           vote: RaidDifficulty(proto: h.vote), bot: h.bot)
+                           vote: RaidDifficulty(proto: h.vote), bot: h.bot, regenTicks: Int(h.regenTicks), ward: Int(h.ward))
             }
             view.loot = state.loot.filter { !$0.claimed }.map { (Int($0.lootID), $0.itemID) }
             view.treasure = state.loot.map {

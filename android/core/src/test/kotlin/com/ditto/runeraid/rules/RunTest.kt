@@ -64,7 +64,7 @@ class RunTest {
         assertTrue(boss.boss)
         assertEquals(MonsterTier.BOSS, boss.tier)
         // HP scales like any monster: Count Vharos's HP × the 4-player scale × Easy's hpPct.
-        assertEquals(Scaling.monsterHp(b.monster("castle_count").hp, 4, b.scaling) * b.difficulties.getValue(Difficulty.EASY).hpPct / 100, boss.maxHp)
+        assertEquals(Scaling.monsterHp(b.monster("castle_count").hp, 4, b.scaling) * b.difficulties.getValue(Difficulty.EASY).let { it.hpPct * (it.partyHpPct[4] ?: 100) / 100 } / 100, boss.maxHp)
         // Grunts: the bracket's count minus one.
         val bracket = b.scaling.bracket(4)
         val grunts = v.monsters.drop(1)

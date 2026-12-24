@@ -9,6 +9,7 @@ typedef struct {
     rr_arena_card hero;
     int32_t ally, ally_or_self, self, revive, heal_catch, power_gift, targets_all;
     int64_t guard_ms;
+    int32_t party;
 } rr_room_card;
 typedef struct {
     int32_t max_power, guard_damage_pct, revive_hp_pct;
@@ -34,8 +35,11 @@ void rr_room_forfeit_slot(rr_arena_room *room, int32_t slot, int64_t now);
 void rr_room_forfeit(rr_arena_room *room, int32_t team, int64_t now);
 rr_room_result rr_room_result_of(const rr_arena_room *room);
 int32_t rr_room_event_next(rr_arena_room *room, rr_room_event *out);
+const char *rr_room_effects(rr_arena_room *room, int32_t slot, int64_t now);
 rr_arena_view rr_room_view(rr_arena_room *room, int32_t slot, int64_t now);
 int32_t rr_room_guarded(const rr_arena_room *room, int32_t slot);
+// Whether regeneration on this card has an eligible recipient in the current room.
+int32_t rr_room_accepts_regen(const rr_arena_room *room, int32_t slot, int32_t card);
 int32_t rr_room_hand(const rr_arena_room *room, int32_t slot, int32_t *out, int32_t capacity);
 int32_t rr_room_damage(const rr_arena_room *room, int32_t slot);
 int64_t rr_room_remaining(const rr_arena_room *room);

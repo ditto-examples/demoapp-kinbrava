@@ -193,7 +193,7 @@ sequenceDiagram
     H->>P: State (rr_live, 10 Hz, tailored), CastResult / Hurt / Healed / ... (rr_ctrl)
 ```
 
-- **Hello** (`TableHost.handle`): `protocolVersion` must be `StreamHub.protocolVersion` (13 today; an older or newer build's Hello is ignored and logged `ignoring Hello with protocol N`, so that phone never gets a Welcome and stays on its connecting screen with no message). `playerID` is the hex of `Hello.player_id`, 16 random bytes saved per install (Swift UserDefaults `playerID`, Kotlin SharedPreferences `playerId`). An unknown class is ignored. A Hello on either topic seats or updates the player. Only a Hello on `rr_ctrl` sends `Welcome`, clears that player's cast-id dedupe list, and sends `SetTransports` / `PhaseChange` if needed. With `RR_AUTOSTART=1` it also starts the room.
+- **Hello** (`TableHost.handle`): `protocolVersion` must be `StreamHub.protocolVersion` (14 today; an older or newer build's Hello is ignored and logged `ignoring Hello with protocol N`, so that phone never gets a Welcome and stays on its connecting screen with no message). `playerID` is the hex of `Hello.player_id`, 16 random bytes saved per install (Swift UserDefaults `playerID`, Kotlin SharedPreferences `playerId`). An unknown class is ignored. A Hello on either topic seats or updates the player. Only a Hello on `rr_ctrl` sends `Welcome`, clears that player's cast-id dedupe list, and sends `SetTransports` / `PhaseChange` if needed. With `RR_AUTOSTART=1` it also starts the room.
 - **Slots** (`slotFor`): the same player id keeps its slot. Otherwise the player gets the lowest free slot from 0 to 3. A fifth player gets no seat and no Welcome.
 - **Re-Hello:** changing class or portrait on the phone sends Hello again on `rr_ctrl` (Swift `updateHello(resend:)`, Kotlin `resendHello`).
 - **Phone phase** (`TableClient.Phase`): `idle → lookingUp(code) → connecting(host) → connected(slot)`. `connected` comes from `Welcome`.
@@ -299,7 +299,7 @@ Write modes, always `INSERT INTO tournaments DOCUMENTS (:doc) ON ID CONFLICT DO 
 
 **Reading it back never throws.** The reader (`TourneyDocs`) drops an entrant without `name` / `heroClass` / `portraitId`, and a match without `round` / `index` or with an unknown `status`; missing `teamA` / `teamB` / `winner` / `how` / `feedsMatch` read as null; a wrong-typed map reads empty; in 2v2 a team naming a non-entrant is dropped. Matches come back sorted by round then index. Whether what was read is a whole bracket is the strict `Ladder.bracketOf` rule ([05](05-game-rules.md#start-and-the-ladder-tournamentladderkt)); when it is not, a phone shows "started" with no ladder, never an id.
 
-### The tournament match streams (phase 4, protocol 10; watching in 11; 2v2 in 12; booth ping in 13)
+### The tournament match streams (phase 4, protocol 10; watching in 11; 2v2 in 12; booth ping in 13, eight classes in 14)
 
 The `tournaments` document says *which* match is called or live; the match itself is played over Data Streams between the host and the fighters' phones, two in 1v1 and four in 2v2 (messages 50–59, [04](04-messages.md#pvp-tournament-match-phone--host-protocol-10-watching-added-in-11-2v2-in-12)). **The host owns the match**: a pure shared `MatchRun` (an `ArenaRoom` plus host-driven bot seats) runs on the host's clock; phones send casts and aims and draw what the host sends.
 

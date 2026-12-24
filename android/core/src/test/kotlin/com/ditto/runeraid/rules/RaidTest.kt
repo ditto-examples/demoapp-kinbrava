@@ -25,7 +25,7 @@ class HandTest {
 }
 
 class RaidRoomTest {
-    private val b = Balance.default
+    private val b = scriptedHands
     private fun wire(id: String) = b.card(id).wireId
 
     private fun room(vararg players: Pair<String, String>): RaidRoom =
@@ -37,8 +37,11 @@ class RaidRoomTest {
     @Test
     fun monsterIsScaledForThePlayersSeatedAtRoomStart() {
         // A grunt's HP × (hpBase + hpPerPlayer × players), × the default difficulty's (Normal) hpPct.
-        val pct = b.difficulties.getValue(Difficulty.NORMAL).hpPct
-        fun hpOf(wireId: Int, players: Int) = Scaling.monsterHp(b.monsters.first { it.wireId == wireId }.hp, players, b.scaling) * pct / 100
+        val normal = b.difficulties.getValue(Difficulty.NORMAL)
+        fun hpOf(wireId: Int, players: Int): Int {
+            val pct = normal.hpPct * (normal.partyHpPct[players] ?: 100) / 100
+            return Scaling.monsterHp(b.monsters.first { it.wireId == wireId }.hp, players, b.scaling) * pct / 100
+        }
         assertTrue(room("w" to "warrior", "m" to "mage").view(0).monsters.all { it.maxHp == hpOf(it.wireId, 2) })
         val solo = room("w" to "warrior").view(0).monster!!
         assertEquals(hpOf(solo.wireId, 1), solo.maxHp)

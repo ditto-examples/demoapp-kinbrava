@@ -1,38 +1,30 @@
 import CoreText
 import SwiftUI
 
-/// Pixelify Sans (SIL OFL 1.1, art/fonts), the game's only typeface: it matches the pixel art.
+/// Kinbrava Pixel uses Jersey 10 with custom arcade capitals and tabular digits (SIL OFL 1.1).
 /// The TTFs ship in RRNet's resources and are registered at first use, so the apps need no
 /// Info.plist entries. Use `.font(.px(.caption, .bold))` or `.font(.px(size: 20, .bold))`.
 public enum PixelFont {
     private static let registered: Bool = {
-        for name in ["Regular", "Medium", "SemiBold", "Bold"] {
-            if let url = Bundle.module.url(forResource: "PixelifySans-\(name)", withExtension: "ttf", subdirectory: "Fonts") {
+        for name in ["KinbravaPixel-Regular", "KinbravaPixel-Bold"] {
+            if let url = Bundle.module.url(forResource: name, withExtension: "ttf", subdirectory: "Fonts") {
                 CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)
             }
         }
         return true
     }()
 
-    /// Pixelify Sans draws "fi", "fl", "ff", "ffi" and "ffl" as ligatures that read as an "A" ("3 more All a bracket",
-    /// "Arst", "ConAguration"). Core Text turns optional ligatures off when the tracking isn't zero, so every SwiftUI
-    /// screen gets this much tracking (`pixelText()` at each app's root; far below a pixel at any size). Tracking,
-    /// unlike a `Font` built from a CTFont with the `liga` feature off, keeps `.px`'s Dynamic Type scaling and the
-    /// screens' `dynamicTypeSize` caps. Measurements with Core Text pass `kCTLigatureAttributeName: 0` instead.
+    /// Keep optional ligatures disabled in both SwiftUI and Core Text measurements.
+    /// Nonzero tracking does this without changing Dynamic Type scaling.
     public static let ligaturesOffTracking: CGFloat = 0.001
 
     /// Call before creating text that names the font directly (SpriteKit labels).
     public static func register() { _ = registered }
 
-    /// PostScript name for a weight (the four static weights we ship).
+    /// SwiftUI and SpriteKit share the same two registered faces.
     public static func name(_ weight: Font.Weight) -> String {
         register()
-        switch weight {
-        case .bold, .heavy, .black: return "PixelifySans-Bold"
-        case .semibold: return "PixelifySans-SemiBold"
-        case .medium: return "PixelifySans-Medium"
-        default: return "PixelifySans-Regular"
-        }
+        return [.semibold, .bold, .heavy, .black].contains(weight) ? "KinbravaPixel-Bold" : "KinbravaPixel-Regular"
     }
 
     /// Default point size of each text style (Dynamic Type scales from here).
@@ -54,20 +46,20 @@ public enum PixelFont {
 }
 
 public extension View {
-    /// Pixelify Sans without its ligatures for every text inside (sheets and covers included): apply once at the
+    /// Kinbrava Pixel without its ligatures for every text inside (sheets and covers included): apply once at the
     /// app's root. A `Text` with its own `.tracking` keeps it (and has no ligatures either); use `.tracking`, not
     /// `.kerning`: SwiftUI lets this tracking win over a kerning.
     func pixelText() -> some View { tracking(PixelFont.ligaturesOffTracking) }
 }
 
 public extension Font {
-    /// Pixelify Sans at a text style's size, scaling with Dynamic Type.
+    /// Kinbrava Pixel at a text style's size, scaling with Dynamic Type.
     static func px(_ style: Font.TextStyle, _ weight: Font.Weight? = nil) -> Font {
         let w = weight ?? (style == .headline ? .semibold : .regular)
         return .custom(PixelFont.name(w), size: PixelFont.size(style), relativeTo: style)
     }
 
-    /// Pixelify Sans at a fixed size (scales with Dynamic Type relative to body).
+    /// Kinbrava Pixel at a fixed size (scales with Dynamic Type relative to body).
     static func px(size: CGFloat, _ weight: Font.Weight = .regular) -> Font {
         .custom(PixelFont.name(weight), size: size, relativeTo: .body)
     }

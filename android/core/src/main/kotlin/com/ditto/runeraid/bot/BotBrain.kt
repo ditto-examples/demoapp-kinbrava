@@ -38,6 +38,7 @@ data class BotMonster(
     val abilityDamage: Int = 0,
     /** The monster's wire id (State's `MonsterState.id`; 0 = unknown). */
     val wireId: Int = 0,
+    val setups: String = "",
 )
 
 /** A seated hero as the bot sees it (from State.heroes). */
@@ -53,6 +54,7 @@ data class BotHero(
     val taunting: Boolean = false,
     /** A teammate's Guard Ally is on this hero (charges only; slams aren't guardable). */
     val guarded: Boolean = false,
+    val regenTicks: Int = 0,
 ) {
     /** Some defence is up (block, dodge or guard). */
     val covered: Boolean get() = shielded || guarded

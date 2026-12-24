@@ -11,11 +11,11 @@ class BalanceTest {
 
     @Test
     fun embeddedBalanceMatchesTheDesign() {
-        assertEquals(listOf("warrior", "mage", "cleric", "rogue"), b.classes.map { it.id })
-        assertTrue(b.classes.all { it.deck.size == 6 })
-        assertEquals(24, b.cards.count { !it.arenaOnly })
+        assertEquals(listOf("warrior", "mage", "cleric", "rogue", "druid", "warlock", "ranger", "monk"), b.classes.map { it.id })
+        assertTrue(b.classes.all { it.deck.size == 12 })
+        assertEquals(96, b.cards.count { !it.arenaOnly })
         assertEquals(7, b.cards.count { it.arenaOnly })
-        assertEquals(listOf("smite", "radiant_mark", "holy_nova", "judgment", "heal", "divine_shield"), b.heroClass("cleric").arenaDeck)
+        assertEquals(listOf("smite", "radiant_mark", "holy_nova", "judgment", "heal", "divine_shield"), b.heroClass("cleric").arenaDeck.take(6))
         assertEquals(4, b.raid.handSize)
         assertEquals(13, b.wings.size) // 4 dungeon wings, Hard's boss room (lava_throne), the castle's 3 rooms, the jungle's 4 + Ditto Office Cubes
         b.wings.filter { w -> w.weaknesses.isNotEmpty() }.also { assertEquals(4, it.size) }.forEach { w ->
@@ -28,6 +28,24 @@ class BalanceTest {
         assertEquals(1, b.power.refillPerSecond)
         assertEquals(10, b.power.max)
         assertEquals(5, b.power.start)
+    }
+
+    @Test
+    fun weightedDecksMustSupportTheOpeningAndEveryRefill() {
+        val deck = b.heroClass("druid").deck
+        fun heavyAfter(n: Int) = deck.drop(n).associateWith { CardOverride(cost = 4) }
+        for (n in 2..3) {
+            val cards = heavyAfter(n)
+            // Two quick attacks are enough for the first two slots. With only
+            // three non-heavy cards the opener works but the first refill can fail.
+            val altered = b.copy(cards = b.cards.map { if (it.id in cards) it.copy(cost = 4) else it })
+            for (candidate in listOf(altered, b.copy(tournament = b.tournament.copy(cards = cards)),
+                b.copy(twoVTwo = b.twoVTwo.copy(cards = cards)))) {
+                val error = assertFailsWith<IllegalArgumentException> { candidate.validate() }
+                assertTrue(error.message.orEmpty().contains("four cards below 4 power"))
+            }
+        }
+        b.copy(twoVTwo = b.twoVTwo.copy(cards = heavyAfter(4))).validate()
     }
 
     @Test
@@ -195,22 +213,22 @@ class BalanceTest {
     // ---- 2v2 (phase 7) ----
 
     @Test
-    fun oneVOneDecksAreUnchanged() {
-        assertEquals(listOf("cleave", "shatter_strike", "flame_brand", "shield_bash", "shield_wall", "second_wind"), b.heroClass("warrior").arenaDeck)
-        assertEquals(listOf("firebolt", "frost_lance", "scorch", "siphon", "mana_shield"), b.heroClass("mage").arenaDeck)
-        assertEquals(listOf("smite", "radiant_mark", "holy_nova", "judgment", "heal", "divine_shield"), b.heroClass("cleric").arenaDeck)
-        assertEquals(listOf("backstab", "poison_dagger", "exploit", "venom_cloud", "shadowstep", "bandage"), b.heroClass("rogue").arenaDeck)
-        assertEquals(8, b.version)                                    // 7 -> 8: the 2v2 decks (phase 7)
+    fun oneVOneDecksKeepOriginalCards() {
+        assertEquals(listOf("cleave", "shatter_strike", "flame_brand", "shield_bash", "shield_wall", "second_wind"), b.heroClass("warrior").arenaDeck.take(6))
+        assertEquals(listOf("firebolt", "frost_lance", "scorch", "siphon", "mana_shield"), b.heroClass("mage").arenaDeck.take(5))
+        assertEquals(listOf("smite", "radiant_mark", "holy_nova", "judgment", "heal", "divine_shield"), b.heroClass("cleric").arenaDeck.take(6))
+        assertEquals(listOf("backstab", "poison_dagger", "exploit", "venom_cloud", "shadowstep", "bandage"), b.heroClass("rogue").arenaDeck.take(6))
+        assertEquals(18, b.version)
     }
 
     @Test
-    fun twoVTwoDecksHaveFourAttacks() {
-        assertEquals(listOf("cleave", "shatter_strike", "flame_brand", "shield_bash", "shield_wall", "guard_ally"), b.heroClass("warrior").arena2v2Deck)
-        assertEquals(listOf("firebolt", "frost_lance", "scorch", "siphon", "mana_gift"), b.heroClass("mage").arena2v2Deck)
-        assertEquals(listOf("smite", "radiant_mark", "holy_nova", "judgment", "heal", "divine_shield", "revive"), b.heroClass("cleric").arena2v2Deck)
-        assertEquals(listOf("backstab", "poison_dagger", "exploit", "venom_cloud", "shadowstep", "bandage"), b.heroClass("rogue").arena2v2Deck)
+    fun twoVTwoDecksHaveEightAttacks() {
+        assertEquals(listOf("cleave", "shatter_strike", "flame_brand", "shield_bash", "shield_wall", "guard_ally"), b.heroClass("warrior").arena2v2Deck.take(6))
+        assertEquals(listOf("firebolt", "frost_lance", "scorch", "siphon", "mana_gift"), b.heroClass("mage").arena2v2Deck.take(5))
+        assertEquals(listOf("smite", "radiant_mark", "holy_nova", "judgment", "heal", "divine_shield", "revive"), b.heroClass("cleric").arena2v2Deck.take(7))
+        assertEquals(listOf("backstab", "poison_dagger", "exploit", "venom_cloud", "shadowstep", "bandage"), b.heroClass("rogue").arena2v2Deck.take(6))
         b.classes.forEach { c ->
-            // the same 4 attacks as the 1v1 deck
+            // the same 8 attacks as the 1v1 deck
             assertEquals(c.arenaDeck.filter { b.card(it).isAttack }, c.arena2v2Deck.filter { b.card(it).isAttack }, c.id)
         }
         // A 2v2 deck may hold ally cards; it still needs exactly the 1v1 attack count.
@@ -224,7 +242,7 @@ class BalanceTest {
 
     @Test
     fun twoVTwoNumbersApplyOnlyWithFourHeroes() {
-        assertEquals(25, b.twoVTwo.arenaReviveHpPct)
+        assertEquals(20, b.twoVTwo.arenaReviveHpPct)
         // The file's tuned 2v2 overrides (phase 7 Task 2, docs/arena-sim.md "2v2"): present, valid, and applied only with four heroes.
         assertFalse(b.twoVTwo.isEmpty)
         b.validate()
@@ -238,11 +256,12 @@ class BalanceTest {
             cards = mapOf("cleave" to CardOverride(damage = 20)), arenaReviveHpPct = 25)).validate()
         assertEquals(500, bal.forTwoVTwo().heroClass("warrior").arenaHp)
         assertEquals(bal.forTwoVTwo(), bal.forTwoVTwo().forTwoVTwo())   // applying it twice changes nothing
-        assertEquals(420, bal.forTournament().heroClass("warrior").arenaHp)
+        val soloHp = b.heroClass("warrior").arenaHp
+        assertEquals(soloHp, bal.forTournament().heroClass("warrior").arenaHp)
         assertEquals(500, ArenaRoom(bal, listOf("warrior", "mage", "cleric", "rogue"), 0).spectatorView(0).heroes[0].maxHp)
-        assertEquals(420, ArenaRoom(bal, listOf("warrior", "mage"), 0).spectatorView(0).heroes[0].maxHp)
-        assertEquals(420, ArenaHero(bal, "warrior", 0).maxHp)          // the phones' Arena never reads it
-        val four = ArenaRoom(bal, listOf("warrior", "mage", "cleric", "rogue"), 0)
+        assertEquals(soloHp, ArenaRoom(bal, listOf("warrior", "mage"), 0).spectatorView(0).heroes[0].maxHp)
+        assertEquals(soloHp, ArenaHero(bal, "warrior", 0).maxHp)          // the phones' Arena never reads it
+        val four = ArenaRoom(bal.copy(effects = scriptedHands.effects), listOf("warrior", "mage", "cleric", "rogue"), 0)
         four.cast(0, bal.card("cleave").wireId, 2, 0)
         assertEquals(20, four.drainEvents().filterIsInstance<ArenaRoomEvent.Hit>().single().damage)
         // unknown ids and a bad revive share are refused

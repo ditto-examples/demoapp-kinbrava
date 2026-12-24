@@ -44,6 +44,8 @@ static const int32_t RRFX_ELEMENT_FIRE = 2;
 static const int32_t RRFX_ELEMENT_ICE = 3;
 static const int32_t RRFX_ELEMENT_HOLY = 4;
 static const int32_t RRFX_ELEMENT_POISON = 5;
+static const int32_t RRFX_ELEMENT_NATURE = 6;
+static const int32_t RRFX_ELEMENT_SHADOW = 7;
 
 /* Effect kinds (rrfx::Kind), as rrfx_map hands them out. */
 static const int32_t RRFX_KIND_CAST = 0;

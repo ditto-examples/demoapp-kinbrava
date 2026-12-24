@@ -11,6 +11,14 @@ class ArenaBotTest {
     private fun w(id: String) = b.card(id).wireId
     private val warrior = listOf("cleave", "shatter_strike", "flame_brand", "shield_bash").map(::w)
 
+    @Test fun confirmedStarterLetsTheBotFinishBeforeSixPower() {
+        val bot = ArenaBot(b)
+        val pair = listOf("root_spike", "thorn_lash").map(::w)
+        assertEquals(w("root_spike"), bot.pick(pair, 6000, 1000, false, null))
+        assertNull(bot.pick(pair, 4000, 1000, false, null))
+        assertEquals(w("thorn_lash"), bot.pick(listOf(w("thorn_lash"), w("briar_seed")), 4000, 1000, false, null))
+    }
+
     @Test fun waitsBelowBigPowerWithNothingToAimAt() {
         assertNull(ArenaBot(b).pick(warrior, 5_000, 1000, false, null))
     }
@@ -63,6 +71,37 @@ class ArenaBotTest {
         ArenaHeroView(hp, max, power, hand, weakness, glowing, ko, shielded = shielded, guarded = guarded)
 
     private fun view(vararg heroes: ArenaHeroView) = ArenaRoomView(heroes.toList(), 100_000, null)
+
+    @Test fun soloDefensesTargetSelfOnlyInSingles() {
+        val bot = ArenaBot(b)
+        for (name in listOf("soul_tether", "cover_trail", "catch_blow")) {
+            val card = w(name)
+            val me = hero(hp = 80, power = 3000, hand = listOf(card))
+            val duel = view(hero(), me)
+            assertEquals(card, bot.pick(duel, 1))
+            assertEquals(1, bot.target(duel, 1, card))
+            assertEquals(TapAim.PARTNER, bot.tapAim(card))
+            assertEquals(0, bot.target(view(hero(hp = 50), me, hero(), hero()), 1, card))
+        }
+    }
+
+    @Test fun coverTrailCanProtectAnExposedPartner() {
+        val bot = ArenaBot(b)
+        val card = w("cover_trail")
+        val me = hero(power = 4_000, hand = listOf(card))
+        val v = view(me, hero(hp = 200), hero(), hero())
+        assertEquals(1, bot.target(v, 0, card))
+        assertEquals(card, bot.pick(v, 0))
+        assertNull(bot.target(view(me, hero(hp = 200, shielded = true), hero(), hero()), 0, card))
+    }
+
+    @Test fun impPactTradesOnlyWhenHealthyAndSavingPower() {
+        val hand = listOf(w("imp_pact"))
+        val bot = ArenaBot(b)
+        assertEquals(hand.single(), bot.pick(hand, 4_000, 800, false, null))
+        assertNull(bot.pick(hand, 4_000, 400, false, null))
+        assertNull(bot.pick(hand, 10_000, 800, false, null))
+    }
 
     @Test fun botTargetsTheGlowingWeakOpponent() {
         val v = view(hero(), hero(), hero(weakness = Element.FIRE, glowing = true), hero(hp = 100))

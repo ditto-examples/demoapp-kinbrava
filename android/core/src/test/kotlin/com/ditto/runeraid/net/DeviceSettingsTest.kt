@@ -12,6 +12,25 @@ import kotlin.test.assertTrue
  * and CLEAR PLAYERS FROM DEVICE removes only the players. Twin of RRFormat's `DeviceSettingsTests`.
  */
 class DeviceSettingsTest {
+    @Test fun oldRosterSurvivesAddingAllFourNewClassesAndRelaunch() {
+        val disk = MemoryStore()
+        disk.putString("characters", """[{"id":"v8","name":"Mira","classId":"cleric","portraitId":24}]""")
+        disk.putString("selectedCharacter", "v8")
+        disk.putString("claimCodes", "preserved")
+        val roster = CharacterRoster(disk)
+        val original = HeroCharacter("v8", "Mira", "cleric", 24)
+        assertEquals(original, roster.state.value.selected)
+        val added = listOf("druid", "warlock", "ranger", "monk").mapIndexed { i, id ->
+            HeroCharacter("new-$i", "Player$i", id, 25 + i).also(roster::save)
+        }
+        val loaded = CharacterRoster(disk)
+        assertEquals(listOf(original) + added, loaded.state.value.characters)
+        assertEquals(added.last(), loaded.state.value.selected)
+        loaded.select(original.id)
+        assertEquals(original, CharacterRoster(disk).state.value.selected)
+        assertEquals("preserved", disk.getString("claimCodes"))
+    }
+
     private class MemoryStore : KeyValueStore {
         val map = mutableMapOf<String, String?>()
         override fun getString(key: String) = map[key]

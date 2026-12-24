@@ -53,7 +53,7 @@ class ArenaReplayRunner(
     }
 
     private fun countdownState(atMs: Long): ArenaUiState {
-        val hp = balance.heroClass(ArenaReplay.OPPONENT_CLASS_ID).arenaHp
+        val hp = ArenaReplay.OPPONENT_HP
         return ArenaUiState(
             phase = ArenaPhase.Countdown(atMs + balance.arena.countdownMs),
             seed = ArenaReplay.SEED,

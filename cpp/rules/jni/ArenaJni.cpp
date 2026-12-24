@@ -41,6 +41,19 @@ JNIEXPORT jlong JNICALL Java_com_ditto_runeraid_rules_NativeHeroes_create(JNIEnv
 JNIEXPORT void JNICALL Java_com_ditto_runeraid_rules_NativeHeroes_release(JNIEnv *, jobject, jlong handle) {
     rr_arena_destroy(reinterpret_cast<rr_arena_hero *>(handle));
 }
+JNIEXPORT void JNICALL HERO(seal)(JNIEnv *env, jobject owner, jlong now) {
+    rr_arena_seal(peer(env, owner), now);
+}
+JNIEXPORT jboolean JNICALL HERO(acceptsRegen)(JNIEnv *env, jobject owner, jint card) {
+    return rr_arena_accepts_regen(peer(env, owner), card);
+}
+JNIEXPORT jstring JNICALL HERO(refusal)(JNIEnv *env, jobject owner, jint card, jlong now) {
+    const char *reason = rr_arena_refusal(peer(env, owner), card, now);
+    return *reason ? env->NewStringUTF(reason) : nullptr;
+}
+JNIEXPORT jstring JNICALL HERO(effects)(JNIEnv *env, jobject owner, jlong now) {
+    return env->NewStringUTF(rr_arena_effects(peer(env, owner), now));
+}
 JNIEXPORT jint JNICALL HERO(hp)(JNIEnv *env, jobject owner) {
     return rr_arena_hp(peer(env, owner));
 }
@@ -176,6 +189,12 @@ JNIEXPORT jlongArray JNICALL ROOM(result)(JNIEnv *env, jobject owner) {
 JNIEXPORT jlongArray JNICALL ROOM(nextEvent)(JNIEnv *env, jobject owner) {
     int64_t out[16];
     return rr_room_event_fields(room(env, owner), out) ? longs(env, out, 16) : nullptr;
+}
+JNIEXPORT jboolean JNICALL ROOM(acceptsRegen)(JNIEnv *env, jobject owner, jint slot, jint card) {
+    return rr_room_accepts_regen(room(env, owner), slot, card);
+}
+JNIEXPORT jstring JNICALL ROOM(effects)(JNIEnv *env, jobject owner, jint slot, jlong now) {
+    return env->NewStringUTF(rr_room_effects(room(env, owner), slot, now));
 }
 JNIEXPORT jintArray JNICALL ROOM(view)(JNIEnv *env, jobject owner, jint slot, jlong now) {
     int32_t out[10];
@@ -513,3 +532,81 @@ JNIEXPORT jint JNICALL SCALAR(gain)(JNIEnv *, jobject, jint power, jint cap, jin
     return rr_power_gain(power, cap, points);
 }
 }
+
+#ifndef __ANDROID__
+// Run the simulation clock next to the production room and bot. A 64 x 64
+// grid otherwise crosses JNI billions of times. Only the JVM tests call this.
+// ArenaSimTest compares the complete result to the step-by-step Kotlin driver.
+#include "rrscalars.h"
+#include <array>
+extern "C" JNIEXPORT jintArray JNICALL
+Java_com_ditto_runeraid_bot_ArenaSim_runTeam(JNIEnv* env, jobject, jobject owner,
+        jobjectArray players, jlong seed, jint step, jint beat, jint spread, jint tempo,
+        jint low, jint high) {
+    auto* r = room(env, owner);
+    if (env->GetArrayLength(players) != 4 || step <= 0 || beat <= spread + tempo ||
+        low < 0 || high < low || rr_room_partner_of(r, 0) != 1) return nullptr;
+    uint64_t orderSeed = seed, timing = seed ^ 0x5EEDCA57LL;
+    std::array<int, 4> order{0, 1, 2, 3};
+    struct Player {
+        rr_arena_bot* agent;
+        int64_t mean, ready = 0, due = -1;
+        int samples = 0, dead = 0;
+    };
+    Player seats[4]{};
+    for (int i = 0; i < 4; ++i) {
+        seats[i].agent = bot(env, env->GetObjectArrayElement(players, i));
+        seats[i].mean = beat + (tempo ? rr_random_range(&timing, -tempo, tempo) : 0);
+    }
+    // First eight fields hold per-seat sample and dead-slot totals.
+    // The remaining pairs are successful casts in order (slot, wire id).
+    std::vector<int32_t> out(8);
+    const auto end = rr_room_remaining(r);
+    for (int64_t t = 0;; t = std::min(end, t + step)) {
+        rr_room_tick(r, t);
+        if (rr_room_result_of(r).ended) break;
+        for (int i = 3; i > 0; --i)
+            std::swap(order[i], order[rr_random_range(&orderSeed, 0, i)]);
+        for (int i : order) {
+            auto& p = seats[i];
+            if (t < p.ready || rr_room_view(r, i, t).hp == 0) continue;
+            int32_t fields[24];
+            for (int j = 0; j < 4; ++j) {
+                auto v = rr_room_view(r, j, t);
+                int32_t info[]{v.hp * 1000 / v.max_hp,
+                    i / 2 == j / 2 ? v.power_milli : 0, v.glowing ? v.weakness : -1,
+                    v.hp == 0, v.shielded, rr_room_guarded(r, j)};
+                std::copy_n(info, 6, fields + j * 6);
+            }
+            int32_t hand[4];
+            if (rr_room_hand(r, i, hand, 4) != 4) return nullptr;
+            ++p.samples;
+            const bool down = fields[(i ^ 1) * 6 + 3];
+            for (auto id : hand) {
+                const int aim = rr_bot_tap(p.agent, id);
+                if (down ? aim == 1 : aim == 2) ++p.dead;
+            }
+            auto legal = std::remove_if(hand, hand + 4, [&](int id) {
+                return !rr_room_accepts_regen(r, i, id);
+            });
+            int id = rr_bot_pick(p.agent, fields, 4, i, hand, int(legal - hand), 0);
+            int aim = id < 0 ? -1 : rr_bot_target(p.agent, fields, 4, i, id);
+            if (aim < 0) { p.due = -1; continue; }
+            if (p.due < 0) p.due = t + rr_random_range(&timing, low, high);
+            if (t < p.due) continue;
+            p.due = -1;
+            p.ready = t + p.mean + (spread ? rr_random_range(&timing, -spread, spread) : 0);
+            if (rr_room_cast(r, i, id, aim, t) == RR_CAST_OK) {
+                out.push_back(i);
+                out.push_back(id);
+            }
+            if (rr_room_result_of(r).ended) break;
+        }
+    }
+    for (int i = 0; i < 4; ++i) {
+        out[2*i] = seats[i].samples;
+        out[2*i+1] = seats[i].dead;
+    }
+    return copy(env, out.data(), int(out.size()));
+}
+#endif

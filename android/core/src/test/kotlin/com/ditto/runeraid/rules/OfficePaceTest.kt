@@ -53,11 +53,17 @@ class OfficePaceTest {
     }
 
     @Test
-    fun everyNormalDifficultyPacesExactlyLikeTheSharedBracket() {
+    fun everyDifficultyAppliesItsOwnPaceToTheSharedBracket() {
         Difficulty.entries.forEach { d ->
             val p = b.difficulties.getValue(d)
-            assertTrue(p.partyAttackPct.isEmpty() && p.partyAbilityPct.isEmpty(), "$d sets no pace")
-            (1..4).forEach { n -> assertEquals(b.scaling.bracket(n), p.bracket(b.scaling, n), "$d × $n") }
+            (1..4).forEach { n ->
+                val base = b.scaling.bracket(n)
+                val pct = p.partyAttackPct[n] ?: 100
+                val paced = p.bracket(b.scaling, n)
+                assertEquals(base.attackEveryMinMs * pct / 100, paced.attackEveryMinMs)
+                assertEquals(base.attackEveryMaxMs * pct / 100, paced.attackEveryMaxMs)
+                assertEquals(base.abilityEveryPct * (p.partyAbilityPct[n] ?: 100) / 100, paced.abilityEveryPct)
+            }
         }
     }
 

@@ -162,7 +162,7 @@ sealed class RaidEvent {
     @SerialName("RoomStarted")
     data class RoomStarted(val roomIndex: Int, val kind: String, val wing: String, val runStart: Boolean) : RaidEvent()
 
-    /** Monster [monsterIndex] died to [byId]'s card, splash or poison ([cause] `card | splash | poison`). */
+    /** Monster [monsterIndex] died to [byId]'s card, splash, poison or reflection ([cause] `card | splash | poison | reflect`). */
     @Serializable
     @SerialName("MonsterDied")
     data class MonsterDied(val monsterIndex: Int, val byId: String, val cause: String) : RaidEvent()
@@ -262,6 +262,7 @@ data class MonsterView(
     val telegraph: Telegraph? = null,
     /** Its recovery has resolved (landed or was interrupted): phase two, quicker gaps and tells. */
     val phaseTwo: Boolean = false,
+    val setups: String = "",
 ) {
     val alive: Boolean get() = hp > 0
 
@@ -305,6 +306,7 @@ data class PlayerView(
     val vote: Difficulty? = null,
     /** This hero's Interrupt for the run is still unused. */
     val interruptReady: Boolean = false,
+    val regenTicks: Int = 0,
 ) {
     /** Can't act: unconscious or dead. */
     val down: Boolean get() = life != HeroLife.UP

@@ -135,10 +135,18 @@ class CocosArenaPresentationTest {
             assertEquals("ui/${kind.frameArt}.png", CocosArenaAssets.frame(card.element))
             assertEquals(
                 ProductionCardKind.tag(card.element?.name?.lowercase(), card.target.wireName(), arena = true),
-                CocosArenaAssets.tag(card),
+                CocosArenaAssets.tag(card, solo = true),
+                card.id,
+            )
+            assertEquals(
+                ProductionCardKind.tag(card.element?.name?.lowercase(), card.target.wireName(), arena = false),
+                CocosArenaAssets.tag(card, solo = false),
                 card.id,
             )
         }
+        assertEquals("SELF", CocosArenaAssets.tag(balance.card("cover_trail"), solo = true))
+        assertEquals("ALLY", CocosArenaAssets.tag(balance.card("cover_trail"), solo = false))
+        assertEquals("ALLY · SELF", CocosArenaAssets.tag(balance.card("oakskin"), solo = false))
         assertEquals("portraits/portrait_02.png", CocosArenaAssets.portrait(2))
         assertEquals("portraits/portrait_03.png", CocosArenaAssets.portrait(3))
         assertEquals("steel", CocosArenaAssets.frameKind(Element.PHYSICAL))

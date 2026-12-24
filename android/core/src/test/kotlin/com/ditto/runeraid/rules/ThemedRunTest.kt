@@ -150,7 +150,7 @@ class ThemedRunTest {
         )
         val dungeon = b.monsters.filter { it.group == "dungeon" }
         assertEquals(19, dungeon.size)
-        dungeon.forEach { assertEquals(before.getValue(it.wing!!), b.weaknessesOf(it.id), it.id) }
+        dungeon.forEach { assertEquals(before.getValue(it.wing!!), b.weaknessesOf(it.id).take(2), it.id) }
     }
 
     @Test

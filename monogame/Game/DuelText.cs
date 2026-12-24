@@ -29,7 +29,12 @@ internal sealed partial class DesktopGame
     internal static Color ElementColor(string element) => element switch
     {
         "fire" => new(255, 97, 61), "ice" => new(115, 199, 255), "holy" => new(255, 214, 94), "poison" => new(115, 224, 102),
+        "nature" => new(82, 230, 182), "shadow" => new(200, 157, 255),
         _ => new(204, 199, 189)
+    };
+    static string CardFrameKind(string element) => element switch
+    {
+        "fire" or "ice" => element, "poison" or "nature" => "poison", "holy" => "gold", "physical" => "steel", _ => "support"
     };
     static string ElementLabel(string element) => element.Length == 0 ? "" : char.ToUpperInvariant(element[0]) + element[1..];
     static Color PowerColor(string classId) => classId switch { "mage" => ElementColor("ice"), "cleric" => ElementColor("holy"), _ => new(255, 165, 0) };

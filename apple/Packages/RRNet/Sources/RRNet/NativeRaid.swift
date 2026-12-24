@@ -195,13 +195,13 @@ public final class SharedRaidRules: RaidRules {
             RaidMonsterSnapshot(index: m.index.int, wireID: m.wireId.uint, name: m.name.text, elite: m.tier.string == "elite",
                                 hp: m.hp.int, maxHp: m.maxHp.int, hpPercent: NativeGame.query("hpPercent", ["hp": m.hp.int, "maxHp": m.maxHp.int]).int,
                                 weakness: RaidElement(kotlinName: m.weakness.text) ?? .physical,
-                                glowing: m.glowing.flag, frozen: m.frozen.flag, poisoned: m.poisoned.flag, marked: m.marked.flag,
+                                glowing: m.glowing.flag, frozen: m.frozen.flag, poisoned: m.poisoned.flag, marked: m.marked.flag, setups: m.setups.text,
                                 boss: m.boss.flag, telegraph: m.telegraph.optional.map(telegraph))
         }
         let players = v.players.list.map { p in
             RaidPlayerSnapshot(id: p.id.text, classID: p.classId.text, powerMilli: p.powerMilli.int, hand: p.hand.list.map { $0.uint },
                                hp: p.hp.int, maxHp: p.maxHp.int, downMs: p.downMs.int, blocking: p.blocking.flag, dodging: p.dodging.flag,
-                               guardedBy: p.guardedBy.string, taunting: p.taunting.flag,
+                               guardedBy: p.guardedBy.string, regenTicks: p.regenTicks.int, ward: p.ward.int, taunting: p.taunting.flag,
                                life: p.life.string == "DEAD" ? .dead : (p.life.string == "UNCONSCIOUS" ? .unconscious : .up),
                                reviveWindowMs: p.reviveWindowMs.int, away: p.away.flag, shieldMs: p.shieldMs.int,
                                belt: p.belt.list.map { $0.uint }, lastHitBy: p.lastHitBy.int,

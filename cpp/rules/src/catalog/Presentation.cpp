@@ -6,7 +6,7 @@
 #include <sstream>
 namespace rrgame {
 namespace {
-string cardSummary(const Json &c, const Json &heal) {
+string cardSummary(const Json &c, const Json &heal, bool duel) {
   vector<string> parts;
   auto n = [&](const char *key) { return number(c, key); };
   auto addNumber = [&](const char *key, const string &prefix,
@@ -31,6 +31,7 @@ string cardSummary(const Json &c, const Json &heal) {
   addFlag("shatters", "shatters");
   addNumber("poisonPerTick", "+", "/s poison");
   addNumber("markPct", "next hit +", "%");
+  addNumber("hitBonus", "Hunt +", "/hit");
   addFlag("backstab", "×2 from behind");
   addFlag("alwaysWeakness", "always weak");
   addNumber("partyHealPct", "heals party ", "%");
@@ -50,6 +51,19 @@ string cardSummary(const Json &c, const Json &heal) {
   addFlag("siphon", "heal that much");
   addNumber("powerGift", "+", " power");
   addFlag("revive", "revive");
+  if (!word(c, "spend").empty()) addNumber("bonus", word(c, "spend") + " +", "");
+  if (!word(c, "spendAlt").empty()) addNumber("bonusAlt", word(c, "spendAlt") + " +", "");
+  if (!word(c, "setup").empty()) {
+    const bool primary = flag(c, "targetsAll") && flag(c, "primaryOnly");
+    parts.push_back("Set " + word(c, "setup") + (primary ? " on main target" : ""));
+  }
+  addNumber("ward", flag(c, "party") ? "team ward " : "ward ", "");
+  addNumber("hpCostPct", "pay ", "% HP");
+  if (duel) addFlag("cleanse", "cleanse");
+  if (n("regenPct"))
+    parts.push_back(string(flag(c, "party") ? "team " : "") + std::to_string(n("regenPct")) + "%/s ×" + std::to_string(n("regenTicks")));
+  if (n("reflectMs"))
+    parts.push_back(n("returnCap") ? "return " + std::to_string(n("returnCap")) : "reflect half");
   string result;
   for (const auto &p : parts) {
     if (!result.empty())
@@ -78,13 +92,41 @@ Json diagnostic(const string &, const Json &);
 Json tutorial(const Json &);
 Json utility(const string &op, const Json &q) {
   if (op == "tutorial") return tutorial(q);
-  if (op == "cardSummary")
-    return cardSummary(q.at("card"), q.at("heal"));
+  if (op == "cardSummary") {
+    const auto &card = q.at("card");
+    if (!flag(q, "duel")) return cardSummary(card, q.at("heal"), false);
+    // Show only effects that the duel engine applies, including partner cards
+    // that become personal defenses in a duel without a teammate.
+    auto c = card;
+    for (auto key : {"freezeMs", "shatters", "backstab", "healCatch"}) c.erase(key);
+    if (number(c, "soloHealPct")) c["selfHealPct"] = number(c, "soloHealPct");
+    if (flag(q, "solo")) {
+      c.erase("party");
+      c.erase("targetsAll");
+      if (number(c, "partyHealPct")) {
+        c["selfHealPct"] = number(c, "partyHealPct");
+        c.erase("partyHealPct");
+      }
+      if (number(c, "soloWard")) {
+        c["ward"] = number(c, "soloWard");
+        c.erase("powerGift");
+      }
+      if (flag(c, "soloCleanse")) c["cleanse"] = true;
+      if (number(c, "soloTicks")) c["regenTicks"] = number(c, "soloTicks");
+      if (number(c, "soloReflectMs")) {
+        c.erase("guardMs");
+        c["reflectMs"] = number(c, "soloReflectMs");
+      }
+    }
+    return cardSummary(c, q.at("heal"), true);
+  }
   if (op == "targetHint" || op == "cardFacts") {
     const auto &c = q.at("card");
     auto t = word(c, "target", "monster");
     if (op == "cardFacts")
       return Json{{"isAttack", t == "monster"}};
+    if (t == "monster" && flag(c, "targetsAll") && flag(c, "primaryOnly"))
+      return "the main target";
     return t == "monster"
                ? (flag(c, "targetsAll") ? "all monsters" : "a monster")
            : t == "self" ? "yourself"
@@ -131,7 +173,7 @@ Json utility(const string &op, const Json &q) {
                 {"incoming", "INCOMING! {0}"}, {"incomingElement", "INCOMING! {0} ({1})"},
                 {"you", "{0} (you)"}, {"opponentFallback", "Opponent"},
                 {"power", "{0} / {1}"}, {"powerFallback", "Power"},
-                {"chipWeak", "WEAK: {0}"}, {"chipShield", "SHIELD UP"}, {"chipTaunt", "TAUNT: reflecting"},
+                {"chipWeak", "WEAK: {0}"}, {"chipShield", "SHIELD UP"}, {"chipTaunt", "REFLECTING"},
                 {"chipPoisoned", "POISONED"}, {"chipMarked", "MARKED"},
                 {"poisonTaken", "Poison: {0:N0}"}, {"blockedTheirs", "Blocked {0}'s {1}!"},
                 {"hitYou", "{0} hit you with {1}: {2:N0}"}, {"weaknessTaken", " · WEAKNESS"},

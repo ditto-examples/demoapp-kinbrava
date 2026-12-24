@@ -66,9 +66,9 @@ bool SettingsSheet::init() {
     // button never scrolls away.
     header = Node::create();
     panel->addChild(header, 1);
-    // Android's text shaper reads the Pixelify font's OpenType pair adjustments.
-    title = Label::createWithSystemFont("SYSTEM CONFIGURATION", "pixelify_sans_bold.ttf", 22);
-    version = Label::createWithSystemFont("", "pixelify_sans_regular.ttf", 11);
+    // Android's text shaper reads the bundled font's OpenType pair adjustments.
+    title = Label::createWithSystemFont("SYSTEM CONFIGURATION", "kinbrava_pixel_bold.ttf", 22);
+    version = Label::createWithSystemFont("", "kinbrava_pixel_regular.ttf", 11);
     title->setTextColor(Color4B(255, 214, 94, 255));
     version->setTextColor(Color4B(185, 179, 195, 255));
     header->addChild(title);
@@ -214,8 +214,8 @@ void SettingsSheet::layoutHeader(const std::string& sdk, const rapidjson::Value*
     title->setAnchorPoint(Vec2(0, 1));
     title->setPosition(Vec2(lead, -titleTop));
     version->setAnchorPoint(Vec2(1, 1));
-    // Both Pixelify faces have a 920-unit ascent and a 280-unit descent.
-    const float versionTop = titleTop + (stacked ? titleH + 4 : (titleH - versionH) * (920.f / 1200.f));
+    // Kinbrava Pixel has a 1125-unit ascent and a 375-unit descent.
+    const float versionTop = titleTop + (stacked ? titleH + 4 : (titleH - versionH) * (1125.f / 1500.f));
     version->setPosition(Vec2(lead + width, -versionTop));
     header->setContentSize(Size(lead + width, std::max({backH, titleTop + titleH, versionTop + versionH})));
 }

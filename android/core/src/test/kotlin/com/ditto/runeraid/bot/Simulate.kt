@@ -16,7 +16,7 @@ import java.util.concurrent.Executors
  * challenge-engine gates (docs/superpowers/specs/2026-11-18-challenge-engine-design.md).
  */
 private const val RUNS = 200
-private val CLASSES = listOf("warrior", "mage", "cleric", "rogue")
+private val CLASSES = Balance.default.classes.map { it.id }
 
 /** [dittoOffice]: the hidden Ditto Office run (Adam Fish alone, fixed numbers; [difficulty] is only the table's vote). */
 internal data class Setup(
@@ -115,7 +115,7 @@ internal val GATES = listOf(
     }.toTypedArray(),
 )
 
-/** Party of 4: one of each class. Smaller parties: a seeded pick of different classes. */
+/** Every party draws distinct classes from the full roster using its run seed. */
 private fun party(size: Int, skill: BotSkill, seed: Long): List<Pair<String, BotSkill>> {
     if (size >= CLASSES.size) return CLASSES.map { it to skill }
     val rng = SeededRng(seed)
@@ -127,15 +127,20 @@ private fun party(size: Int, skill: BotSkill, seed: Long): List<Pair<String, Bot
 internal fun simulate(balance: Balance, setups: List<Setup>, runs: Int, seedOffset: Long = 0): List<Row> {
     val pool = Executors.newFixedThreadPool(Runtime.getRuntime().availableProcessors())
     try {
-        return setups.map { s ->
-            pool.submit<Row> {
-                Row(s, (1..runs).map { run ->
-                    val seed = run * 7919L + s.partySize * 104729L + seedOffset
-                    SimHost(balance, s.difficulty, party(s.partySize, s.skill, seed), seed, dittoOffice = s.dittoOffice,
-                        recoveryNoticedPct = s.recoveryNoticedPct).run()
-                })
+        // A long Hard run should not leave all other workers idle. Submit small
+        // batches, then collect in setup and seed order so reports stay reproducible.
+        val batches = setups.map { s ->
+            (1..runs).chunked(8).map { group ->
+                pool.submit<List<SimResult>> {
+                    group.map { run ->
+                        val seed = run * 7919L + s.partySize * 104729L + seedOffset
+                        SimHost(balance, s.difficulty, party(s.partySize, s.skill, seed), seed,
+                            dittoOffice = s.dittoOffice, recoveryNoticedPct = s.recoveryNoticedPct).run()
+                    }
+                }
             }
-        }.map { it.get() }
+        }
+        return setups.zip(batches) { setup, jobs -> Row(setup, jobs.flatMap { it.get() }) }
     } finally {
         pool.shutdown()
     }
@@ -196,7 +201,7 @@ private fun report(rows: List<Row>, balance: Balance, runs: Int): String = build
     appendLine("Each row: $runs headless runs of bots (the shared `BotBrain`) against the real `RaidRoom`, through the same")
     appendLine("envelopes a host sends phones, 20 Hz, 20–80 ms network delay each way. A run is the difficulty's rooms")
     appendLine("then the boss: a **victory** when the boss falls, a defeat when no hero is left up, a timeout after")
-    appendLine("${SimHost.MAX_RUN_MS / 60_000} minutes. Party of 4 = one of each class; smaller parties = random different classes per run.")
+    appendLine("${SimHost.MAX_RUN_MS / 60_000} minutes. Parties draw different classes from the full roster each run.")
     appendLine("MASHER plays the first affordable card at the first monster and ignores telegraphs (the baseline).")
     appendLine()
     appendLine("## Gates")

@@ -695,7 +695,7 @@ public struct PlayerView: View {
     private func monsterPanel(_ raid: PlayerRaidView, catalog: RaidCatalog?, selectedCard: RaidCard?, layout: PlayerLayout, size: CGSize) -> some View {
         let office = client.roomWing == "office_cubes" && raid.monsters.count == 1
         return MonsterList(raid: raid, catalog: catalog, isWarrior: client.classID == "warrior", mySlot: client.mySlot,
-                    armed: selectedCard?.isAttack == true && selectedCard?.targetsAll == false,
+                    armed: selectedCard?.usesMonsterAim == true,
                     // One column: up to 240 pt on a phone, more on a tall window (an iPad in portrait).
                     artMax: layout.wide ? .infinity : max(240, size.height * 0.3),
                     onBackdrop: true, office: office,
@@ -800,6 +800,7 @@ public struct PlayerView: View {
             .onTapGesture { tapHero(me.slot, raid: raid, selectedCard: selectedCard) }
             .accessibilityElement(children: .combine)
             .accessibilityLabel("You, \(me.life == .up ? "\(NumberText.grouped(me.hp)) of \(NumberText.grouped(me.maxHp)) HP" : (me.life == .dead ? "dead" : "knocked down"))")
+            .accessibilityValue(me.protectionDescription)
             .accessibilityAddTraits(.isButton)
             .accessibilityHint("Tap a card that goes on yourself, then this, to play it on you")
         }
@@ -989,7 +990,7 @@ public struct PlayerView: View {
             let x = rowFraction(point.x)
             let index = monsterUnder(point, raid: raid)
                 ?? (living.isEmpty ? nil : living[min(living.count - 1, max(0, Int(x * Double(living.count))))].index)
-            castCard(card, monster: card.targetsAll ? nil : index)
+            castCard(card, monster: card.usesMonsterAim ? index : nil)
         } else if card.target == .ally {
             let mates = client.teammates.filter { card.name == "Revive" ? $0.down : !$0.down }
             if mates.count == 1 { castCard(card, heroSlot: mates[0].slot) }
@@ -1392,7 +1393,7 @@ struct MonsterTile: View {
                 .frame(height: Self.textRow)
                 let tags = [monster.frozen ? (isWarrior ? "FROZEN · SHATTER IT" : "FROZEN") : nil,
                             monster.poisoned ? "POISON · FIRE = FLARE" : nil,
-                            monster.marked ? "MARKED +50%" : nil].compactMap { $0 }
+                            monster.marked ? "MARKED +50%" : nil, monster.setups.isEmpty ? nil : monster.setups].compactMap { $0 }
                 Text(monster.alive && !tags.isEmpty ? tags.joined(separator: " · ") : " ").font(.px(.caption2, .bold))
                     .foregroundStyle(monster.frozen ? RaidElement.ice.color : (monster.marked ? RaidElement.holy.color : RaidElement.poison.color))
                     .multilineTextAlignment(.center)
@@ -1411,6 +1412,7 @@ struct MonsterTile: View {
                                                            lineWidth: armed || (telegraph != nil && monster.alive) ? 3 : 2))
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(monster.boss ? "Boss " : "")\(name), \(monster.hpPercent) percent\(monster.glow.map { ", weak to \($0.label)" } ?? "")\(telegraph.map { ", winding up \($0.name) on \($0.target)" } ?? "")")
+        .accessibilityValue(monster.alive ? monster.setups : "")
     }
 
     private var figure: some View {
@@ -1453,7 +1455,7 @@ struct MonsterTile: View {
         let tags = [weak,
                     monster.frozen ? (isWarrior ? "FROZEN · SHATTER IT" : "FROZEN") : nil,
                     monster.poisoned ? "POISON · FIRE = FLARE" : nil,
-                    monster.marked ? "MARKED +50%" : nil].compactMap { $0 }
+                    monster.marked ? "MARKED +50%" : nil, monster.setups.isEmpty ? nil : monster.setups].compactMap { $0 }
         let status = !monster.alive ? "DEFEATED" : (tags.isEmpty ? " " : tags.joined(separator: " · "))
         let statusColor = !monster.alive ? Palette.muted
             : (monster.frozen ? RaidElement.ice.color : (monster.marked ? RaidElement.holy.color
@@ -1534,6 +1536,13 @@ struct PartyStrip: View {
     }
 }
 
+extension PlayerHero {
+    var protectionDescription: String {
+        [regenTicks > 0 ? "\(regenTicks) healing ticks left" : nil,
+         ward > 0 ? "Ward \(ward)" : nil].compactMap { $0 }.joined(separator: ", ")
+    }
+}
+
 struct HeroCard: View {
     let hero: PlayerHero
     let isMe: Bool
@@ -1551,6 +1560,7 @@ struct HeroCard: View {
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(isMe ? "You" : name), \(hero.classID), \(stateText)")
+        .accessibilityValue(hero.protectionDescription)
         .accessibilityAddTraits(.isButton)
     }
 
@@ -1601,6 +1611,8 @@ struct HeroCard: View {
                     HStack(spacing: 2) {
                         Text(name).font(.px(.caption2, .bold)).foregroundStyle(slotColor)
                         if hero.bot { BotTag() }
+                        if hero.regenTicks > 0 { Text("+×\(hero.regenTicks)").foregroundStyle(.green) }
+                        if hero.ward > 0 { Text("W\(hero.ward)").foregroundStyle(.cyan) }
                         if hero.guarded { Image(systemName: "person.2.fill").foregroundStyle(.orange) }
                         if hero.taunting { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Palette.warn) }
                     }
@@ -1633,7 +1645,9 @@ struct HeroCard: View {
             HStack(spacing: 3) {
                 Text(name).font(.px(.caption2, .bold)).foregroundStyle(slotColor)
                 if hero.bot { BotTag() }
-                if hero.guarded { Image(systemName: "person.2.fill").font(.px(size: 9)).foregroundStyle(.orange) }
+                if hero.regenTicks > 0 { Text("+×\(hero.regenTicks)").foregroundStyle(.green) }
+                        if hero.ward > 0 { Text("W\(hero.ward)").foregroundStyle(.cyan) }
+                        if hero.guarded { Image(systemName: "person.2.fill").font(.px(size: 9)).foregroundStyle(.orange) }
                 if hero.taunting { Image(systemName: "exclamationmark.triangle.fill").font(.px(size: 9)).foregroundStyle(Palette.warn) }
             }
             .lineLimit(1).minimumScaleFactor(0.7)

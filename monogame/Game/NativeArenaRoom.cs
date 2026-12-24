@@ -17,6 +17,8 @@ internal sealed partial class NativeArenaRoom : SafeHandleZeroOrMinusOneIsInvali
     [LibraryImport("rrrules")] private static partial int rr_room_cast(NativeArenaRoom room, int slot, int card, int target, long now);
     [LibraryImport("rrrules")] private static partial void rr_room_tick(NativeArenaRoom room, long now);
     [LibraryImport("rrrules")] private static partial NativeArenaHero.View rr_room_view(NativeArenaRoom room, int slot, long now);
+    [LibraryImport("rrrules")] private static partial nint rr_room_effects(NativeArenaRoom room, int slot, long now);
+    [LibraryImport("rrrules")] private static partial int rr_room_accepts_regen(NativeArenaRoom room, int slot, int card);
     [LibraryImport("rrrules")] private static partial int rr_room_guarded(NativeArenaRoom room, int slot);
     [LibraryImport("rrrules")] private static partial int rr_room_damage(NativeArenaRoom room, int slot);
     [LibraryImport("rrrules")] private static unsafe partial int rr_room_hand(NativeArenaRoom room, int slot, int* hand, int count);
@@ -68,13 +70,15 @@ internal sealed partial class NativeArenaRoom : SafeHandleZeroOrMinusOneIsInvali
             var v = views[slot] = rr_room_view(this, slot, now);
             heroes[slot] = new() { Slot = (uint)slot, Hp = (uint)v.Hp, MaxHp = (uint)v.MaxHp, Weakness = ArenaNumbers.Elements[v.Weakness],
                 Glowing = v.Glowing != 0, KnockedOut = v.Hp == 0, Shielded = v.Shielded != 0, Reflecting = v.Reflecting != 0,
-                Poisoned = v.Poisoned != 0, Marked = v.Marked != 0, Guarded = rr_room_guarded(this, slot) != 0 };
+                Poisoned = v.Poisoned != 0, Marked = v.Marked != 0,
+                Effects = Marshal.PtrToStringUTF8(rr_room_effects(this, slot, now)) ?? "", Guarded = rr_room_guarded(this, slot) != 0 };
         }
         for (int seat = 0; seat < (match == "local" ? 1 : slots); ++seat)
         {
             var state = new TourneyState { MatchId = match, MsLeft = (uint)rr_room_remaining(this), PowerMilli = (uint)views[seat].PowerMilli };
             state.Heroes.Add(heroes);
             state.Hand.Add(Hand(seat).Select(id => (uint)id));
+            state.BlockedCards.Add(state.Hand.Where(id => rr_room_accepts_regen(this, seat, (int)id) == 0));
             emit(new() { Slot = (uint)seat, TourneyState = state });
         }
         var result = rr_room_result_of(this);

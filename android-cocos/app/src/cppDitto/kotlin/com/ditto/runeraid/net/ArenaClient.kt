@@ -453,7 +453,7 @@ class ArenaClient(
                         power_tenths = mine.powerMilli / 100,
                         glow = if (mine.glowing) protoElement(mine.weakness) else com.ditto.runeraid.proto.Element.ELEMENT_UNSPECIFIED,
                         knocked_out = mine.knockedOut,
-                        shielded = mine.shielded,
+                        shielded = mine.shielded, effects = mine.effects,
                     ),
                 ),
                 opponent.peerKey,
@@ -864,6 +864,8 @@ class ArenaClient(
             Element.ICE -> com.ditto.runeraid.proto.Element.ELEMENT_ICE
             Element.HOLY -> com.ditto.runeraid.proto.Element.ELEMENT_HOLY
             Element.POISON -> com.ditto.runeraid.proto.Element.ELEMENT_POISON
+            Element.NATURE -> com.ditto.runeraid.proto.Element.ELEMENT_NATURE
+            Element.SHADOW -> com.ditto.runeraid.proto.Element.ELEMENT_SHADOW
         }
     }
 }

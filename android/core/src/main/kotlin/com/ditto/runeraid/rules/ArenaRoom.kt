@@ -1,6 +1,6 @@
 package com.ditto.runeraid.rules
 
-import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.*
 
 /** What happened in an [ArenaRoom], in order ([ArenaRoom.drainEvents]). */
 sealed class ArenaRoomEvent {
@@ -65,7 +65,7 @@ data class ArenaRoomView(val heroes: List<ArenaHeroView>, val remainingMs: Long,
  *
  * Time never goes back: every call's nowMs below the largest seen (at least startMs) counts as that largest.
  */
-class ArenaRoom internal constructor(fileBalance: Balance, classIds: List<String>, private val startMs: Long, botSlots: Set<Int>) {
+class ArenaRoom internal constructor(fileBalance: Balance, classIds: List<String>, private val startMs: Long, botSlots: Set<Int>, drawSeed: Long = startMs) {
     @Throws(IllegalArgumentException::class)
     constructor(fileBalance: Balance, classIds: List<String>, startMs: Long) : this(fileBalance, classIds, startMs, emptySet())
 
@@ -73,7 +73,10 @@ class ArenaRoom internal constructor(fileBalance: Balance, classIds: List<String
     init { require(slots == 2 || slots == 4) { "A match has 2 or 4 heroes, not $slots" } }
     val numbers = if (slots == 4) fileBalance.forTwoVTwo() else fileBalance.forTournament()
     private val botMask = botSlots.filter { it in classIds.indices }.fold(0) { mask, slot -> mask or (1 shl slot) }
-    private val native = NativeArenaRoom(fileBalance.nativeJsonBytes, Json.encodeToString(classIds).encodeToByteArray(),
+    internal val native = NativeArenaRoom(fileBalance.nativeJsonBytes, buildJsonObject {
+        put("classes", Json.encodeToJsonElement(classIds))
+        put("drawKey", drawSeed.toString())
+    }.toString().encodeToByteArray(),
         botMask, startMs)
     fun teamOf(slot: Int): Int = native.team(slot)
     fun partnerOf(slot: Int): Int? = native.partner(slot).takeIf { it >= 0 }
@@ -94,12 +97,21 @@ class ArenaRoom internal constructor(fileBalance: Balance, classIds: List<String
         return ArenaRoomResult(r[1].toInt().takeIf { it >= 0 }, ArenaRoomEnd.entries[r[2].toInt() - 1], hp,
             (0 until slots).map(native::damage), r[3]).also { finalResult = it }
     }
-    fun view(slot: Int, nowMs: Long): ArenaRoomView {
+    fun view(slot: Int, nowMs: Long) = readView(slot, nowMs, forBot = false)
+    internal fun botView(slot: Int, nowMs: Long) = readView(slot, nowMs, forBot = true)
+    private fun readView(slot: Int, nowMs: Long, forBot: Boolean): ArenaRoomView {
+        val partner = partnerOf(slot)
         val heroes = (0 until slots).map { i ->
             val v = native.view(i, nowMs)
-            ArenaHeroView(v[0], v[1], if (i == slot || i == partnerOf(slot)) v[2] else 0,
-                if (i == slot) native.hand(i).asList() else emptyList(), Element.entries[v[3]],
-                v[4] != 0, v[0] == 0, v[5] != 0, v[6] != 0, v[7] != 0, v[8] != 0, v[9] != 0)
+            val hand = when {
+                i != slot -> emptyList()
+                forBot -> native.hand(i).filter { native.acceptsRegen(i, it) }
+                else -> native.hand(i).asList()
+            }
+            ArenaHeroView(v[0], v[1], if (i == slot || i == partner) v[2] else 0,
+                hand, Element.entries[v[3]],
+                v[4] != 0, v[0] == 0, v[5] != 0, v[6] != 0, v[7] != 0, v[8] != 0, v[9] != 0,
+                effects = if (forBot) "" else native.effects(i, nowMs))
         }
         return ArenaRoomView(heroes, native.remaining(), result)
     }

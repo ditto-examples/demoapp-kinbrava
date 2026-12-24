@@ -37,6 +37,8 @@ TEST(elementNames) {
     CHECK(elementFrom("ice") == static_cast<int>(Element::Ice));
     CHECK(elementFrom("holy") == static_cast<int>(Element::Holy));
     CHECK(elementFrom("poison") == static_cast<int>(Element::Poison));
+    CHECK(elementFrom("nature") == static_cast<int>(Element::Nature));
+    CHECK(elementFrom("shadow") == static_cast<int>(Element::Shadow));
     CHECK(elementFrom("lava") == static_cast<int>(Element::None));
 }
 
@@ -45,6 +47,8 @@ TEST(fxHitByElement) {
     CHECK(is(mapFx(fx(FxKind::Hit, Element::Ice)), "sfx.hit.ice"));
     CHECK(is(mapFx(fx(FxKind::Hit, Element::Holy)), "sfx.hit.holy"));
     CHECK(is(mapFx(fx(FxKind::Hit, Element::Poison)), "sfx.hit.poison"));
+    CHECK(is(mapFx(fx(FxKind::Hit, Element::Nature)), "sfx.hit.holy"));
+    CHECK(is(mapFx(fx(FxKind::Hit, Element::Shadow)), "sfx.hit.poison"));
     CHECK(is(mapFx(fx(FxKind::Hit, Element::Physical)), "sfx.hit.physical"));
     CHECK(is(mapFx(fx(FxKind::Hit, Element::None)), "sfx.hit.physical"));
 }
@@ -132,7 +136,7 @@ TEST(unknownInputsPlayNothing) {
 
 TEST(everyMappedCueExists) {
     for (int k = 0; k <= static_cast<int>(FxKind::PowerGift); ++k)
-        for (int e = 0; e <= static_cast<int>(Element::Poison); ++e)
+        for (int e = 0; e <= static_cast<int>(Element::Shadow); ++e)
             for (int f = 0; f < 4; ++f) {
                 FxEvent ev;
                 ev.kind = k;
@@ -145,7 +149,7 @@ TEST(everyMappedCueExists) {
                 for (int i = 0; i < p.count; ++i) CHECK(p.items[i].cue >= 0);
             }
     for (int k = 0; k <= static_cast<int>(RaidKind::DoorChosen); ++k)
-        for (int e = 0; e <= static_cast<int>(Element::Poison); ++e)
+        for (int e = 0; e <= static_cast<int>(Element::Shadow); ++e)
             for (int w = 0; w < 2; ++w) {
                 RaidCue c;
                 c.kind = k;

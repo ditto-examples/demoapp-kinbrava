@@ -75,7 +75,7 @@ data class PocArenaIdentity(
             return normalized.takeIf { id -> balance.classes.any { it.id == id } }
         }
 
-        fun normalizePortraitId(raw: Int?): Int? = raw?.takeIf { it in 1..24 }
+        fun normalizePortraitId(raw: Int?): Int? = raw?.takeIf { it in 1..28 }
 
         fun normalizeEventName(raw: String?): String? = raw?.trim()?.takeIf { it.isNotEmpty() }
 

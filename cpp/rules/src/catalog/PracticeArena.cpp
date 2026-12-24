@@ -1,4 +1,5 @@
 #include "Catalog.hpp"
+#include "../ArenaCards.hpp"
 #include <algorithm>
 #include <cctype>
 #include <memory>
@@ -45,6 +46,10 @@ struct PracticeDuel {
 
   static string portrait(const Json &hero, bool bot) {
     const string id = word(hero, "id");
+    if (id == "druid") return "portrait_25";
+    if (id == "warlock") return "portrait_26";
+    if (id == "ranger") return "portrait_27";
+    if (id == "monk") return "portrait_28";
     if (id == "warrior")
       return bot ? "portrait_03" : "portrait_01";
     if (id == "cleric")
@@ -92,8 +97,10 @@ struct PracticeDuel {
       const int id = hand().at(action - 'A');
       const int target =
           word(card(id), "target", "monster") == "monster" ? pip : heroSeat;
-      require(rr_room_cast(room.get(), heroSeat, id, target, now) == RR_CAST_OK,
-              "Invalid practice cast");
+      // A stale action can reach a stronger regeneration effect. Leave the
+      // hand and power intact, just as the live room does on a denied cast.
+      if (rr_room_cast(room.get(), heroSeat, id, target, now) != RR_CAST_OK)
+        return;
       ++casts;
     }
     rr_room_event event{};
@@ -223,7 +230,10 @@ struct PracticeDuel {
       const bool attack = word(c, "target", "monster") == "monster";
       bool eligible =
           !result.ended && !waiting && (required.empty() || name == required);
-      const bool playable = eligible && number(c, "cost") <= power;
+      const int payment = number(c, "hpCostPct");
+      const bool playable = eligible && number(c, "cost") <= power &&
+          canProtect(room.get(), heroSeat, id) &&
+          (!payment || (power < cap && me.hp > std::max(1, me.max_hp * payment / 100)));
       const string next = log + char('A' + cards.size());
       auto element = word(c, "element");
       std::transform(element.begin(), element.end(), element.begin(),
@@ -237,18 +247,12 @@ struct PracticeDuel {
       face["drops"] = Json::object();
       if (playable)
         face["drops"][attack ? "enemy" : "you"] = next;
-      // The shared Raid face would advertise a freeze that Arena doesn't apply.
-      if (number(c, "freezeMs") || flag(c, "shatters") || flag(c, "backstab"))
-        face["summary"] = to_string(number(c, "damage")) + " dmg";
-      if (number(c, "soloHealPct"))
-        face["summary"] = "heal " + to_string(number(c, "soloHealPct")) + "%";
-      if (number(c, "partyHealPct"))
-        face["summary"] = to_string(number(c, "damage")) + " dmg, heal " +
-                          to_string(number(c, "partyHealPct")) + "%";
+      face["summary"] = utility("cardSummary", {{"card", c}, {"heal", b.at("heal")},
+                                                {"duel", true}, {"solo", true}});
       cards.push_back(face);
     }
-    auto status = [](const rr_arena_view &v, const Json &hero,
-                     const string &weak) {
+    auto status = [&](int seat, const rr_arena_view &v, const Json &hero,
+                      const string &weak) {
       string line;
       if (v.shielded)
         line += word(hero, "id") == "rogue" ? " / DODGE" : " / SHIELD";
@@ -256,6 +260,9 @@ struct PracticeDuel {
         line += " / POISONED";
       if (v.marked)
         line += " / MARKED";
+      const string effects = rr_room_effects(room.get(), seat, std::max<int64_t>(0, now));
+      if (!effects.empty())
+        line += " / " + effects;
       if (!weak.empty())
         line += " / Weak to " + weak;
       return line;
@@ -264,10 +271,10 @@ struct PracticeDuel {
     auto enemy =
         tile("Pip / " + word(opponent, "name") + " bot", miss,
              portrait(opponent, true),
-             to_string(foe.hp) + " HP" + status(foe, opponent, enemyGlow),
+             to_string(foe.hp) + " HP" + status(pip, foe, opponent, enemyGlow),
              100 * foe.hp / foe.max_hp);
     auto you =
-        tile("YOU / " + word(player, "name") + status(me, player, myGlow), miss,
+        tile("YOU / " + word(player, "name") + status(heroSeat, me, player, myGlow), miss,
              portrait(player, false),
              to_string(me.hp) + " HP / " + resource + " " + to_string(power) +
                  "/" + to_string(cap),
@@ -301,9 +308,13 @@ struct PracticeDuel {
       // tiebreak).
       const int mine = me.hp * 1000 / me.max_hp,
                 theirs = foe.hp * 1000 / foe.max_hp;
-      const bool won = mine > theirs, draw = mine == theirs;
+      // A reflected hit can knock out both heroes. The room knows
+      // which knockout happened first, even when both HP shares are zero.
+      const bool knockout = result.reason == 1;
+      const bool won = knockout ? result.winner == heroSeat : mine > theirs;
+      const bool draw = !knockout && mine == theirs;
       page["prompt"] =
-          result.reason == 1
+          knockout
               ? (won       ? "You knocked Pip out!"
                  : !guided ? "Pip knocked you out."
                            : "Pip knocked you out. Try timing Mana "
@@ -337,7 +348,15 @@ Json practiceArena(const Json &balance, string route) {
     bot = route.substr(split + 1, last - split - 1);
     start = last + 1;
   }
-  PracticeDuel duel(balance, hero, bot, route.substr(0, start));
+  auto rules = balance;
+  if (route.rfind("duel", 0) == 0) {
+    rules["effects"]["quickWeight"] = 0;
+    for (auto& cls : rules["classes"]) {
+      if (cls["id"] == "mage") cls["arenaDeck"] = {"firebolt","frost_lance","scorch","siphon","mana_shield"};
+      if (cls["id"] == "rogue") cls["arenaDeck"] = {"backstab","poison_dagger","exploit","venom_cloud","shadowstep","bandage"};
+    }
+  }
+  PracticeDuel duel(rules, hero, bot, route.substr(0, start));
   for (size_t i = start; i < route.size(); ++i)
     duel.advance(route[i]);
   return duel.page(route, retry);

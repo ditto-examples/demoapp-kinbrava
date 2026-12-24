@@ -94,18 +94,19 @@ internal sealed class RaidPlayerBot : RulesSession
     static long[] Snapshot(State state)
     {
         var drops = state.Loot.Where(l => !l.Claimed).Select(l => (long)l.LootId).ToArray();
-        var fields = new List<long>(11 + 13 * state.Monsters.Count + 8 * state.Heroes.Count + state.Hand.Count + state.Belt.Count + drops.Length);
+        var fields = new List<long>(11 + 14 * state.Monsters.Count + 9 * state.Heroes.Count + state.Hand.Count + state.Belt.Count + drops.Length);
         fields.AddRange([-1, state.YourPowerTenths * 100L, -1, 0, Flag(state.InterruptReady), 0,
             state.Monsters.Count, state.Heroes.Count, state.Hand.Count, state.Belt.Count, drops.Length]);
         for (int i = 0; i < state.Monsters.Count; ++i)
         {
             var m = state.Monsters[i];
             fields.AddRange([i, Flag(m.HpPct > 0), m.HpPct, (int)m.Glow, Flag(m.Frozen), Flag(m.Poisoned),
-                Flag(m.Marked), m.Ability, m.AbilityMs, (long)m.AbilityTarget - 1, Flag(m.Boss), 0, m.Id]);
+                Flag(m.Marked), m.Ability, m.AbilityMs, (long)m.AbilityTarget - 1, Flag(m.Boss), 0, m.Id, m.Setups.Length]);
+            foreach (char c in m.Setups) fields.Add(c);
         }
         foreach (var h in state.Heroes)
             fields.AddRange([h.Slot, h.Hp, h.MaxHp, h.Life == HeroLife.Unspecified ? (int)HeroLife.Up : (int)h.Life,
-                Flag(h.Away), Flag(h.Shielded), Flag(h.Taunting), Flag(h.Guarded)]);
+                Flag(h.Away), Flag(h.Shielded), Flag(h.Taunting), Flag(h.Guarded), h.RegenTicks]);
         foreach (uint card in state.Hand) fields.Add(card);
         foreach (uint item in state.Belt) fields.Add(item);
         fields.AddRange(drops);

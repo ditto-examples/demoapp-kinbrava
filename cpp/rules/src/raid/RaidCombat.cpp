@@ -9,7 +9,7 @@ bool Room::pay(Seat& s, const Json& c, Time now) {
     auto it = std::find(s.deck.begin(), s.deck.end(), str(c, "id"));
     if (it == s.deck.end())
         return false;
-    std::rotate(it, it + 1, s.deck.end());
+    s.draw.play(s.deck, str(c, "id"));
     s.power = value;
     s.anchor = held(now);
     return true;
@@ -18,6 +18,8 @@ Json Room::cast(const string& id, int wire, Time now, int index, optional<string
     auto s = seat(id);
     if (!s || over())
         return outcome("INVALID", wire);
+    advanceToHeals(now);
+    if (over()) return outcome("INVALID", wire);
     if (between())
         return outcome("NO_TARGET", wire);
     if (wire == num(raid(), "interruptWireId")) {
@@ -51,7 +53,7 @@ Json Room::cast(const string& id, int wire, Time now, int index, optional<string
     const bool attacks = str(*c, "target", "monster") == "monster";
     Json result = attacks ? attack(*s, *c, now, index) : support(*s, *c, now, target);
     if (str(result, "status") == "OK") {
-        const bool heals = num(*c, "partyHealPct") > 0 || flag(*c, "healCatch") || flag(*c, "revive") ||
+        const bool heals = num(*c, "regenPct") || num(*c, "partyHealPct") > 0 || flag(*c, "healCatch") || flag(*c, "revive") ||
                            num(*c, "soloHealPct") > 0 || num(*c, "selfHealPct") > 0;
         emit("CastLanded", {{"byId", id},
                             {"cardWireId", wire},
@@ -73,6 +75,7 @@ Json Room::attack(Seat& s, const Json& c, Time now, int index) {
             targets.push_back(i);
     if (targets.empty())
         return outcome("NO_TARGET", wire);
+    int primary = std::find(targets.begin(), targets.end(), index) == targets.end() ? targets.front() : index;
     if (flag(c, "targetsAll"))
         index = -1;
     else {
@@ -88,7 +91,7 @@ Json Room::attack(Seat& s, const Json& c, Time now, int index) {
     o["kills"] = 0;
     o["combos"] = Json::array();
     for (int i : targets)
-        hitMonster(i, s, c, now, o);
+        hitMonster(i, s, c, now, o, nullptr, i == primary);
     auto& hit = o["combos"];
     if (std::find(hit.begin(), hit.end(), "STEAM_BURST") != hit.end()) {
         int dealt = 0, kills = 0;
@@ -135,7 +138,7 @@ std::pair<string, bool> Room::weakness(const Monster& m, Time now) const {
         phase += period;
     return {ws->at(phase / slot).get<string>(), phase % slot < glow};
 }
-void Room::hitMonster(int i, Seat& s, const Json& c, Time now, Json& o, bool *backstabbed) {
+void Room::hitMonster(int i, Seat& s, const Json& c, Time now, Json& o, bool *backstabbed, bool primary) {
     auto& m = monsters[i];
     const auto& combo = balance.at("combo");
     const auto& weak = balance.at("weakness");
@@ -184,6 +187,12 @@ void Room::hitMonster(int i, Seat& s, const Json& c, Time now, Json& o, bool *ba
                 p.perTick * int(max<Time>(0, 1 + (p.until - max(p.next, now)) / ms(fx, "poisonTickMs")));
         m.poison.reset();
     }
+    damage += m.chains.land(cards::Effect::read(c, fx), now, primary);
+    if (flag(c, "siphon")) {
+        int gain = min(s.maxHp - s.hp, min(damage, m.hp));
+        s.hp += gain;
+        credit(s.id, 0, gain);
+    }
     credit(s.id, min(damage, m.hp));
     m.hp = max(0, m.hp - damage);
     if (shatter) {
@@ -228,8 +237,26 @@ Json Room::support(Seat& s, const Json& c, Time now, optional<string> wanted) {
     bool catchDown = flag(c, "healCatch") && target->unconscious();
     if (target->dead || (!catchDown && flag(c, "revive") != target->unconscious()))
         return outcome("NO_TARGET", wire);
+    auto effect = cards::Effect::read(c, balance.at("effects"));
+    int payment = effect.payment(s.maxHp);
+    if (payment && (payment >= s.hp || power(s, now) >= num(balance.at("power"), "max") * 1000))
+        return outcome("NO_TARGET", wire);
+    auto eligible = [&](Seat& member) {
+        return member.up() && (effect.party || &member == target) && member.protection.accepts(effect);
+    };
+    if (effect.regen && std::none_of(seats.begin(), seats.end(), eligible))
+        return outcome("NO_TARGET", wire);
     if (!pay(s, c, now))
         return outcome("NO_POWER", wire);
+    s.hp -= payment;
+    for (auto& member : seats) if (eligible(member)) {
+        // Away clocks resume by shifting pending ticks by the full absence.
+        // Start a new or stronger heal at the frozen time, including party casts.
+        const Time applied = effect.regen && member.away ? member.awaySince : now;
+        member.protection.apply(effect, applied, member.hp * 2 < member.maxHp);
+        if (effect.regen) member.protection.source = s.id;
+    }
+    if (num(c, "selfHealPct")) heal(s, num(c, "selfHealPct"), s.id, {});
     auto& h = balance.at("heal");
     Json o = outcome("OK", wire);
     o["targetPlayerId"] = *id;

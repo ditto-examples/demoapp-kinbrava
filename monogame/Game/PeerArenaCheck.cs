@@ -51,11 +51,32 @@ internal static class PeerArenaCheck
                 (state.Heroes[0].Hp > 0) != win || state.Heroes[0].KnockedOut == win)
                 throw new InvalidDataException("Double knockout disagreed with the order of the two deaths");
         }
+        CheckWeaknessRotations();
         CheckBooth(["mage", "rogue"]);
+        CheckBooth(["druid", "ranger"]);
+        CheckBooth(["druid", "warlock", "ranger", "monk"]);
         CheckBooth(["mage", "cleric", "warrior", "rogue"]);
         Console.WriteLine("Native 1v1 and 2v2 booth finals finished with private hands and damage credit");
         Console.WriteLine("Native Arena peer countdown, private hand, hits, late result and both double knockouts passed");
     }
+    static void CheckWeaknessRotations()
+    {
+        var arena = GameBalance.Data["arena"]!;
+        long period = (long)arena["glowMs"]! + (long)arena["darkMs"]!;
+        foreach (var cls in GameBalance.Data["classes"]!.AsArray())
+        {
+            string id = (string)cls!["id"]!;
+            using var hero = NativeArenaHero.Create(id, 0);
+            var rotation = cls["arenaWeaknesses"]!.AsArray();
+            for (int i = 0; i < rotation.Count; ++i)
+            {
+                int element = NativeArenaHero.rr_arena_snapshot(hero, i * period).Weakness;
+                if ((uint)element >= ArenaNumbers.Elements.Length || ArenaNumbers.Elements[element] != (string)rotation[i]!)
+                    throw new InvalidDataException($"Unexpected native weakness {element} for {id} at window {i}");
+            }
+        }
+    }
+
     static void CheckBooth(string[] classes)
     {
         uint bots = (1u << classes.Length) - 1;
@@ -101,7 +122,7 @@ internal static class PeerArenaCheck
     static PeerArenaRules Begin(long start)
     {
         var rules = new PeerArenaRules("TEST", "mage", "cleric", true);
-        Step(rules, 0, new Envelope() { ArenaHello = new() { MatchId = "TEST", ProtocolVersion = 13 } });
+        Step(rules, 0, new Envelope() { ArenaHello = new() { MatchId = "TEST", ProtocolVersion = 14 } });
         Step(rules, start);
         return rules;
     }

@@ -37,10 +37,11 @@ float rr_raid_bot_wobble(int32_t seed, float progress);
 void rr_raid_bot_destroy(rr_raid_bot *bot);
 /* Returns an array owned by this bot until its next call; count=-1 for invalid input.
  * View fields: slot,powerMilli,catchId,catchDeadline,interruptReady,lethalSignatures,
- * counts for monsters/heroes/hand/belt/loot. Each monster has 13 fields: index,alive,
+ * counts for monsters/heroes/hand/belt/loot. Each monster has 14 fields: index,alive,
  * hpPct,glow (element wire enum),frozen,poisoned,marked,ability,msLeft,target,boss,
- * predictedDamage,monsterId. Each hero has 8: slot,hp,maxHp,life (wire enum),away,
- * shielded,taunting,guarded. A telegraph target of -1 means everyone, -2 means absent.
+ * predictedDamage,monsterId,setupLength then setupLength ASCII characters (one per word).
+ * Each hero has 9: slot,hp,maxHp,life (wire enum),away,
+ * shielded,taunting,guarded,regenTicks. A telegraph target of -1 means everyone, -2 means absent.
  * Hand/belt/loot are lists of wire IDs.
  *
  * DECIDE/COUNTER/RESULTS_MOVE return kind,id,monster,hero,hit,accuracy,lastWasCounter.

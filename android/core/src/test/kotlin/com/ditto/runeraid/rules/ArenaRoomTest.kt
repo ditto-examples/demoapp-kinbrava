@@ -10,7 +10,7 @@ import kotlin.test.assertTrue
 class ArenaRoomTest {
     /** The file's numbers with no `tournament` overrides: a no-op while that section is empty, kept so these tests stay on today's Arena numbers if overrides return. */
     /** The mechanics on the plain Arena numbers: no `tournament` or `twoVTwo` overrides (the file's tuned 2v2 numbers are the simulator's). */
-    private val b = Balance.default.copy(tournament = TournamentBalance(), twoVTwo = TwoVTwoBalance(arenaReviveHpPct = Balance.default.twoVTwo.arenaReviveHpPct))
+    private val b = scriptedHands.copy(tournament = TournamentBalance(), twoVTwo = TwoVTwoBalance(arenaReviveHpPct = 25))
     private fun wire(id: String) = b.card(id).wireId
 
     /** Every 700 ms each slot casts the first card in its hand at the other slot, for 60 s. */
@@ -264,7 +264,7 @@ class ArenaRoomTest {
         assertEquals(CastStatus.OK, room.cast(3, wire("exploit"), 1, 0))         // 30
         assertEquals(CastStatus.OK, room.cast(3, wire("backstab"), 1, 0))        // 14
         assertEquals(CastStatus.OK, room.cast(2, wire("firebolt"), 0, 0))        // 14
-        assertEquals(CastStatus.OK, room.cast(2, wire("frost_lance"), 0, 0))     // 12 (no glow on the Cleric's ice)
+        assertEquals(CastStatus.OK, room.cast(2, wire("frost_lance"), 0, 0))     // 12 (Cleric has no Ice weakness)
         assertEquals(listOf(274, 376, 300, 250), hp(room, 0)); room.drainEvents()
         assertEquals(CastStatus.OK, room.cast(0, wire("holy_nova"), 2, 0))
         val hits = room.drainEvents()

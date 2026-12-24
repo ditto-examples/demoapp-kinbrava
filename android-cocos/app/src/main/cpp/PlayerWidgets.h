@@ -15,7 +15,7 @@ enum class ButtonContent { Leading, Center, Sparkles, Plus };
 
 /** A pixel-art sprite [width] wide (and at most [maxHeight] high), added to [parent]. Null when the file is missing. */
 cocos2d::Sprite* picture(cocos2d::Node* parent, const std::string& path, float width, float maxHeight = 0);
-/** Text in the Pixelify face (the system font for non-ASCII text), at [size] points. */
+/** Text in Kinbrava Pixel (the system font for non-ASCII text), at [size] points. */
 cocos2d::Label* label(cocos2d::Node* parent, const std::string& text, float size, const cocos2d::Color4B& color,
                       bool bold = true);
 /** Wrapping text anchored at its top-left corner. */

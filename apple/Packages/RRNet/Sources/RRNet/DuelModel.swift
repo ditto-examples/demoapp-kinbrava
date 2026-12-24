@@ -103,13 +103,14 @@ public struct DuelHero: Equatable, Sendable {
     public var guarded: Bool
     /// This phone's hero (fighting only).
     public var isMe: Bool
+    public var effects: String
 
     public init(slot: Int, name: String, classID: String, portraitID: Int, hp: Int, maxHp: Int, hasPower: Bool, weakness: RaidElement,
-                glowing: Bool, knockedOut: Bool, shielded: Bool, reflecting: Bool, poisoned: Bool, marked: Bool, guarded: Bool, isMe: Bool) {
+                glowing: Bool, knockedOut: Bool, shielded: Bool, reflecting: Bool, poisoned: Bool, marked: Bool, guarded: Bool, isMe: Bool, effects: String = "") {
         self.slot = slot; self.name = name; self.classID = classID; self.portraitID = portraitID; self.hp = hp; self.maxHp = maxHp
         self.hasPower = hasPower; self.weakness = weakness; self.glowing = glowing; self.knockedOut = knockedOut
         self.shielded = shielded; self.reflecting = reflecting; self.poisoned = poisoned; self.marked = marked; self.guarded = guarded
-        self.isMe = isMe
+        self.isMe = isMe; self.effects = effects
     }
 }
 

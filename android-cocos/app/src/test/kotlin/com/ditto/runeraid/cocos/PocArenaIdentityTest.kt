@@ -21,7 +21,8 @@ class PocArenaIdentityTest {
         assertNull(PocArenaIdentity.normalizeClassId("necromancer", balance))
         assertEquals(12, PocArenaIdentity.normalizePortraitId(12))
         assertNull(PocArenaIdentity.normalizePortraitId(0))
-        assertNull(PocArenaIdentity.normalizePortraitId(25))
+        assertEquals(28, PocArenaIdentity.normalizePortraitId(28))
+        assertNull(PocArenaIdentity.normalizePortraitId(29))
         assertEquals("Table 4", PocArenaIdentity.normalizeEventName("  Table 4  "))
         assertNull(PocArenaIdentity.normalizeEventName("   "))
     }

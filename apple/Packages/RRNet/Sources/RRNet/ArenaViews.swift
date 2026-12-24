@@ -105,7 +105,7 @@ struct OpponentLook: Equatable {
 
     init(_ o: ArenaOpponent) {
         self.init(name: o.name, classID: o.classID, portraitID: o.portraitID, hp: o.hp, maxHp: o.maxHp, glow: o.glow,
-                  knockedOut: o.knockedOut, shielded: o.shielded)
+                  knockedOut: o.knockedOut, shielded: o.shielded, tag: o.effects.isEmpty ? nil : o.effects)
     }
 }
 
@@ -118,11 +118,12 @@ struct ArenaChip: Hashable {
 
     /// A hero's status words in the Arena's order (your party card; the host's booth view adds KNOCKED OUT first).
     static func statuses(weakness: RaidElement, glowing: Bool, shielded: Bool, reflecting: Bool, poisoned: Bool, marked: Bool,
-                         knockedOut: Bool = false) -> [ArenaChip] {
+                         knockedOut: Bool = false, effects: String = "") -> [ArenaChip] {
         [knockedOut ? ArenaChip(text: "KNOCKED OUT", color: Palette.warn) : nil,
+         effects.isEmpty ? nil : ArenaChip(text: effects, color: Palette.gold),
          glowing ? ArenaChip(text: "WEAK: \(weakness.label.uppercased())", color: weakness.color) : nil,
          shielded ? ArenaChip(text: "SHIELD UP", color: Palette.gold) : nil,
-         reflecting ? ArenaChip(text: "TAUNT: reflecting", color: Palette.gold) : nil,
+         reflecting ? ArenaChip(text: "REFLECTING", color: Palette.gold) : nil,
          poisoned ? ArenaChip(text: "POISONED", color: Palette.warn) : nil,
          marked ? ArenaChip(text: "MARKED", color: Palette.warn) : nil].compactMap { $0 }
     }

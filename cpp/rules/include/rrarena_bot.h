@@ -7,7 +7,7 @@ extern "C" {
 typedef struct rr_arena_bot rr_arena_bot;
 /* Table of seven integers per card: wire id, cost, damage, element (-1 if none),
    aim (0 attack, 1 self, 2 ally, 3 ally or self, 4 other), revive, support
-   (0 none, 1 healing, 2 guard, 3 block, 4 mana gift). */
+   (0 none, 1 healing, 2 guard, 3 block, 4 mana gift, 5 life cost). */
 rr_arena_bot *rr_bot_create(const int32_t *cards, int32_t fields, int32_t max_power, int32_t stale_after);
 void rr_bot_destroy(rr_arena_bot *bot);
 int32_t rr_bot_held(const rr_arena_bot *bot, int32_t card);

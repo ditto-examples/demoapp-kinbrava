@@ -92,6 +92,7 @@ Json Room::view(Time now) const {
                         {"frozen", m.hp > 0 && m.freezeUntil > now},
                         {"poisoned", m.hp > 0 && m.poison && now <= m.poison->until},
                         {"marked", m.hp > 0 && m.markPct > 0},
+                        {"setups", m.hp > 0 ? m.chains.label(now) : ""},
                         {"boss", str(*m.def, "tier") == "boss"},
                         {"phaseTwo", m.phaseTwo},
                         {"telegraph", active && active->monster == i ? active->json() : Json(nullptr)}});
@@ -115,6 +116,8 @@ Json Room::view(Time now) const {
              {"hp", s.hp},
              {"maxHp", s.maxHp},
              {"downMs", down},
+             {"regenTicks", s.hp > 0 ? s.protection.ticks : 0},
+             {"ward", s.hp > 0 && s.protection.wardEnd > at ? s.protection.ward : 0},
              {"blocking", s.block > at},
              {"dodging", s.dodge > at},
              {"guardedBy", s.guardUntil > at ? nullable(s.guard) : Json(nullptr)},

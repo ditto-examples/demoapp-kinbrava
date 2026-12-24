@@ -197,8 +197,8 @@ object PocNetworkingLauncher {
     @JvmStatic
     fun onCreate(activity: Activity, intent: Intent) {
         val rt = ensureRuntime(activity)
-        val portraitArg = intent.getIntExtra("portraitId", -1).takeIf { it in 1..24 }
-            ?: intent.getStringExtra("portraitId")?.toIntOrNull()?.takeIf { it in 1..24 }
+        val portraitArg = intent.getIntExtra("portraitId", -1).takeIf { it in 1..28 }
+            ?: intent.getStringExtra("portraitId")?.toIntOrNull()?.takeIf { it in 1..28 }
         portraitArg?.let { rt.tableClient.setPortrait(it) }
         intent.getStringExtra("classId")?.let { rt.tableClient.setClass(it) }
         intent.getStringExtra("hero")?.let {

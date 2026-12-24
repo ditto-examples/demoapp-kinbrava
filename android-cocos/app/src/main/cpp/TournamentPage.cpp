@@ -115,7 +115,7 @@ float card(Node* body, const rapidjson::Value& c, float w, float top, float font
     return height;
 }
 
-// A waiting team's code: monospaced (as claim codes: in Pixelify some letters look alike), spaced, in gold; spoken
+// A waiting team's code: monospaced (like claim codes), spaced, in gold; spoken
 // letter by letter; "Give this code to your partner" under it.
 float codePanel(Node* body, const rapidjson::Value& c, float w, float top, float font, float density) {
     const std::string value = c["text"].GetString();

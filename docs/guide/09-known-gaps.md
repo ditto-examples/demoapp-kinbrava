@@ -11,8 +11,8 @@ Things the code does differently from the design docs, or leftovers found while 
 | Bosses | Own art, one special move (e.g. fire immunity) | Count Vharos, Gorrax the Thunderjaw and the Iron Tyrant have own art; the unused Lich Queen and Glacial Scholar still borrow an elite's (bosses are drawn 1.4× with a crown); the signature is a bigger charge or slam; the rest of the ability pool, elite affixes and two-phase bosses are slice 2 | `balance.json`, `RaidScene`, `PlayerView` |
 | Scaling | Bracket fixed at run start | Re-picked from who is seated at each room and attack | `cpp/rules/src/raid/` |
 | Grunt attack timer | Every 4–6 s | Per party size: 20–26 s solo, 25–32 s (2), 7–11 s (3), 3.5–6 s (4), but much harder hits | `balance.json` |
-| Hand | Shuffled deck | Always draws in deck order | `Raid.kt` |
-| Arena decks | 7 cards for non-Clerics | Rogue 7, Warrior/Mage 6, Cleric 5 | `balance.json` |
+| Hand | Shuffled deck | Weighted draws with at least one quick attack | `cpp/rules/src/Draw.hpp` |
+| Arena decks | 7 cards for non-Clerics | 12 cards per class in singles and doubles | `balance.json` |
 | Arena effects | Freeze, combos, Backstab ×2, stuns, items, 2v2, scoring | Not in 1v1: freeze/combos/×2 do nothing, casts always send multiplier 1.0, Divine Shield only self; no 2v2, items, stuns or Arena scoring | `Arena.kt`, `ArenaClient` |
 | Names | Typed on Join | Saved heroes made in the spellbook; locked once joined | `CharacterRoster` |
 
@@ -29,7 +29,7 @@ Things the code does differently from the design docs, or leftovers found while 
 - **Event is a label.** Records now carry it (`runs.eventName`, `arenaResults.eventName`); see "Event stats" below. `ClaimCodeHistory` and `ClaimBook` are real now, and CLEAR PLAYERS clears them.
 - **CLEAR PLAYERS mid-raid:** the phone leaves, but as for any leaver the host keeps that hero's seat (away, in the bubble) until Back to lobby; in the lobby the seat frees after 5 s. The cleared phone has a fresh player id, so it can't reclaim that seat.
 - **Closing applies.** Radios and the event apply however the screen closes (the back button, Escape, a drag down on an iPhone, or a button that opens another screen; the iPad's SETTINGS is full screen and the Mac's a sheet, neither closes on a tap outside); there is no cancel. On Android a rotation or fold with the screen open applies them too (the screen stays open).
-- **Host bot pickers** (class, skill) in `HostBotsSection` are system menu pickers, not Pixelify (unchanged; now also shown in System Configuration).
+- **Host bot pickers** (class, skill) in `HostBotsSection` are system menu pickers with platform typography (unchanged; now also shown in System Configuration).
 - The physical iPad's System Configuration can't be tapped from the Mac; lab runs set its difficulty and event with `RR_DIFFICULTY` / `RR_EVENT` / `RR_TABLE_LABEL` (same code path, not saved).
 
 ## Event stats, prize codes and leaderboard (2026-11-20)
@@ -372,7 +372,7 @@ Plan `docs/superpowers/plans/2026-12-01-pvp-tournament-phase-7.md`, reports `.su
 **Owner decisions** (2026-12-01 to 12-03):
 
 - **Simple partner cards**, no catch or dive: Heal, Divine Shield, Guard Ally, Mana Gift and Revive land at once on the partner.
-- **The 2v2 decks swap partner cards in** and keep the same 4 attacks; the simulator gates every class at 40–60 %.
+- **The 2v2 decks swap partner cards in** and keep the same eight attacks. The simulator checks that every class wins 40–60% of matches.
 - **Targeting is by dragging onto a hero** (a tap goes to the default target).
 - **Aim badges, not aim lines** (ruling of Task 6): guide 06 forbids a full-screen effects canvas on Android, so who aims at whom is a small portrait on the aimed card, on both platforms. Watchers see it less vividly than a line would show it.
 - **Smooth gauge and an honest gate** (2026-12-02): the power gauge refills locally between the host's States, and the steady tournament duel is judged by FrameTimeline missed deadlines, not gfxinfo janky % alone (guide 06, "The tournament duel's gate").

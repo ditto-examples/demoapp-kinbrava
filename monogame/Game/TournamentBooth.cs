@@ -287,7 +287,7 @@ internal sealed class TournamentBooth : Session
     }
     void ReceiveHello(BoothStreams.Packet packet, TourneyHello hello, long now)
     {
-        if (packet.Topic != "rr_ctrl" || hello.ProtocolVersion != 13 || (string?)View?["id"] != hello.TournamentId) return;
+        if (packet.Topic != "rr_ctrl" || hello.ProtocolVersion != 14 || (string?)View?["id"] != hello.TournamentId) return;
         string peer = packet.Peer, player = Convert.ToHexStringLower(hello.PlayerId.Span);
         var streams = hub!;
         void WelcomeHello()
@@ -378,7 +378,10 @@ internal sealed class TournamentBooth : Session
                 foreach (var g in guests.Values.Where(g => g.Slot == (int)e.Slot && g.Role == TourneyRole.Fighter)) hub.Transmit(g.Peer, "rr_live", e);
                 if (e.Slot == 0)
                 {
-                    var publicView = e.Clone(); publicView.TourneyState.Hand.Clear(); publicView.TourneyState.PowerMilli = 0;
+                    var publicView = e.Clone();
+                    publicView.TourneyState.Hand.Clear();
+                    publicView.TourneyState.BlockedCards.Clear();
+                    publicView.TourneyState.PowerMilli = 0;
                     newestPublicState = publicView;
                     Messages.Enqueue(publicView);
                 }

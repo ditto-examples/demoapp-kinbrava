@@ -282,6 +282,7 @@ int main(int argc, char **argv) {
     check(argc == 2, "Expected the balance file");
     std::ifstream file(argv[1]);
     balance = Json::parse(file);
+    balance["effects"]["quickWeight"] = 0; // Event fixtures require scripted hand rotation.
     roomStartedMarksTheRunStart();
     cardKillEmitsMonsterDiedThenCastLanded();
     castLandedCarriesWeaknessAndNoKill();

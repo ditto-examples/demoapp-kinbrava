@@ -103,6 +103,8 @@ class FixtureTest {
         assertEquals(0, assertNotNull(decode("TourneyMatch_Finished").tourney_match).outcome!!.winner_team)
         assertEquals(0, assertNotNull(decode("TourneyWelcome_Fighter").tourney_welcome).team)
         assertNull(assertNotNull(decode("TourneyHit").tourney_hit).aimed_slot)
+        assertEquals(listOf(1012), assertNotNull(decode("TourneyState_Fighter").tourney_state).blocked_cards)
+        assertTrue(assertNotNull(decode("TourneyState_Spectator").tourney_state).blocked_cards.isEmpty())
         assertTrue(assertNotNull(decode("TourneyState_Fighter").tourney_state).heroes.none { it.guarded })
     }
 

@@ -19,6 +19,8 @@ Json tile(string label, string action, bool focus, string detail, string art,
 
 string cardFrame(const Json &card) {
   const auto element = word(card, "element");
+  if (element == "nature") return "card_frame_poison";
+  if (element == "shadow") return "card_frame_support";
   if (element == "holy")
     return "card_frame_gold";
   if (element == "physical")
@@ -82,8 +84,9 @@ Json cardEffects(const Json &b, const Json &c, const string &mode) {
     add("heal", string(duel ? "Heals you" : "Heals your team") + " for " +
                     to_string(n("partyHealPct")) + "% HP");
   if (n("selfHealPct") || n("soloHealPct"))
-    add("heal", string(!duel && !raid ? "Heals you or an ally for "
-                                      : "Heals you for ") +
+    add("heal", string(!duel && !raid && word(c, "target") == "allyOrSelf"
+                    ? "Heals you or an ally for "
+                    : "Heals you for ") +
                     to_string(n("selfHealPct") + n("soloHealPct")) + "% HP");
   if (raid && flag(c, "healCatch")) {
     const auto &heal = b.at("heal");
@@ -104,28 +107,39 @@ Json cardEffects(const Json &b, const Json &c, const string &mode) {
                       " 1 hit within " + seconds(n("blockMs")));
   if (n("dodgeMs"))
     add("shield", "Dodge 1 hit within " + seconds(n("dodgeMs")));
-  if (n("guardMs"))
+  if (n("guardMs") && !duel)
     add("shield", "Take an ally's next hit at " +
                       to_string(number(fx, "guardDamagePct")) + "% damage (" +
                       seconds(n("guardMs")) + ")");
   if (n("tauntMs"))
     add("shield",
         "Draw the next attack to you (" + seconds(n("tauntMs")) + ")");
-  if (n("powerGift"))
-    add("power", "Give an ally " + to_string(n("powerGift")) + " power");
+  if (n("hitBonus"))
+    add("damage", "Team hits deal +" + to_string(n("hitBonus")) + " for " +
+        seconds(number(fx, "setupMs")) + ". Refreshes on recast.");
+  if (!word(c, "setup").empty())
+    add("special", "Set " + word(c,"setup") + " for " + seconds(number(fx,"setupMs")) +
+        (flag(c, "primaryOnly") ? " on your main target" : ""));
+  for (const string suffix : {"", "Alt"})
+    if (int bonus = n(("bonus"+suffix).c_str()))
+      add("damage", "Spend " + word(c, ("spend"+suffix).c_str()) + " for +" + to_string(bonus));
+  if (int ward = duel && n("soloWard") ? n("soloWard") : n("ward"))
+    add("shield", string(flag(c,"party") && !duel ? "Team ward " : "Ward ") + to_string(ward) +
+        " for " + seconds(number(fx,"wardMs")) + (n("lowWard") ? " (double below half HP)" : ""));
+  if (n("regenPct"))
+    add("heal", string(flag(c,"party") && !duel ? "Team " : "") + to_string(n("regenPct")) +
+        "% HP every second for " + to_string(duel && n("soloTicks") ? n("soloTicks") : n("regenTicks")) + "s");
+  if (!raid && (flag(c,"cleanse") || (duel && flag(c,"soloCleanse")))) add("heal", "Clear poison");
+  if (n("hpCostPct")) add("special", "Pay " + to_string(n("hpCostPct")) + "% HP");
+  if (int ms = duel && n("soloReflectMs") ? n("soloReflectMs") : n("reflectMs"))
+    add("shield", "Return " + (n("returnCap") ? "up to " + to_string(n("returnCap")) : to_string(number(fx,"reflectPct")) + "%") +
+        " of the next hit within " + seconds(ms));
+  if (n("powerGift") && !(duel && n("soloWard")))
+    add("power", string(n("hpCostPct") ? "Gain " : "Give an ally ") + to_string(n("powerGift")) + " power");
   return effects;
 }
 
 Json guide(const Json &b, const string &route) {
-  static const Json tips = {
-      {"warrior", "Take hits for allies with Guard Ally in Raid. In a duel, "
-                  "block with Shield Wall and heal with Second Wind."},
-      {"mage", "Freeze with Frost Lance so a teammate can shatter the ice with "
-               "a physical hit in Raid. In Arena, Siphon restores health."},
-      {"cleric", "Mark a target to boost the next hit. Heal wounded allies in "
-                 "Raid or yourself in a duel. Save Revive for a fallen ally."},
-      {"rogue", "Mix poison damage with quick strikes. Time Shadowstep to "
-                "dodge a hit. In a duel, use Bandage to recover."}};
   const auto split = route.find('/');
   const auto &hero = lookup(b.at("classes"), route.substr(0, split));
   const auto id = word(hero, "id");
@@ -177,7 +191,7 @@ Json guide(const Json &b, const string &route) {
   rows.push_back(Json::array(
       {tile("Play tutorial", "start", false, "", "tutorial_practice")}));
   auto page = screen(word(hero, "name") + " / " + word(hero, "role"),
-                     tips.at(id), rows);
+                     word(hero, "tip"), rows);
   page["backToTutorial"] = true;
   return page;
 }
@@ -423,7 +437,94 @@ Json tutorial(const Json &request) {
          {tile("Practice 1v1 PvP", "spar", false,
                "Play a full Arena match against a bot", "tourney_1v1")},
          {tile("Class guide", "warrior/deck", false,
-               "Compare Raid and Arena decks", "menu_demo")}});
+               "Compare 12 cards per class and mode", "menu_demo")},
+         {tile("Card combos", "combo", false,
+               "Try a combo for each class", "class_warlock")}});
+  if (route.rfind("combo", 0) == 0) {
+    auto card = [&](const string &id) -> const Json & { return lookup(b.at("cards"), id); };
+    auto choice = [&](string id, string action, string detail) {
+      return Json::array({tile(word(card(id), "name"), action, false, detail, "card_" + id)});
+    };
+    auto bonus = [&](string id) { return "+" + std::to_string(number(card(id), "bonus")) + " damage"; };
+    // A single Json inside braces can call the copy constructor on some
+    // compilers. Keep rows nested even when the lesson has only one choice.
+    Json page;
+    const auto seconds = std::to_string(number(b.at("effects"), "setupMs") / 1000);
+    const auto perHit = number(card("hunters_mark"), "hitBonus");
+    if (route == "combo") {
+      Json rows = Json::array({choice("hex", "comboHex", "Warlock • Set Curse"),
+                               choice("hunters_mark", "comboHunt", "Ranger • Boost every hit")});
+      for (const auto &hero : b.at("classes")) {
+        auto id = word(hero, "id");
+        if (id == "warlock" || id == "ranger") continue;
+        for (const string opener : hero.at("deck")) {
+          const auto setup = word(card(opener), "setup");
+          if (setup.empty()) continue;
+          rows.push_back(choice(opener, "comboSet:" + opener, word(hero, "name") + " • Set " + setup));
+          break;
+        }
+      }
+      page = screen("Card combos", "Choose a starter. Your hand holds four of 12 cards. Cheap cards appear more often, so try chaining them.", rows);
+    } else if (route == "comboHunt") {
+      page = screen("Hunter’s Mark", "For " + seconds + " seconds, every direct hit on this enemy deals +" +
+                    std::to_string(perHit) + " damage, including hits from allies. Now set a trap on the marked enemy.",
+                    Json::array({choice("snare_arrow", "comboHuntTrap", "Set Snare and gain +" + std::to_string(perHit))}));
+    } else if (route == "comboHuntTrap") {
+      page = screen("Mark and trap", "The mark stays active. Spend Snare with your own arrow or let a Warrior spring the trap.",
+                    Json::array({choice("quick_shot", "comboHuntDone", "Ranger • +" + std::to_string(perHit + number(card("quick_shot"), "bonus")) + " damage"),
+                                 choice("cleave", "comboHuntDone", "Warrior • +" + std::to_string(perHit + number(card("cleave"), "bonus")) + " damage")}));
+    } else if (route == "comboHuntDone") {
+      page = screen("Still marked", "Snare is gone. Keep hitting until Hunt expires. Casting Hunter’s Mark again refreshes the timer without stacking.",
+                    Json::array({choice("hunters_mark", "ranger/deck", "See Ranger cards"),
+                                 choice("hex", "combo", "Try another class")}));
+    } else if (route.rfind("comboSet:", 0) == 0) {
+      const auto &opener = card(route.substr(9));
+      const auto tag = word(opener, "setup");
+      Json rows = Json::array();
+      for (const auto &hero : b.at("classes")) {
+        for (const string id : hero.at("deck")) {
+          const auto &hit = card(id);
+          const int extra = word(hit, "spend") == tag ? number(hit, "bonus") :
+                            word(hit, "spendAlt") == tag ? number(hit, "bonusAlt") : 0;
+          if (!extra) continue;
+          const auto next = word(hit, "setup");
+          auto detail = word(hero, "name") + " • +" + std::to_string(extra);
+          if (!next.empty()) detail += " • Set " + next;
+          rows.push_back(choice(id, next.empty() ? "comboFinish:" + id : "comboSet:" + id, detail));
+        }
+      }
+      page = screen("Spend " + tag, word(opener, "name") + " sets " + tag + ". Hit that enemy within " +
+                    seconds + " seconds. You or an ally can spend it once. Pick a follow-up.", rows);
+    } else if (route.rfind("comboFinish:", 0) == 0) {
+      const auto id = route.substr(12);
+      page = screen("Combo landed", word(card(id), "name") + " used the setup. The next attack needs a fresh setup to earn the bonus again.",
+                    Json::array({choice(id, "combo", "Try another combo"), choice("spring_rain", "comboHeal", "Learn healing over time")}));
+    } else if (route == "comboHex")
+      page = screen("Spend Curse", "Hit the same enemy within " +
+                    std::to_string(number(b.at("effects"), "setupMs") / 1000) +
+                    " seconds. Only the first matching hit gets the bonus. Choose your follow-up.",
+                    Json::array({choice("soul_needle", "comboFast", "Spend 2 now for " + bonus("soul_needle")),
+                     choice("eldritch_blast", "comboBig", "Save 4 for " + bonus("eldritch_blast"))}));
+    else if (route == "comboFast" || route == "comboBig")
+      page = screen("Team combos", bonus(route == "comboFast" ? "soul_needle" : "eldritch_blast") +
+                    "! Allies can spend setups too. Set Snare as a Ranger and a Warrior can spring it with Cleave.",
+                    Json::array({choice("snare_arrow", "comboTrap", "Set Snare")}));
+    else if (route == "comboTrap")
+      page = screen("Spring the trap", "Spend Snare before it fades. Without it, the attack still deals its base damage.",
+                    Json::array({choice("quick_shot", "comboHeal", "Ranger • " + bonus("quick_shot")),
+                     choice("cleave", "comboHeal", "Warrior • " + bonus("cleave"))}));
+    else if (route == "comboHeal")
+      page = screen("Healing over time", "A hit is coming. Cast Spring Rain early. The first heal arrives one second later, so you can keep attacking.",
+                    Json::array({choice("spring_rain", "comboEnd", std::to_string(number(card("spring_rain"), "regenPct")) +
+                      "% HP each second for " + std::to_string(number(card("spring_rain"), "regenTicks")) + " seconds")}));
+    else
+      page = screen("Keep it going", "Rain refreshes without stacking. Try Briar Seed then Thorn Lash, or alternate a Monk’s palms and kicks.",
+                    Json::array({choice("briar_seed", "druid/deck", "Explore Druid cards"),
+                     choice("jab", "monk/arenaDeck", "Explore Monk cards"),
+                     choice("hex", "combo", "Try the other combo")}));
+    page["backToTutorial"] = true;
+    return page;
+  }
   if (route == "spar" ||
       (route.rfind("spar/", 0) == 0 && route.find('/', 5) == string::npos)) {
     const bool pickHero = route == "spar";

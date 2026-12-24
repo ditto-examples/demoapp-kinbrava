@@ -16,7 +16,7 @@ import kotlin.test.assertTrue
  * score, rooms cleared and difficulty from the room.
  */
 class RunRecordFromRoomTest {
-    private val b = Balance.default
+    private val b = Balance.default.copy(effects = Balance.default.effects.copy(quickWeight = 0))
     /** Monsters that never hurt anyone, so only the test decides who falls and when. */
     private val harmless = b.copy(monsters = b.monsters.map { it.copy(damage = 0) })
     private fun wire(id: String) = b.card(id).wireId

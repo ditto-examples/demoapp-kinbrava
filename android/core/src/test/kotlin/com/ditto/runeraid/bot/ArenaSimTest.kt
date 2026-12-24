@@ -12,7 +12,7 @@ import kotlin.test.assertTrue
 
 class ArenaSimTest {
     private val b = Balance.default
-    private val classes = listOf("warrior", "mage", "cleric", "rogue")
+    private val classes = Balance.default.classes.map { it.id }
 
     /** Same class on both sides: side A must not have a built-in edge (draws count half). */
     @Test fun mirrorMatchIsNearEven() {
@@ -78,13 +78,11 @@ class ArenaSimTest {
      * Synced start, engine check made exact: the same numbers (the ones the room plays, its `tournament` section
      * applied; empty in the file today), the same seed, the same cast timing (cast gap 1.5 s ± 500 ms around each
      * bot's own tempo 1.2–1.8 s, no reaction delay: instant bots), and a zero start gap. Phone-to-phone ([ArenaSim.play]) and host-run
-     * ([ArenaSim.playRoomDuel]) then play the same duel, cast for cast: the same cards played, the same length (a
-     * knockout by a cast one step later in play, which notices it at the next step), the same knockout and HP left, and the same
+     * ([ArenaSim.playRoomDuel]) then play the same duel, cast for cast: the same cards played, the same length, the same knockout and HP left, and the same
      * winner side. The one exception is an end rule, not the engine: a time-out
      * at equal HP share is a draw on the phones ([com.ditto.runeraid.rules.ArenaRules.result]) and goes to the side that
      * dealt more damage in the room (no draws); such a duel is the same duel with a different winner label, so it is
-     * counted, not failed, up to [TIE_CAP_DIVISOR]. On seeds 1..50 that is 10 of 800 duels with today's numbers (6 with the
-     * 2026-11-26 tournament overrides, since emptied).
+     * counted, not failed, up to [TIE_CAP_DIVISOR].
      */
     @Test fun aZeroStartGapPhoneDuelIsTheSameDuelAsTheHostRunRoomExceptTimeOutTies() {
         val pvp = Balance.default.forTournament()
@@ -95,10 +93,7 @@ class ArenaSimTest {
             val phone = ArenaSim.play(pvp, a, bb, seed, castSpreadMs = c, tempoSpreadMs = t, startGapMs = 0)
             val room = ArenaSim.playRoomDuel(Balance.default, a, bb, seed, castSpreadMs = c, tempoSpreadMs = t)
             compared++
-            // A knockout by a cast: play notices it at the next step's check, the room at once (one step later, nothing
-            // else). By poison: both at that step's tick.
-            val lengths = if (phone.knockout) setOf(room.lengthMs, room.lengthMs + ArenaSim.STEP_MS) else setOf(room.lengthMs)
-            val sameDuel = phone.casts == room.casts && phone.lengthMs in lengths &&
+            val sameDuel = phone.casts == room.casts && phone.lengthMs == room.lengthMs &&
                 phone.knockout == room.knockout && phone.hpPerMille == room.hpPerMille
             val timeOutTie = phone.winnerSide == null && !phone.knockout && phone.hpPerMille[0] == phone.hpPerMille[1]
             when {
@@ -132,6 +127,16 @@ class ArenaSimTest {
         for ((cls, rate) in room.overall) assertTrue(rate in ArenaSim.IN_RANGE, "$cls: $rate (all: ${room.overall})")
     }
 
+    /** Regressions in balances 9 and 11 passed the overall class gates. */
+    @Test fun trackedMatchupsStayCompetitiveOnBothEngines() {
+        for ((engine, table) in listOf("phone" to phone, "host" to room)) {
+            for ((a, b) in ArenaSim.TRACKED_PAIRS) {
+                val rate = ArenaSim.pairRate(table, a, b)
+                assertTrue(rate in ArenaSim.PAIR_RANGE, "$engine $a against $b across both seat orders: $rate")
+            }
+        }
+    }
+
     /** 3. The two engines under the same model, the same numbers (by construction, [ArenaSim.agreementTables]) and seeds: every class within 0.05. */
     @Test fun theTwoEnginesAgreeUnderTheReactionModel() {
         val (p, r) = agree
@@ -160,7 +165,19 @@ class ArenaSimTest {
 
     // ---- 2v2 (plan phase 7, Decision 6) ----
 
-    /** A 2v2 match ends within the time limit with a result, and every team plays every team (16 × 16 matchups). */
+    /** A 2v2 match ends within the time limit with a result, and every team plays every team (64 × 64 matchups). */
+    @Test fun batchedTeamsReproduceTheStepByStepDriver() {
+        for ((i, a) in ArenaSim.TEAMS.withIndex()) {
+            val opponents = ArenaSim.TEAMS[(i * 13 + 5) % ArenaSim.TEAMS.size]
+            val seed = GATE_SEEDS + i
+            val expected = ArenaSim.playTeamMatch(b, a, opponents, seed)
+            val actual = ArenaSim.batchMatch(b, a, opponents, seed)
+            assertEquals(expected.result, actual.result)
+            assertEquals(expected.casts, actual.casts)
+            assertEquals(expected.deadSlots, actual.deadSlots)
+        }
+    }
+
     @Test fun playTeamsPlaysA2v2MatchToItsEnd() {
         val limit = ArenaSim.timeLimitMs(Balance.default.forTwoVTwo())
         for (seed in 1L..4L) {
@@ -168,7 +185,7 @@ class ArenaSimTest {
             assertTrue(r.endedAtMs in 1..limit, "seed $seed: $r")
             assertEquals(4, r.hpPerMille.size)
         }
-        assertEquals(16, ArenaSim.TEAMS.size); assertEquals(10, ArenaSim.COMPOSITIONS.size)
+        assertEquals(64, ArenaSim.TEAMS.size); assertEquals(36, ArenaSim.COMPOSITIONS.size)
     }
 
     /**
@@ -178,6 +195,12 @@ class ArenaSimTest {
      */
     @Test fun twoVTwoKeepsEveryClassInRange() {
         for ((cls, rate) in teams.classRate) assertTrue(rate in ArenaSim.IN_RANGE, "$cls: $rate (all: ${teams.classRate})")
+    }
+
+    /** Balance 14 let two Clerics reach the team ceiling while the class average still passed. */
+    @Test fun doubleClericStaysCompetitiveAgainstTheField() {
+        val rate = teams.compositionRate.getValue(ArenaSim.composition(listOf("cleric", "cleric")))
+        assertTrue(rate in ArenaSim.PAIR_RANGE, "Two Clerics against the field: $rate")
     }
 
     /** No team composition wins above 0.70 against the field (every other composition, both sides). */
@@ -191,7 +214,7 @@ class ArenaSimTest {
         const val GATE_MATCHES = 500
         /** Never used before 2026-11-26's Task 1b (used: 0, 1e8, 2e8, 3e8, 3e9, 5e9, 7e9, 9e9, 1.1e10, 1.3e10). */
         const val GATE_SEEDS = 15_000_000_000L
-        /** The gates' two tables, played once for the three tests. */
+        /** The gates' two tables, shared across the reaction tests. */
         val phone by lazy { ArenaSim.reactionTable(Balance.default, GATE_MATCHES, GATE_SEEDS) }
         val room by lazy { ArenaSim.reactionRoomTable(Balance.default, GATE_MATCHES, GATE_SEEDS) }
         /** The 2v2 gate: matches per matchup and seed offset 1.7e10, unused by the 1v1 gates and the report, but one of the seed sets the 2v2 numbers were tuned on (docs/arena-sim.md, 2026-12-01). */

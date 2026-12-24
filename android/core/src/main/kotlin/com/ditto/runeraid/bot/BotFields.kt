@@ -12,7 +12,7 @@ internal fun Boolean.word(): Long = if (this) 1 else 0
 internal fun Long.slotOrNull(): Int? = if (this < 0) null else toInt()
 
 internal fun BotView.fields(): LongArray {
-    val data = LongArray(11 + monsters.size * 13 + heroes.size * 8 + hand.size + belt.size + loot.size)
+    val data = LongArray(11 + monsters.sumOf { 14 + it.setups.length } + heroes.size * 9 + hand.size + belt.size + loot.size)
     var offset = 0
     fun add(value: Int) { data[offset++] = value.toLong() }
     fun flag(value: Boolean) { data[offset++] = value.word() }
@@ -23,9 +23,10 @@ internal fun BotView.fields(): LongArray {
         add(m.index); flag(m.alive); add(m.hpPct); add(m.glow?.ordinal?.plus(1) ?: 0)
         flag(m.frozen); flag(m.poisoned); flag(m.marked); add(m.abilityWireId ?: 0)
         data[offset++] = m.abilityMsLeft; add(m.abilityTarget ?: -2); flag(m.boss); add(m.abilityDamage); add(m.wireId)
+        add(m.setups.length); m.setups.forEach { add(it.code) }
     }
     for (h in heroes) {
-        add(h.slot); add(h.hp); add(h.maxHp); add(h.life.ordinal + 1); flag(h.away); flag(h.shielded); flag(h.taunting); flag(h.guarded)
+        add(h.slot); add(h.hp); add(h.maxHp); add(h.life.ordinal + 1); flag(h.away); flag(h.shielded); flag(h.taunting); flag(h.guarded); add(h.regenTicks)
     }
     hand.forEach(::add); belt.forEach(::add); loot.forEach(::add)
     return data

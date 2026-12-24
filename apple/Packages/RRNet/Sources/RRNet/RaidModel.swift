@@ -6,7 +6,7 @@ import ImageIO
 // Swift presentation values for the C++ Raid room and balance catalog.
 
 public enum RaidElement: String, Sendable, CaseIterable {
-    case physical, fire, ice, holy, poison
+    case physical, fire, ice, holy, poison, nature, shadow
 
     /// From the Kotlin enum name ("FIRE").
     public init?(kotlinName: String) { self.init(rawValue: kotlinName.lowercased()) }
@@ -17,6 +17,8 @@ public enum RaidElement: String, Sendable, CaseIterable {
         case .fire: return .fire
         case .ice: return .ice
         case .holy: return .holy
+        case .nature: return .nature
+        case .shadow: return .shadow
         case .poison: return .poison
         }
     }
@@ -27,6 +29,8 @@ public enum RaidElement: String, Sendable, CaseIterable {
         case .fire: self = .fire
         case .ice: self = .ice
         case .holy: self = .holy
+        case .nature: self = .nature
+        case .shadow: self = .shadow
         case .poison: self = .poison
         default: return nil
         }
@@ -41,6 +45,8 @@ public enum RaidElement: String, Sendable, CaseIterable {
         case .fire: return Color(red: 1.0, green: 0.38, blue: 0.24)
         case .ice: return Color(red: 0.45, green: 0.78, blue: 1.0)
         case .holy: return Color(red: 1.0, green: 0.84, blue: 0.37)
+        case .nature: return .mint
+        case .shadow: return .purple
         case .poison: return Color(red: 0.45, green: 0.88, blue: 0.40)
         }
     }
@@ -51,6 +57,8 @@ public enum RaidElement: String, Sendable, CaseIterable {
         case .fire: return "flame"
         case .ice: return "snowflake"
         case .holy: return "sun.max"
+        case .nature: return "leaf"
+        case .shadow: return "moon"
         case .poison: return "drop"
         }
     }
@@ -81,9 +89,19 @@ public struct RaidCard: Sendable, Identifiable, Equatable {
     public let freezes: Bool
     public let shatters: Bool
     public let targetsAll: Bool
-    public let target: RaidCardTarget
+    /// Area damage can still place a setup on just the aimed monster.
+    let primaryOnly: Bool
+    var usesMonsterAim: Bool { isAttack && (!targetsAll || primaryOnly) }
+    public private(set) var target: RaidCardTarget
     /// One line for the card face (shared `CardText.summary`).
-    public let summary: String
+    public private(set) var summary: String
+    private let duelSummary: String?
+    func duelFace(solo: Bool) -> Self {
+        var face = self
+        face.summary = duelSummary ?? summary
+        if solo && !isAttack { face.target = .self }
+        return face
+    }
     public let targetHint: String
     /// Its balance id ("cleave"): the card picture's name (`CardKind.pictureArt`). "" when unknown.
     public let cardID: String
@@ -107,29 +125,38 @@ public struct RaidCard: Sendable, Identifiable, Equatable {
     public var needsTeammate: Bool { target == .ally }
 
     public init(wireID: UInt32, name: String, cost: Int, element: RaidElement?, damage: Int, freezes: Bool, shatters: Bool,
-                targetsAll: Bool, target: RaidCardTarget = .monster, summary: String = "", targetHint: String = "a monster", cardID: String = "",
+                targetsAll: Bool, primaryOnly: Bool = false, target: RaidCardTarget = .monster, summary: String = "", duelSummary: String? = nil, targetHint: String = "a monster", cardID: String = "",
                 revive: Bool = false, healCatch: Bool = false, shields: Bool = false, selfHealPct: Int = 0, siphon: Bool = false) {
         self.wireID = wireID; self.name = name; self.cost = cost; self.element = element; self.cardID = cardID
         self.revive = revive; self.healCatch = healCatch
         self.shields = shields; self.selfHealPct = selfHealPct; self.siphon = siphon
         self.damage = damage; self.freezes = freezes; self.shatters = shatters; self.targetsAll = targetsAll
-        self.target = target; self.summary = summary; self.targetHint = targetHint
+        self.primaryOnly = primaryOnly
+        self.target = target; self.summary = summary; self.duelSummary = duelSummary; self.targetHint = targetHint
     }
 }
 
 public struct RaidClass: Sendable, Identifiable, Equatable {
-    public let id: String       // "warrior", "mage", "cleric", "rogue"
+    public let id: String
     public let name: String
     public let powerName: String
     public let role: String
 
-    public init(id: String, name: String, powerName: String, role: String = "") {
+    public let raidCardCount: Int
+    public let tip: String
+
+    public init(id: String, name: String, powerName: String, role: String = "", raidCardCount: Int = 0, tip: String = "") {
+        self.raidCardCount = raidCardCount
+        self.tip = tip
         self.id = id; self.name = name; self.powerName = powerName; self.role = role
     }
 
     /// Power bar color per class (docs/01-game-design.md, "Power bars").
     public var powerColor: Color {
         switch id {
+        case "druid": return .mint
+        case "warlock": return .purple
+        case "ranger": return .green
         case "mage": return RaidElement.ice.color
         case "cleric": return RaidElement.holy.color
         default: return .orange
@@ -142,6 +169,10 @@ public struct RaidClass: Sendable, Identifiable, Equatable {
         case "mage": return .mage
         case "cleric": return .cleric
         case "rogue": return .rogue
+        case "druid": return .druid
+        case "warlock": return .warlock
+        case "ranger": return .ranger
+        case "monk": return .monk
         default: return .unspecified
         }
     }
@@ -152,6 +183,10 @@ public struct RaidClass: Sendable, Identifiable, Equatable {
         case .mage: return "mage"
         case .cleric: return "cleric"
         case .rogue: return "rogue"
+        case .druid: return "druid"
+        case .warlock: return "warlock"
+        case .ranger: return "ranger"
+        case .monk: return "monk"
         default: return nil
         }
     }
@@ -406,14 +441,15 @@ public struct RaidMonsterSnapshot: Sendable, Equatable {
     public let frozen: Bool
     public let poisoned: Bool
     public let marked: Bool
+    public let setups: String
     public var alive: Bool { hp > 0 }
 
     public init(index: Int, wireID: UInt32, name: String, elite: Bool, hp: Int, maxHp: Int, hpPercent: Int, weakness: RaidElement,
-                glowing: Bool, frozen: Bool, poisoned: Bool, marked: Bool, boss: Bool = false, telegraph: RaidTelegraphSnapshot? = nil) {
+                glowing: Bool, frozen: Bool, poisoned: Bool, marked: Bool, setups: String = "", boss: Bool = false, telegraph: RaidTelegraphSnapshot? = nil) {
         self.index = index; self.wireID = wireID; self.name = name; self.elite = elite
         self.boss = boss; self.telegraph = telegraph
         self.hp = hp; self.maxHp = maxHp; self.hpPercent = hpPercent
-        self.weakness = weakness; self.glowing = glowing; self.frozen = frozen; self.poisoned = poisoned; self.marked = marked
+        self.weakness = weakness; self.glowing = glowing; self.frozen = frozen; self.poisoned = poisoned; self.marked = marked; self.setups = setups
     }
 }
 
@@ -474,6 +510,8 @@ public struct RaidPlayerSnapshot: Sendable, Equatable {
     public let blocking: Bool
     public let dodging: Bool
     public let guardedBy: String?
+    public let regenTicks: Int
+    public let ward: Int
     public let taunting: Bool
     public let life: RaidHeroLife
     /// The full revive window (for the red sweep).
@@ -495,11 +533,12 @@ public struct RaidPlayerSnapshot: Sendable, Equatable {
     public var shielded: Bool { blocking || dodging }
 
     public init(id: String, classID: String, powerMilli: Int, hand: [UInt32], hp: Int = 0, maxHp: Int = 0, downMs: Int = 0,
-                blocking: Bool = false, dodging: Bool = false, guardedBy: String? = nil, taunting: Bool = false,
+                blocking: Bool = false, dodging: Bool = false, guardedBy: String? = nil, regenTicks: Int = 0, ward: Int = 0, taunting: Bool = false,
                 life: RaidHeroLife = .up, reviveWindowMs: Int = 0, away: Bool = false, shieldMs: Int = 0,
                 belt: [UInt32] = [], lastHitBy: Int = -1, vote: RaidDifficulty? = nil, interruptReady: Bool = false) {
         self.id = id; self.classID = classID; self.powerMilli = powerMilli; self.hand = hand
         self.hp = hp; self.maxHp = maxHp; self.downMs = downMs; self.blocking = blocking; self.dodging = dodging
+        self.regenTicks = regenTicks; self.ward = ward
         self.guardedBy = guardedBy; self.taunting = taunting
         self.life = life; self.reviveWindowMs = reviveWindowMs; self.away = away; self.shieldMs = shieldMs
         self.belt = belt; self.lastHitBy = lastHitBy; self.vote = vote; self.interruptReady = interruptReady
@@ -627,7 +666,7 @@ public enum RaidHostEvent: Sendable {
     case resultsUpdated(roomIndex: Int)
     /// Room `roomIndex` began (`kind` normal / elite / treasure / boss, in `wing`); `runStart` when it began the run.
     case roomStarted(roomIndex: Int, kind: String, wing: String, runStart: Bool)
-    /// A monster died to `byID`'s card, splash or poison (`cause` card / splash / poison).
+    /// A monster died to `byID`'s card, splash, poison or reflection (`cause` card / splash / poison / reflect).
     case monsterDied(monsterIndex: Int, byID: String, cause: String)
     /// `byID`'s card was cast and accepted; after the cast's deaths, splash and heals. `heal`: a support card that restores HP.
     case castLanded(byID: String, cardWireID: UInt32, element: String, attack: Bool, weakness: Bool, kills: Int, heal: Bool)

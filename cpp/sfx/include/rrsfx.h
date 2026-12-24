@@ -81,7 +81,7 @@ static const int32_t RRSFX_RAID_MAX_CUES = 8;
 
 /* One rules event as the host reads it from the drained JSON (rrsfx::HostEvent); each type reads only its fields:
  * RoomStarted run_start, boss; CastLanded element, weakness, kills, attack, heal; MonsterDied cause_cast (a death the
- * cast's CastLanded kills already count: every cause but "poison"); MonsterAttack damage, protected_hit; AbilityLanded
+ * cast's CastLanded kills already count, either card or splash); MonsterAttack damage, protected_hit; AbilityLanded
  * hits (the heroes it struck: the event's "hits" array length; 0 = a heal or a fizzled charge, no moment); Healed caught. */
 typedef struct rrsfx_host_event {
     int32_t type; /* RRSFX_HOST_* */

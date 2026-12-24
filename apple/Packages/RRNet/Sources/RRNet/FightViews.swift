@@ -208,7 +208,7 @@ enum CardRulesText {
 }
 
 /// A card in your hand, as a trading card: the kind's pixel frame, the card's picture, the cost gem, the name banner, the
-/// rules text and a tag (all text drawn live in Pixelify). Unaffordable cards dim; the card you touch lifts and glows.
+/// rules text and a tag (all text drawn live in Kinbrava Pixel). Unaffordable cards dim; the card you touch lifts and glows.
 /// Used by the Raid hand and the Arena hand.
 struct PlayingCard: View {
     let card: RaidCard
@@ -401,6 +401,8 @@ struct YouCard<Vitals: View>: View {
                     if hero.bot { BotTag() }
                     Spacer(minLength: 2)
                     if hero.shielded { chip("SHIELD", RaidElement.holy.color) }
+                    if hero.regenTicks > 0 { chip("+×\(hero.regenTicks)", .green) }
+                    if hero.ward > 0 { chip("W\(hero.ward)", .cyan) }
                     if hero.guarded { chip("GUARDED", .orange) }
                     if hero.taunting { chip("TAUNT", Palette.warn) }
                 }

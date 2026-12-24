@@ -1,4 +1,101 @@
-# Status — handoff (2026-12-06)
+# Status — 23 December 2026
+
+## Eight classes on the new-classes branch
+
+The expansion adds Druid, Warlock, Ranger and Monk. All eight classes have a 12-card deck for each format. See [classes and cards](guide/12-classes-and-cards.md) for the complete lists, combo rules and the tutorial. Update the KinBrava Mesh Server, player apps and desktop together for protocol 14 and balance 18. The new art includes 72 card pictures, four emblems and four selectable portraits. The player, mesh server and desktop use Kinbrava Pixel with fixed-width digits.
+
+Before an event, check that the last class and portrait are selectable on the smallest phone. Play a practice fight and a Raid, compare the setup countdown and healing indicators on the phone and host, then check a tournament partner card. Review the [Raid](balance-sim.md) and [PvP](arena-sim.md) reports alongside human feedback.
+
+### Balance 18 · Druid in singles
+
+Grove Song heals 2% of maximum HP each second for five seconds in 1v1, down from six. Raid and 2v2 keep three team ticks. The [Arena report](arena-sim.md#tuning-notes-hand-written) compares the two versions. Druid against Rogue and Druid against Warlock now have regression checks on both duel engines.
+
+On the same 200,000 standard bot duels, Druid's win rate against Rogue fell from 65.35% to 62.19%. The smaller sample in the generated report gave 64.7% on peers and 64.2% on the host. All ten tracked pairs passed on both engines, and Druid averaged 51% across opponents. The [Raid report](balance-sim.md) passed all 18 checks. All Raid and 2v2 results matched balance 17.
+
+All 16 build steps passed, including 1,351 Android core tests, 141 renderer tests and the native checks for the card face and tutorial. Separate checks passed 753 Swift format tests, 95 Apple view tests, four iOS rendering tests and the desktop graphics checks.
+
+All nine connected devices installed balance 18. In an automated final on the iPad host, the Pixel 10 Druid beat the Pixel 6a Rogue by knockout. Both phones agreed on the result and the Pixel 10 showed `2%/s ×5` on Grove Song. The Pixel 10 had Bluetooth and Nearby Wi-Fi permissions off, so those transports remain unverified.
+
+An Easy Raid on the same iPad, iPhone 14, Pixel 10 and Pixel 6a with a host Warlock cleared three rooms without knockdowns and scored 4,315. The Pixel 6a Druid reconnected after a deliberate stream drop and used both Grove Song and Spring Rain. The runs used autoplay. The original rosters and normal launch settings were restored.
+
+### Balance 17 review fixes
+
+A standing Arena result keeps the HP that the player reported, even if a reflected hit or Siphon reply arrives late. Tournament autoplay skips weaker healing when the host says nobody can benefit. Raid Warlock bots can free a draw slot when three support cards would trap them in a cycle of quick attacks. Area cards now say which effects apply only to the main target. Card values and class health are unchanged.
+
+All 16 build steps passed. The final build passed 1,350 Android core tests, 141 renderer tests, 753 Swift format tests, 95 Apple view tests, four iOS rendering tests and the desktop graphics checks. The [Raid report](balance-sim.md) passed all 18 checks. The [Arena report](arena-sim.md) matched balance 16 across the board, including Druid’s roughly 68% win rate against Rogue. No matchup targets changed.
+
+All nine connected devices installed balance 17. The iPad hosted a three-minute tournament final between a Pixel 10 Druid and an iPhone 14 Cleric. Both reported the Cleric win on HP. The same phones verified the replay of a peer Arena knockout after three connection timeouts and a successful fourth attempt over direct LAN. Warlock and Monk beat Druid and Ranger in an iPad-hosted doubles final.
+
+A four-player Easy Raid on the physical iPad, iPhone 14, Pixel 10 and Pixel 6a cleared all three rooms with no knockdowns and scored 4,604. The Pixel 6a reconnected on the first attempt after a deliberate live-stream drop. The Warlock bot played Veil, Dark Mirror and Eldritch Blast. All runs used automated players. Human feedback is still outstanding.
+
+### Balance 16 combat timing
+
+Arena stops healing at the match deadline or an earlier local finish, even if the next poll arrives late. In Raid, healing due before a catch or disconnect counts before that action. Druid bots skip a weaker heal when no one can benefit. Card values and class health are unchanged from balance 15. Update the host and players together.
+
+All 18 [Raid checks](balance-sim.md) and all eight tracked 1v1 matchups on both engines passed. In the [Arena report](arena-sim.md), singles class averages range from 46% to 56% and doubles from 47% to 54%. Druid versus Rogue merits a human playtest. Druid won about 68% across both seat orders in both simulations. This pair has no dedicated test threshold.
+
+All 16 build checks passed with 1,345 Android core tests and 141 renderer tests. Separate checks passed 751 Swift format tests, 95 Apple view tests, four iOS rendering tests and desktop graphics checks. All 3,200 matched phone and host simulations agreed under the existing comparison rules.
+
+All nine connected devices installed balance 16. The Pixel 10 Druid and iPhone 14 Cleric connected on the fourth handshake attempt with a direct LAN connection. Both verified the replay and agreed on a Druid win. Warlock and Monk beat Druid and Ranger in the iPad doubles tournament. The iPad then hosted a four-seat Easy Raid with the iPhone 14, Pixel 10, Pixel 6a and a host Warlock. The Pixel 6a reconnected after a deliberate live-stream interruption. The bots cleared all three rooms with no knockdowns and scored 4,072.
+
+### Balance 15 PvP tuning
+
+- In the [Arena report](arena-sim.md), Mage wins 48% against Cleric on both engines across both seat orders. Double Cleric wins 62% against the field, down from 70%. All eight tracked singles pairings pass. Class averages are 47–54% across peer singles, hosted singles and doubles.
+- Cleric now glows Poison, Shadow, Fire and Nature. The [class guide](guide/12-classes-and-cards.md) lists the updated PvP HP. Raid settings, decks and card values are unchanged. All 18 [Raid checks](balance-sim.md) passed.
+- All 16 build checks passed, including 1,338 Android core tests and 141 renderer tests. The separate checks passed 751 Swift format tests, 95 Apple view tests, four iOS simulator render tests and desktop graphics tests.
+
+The build installed on all nine connected devices. On the iPad Pro, Mage and Ranger defeated double Cleric in a bot tournament. The Pixel 10 Mage and iPhone 14 Cleric found each other but the initial Arena streams failed with `PeerDisconnected`. With the lab’s direct LAN connection they agreed on a Cleric win at the time limit. The Pixel 10 displayed the new Nature weakness and 193 HP on the opposing Cleric.
+
+With normal discovery, the iPad hosted the iPhone 14, Pixel 10, Pixel 6a and a host Warlock for an automated Easy Raid. The Pixel 6a reconnected after a forced live stream closure. The party cleared all three rooms with no knockdowns and scored 5,035. The other five devices received installation checks only. Pixel 10a was disconnected. Human playtesting remains open.
+
+### Balance 14 production review
+
+- Practice checks regeneration eligibility and shows active effects. Mobile area attacks retain the chosen setup target. Raid healing resolves in timestamp order, including after reconnects. A ward that absorbs all damage uses up one-hit reflection. Revive deals a new weighted hand.
+- The Arena bots now use Imp Pact, Cover Trail and solo Soul Tether in their intended situations. [Arena simulations](arena-sim.md) put class averages at 44–56% across the three formats. Double Cleric reached the 70% team limit. Mage over Cleric remains the largest ordered peer matchup at 71%. All 18 [Raid checks](balance-sim.md) passed.
+- All 16 build steps passed. The checks included 1,337 Android core tests, 141 renderer tests, 751 Swift format tests, 95 Apple view tests, four iOS simulator render tests and desktop graphics checks.
+- Balance 14 installed on all nine connected devices. The physical iPad Pro hosted an Easy Raid with an iPhone 14 Cleric, Pixel 10 Ranger, Pixel 6a Druid and host Warlock. Bots played all four seats. The Pixel 6a reconnected after its live stream was closed. The group cleared three rooms with no knockdowns and scored 3,964. The iPhone 11, iPhone 13 Pro, Galaxy S20+, Pixel 6 and Fold5 received the build without a gameplay check. Pixel 10a was disconnected.
+
+### Balance 13 and the holiday playtest
+
+- [Ten simulated play styles](playtest-profiles.md) replaced the planned group session at the owner's request. Across the returning classes, distinct cards played rose from 4.03 to 7.07 over twelve casts. Extra waiting fell from 10.55 to 2.28 seconds. These simulations cannot measure enjoyment, learning or reading errors.
+- All 18 [Raid checks](balance-sim.md) passed. Ditto Office now uses separate HP scaling by party size and gives solo players slightly longer between abilities. Raid bots recognize setup payoffs and avoid refreshing an ally’s active regeneration. Arena bots can plan two affordable casts on one opponent.
+- The [Arena checks](arena-sim.md) now track Mage against Warrior and Cleric against Druid as well as Warlock against Monk and Druid against Ranger. Across both seats, Mage beats Warrior 57% on peers and 58% on the host. Cleric beats Druid 61% in both. All class averages are 47–53% across the three formats. Check Mage versus Cleric in the next playtest. An independent sample put Mage at 65.3%.
+- The Druid portrait is Fern (25). Existing Rowan (19) keeps the same name and ID. The art installer rejects duplicate portrait names. The desktop spellbook fits all eight classes and 28 portraits at 1024 × 640 and scrolls at 420 × 660.
+- All 16 builds and checks passed. The test suites include 1,331 Android core tests, 140 renderer tests, 751 Swift format tests, 94 Apple view tests and four iOS simulator render tests. Desktop checks passed for graphics, joining a local Raid, the two peers agreeing on an Arena result and both tournament formats. The networking tests used the cached, hash-verified native library for the pinned SDK revision.
+- The owner reviewed the revised font on Pixel 10. On Pixel 6a, a 20-second release replay in each Game Mode averaged 59.9 frames/s. App-side misses were 2.68% with reduced effects and 4.36% with full effects. The Fold5 performance check and hands-on screen-reader review remain open.
+
+#### Physical lab results
+
+- The final build installed on iPad Pro 11-inch (M4), iPhone 11, iPhone 13 Pro, iPhone 14, Pixel 10, Pixel 6, Pixel 6a, Galaxy S20+ and Galaxy Z Fold5. Pixel 6 and Fold5 remained locked. Pixel 10a was disconnected. Those three phones still need play checks.
+- Pixel 6a passed ten Android accessibility tests. The Pixel 6a Druid and Galaxy S20+ Cleric agreed on their Arena result after 83 seconds. Cleric had 1 HP left.
+- The iPad hosted a four-entry singles bracket. The semifinals used test results. The iPhone 11 and 13 Pro played the final with iPhone 14 watching. The iPhone 11 needed a second launch for doubles. The host resumed the same registration once both phones joined. The iPhone 14 and iPhone 11 played the final against two host bots and the host recorded the winning team.
+- The Pixel 6a Druid, iPhone 14 Cleric and iPhone 11 Mage joined the iPad’s Warlock in Easy Raid. The Pixel reconnected its live stream about 0.44 seconds after a deliberate close while the control stream stayed open. The party cleared all three rooms without a knockdown. The host recorded 4,726 points as a bot run and issued no prize codes. After testing, the saved phone rosters and selections matched their original values. The iPad was relaunched with only `RR_HOST_CODE=LABX`.
+
+### Balance 12 and the pixel font
+
+- Druid scored 52% against Ranger in peer Arena and 51% on the host, down from 77% and 79% across both seat orders. Ranger rotates through Fire, Poison and Ice. Rogue gains a Nature window. Adjusted Rogue HP in both formats and Ranger HP in doubles. The [Arena report](arena-sim.md) covers 416,000 singles and 409,600 doubles. Class scores were 46–53% in singles and 46–54% in doubles with reaction delays. The strongest doubles team was Cleric and Rogue at 60%. All 18 [Raid checks](balance-sim.md) passed with identical results over 14,400 runs.
+- A new regression check covers Druid versus Ranger alongside Warlock versus Monk. The desktop client now accepts Nature and Shadow in weakness rotations. Its checks cover all eight rotations and a Druid–Ranger duel.
+- [Kinbrava Pixel](guide/02-tools-testing-and-art.md#fonts) uses Jersey 10 with seven-row bold capitals, a straight-sided B, an open 6 and a narrow upper loop on 8. All digits have equal width. Compact Apple duel cards give up one point of padding above and below the content at enlarged text sizes so the power gauge fits in landscape.
+- All 16 build steps passed along with 1,326 core tests, 140 Android renderer tests and 92 Apple view tests. The physical Pixel 10 showed the revised menu and was left for manual review. Its build has the same fonts and rules as the other phones and predates a Settings baseline alignment adjustment.
+- On the Pixel 6a and Galaxy S20+, Ranger beat Druid with 16 HP left after 136 seconds. The physical iPad hosted the iPhone 14 and iPhone 11 in a doubles final against Rogue and Ranger. Both phones received the bots’ win. The same iPad then hosted both iPhones, a Pixel 6a Ranger and a Druid bot in an Easy Raid. All three rooms cleared without knockdowns for 4,433 points. Restored the saved rosters and selections and returned the host to LABX. The iPhone 13 Pro passed a launch check. The locked Pixel 6 and Fold5 received installs only.
+
+### Combo update and balance 11
+
+- Ranger’s Hunter’s Mark replaces Barbed Trap. Hunt adds 2 damage to every direct hit on the marked target for six seconds. Try Hunter’s Mark → Snare Arrow → Quick Shot. The tutorial has an entry for each class, and five more attacks can spend setups.
+- All 16 build steps, 1,326 Android core tests, 140 Android renderer tests and 92 Apple view tests passed. Both mobile resource sets match the 103 card images. The [lab installer](guide/02-tools-testing-and-art.md) previews connected devices and verifies the packaged balance before a parallel update.
+- The [Raid report](balance-sim.md) passed all 18 checks over 14,400 runs. The [Arena report](arena-sim.md) covers 416,000 singles and 409,600 doubles. Reaction-model class win rates were 47–55% in singles and 45–53% in doubles. Warlock won 55% against Monk on both engines. Double Cleric won 59% against the field. Prioritize Druid versus Ranger in human testing. Druid won 79% on peers and 80% on the host in the reported seat order.
+
+- The physical iPad Pro hosted a four-player Raid with the iPhone 14, iPhone 11, Pixel 6a Ranger and a Druid bot. The party cleared all three rooms without a knockdown. The Ranger saw Hunt, Ember and Seed on Count Vharos at the same time. The Galaxy S20+ completed the mark and trap lesson and opened the Ranger guide. The iPhone 13 Pro passed a launch check. The locked Pixel 6 and Fold5 received installs only.
+- The Pixel 6a and Galaxy S20+ agreed on a Warlock win over Monk with 75 HP left. The iPad hosted a doubles final between two Cleric bots and the iPhones’ Cleric and Mage. Both iPhones received the double Cleric victory. The automated checks generated no prize codes. The original selections and rosters were verified after relaunch, and the iPad returned to LABX.
+
+### Expansion verification on 22 December (balance 9)
+
+- All 16 build checks passed. The 1,323 Android core tests, 140 Android renderer tests, 92 Apple view tests and headless desktop checks passed. The card art is present in the shared source and both mobile resource sets.
+- All 18 [Raid checks](balance-sim.md) passed over 14,400 runs. The [Arena report](arena-sim.md) covers 416,000 singles and 409,600 doubles matches, including historical instant-bot comparisons. Reaction-model class rates were 47–53% in singles and 48–52% in doubles. Warlock versus Monk and double Cleric need human playtesting.
+- Installed the iPad host and eight phone clients. A physical iPad Pro hosted an iPhone 14, Pixel 10 and Pixel 6a plus a Warlock bot. The Ranger reconnected after its live stream closed. The party cleared all three rooms without a knockdown. An iPhone 11 and Galaxy S20+ played peer Arena. The phones also exercised tournament singles, doubles and spectating. In the final four-team bracket, two spectator phones became fighters in the next semifinal. Cleric and Druid won the final. The saved rosters and selections were checked after relaunch and the iPad returned to LABX. The S20+ and Pixel 6a completed both branches of the combo lesson between them.
+- The iPhone 13 Pro passed a launch check. The locked Fold5 and Pixel 6 received the install only. The Pixel 10a and Pixel Tablet were unavailable. Follow up on small-screen readability with people, closed-fold display performance and the paired study in the [design plan](superpowers/plans/2026-12-22-new-classes-and-card-play.md).
+
+## Previous handoff
 
 Where the Rune Raid prototype stands, for the next agent session (Claude Code on the Mac).
 Read `AGENTS.md` first, then this file, then `docs/07-prototype-plan.md` (Phase 0 checklist).

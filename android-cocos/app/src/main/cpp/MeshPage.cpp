@@ -30,8 +30,8 @@ std::string serialized(const rapidjson::Value& item) {
 Label* label(Node* parent, const std::string& text, float sp, float density, Color4B color, Vec2 at,
              float width = 0, TextHAlignment align = TextHAlignment::CENTER) {
     const bool unicode = std::any_of(text.begin(), text.end(), [](unsigned char c) { return c >= 0x80; });
-    auto l = unicode ? Label::createWithSystemFont(text, "pixelify_sans_bold.ttf", sp * density)
-                     : Label::createWithTTF(text, "pixelify_sans_bold.ttf", sp * density);
+    auto l = unicode ? Label::createWithSystemFont(text, "kinbrava_pixel_bold.ttf", sp * density)
+                     : Label::createWithTTF(text, "kinbrava_pixel_bold.ttf", sp * density);
     l->setScale(1 / density);
     l->setTextColor(color);
     if (width > 0) {
@@ -209,9 +209,9 @@ void MeshPage::rebuildHeader() {
     search->setScale(1 / density);
     search->setPosition(Vec2(w / 2, field.getMidY()));
     header->addChild(search);
-    search->setFont("pixelify_sans_bold.ttf", 14 * font * density);
+    search->setFont("kinbrava_pixel_bold.ttf", 14 * font * density);
     search->setFontColor(Color3B(paper));
-    search->setPlaceholderFont("pixelify_sans_bold.ttf", 14 * font * density);
+    search->setPlaceholderFont("kinbrava_pixel_bold.ttf", 14 * font * density);
     search->setPlaceholderFontColor(Color3B(muted));
     search->setPlaceHolder("Find a hero, #code or device");
     search->setInputMode(ui::EditBox::InputMode::SINGLE_LINE);

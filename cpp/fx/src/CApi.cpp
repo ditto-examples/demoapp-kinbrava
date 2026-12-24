@@ -26,7 +26,7 @@ static_assert(RRFX_CAST_DRAG_MARK_KEEP_MS == kCastDragMarkKeepMs && RRFX_CARD_FL
               "one source: rrfx/Fx.h");
 static_assert(RRFX_CARD_FLIGHT_MS == kCardFlightMs && RRFX_MAX_CARD_FLIGHTS == kMaxCardFlights, "one source: rrfx/Tracks.h");
 static_assert(static_cast<int>(SelfEffect::Shield) == 2, "RRFX_SELF_* follow rrfx::SelfEffect");
-static_assert(static_cast<int>(Element::Poison) == 5, "RRFX_ELEMENT_* follow rrfx::Element");
+static_assert(static_cast<int>(Element::Shadow) == RRFX_ELEMENT_SHADOW, "RRFX_ELEMENT_* follow rrfx::Element");
 static_assert(static_cast<int>(Kind::Cast) == RRFX_KIND_CAST && static_cast<int>(Kind::Hit) == RRFX_KIND_HIT &&
                   static_cast<int>(Kind::Heal) == RRFX_KIND_HEAL && static_cast<int>(Kind::Shield) == RRFX_KIND_SHIELD &&
                   static_cast<int>(Kind::Block) == RRFX_KIND_BLOCK && static_cast<int>(Kind::KnockOut) == RRFX_KIND_KNOCK_OUT &&
@@ -56,7 +56,7 @@ bool inputFrom(const rrfx_input* input, Input& in) {
     in.target = input->target;
     in.aimed = input->aimed;
     in.label = input->label != nullptr ? input->label : "";
-    in.element = enumOr(input->element, RRFX_ELEMENT_POISON, Element::None);
+    in.element = enumOr(input->element, RRFX_ELEMENT_SHADOW, Element::None);
     in.amount = input->amount;
     in.weakness = input->weakness;
     in.blocked = input->blocked;
@@ -293,7 +293,7 @@ uint32_t rrfx_palette(int32_t id) {
 }
 
 uint32_t rrfx_element_color(int32_t element) {
-    return elementColor(enumOr(element, RRFX_ELEMENT_POISON, Element::None));
+    return elementColor(enumOr(element, RRFX_ELEMENT_SHADOW, Element::None));
 }
 
 int32_t rrfx_element_from(const char* name) {

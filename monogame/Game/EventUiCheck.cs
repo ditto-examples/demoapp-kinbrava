@@ -63,9 +63,9 @@ internal sealed partial class DesktopGame
             if (inbox.TryReceive(out _)) Fail("A dropped link still delivered packets");
 
             // F22: arrows and symbols the pixel font lacks come from a fallback font, as SwiftUI's.
-            var pixelify = File.ReadAllBytes(Path.Combine(game.assets, "PixelifySans-Regular.ttf"));
-            if (FontFallback.Covers([pixelify], '→')) Fail("Pixelify Sans unexpectedly covers the arrow; the check is stale");
-            if (!FontFallback.Covers([pixelify, .. FontFallback.Fonts], '→') || !FontFallback.Covers([pixelify, .. FontFallback.Fonts], '✎'))
+            var gameFont = File.ReadAllBytes(Path.Combine(game.assets, "KinbravaPixel-Regular.ttf"));
+            if (FontFallback.Covers([gameFont], '→')) Fail("Kinbrava Pixel unexpectedly covers the arrow; the check is stale");
+            if (!FontFallback.Covers([gameFont, .. FontFallback.Fonts], '→') || !FontFallback.Covers([gameFont, .. FontFallback.Fonts], '✎'))
                 Fail("No fallback font covers → and ✎");
 
             // F27: the shared result, forfeit and correction lines, never raw match ids.

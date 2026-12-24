@@ -76,6 +76,8 @@ src = os.path.join(ROOT, 'art', 'portraits')
 spec = json.load(open(os.path.join(src, 'portraits.json')))
 entries = [{'id': i['id'], 'name': i['name']} for i in spec['items']
            if os.path.exists(os.path.join(src, f"portrait_{i['id']:02d}.png"))]
+if len({e['name'].casefold() for e in entries}) != len(entries):
+    raise ValueError("Portrait names must be unique for the hero picker")
 install('portraits', {f"portrait_{e['id']:02d}.png": os.path.join(src, f"portrait_{e['id']:02d}.png") for e in entries},
         {'portraits': entries})
 
@@ -226,7 +228,7 @@ spec = json.load(open(os.path.join(src, 'icons.json')))
 install('icons', {f"{i['id']}.png": os.path.join(src, f"{i['id']}.png") for i in spec['items']
                   if os.path.exists(os.path.join(src, f"{i['id']}.png"))})
 
-# Fonts (art/fonts, Pixelify Sans, SIL OFL 1.1): Apple package resources; Android res/font (lowercase
+# Fonts (art/fonts, Pixelify Sans and Kinbrava Pixel, SIL OFL 1.1): Apple package resources; Android res/font (lowercase
 # names, required by Android resources) plus the license in assets.
 src = os.path.join(ROOT, 'art', 'fonts')
 ttfs = sorted(f for f in os.listdir(src) if f.endswith('.ttf'))
@@ -240,6 +242,8 @@ for f in ttfs:
     shutil.copyfile(os.path.join(src, f), os.path.join(android_fonts, android_name))
 shutil.copyfile(os.path.join(src, 'OFL.txt'), os.path.join(apple_fonts, 'OFL.txt'))
 shutil.copyfile(os.path.join(src, 'OFL.txt'), os.path.join(ANDROID, 'fonts', 'OFL.txt'))
+for dst in (apple_fonts, os.path.join(ANDROID, 'fonts')):
+    shutil.copyfile(os.path.join(src, 'Jersey-OFL.txt'), os.path.join(dst, 'Jersey-OFL.txt'))
 print(f'{len(ttfs)} fonts -> Apple Resources/Fonts, Android res/font')
 
 # UI panels (frames) with their 9-slice borders, for both apps. Panels added after the first three (the card frames,

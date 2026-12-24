@@ -68,7 +68,7 @@ internal sealed class RaidWire(RaidRoom room, string[] ids, Action<int,Envelope,
             var t = m["telegraph"];
             state.Monsters.Add(new MonsterState { Id = Count(m["wireId"]), HpPct = hp <= 0 ? 0u : (uint)((hp * 100 + max - 1) / max),
                 Glow = Flag(m["glowing"]) ? Kind<Element>(m["weakness"]) : Element.Unspecified, Frozen = Flag(m["frozen"]),
-                Poisoned = Flag(m["poisoned"]), Marked = Flag(m["marked"]), Boss = Flag(m["boss"]),
+                Poisoned = Flag(m["poisoned"]), Marked = Flag(m["marked"]), Setups = (string?)m["setups"] ?? "", Boss = Flag(m["boss"]),
                 Ability = Count(t?["abilityWireId"]), AbilityMs = t == null ? 0u : TimeLeft(t,now),
                 AbilityWindupMs = t == null ? 0u : (uint)((long)t["landsAtMs"]! - (long)t["startMs"]!),
                 AbilityTarget = (uint)(Seat(t?["targetId"]) + 1) });
@@ -80,6 +80,7 @@ internal sealed class RaidWire(RaidRoom room, string[] ids, Action<int,Envelope,
             if (slot < 0) continue;
             state.Heroes.Add(new HeroState { Slot = (uint)slot, HeroClass = Kind<HeroClass>(p["classId"]), Hp = Count(p["hp"]),
                 MaxHp = Count(p["maxHp"]), DownMs = Count(p["downMs"]), Shielded = Flag(p["blocking"]) || Flag(p["dodging"]),
+                RegenTicks = Count(p["regenTicks"]), Ward = Count(p["ward"]),
                 Guarded = p["guardedBy"] != null, Taunting = Flag(p["taunting"]), Life = Kind<HeroLife>(p["life"]),
                 ReviveWindowMs = Count(p["reviveWindowMs"]), Away = Flag(p["away"]) });
         }

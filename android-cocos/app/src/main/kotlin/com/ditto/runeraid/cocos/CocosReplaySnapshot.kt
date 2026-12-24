@@ -522,7 +522,7 @@ internal data class CocosReplayState(
 
 internal fun ArenaOpponent.asHeroView() = ArenaHeroView(
     hp = hp, maxHp = maxOf(1, maxHp), powerMilli = 0, hand = emptyList(),
-    weakness = glow ?: Element.PHYSICAL, glowing = glow != null, shielded = shielded, knockedOut = knockedOut,
+    weakness = glow ?: Element.PHYSICAL, glowing = glow != null, shielded = shielded, knockedOut = knockedOut, effects = effects,
 )
 
 internal object CocosReplaySnapshotFactory {
@@ -589,7 +589,7 @@ internal object CocosReplaySnapshotFactory {
             return CocosReplayOpponent(
                 name = side.name,
                 classTitle = className,
-                classStatus = className + (if (hero.shielded) " · SHIELDED" else "") +
+                classStatus = className + (if (hero.effects.isEmpty()) "" else " · " + hero.effects) + (if (hero.shielded) " · SHIELDED" else "") +
                     (if (guarded) " · ${TeamDuel.text.guarded}" else ""),
                 weaknessStatus = when {
                     hero.glowing -> "WEAK: ${hero.weakness.name} ×3"
@@ -757,8 +757,8 @@ internal object CocosReplaySnapshotFactory {
                         frameBottom = style.bottom,
                         banner = style.banner,
                         cost = card.cost,
-                        summary = CardText.summary(card, balance.heal),
-                        tag = CocosArenaAssets.tag(card),
+                        summary = CardText.duelSummary(card, balance.heal, solo = teams == null),
+                        tag = CocosArenaAssets.tag(card, solo = teams == null),
                         element = card.element?.name?.lowercase(),
                         affordable = card.cost <= power + 0.001,
                         glowMatch = card.element != null && state.opponent.glowing &&
@@ -859,7 +859,7 @@ internal object CocosReplaySnapshotFactory {
     private fun DuelHero.side() = CocosArenaSideConfig(name, classId, portraitId)
 
     private fun DuelHero.view(powerMilli: Int = 0, hand: List<Int> = emptyList()) =
-        ArenaHeroView(hp, maxHp, powerMilli, hand, weakness, glowing, knockedOut, shielded, reflecting, poisoned, marked)
+        ArenaHeroView(hp, maxHp, powerMilli, hand, weakness, glowing, knockedOut, shielded, reflecting, poisoned, marked, effects = effects)
 
     internal fun newest(hit: CocosReplayFeedback?, result: CocosReplayFeedback?): CocosReplayFeedback? = when {
         hit == null -> result
@@ -869,9 +869,10 @@ internal object CocosReplaySnapshotFactory {
     }
 
     private fun chips(view: ArenaHeroView): List<CocosReplayChip> = listOfNotNull(
+        if (view.effects.isNotEmpty()) CocosReplayChip(view.effects, GOLD) else null,
         if (view.glowing) CocosReplayChip("WEAK: ${view.weakness.name}", CocosArenaAssets.elementColor(view.weakness)) else null,
         if (view.shielded) CocosReplayChip("SHIELD UP", GOLD) else null,
-        if (view.reflecting) CocosReplayChip("TAUNT: reflecting", GOLD) else null,
+        if (view.reflecting) CocosReplayChip("REFLECTING", GOLD) else null,
         if (view.poisoned) CocosReplayChip("POISONED", WARN) else null,
         if (view.marked) CocosReplayChip("MARKED", WARN) else null,
     )

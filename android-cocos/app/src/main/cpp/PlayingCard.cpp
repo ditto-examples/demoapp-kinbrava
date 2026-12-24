@@ -132,7 +132,7 @@ Color4F bannerColor(int rgb) {
 }
 
 Label* cardText(Node* parent, const char* value, float sp, float density, Color4B color, bool bold = true) {
-    auto label = Label::createWithTTF(value, bold ? "pixelify_sans_bold.ttf" : "pixelify_sans_medium.ttf",
+    auto label = Label::createWithTTF(value, bold ? "kinbrava_pixel_bold.ttf" : "kinbrava_pixel_regular.ttf",
                                       sp * density);
     label->setScale(1 / density);
     label->setTextColor(color);

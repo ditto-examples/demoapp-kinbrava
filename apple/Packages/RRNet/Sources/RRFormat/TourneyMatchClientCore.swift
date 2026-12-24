@@ -672,7 +672,8 @@ public final class TourneyMatchClientCore {
             next[slot] = TourneyHeroSnapshot(hp: Int(h.hp), maxHp: Int(h.maxHp), powerMilli: mine ? Int(s.powerMilli) : 0,
                                              hand: mine ? s.hand.map { Int($0) } : [], weakness: h.weakness, glowing: h.glowing,
                                              knockedOut: h.knockedOut, shielded: h.shielded, reflecting: h.reflecting,
-                                             poisoned: h.poisoned, marked: h.marked, guarded: h.guarded)
+                                             poisoned: h.poisoned, marked: h.marked, guarded: h.guarded, effects: String(h.effects.prefix(96)))
+            if mine { next[slot]?.blockedCards = s.blockedCards.map { Int($0) } }
         }
         heroes = next
         stateAtMs = at
@@ -1008,7 +1009,9 @@ public final class TourneyMatchClientCore {
         if step == .live, twoVTwo, let pick = autoPickTeam, let slot = mySlot, lastAutoMs.map { at - $0 >= Self.autoCastMs } ?? true,
            let mine = me, !mine.knockedOut {
             // Phase 7: the shared bot's room-view pick, cast where its own rule aims.
-            if let card = pick(heroes, slot),
+            var eligible = heroes
+            eligible[slot] = mine.forBot
+            if let card = pick(eligible, slot),
                let target = targets?.botTarget(heroes: heroes, slot: slot, card: card) ?? defaultTarget(card: card) {
                 lastAutoMs = at
                 aim(card: card, target: target, progress: 1)
@@ -1018,7 +1021,7 @@ public final class TourneyMatchClientCore {
         } else if step == .live, !twoVTwo, let pick = autoPick, lastAutoMs.map { at - $0 >= Self.autoCastMs } ?? true, let mine = me,
                   !mine.knockedOut {
             let glow = opponent.flatMap { $0.glowing ? $0.weakness : nil }
-            if let card = pick(mine, glow) {
+            if let card = pick(mine.forBot, glow) {
                 lastAutoMs = at
                 aim(card: card, progress: 1)
                 cast(card: card)
@@ -1205,7 +1208,7 @@ public final class TourneyMatchClientCore {
         for h in s.heroes {
             next[Int(h.slot)] = TourneyHeroSnapshot(hp: Int(h.hp), maxHp: Int(h.maxHp), powerMilli: 0, hand: [], weakness: h.weakness,
                                                     glowing: h.glowing, knockedOut: h.knockedOut, shielded: h.shielded,
-                                                    reflecting: h.reflecting, poisoned: h.poisoned, marked: h.marked, guarded: h.guarded)
+                                                    reflecting: h.reflecting, poisoned: h.poisoned, marked: h.marked, guarded: h.guarded, effects: String(h.effects.prefix(96)))
         }
         f.heroes = next
         aims = Self.aims(s.aims)

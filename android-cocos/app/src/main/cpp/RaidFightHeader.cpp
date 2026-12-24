@@ -19,7 +19,7 @@ void RaidFightHeader::configure(float density, float font, std::function<void()>
         return b;
     };
     auto label = [density, font](Node* parent, float sp, Color4B color) {
-        auto l = Label::createWithTTF("", "pixelify_sans_bold.ttf", sp * density * font);
+        auto l = Label::createWithTTF("", "kinbrava_pixel_bold.ttf", sp * density * font);
         l->setScale(1 / density);
         l->setTextColor(color);
         l->enableWrap(false);

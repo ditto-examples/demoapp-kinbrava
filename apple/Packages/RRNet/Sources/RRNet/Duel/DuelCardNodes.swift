@@ -294,7 +294,7 @@ final class HandCardNode: SKNode {
         content.addOrdered(gem)
 
         // The tag, under the bottom edge (5 pt down).
-        let tagText = CardKind.tag(element: card.element?.rawValue, target: card.target.rawValue, arena: true)
+        let tagText = CardKind.tag(element: card.element?.rawValue, target: card.target.rawValue)
         let tagSize = 7 * scale
         let tagW = DuelType.width(tagText, tagSize, .bold) + 8, tagH = DuelType.lineHeight(tagSize, .bold) + 2
         let tag = DuelShape.rect(tagW, tagH, fill: .black, stroke: DuelColors.gold, line: 1)
@@ -388,7 +388,9 @@ final class MemberCardNode: SKNode {
 
     private static func metrics(_ m: Look, roomy: Bool, chipsLine: Bool, large: Bool, scale: CGFloat) -> Metrics {
         let big = m.isMe
-        let vpad: CGFloat = large ? 10 : (roomy ? 8 : 6)
+        // Keep the full power gauge visible in short landscape layouts at larger text sizes.
+        let compactPadding: CGFloat = scale > 1 ? 5 : 6
+        let vpad: CGFloat = large ? 10 : (roomy ? 8 : compactPadding)
         let hpad: CGFloat = large ? 18 : 14
         let side: CGFloat = big && large ? 72 : (big && roomy ? 52 : (big ? 40 : 34))
         let nameSize = (big && large ? 18 : (big ? 14 : 12)) * scale

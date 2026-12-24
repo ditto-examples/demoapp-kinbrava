@@ -10,6 +10,14 @@ namespace RuneRaid;
 // Message, Party, Cards, Belt and You on the right. The party shows only the others; you have the You card.
 internal sealed partial class DesktopGame
 {
+    static string WithProtection(string status, HeroState hero)
+    {
+        if (hero.Life != HeroLife.Up || hero.Away) return status;
+        if (hero.RegenTicks > 0) status += $" +×{hero.RegenTicks}";
+        if (hero.Ward > 0) status += $" W{hero.Ward}";
+        return status.TrimStart();
+    }
+
     static readonly Color FightWarn = new(255, 122, 69), FightBlood = new(217, 64, 64), FightOk = new(115, 217, 140),
         FightIce = new(115, 199, 255), FightHoly = new(255, 214, 94), FightMuted = new(186, 173, 209), FightText = new(242, 235, 217);
     static readonly Color[] SlotColors = [new(255, 107, 92), new(92, 173, 255), new(115, 224, 122), new(255, 204, 77)];
@@ -342,6 +350,19 @@ internal sealed partial class DesktopGame
         DrawMessageCard(message, state, me);
     }
 
+    // The player has a separate wind-up panel. On the host the countdown
+    // lives here, and a combo timer must never replace it.
+    (string Status, string Setups) MonsterDetails(MonsterState m, bool showAbility)
+    {
+        if (!MonsterAlive(m)) return ("Defeated", "");
+        string status = string.Join(" · ", new[] {
+            showAbility && m.Ability > 0 ? $"{catalog.Name(m.Ability)} {m.AbilityMs / 1000f:0.0}s" : null,
+            m.Frozen ? "Frozen" : null, m.Poisoned ? "Poison" : null, m.Marked ? "Marked" : null
+        }.Where(s => s != null));
+        if (status.Length == 0 && !showAbility && m.Boss) status = "BOSS";
+        return status.Length == 0 ? (m.Setups, "") : (status, m.Setups);
+    }
+
     void DrawFightMonsters(Rectangle panel, string backdrop, State state)
     {
         bool office = phase?.Wing == Wing.OfficeCubes && state.Monsters.Count == 1;
@@ -355,7 +376,8 @@ internal sealed partial class DesktopGame
             var m = state.Monsters[i];
             int index = i;
             var box = new Rectangle(panel.X + i * cell + 3, panel.Y + 8, cell - 6, panel.Height - 8);
-            int labelW = Math.Min(box.Width, 220), tagHeight = 40;
+            var (detail, setups) = MonsterDetails(m, showAbility: false);
+            int labelW = Math.Min(box.Width, 220), tagHeight = setups.Length > 0 ? 53 : 40;
             var tag = new Rectangle(box.Center.X - labelW / 2, box.Y, labelW, tagHeight);
             var art = new Rectangle(box.X, tag.Bottom + 2, box.Width, Math.Max(8, box.Bottom - tag.Bottom - 2));
             if (m.Id == boss.Monster)
@@ -366,9 +388,9 @@ internal sealed partial class DesktopGame
             else Art("monster_" + m.Id, art);
             if (!MonsterAlive(m)) Fill(art, Color.Black * .45f);
             RoundedPanel(tag, 6, Ink * .91f);
-            string detail = !MonsterAlive(m) ? "Defeated" : m.Frozen ? "Frozen" : m.Poisoned ? "Poison" : m.Marked ? "Marked" : m.Boss ? "BOSS" : "";
             MenuText(catalog.Name(m.Id), new(tag.X + 3, tag.Y + 2, labelW - 6, detail == "" ? 26 : 18), 15, MenuGold, true, 0);
             if (detail.Length > 0) MenuText(detail, new(tag.X + 3, tag.Y + 19, labelW - 6, 12), 11, m.Boss && detail == "BOSS" ? FightHoly : LobbyText, false, 0);
+            if (setups.Length > 0) MenuText(setups, new(tag.X + 3, tag.Y + 32, labelW - 6, 12), 11, Jade, false, 0);
             FightBar(new(tag.X + 7, tag.Bottom - 7, labelW - 14, 5), m.HpPct, 100, Gold);
             if (armed && MonsterAlive(m)) Outline(box, 2, FightWarn * .8f);
             targets.Add((box, index, false));
@@ -446,7 +468,7 @@ internal sealed partial class DesktopGame
                 : h.Shielded ? "SHIELD" : h.Guarded ? "GUARDED" : h.Taunting ? "TAUNT" : $"{Grouped(h.Hp)} / {Grouped(h.MaxHp)}";
             int line = Math.Max(12, (box.Height - 22) / 2);
             MenuText(name, new(left, box.Y + 5, w, line), 14, color, true);
-            MenuText(status, new(left, box.Y + 5 + line, w, line), 11, h.Life == HeroLife.Up ? LobbyText : FightBlood);
+            MenuText(WithProtection(status, h), new(left, box.Y + 5 + line, w, line), 11, h.Life == HeroLife.Up ? LobbyText : FightBlood);
             FightBar(new(left, box.Bottom - 12, w, 6), h.Hp, h.MaxHp, h.Life == HeroLife.Up ? FightOk : FightBlood);
             if (armed && h.Life != HeroLife.Dead) Outline(new(box.X - 3, box.Y - 3, box.Width + 6, box.Height + 6), 2, FightOk);
             if (charge == (int)h.Slot && h.Life == HeroLife.Up) TargetTag(box);
@@ -484,6 +506,8 @@ internal sealed partial class DesktopGame
         if (me.Taunting) Chip("TAUNT", FightWarn);
         if (me.Guarded) Chip("GUARDED", new Color(255, 165, 0));
         if (me.Shielded) Chip("SHIELD", FightHoly);
+        if (me.RegenTicks > 0) Chip($"+×{me.RegenTicks}", FightOk);
+        if (me.Ward > 0) Chip($"W{me.Ward}", FightIce);
         MenuText(title, new(left, box.Y + 7, Math.Max(20, chips - left), 18), 12, SlotColors[me.Slot % SlotColors.Length], true);
         int barW = w;
         var hpBar = new Rectangle(left, box.Y + 28, barW, 8);
@@ -552,7 +576,7 @@ internal sealed partial class DesktopGame
     void DrawFightCard(Rectangle box, uint card, float power, bool down, bool lifted, string? rulesOverride = null)
     {
         int w = box.Width;
-        string kind = catalog.Element(card) switch { "fire" => "fire", "ice" => "ice", "poison" => "poison", "holy" => "gold", "physical" => "steel", _ => "support" };
+        string kind = CardFrameKind(catalog.Element(card));
         var (left, right, upper, lower) = kind switch { "gold" => (19, 19, 19, 18), "fire" => (27, 27, 30, 26), "poison" => (32, 31, 29, 32), _ => (27, 27, 26, 25) };
         float scale = Math.Clamp(w / 220f, .25f, .65f);
         var drawn = box;

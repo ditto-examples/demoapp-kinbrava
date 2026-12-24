@@ -87,7 +87,9 @@ internal sealed partial class DesktopGame
             var m = raid.Monsters[i];
             int index = i;
             var box = new Rectangle(left + i * cell + 3, raidStage.Y + 12, cell - 6, raidStage.Height - 16);
-            var art = new Rectangle(box.X, box.Y, box.Width, Math.Max(8, box.Height - 42));
+            var (detail, setups) = MonsterDetails(m, showAbility: true);
+            int tagHeight = setups.Length > 0 ? 55 : 42;
+            var art = new Rectangle(box.X, box.Y, box.Width, Math.Max(8, box.Height - tagHeight));
             if (m.Id == boss.Monster)
             {
                 var frame = boss.Frame(art, Environment.TickCount64, reducedFx);
@@ -95,11 +97,11 @@ internal sealed partial class DesktopGame
             }
             else Art("monster_" + m.Id, art);
             int labelW = Math.Min(box.Width, 220);
-            var tag = new Rectangle(box.Center.X - labelW / 2, box.Bottom - 42, labelW, 42);
+            var tag = new Rectangle(box.Center.X - labelW / 2, box.Bottom - tagHeight, labelW, tagHeight);
             RoundedPanel(tag, 6, Ink * .91f);
-            string detail = m.Frozen ? "Frozen" : m.Poisoned ? "Poison" : m.Marked ? "Marked" : m.Ability > 0 ? $"{catalog.Name(m.Ability)} · {m.AbilityMs / 1000f:0.0}s" : "";
             MenuText(catalog.Name(m.Id), new(tag.X + 3, tag.Y, labelW - 6, detail == "" ? 29 : 19), 15, MenuGold, true, 0);
             if (detail.Length > 0) MenuText(detail, new(tag.X + 3, tag.Y + 18, labelW - 6, 14), 11, LobbyText, false, 0);
+            if (setups.Length > 0) MenuText(setups, new(tag.X + 3, tag.Y + 31, labelW - 6, 14), 11, Jade, false, 0);
             HealthBar(new(tag.X + 7, tag.Bottom - 9, labelW - 14, 6), m.HpPct, 100, Gold);
             targets.Add((box, index, false));
             buttons.Add((box, () => CastAt(index, false), catalog.Name(m.Id)));
@@ -113,7 +115,7 @@ internal sealed partial class DesktopGame
             string cls = h.HeroClass.ToString(), name = s == slot && host == null ? profile.Name : string.IsNullOrEmpty(h.Name) ? cls : h.Name;
             string image = h.PortraitId > 0 ? $"portrait_{h.PortraitId:00}" : s == slot && host == null ? $"portrait_{profile.Portrait:00}" : "class_" + cls.ToLowerInvariant();
             string status = h.Away ? "Away" : h.DownMs > 0 ? $"Revive {Math.Ceiling(h.DownMs / 1000f)}s" : h.Shielded ? "Shield" : h.Guarded ? "Guard" : h.Taunting ? "Taunt" : h.Bot ? "Bot" : "";
-            FighterCard(box, image, name, status, h.Hp, h.MaxHp, true);
+            FighterCard(box, image, name, WithProtection(status, h), h.Hp, h.MaxHp, true);
             targets.Add((box, s, true));
             buttons.Add((box, () => CastAt(s, true), name));
         }

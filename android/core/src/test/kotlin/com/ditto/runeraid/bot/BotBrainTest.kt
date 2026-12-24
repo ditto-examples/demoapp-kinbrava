@@ -46,6 +46,32 @@ class BotBrainTest {
     private fun brain(skill: BotSkill = BotSkill.GOOD, classId: String = "cleric", seed: Long = 1) =
         BotBrain(b, skill, classId, seed, noMistakes = true)
 
+    @Test fun spendsSeedOnTheSeededMonsterAndRecognizesAlternateSetups() {
+        val marked = listOf(monster(0, hpPct = 20), monster(1).copy(setups = "Hunt +2 5s Seed 3s"))
+        val turn = view(listOf("vine_whip", "root_spike"), monsters = marked)
+        assertEquals(BotMove.CastCard(wire("vine_whip"), 1, null), brain(classId = "druid").decide(turn))
+    }
+
+    @Test fun warlockFreesADrawSlotInsteadOfCyclingTheOnlyQuickAttack() {
+        val bot = brain(classId = "warlock")
+        val hand = listOf("hex", "soul_tether", "veil", "imp_pact")
+        assertEquals(BotMove.Wait, bot.decide(view(hand, power = 1)))
+        assertEquals(BotMove.CastCard(wire("veil"), null, null), bot.decide(view(hand)))
+        val mirror = listOf("cinder", "imp_pact", "dark_mirror", "soul_tether")
+        assertEquals(BotMove.CastCard(wire("dark_mirror"), null, null),
+            bot.decide(view(mirror, heroes = listOf(hero(0, hp = 1)))))
+        val playable = listOf("hex", "soul_tether", "veil", "eldritch_blast")
+        assertEquals(BotMove.CastCard(wire("eldritch_blast"), 0, null), bot.decide(view(playable)))
+    }
+
+    @Test fun druidNeverOverwritesRunningRegenOrTriesToRescueWithIt() {
+        val hand = listOf("spring_rain", "briar_seed")
+        fun act(mate: BotHero) = brain(classId = "druid").decide(view(hand, heroes = listOf(hero(0), mate)))
+        assertEquals(BotMove.CastCard(wire("spring_rain"), null, 1), act(hero(1, hp = 15)))
+        assertEquals(BotMove.CastCard(wire("briar_seed"), 0, null), act(hero(1, hp = 15).copy(regenTicks = 2)))
+        assertEquals(BotMove.CastCard(wire("briar_seed"), 0, null), act(hero(1, hp = 0, life = HeroLife.UNCONSCIOUS)))
+    }
+
     @Test fun answersAPendingCatchFirst() {
         val move = brain().decide(view(hand = listOf("smite", "heal", "radiant_mark", "divine_shield"), catchId = 7))
         assertIs<BotMove.Catch>(move)

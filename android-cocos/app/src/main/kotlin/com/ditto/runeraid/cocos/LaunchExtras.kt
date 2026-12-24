@@ -63,7 +63,7 @@ data class LaunchExtras(
         @JvmStatic
         fun fromIntent(intent: Intent?): LaunchExtras {
             if (intent == null) return LaunchExtras()
-            val portraitArg = intExtra(intent, "portraitId")?.takeIf { it in 1..24 }
+            val portraitArg = intExtra(intent, "portraitId")?.takeIf { it in 1..28 }
             val suddenArg = intExtra(intent, "arenaSudden")?.takeIf { it > 0 } ?: 0
             val delayArg = longExtra(intent, "arenaDelay")?.takeIf { it > 0L } ?: 0L
             val cancelArg = longExtra(intent, "cancelConnectTest")?.takeIf { it > 0L } ?: 0L

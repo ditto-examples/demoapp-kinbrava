@@ -89,8 +89,10 @@ internal sealed partial class DesktopGame
         Press("Warrior");
         Press("Cleric");
         for (int i = 0; i < 6; ++i) OpenTutorial(Text(tutorial, "tick"));
-        Drag("Cleave", "Pip / Cleric bot");
-        if (session != null || (int)tutorial["fight"]!["power"]! != 3)
+        var attack = tutorial["rows"]![1]!.AsArray().First(face => face!["drops"]!["enemy"] != null);
+        int remaining = (int)tutorial["fight"]!["power"]! - int.Parse(Text(attack, "detail"));
+        Drag(Text(attack, "label"), "Pip / Cleric bot");
+        if (session != null || (int)tutorial["fight"]!["power"]! != remaining)
             throw new InvalidDataException("Arena practice should allow a free opening cast");
         Press("New matchup");
         if (Text(tutorial, "prompt") != "Choose your class") throw new InvalidDataException("Missing class picker");

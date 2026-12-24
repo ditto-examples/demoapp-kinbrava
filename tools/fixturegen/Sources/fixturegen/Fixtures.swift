@@ -194,7 +194,8 @@ enum Fixtures {
                 .with { $0.slot = 1; $0.hp = 90; $0.maxHp = 160; $0.weakness = "ice"; $0.glowing = true; $0.knockedOut = true
                         $0.shielded = true; $0.reflecting = true; $0.poisoned = true; $0.marked = true },
             ]
-            $0.hand = [101, 104, 208]; $0.powerMilli = 6_500
+            $0.hand = [101, 104, 208, 1012]; $0.powerMilli = 6_500
+            $0.blockedCards = [1012]
             $0.aims = [.with { $0.slot = 1; $0.cardID = 104; $0.targetSlot = 0; $0.progress = 320 }]
         })))
 

@@ -19,7 +19,7 @@ internal sealed partial class DesktopGame
         returnCode = field;
         Home();
         newBook = hero == null;
-        bookDraft = hero ?? new(Guid.NewGuid().ToString(), "", HeroClass.Warrior, Random.Shared.Next(1, 25));
+        bookDraft = hero ?? new(Guid.NewGuid().ToString(), "", HeroClass.Warrior, Random.Shared.Next(1, 29));
         field = bookDraft.Name; editing = true; page = Page.Hero;
         bookProblem = ""; menuScroll = 0; focus = -1;
     }
@@ -53,7 +53,9 @@ internal sealed partial class DesktopGame
             foreach (var entry in JsonNode.Parse(File.ReadAllText(Path.Combine(assets, "portraits.json")))!["portraits"]!.AsArray())
                 faceNames[(int)entry!["id"]!] = (string)entry["name"]!;
         bool spread = menuWidth >= 880 && menuWidth >= menuHeight;
-        int inset = Math.Clamp(menuWidth / 50, 8, 28);
+        // Fit four rows of classes and five rows of portraits on a 640-point laptop.
+        bool shortBook = spread && menuHeight < 760;
+        int inset = shortBook ? 12 : Math.Clamp(menuWidth / 50, 8, 28);
         int w = Math.Min(menuWidth - 2 * inset, Math.Max(880, menuHeight * 2));
         int x = (menuWidth - w) / 2;
         int margin = Math.Clamp(w / 22, 26, 55), body = w - 2 * margin, left = x + margin;
@@ -64,16 +66,16 @@ internal sealed partial class DesktopGame
         int columns = spread ? 6 : Math.Clamp((gallery + 8) / 78, 3, 6);
         int rows = (faceNames.Count + columns - 1) / columns;
         int cell = gallery / columns;
-        const int headingTop = 40, detailsTop = 130;
-        int callingTop = detailsTop + 109;
+        int headingTop = shortBook ? 24 : 40, detailsTop = shortBook ? 104 : 130;
+        int callingTop = detailsTop + (shortBook ? 100 : 109);
         int classColumns = details >= 280 ? 2 : 1;
-        int classHeight = spread ? 68 : 54;
+        int classHeight = spread && !shortBook ? 68 : 54;
         int detailsEnd = callingTop + 32 + ((catalog.Classes.Count + classColumns - 1) / classColumns) * (classHeight + 10);
         int galleryTop = spread ? detailsTop : detailsEnd + 8;
         int firstFaceY = galleryTop + 34;
         int footerHeight = (spread ? 60 : 120) + 32;
         int gallerySpace = menuHeight - 2 * inset - firstFaceY - 16 - footerHeight;
-        int faceSize = Math.Min(cell - 10, spread ? Math.Clamp(gallerySpace / rows - 10, 56, 104) : 78);
+        int faceSize = Math.Min(cell - 10, spread ? Math.Clamp(gallerySpace / rows - 10, 56, Math.Max(104, w / 18)) : 78);
         int stride = faceSize + 10;
         int controlsTop = Math.Max(detailsEnd, firstFaceY + rows * stride) + 16;
         bool canDelete = !newBook && profile.Heroes.Count > 1;
@@ -85,7 +87,7 @@ internal sealed partial class DesktopGame
         DrawFrame("spellbook_page", paper, 62, 62, 64, 64, 1, Color.White);
         MenuText(newBook ? "A NEW HERO" : "THE BOOK OF " + bookDraft.Name.ToUpperInvariant(),
             new(left, top + headingTop, body, 40), spread ? 32 : 26, BookInk, true, 0);
-        MenuText("Write your name, choose your calling, and show your face.", new(left, top + 83, body, 28), 15, BookFaded, false, 0);
+        MenuText("Write your name, choose your calling, and show your face.", new(left, top + headingTop + 43, body, 28), 15, BookFaded, false, 0);
         void Section(string name, int start, int width, int y)
         {
             float labelWidth = boldFonts.GetFont(16.8f).MeasureString(name).X;

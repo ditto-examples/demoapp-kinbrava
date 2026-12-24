@@ -24,6 +24,8 @@ internal class NativeArenaRoom(balance: ByteArray, classes: ByteArray, bots: Int
     external fun remaining(): Long
     external fun result(): LongArray
     external fun nextEvent(): LongArray?
+    external fun acceptsRegen(slot: Int, card: Int): Boolean
+    external fun effects(slot: Int, now: Long): String
     external fun view(slot: Int, now: Long): IntArray
     external fun hand(slot: Int): IntArray
 }

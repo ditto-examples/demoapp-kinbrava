@@ -9,7 +9,7 @@ class ArenaHpTest {
 
     @Test fun eachClassItsArenaHp() {
         for (c in b.classes) assertEquals(c.arenaHp, ArenaRules.arenaHp(b, c.id))
-        assertEquals(420, ArenaRules.arenaHp(b, "warrior"))
+        assertEquals(270, ArenaRules.arenaHp(b, "warrior"))
     }
 
     @Test fun anUnknownClassCountsAsTheFirst() {

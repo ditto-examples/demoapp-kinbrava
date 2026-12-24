@@ -537,10 +537,10 @@ class ArenaClient(
                 // (main actor, no suspension between the tick and the hero).
                 if (!isActive || startFlow !== flow) return@launch
                 heroStartMs = start
-                hero = ArenaHero(balance, classId, heroStartMs)
+                hero = ArenaHero(balance, classId, heroStartMs, "$matchId/" + if (smallerKey) "0" else "1")
                 logSeq = 0
                 // An opponent class this build doesn't know can't be replayed: its claims are taken as they come.
-                witness = _state.value.opponent?.classId?.takeIf { id -> balance.classes.any { it.id == id } }?.let { ArenaWitness(balance, it) }
+                witness = _state.value.opponent?.classId?.takeIf { id -> balance.classes.any { it.id == id } }?.let { ArenaWitness(balance, it, "$matchId/" + if (smallerKey) "1" else "0") }
                 Log.i(StreamHub.TAG, "arena $matchId: ${flow.logLine(start, offsetMs())}")
                 // Under the same lock, so a leave() can't land between the hero and Live and be turned back to Live.
                 updateState { it.copy(phase = ArenaPhase.Live, liveSinceMs = start) }
@@ -609,7 +609,7 @@ class ArenaClient(
                         hp = mine.hp, max_hp = mine.maxHp, power_tenths = mine.powerMilli / 100,
                         glow = if (mine.glowing) protoElement(mine.weakness) else com.ditto.runeraid.proto.Element.ELEMENT_UNSPECIFIED,
                         knocked_out = mine.knockedOut,
-                        shielded = mine.shielded,
+                        shielded = mine.shielded, effects = mine.effects,
                     ),
                 ),
                 opponent.peerKey, StreamTopic.LIVE,
@@ -649,6 +649,7 @@ class ArenaClient(
         val hero = hero ?: return
         val id = matchId ?: return
         val t = now()
+        hero.seal(t)
         val end = if (dead) ArenaEnd(clock.tick(matchNowMs()), 0) else ArenaEnd(null, hero.view(t).hpPerMille)
         if (!ends.iEnded(end, t)) return
         endAtMs = t - heroStartMs; endLogSeq = logSeq
@@ -858,7 +859,7 @@ class ArenaClient(
         e.arena_start?.let { onArenaStart(it) }
         e.arena_state?.let { s ->
             updateState {
-                it.copy(opponent = it.opponent?.copy(hp = s.hp, maxHp = maxOf(1, s.max_hp), glow = TableClient.elementOf(s.glow), knockedOut = s.knocked_out, shielded = s.shielded))
+                it.copy(opponent = it.opponent?.copy(hp = s.hp, maxHp = maxOf(1, s.max_hp), glow = TableClient.elementOf(s.glow), knockedOut = s.knocked_out, shielded = s.shielded, effects = s.effects.take(96)))
             }
         }
         e.arena_aim?.let { a ->
@@ -988,7 +989,11 @@ class ArenaClient(
                     it.copy(lastResult = TableClient.CastFeedback(0, "${card.name}: not enough power", false, false, seq = nextFeedbackSeq.getAndIncrement()),
                         fxInputs = fx.noPower(it.fxInputs, card))
                 }
-                else -> {}
+                else -> {
+                    val reason = hero.refusal(card.wireId, t) ?: "Card unavailable"
+                    updateState { it.copy(lastResult = TableClient.CastFeedback(0, "${card.name}: $reason",
+                        false, false, seq = nextFeedbackSeq.getAndIncrement())) }
+                }
             }
         }
     }
@@ -1023,7 +1028,9 @@ class ArenaClient(
     private fun autoPlayTick(mine: ArenaHeroView, opponent: Opponent) {
         if (!autoPlay || now() - lastAutoCastMs < 1_500) return
         val bot = bot ?: com.ditto.runeraid.rules.ArenaBot(balance).also { bot = it }
-        val wireId = bot.pick(mine.hand, mine.powerMilli, mine.hpPerMille, mine.shielded, opponent.glow) ?: return
+        val active = hero ?: return
+        val available = mine.hand.filter(active::acceptsRegen)
+        val wireId = bot.pick(available, mine.powerMilli, mine.hpPerMille, mine.shielded, opponent.glow) ?: return
         val pick = balance.cardByWireId(wireId) ?: return
         lastAutoCastMs = now()
         aim(pick.wireId, 1f)
@@ -1055,6 +1062,8 @@ class ArenaClient(
             Element.ICE -> com.ditto.runeraid.proto.Element.ELEMENT_ICE
             Element.HOLY -> com.ditto.runeraid.proto.Element.ELEMENT_HOLY
             Element.POISON -> com.ditto.runeraid.proto.Element.ELEMENT_POISON
+            Element.NATURE -> com.ditto.runeraid.proto.Element.ELEMENT_NATURE
+            Element.SHADOW -> com.ditto.runeraid.proto.Element.ELEMENT_SHADOW
         }
     }
 }
