@@ -1,9 +1,26 @@
 import SwiftUI
 
-/// Both menus use the same local practice match, even without a connected table.
+/// The server opens its local hosting guide first, with the player lessons one level below it.
 struct TutorialView: View {
     @Environment(\.dismiss) private var dismiss
-    @State private var page = load("")
+    @State private var page: RuleValue
+    private let server: Bool
+
+    init(server: Bool = false) {
+        self.server = server
+        _page = State(initialValue: Self.load(server ? "server" : ""))
+    }
+
+    private var backRoute: String? {
+        if let route = page.backRoute.string { return route }
+        if page.backToTutorial.flag { return server ? "server/player" : "" }
+        return nil
+    }
+
+    private func goBack() {
+        if let backRoute { page = Self.load(backRoute) }
+        else { dismiss() }
+    }
 
     private static func load(_ route: String) -> RuleValue {
         NativeGame.query("tutorial", ["balance": NativeGame.base.raw, "route": route])
@@ -12,12 +29,9 @@ struct TutorialView: View {
     var body: some View {
         VStack(spacing: 10) {
             HStack {
-                BackButton(place: page.backToTutorial.flag ? .tutorial : .menu, escape: true) {
-                    if page.backToTutorial.flag { page = Self.load("") }
-                    else { dismiss() }
-                }
-                .padding(.horizontal, 12)
-                .background { FramePanel("button_frame", pixelScale: 0.32) }
+                BackButton(place: backRoute == nil ? .menu : .tutorial, escape: true, action: goBack)
+                    .padding(.horizontal, 12)
+                    .background { FramePanel("button_frame", pixelScale: 0.32) }
                 Spacer()
                 Text(page.title.text).font(.px(.title2, .bold)).foregroundStyle(Palette.gold)
             }
@@ -31,6 +45,7 @@ struct TutorialView: View {
             else { RoomBackdropView(wing: "training_hall").overlay(.black.opacity(0.45)).ignoresSafeArea() }
         }
         .foregroundStyle(Palette.text)
+        .accessibilityAction(.escape, goBack)
         #if os(macOS)
         .frame(width: 560, height: 680)
         #endif
@@ -49,13 +64,12 @@ struct TutorialView: View {
                         ForEach(Array(row.list.enumerated()), id: \.offset) { _, item in
                             if item.effects.optional != nil {
                                 guideCard(item)
+                            } else if server && item.action.text.isEmpty {
+                                instruction(item)
                             } else if item.action.text.isEmpty {
                                 tile(item, columns: 1)
                             } else {
-                                Button {
-                                    SoundPlayer.shared.cue("ui.tap")
-                                    page = Self.load(item.action.text)
-                                } label: {
+                                Button { choose(item) } label: {
                                     tile(item, columns: row.list.count)
                                 }
                                 .buttonStyle(.plain)
@@ -322,6 +336,21 @@ struct TutorialView: View {
             Image(decorative: image, scale: 1)
                 .interpolation(.none).resizable().scaledToFit().frame(width: size, height: size)
         }
+    }
+
+    private func instruction(_ item: RuleValue) -> some View {
+        HStack(spacing: 12) {
+            picture(item.art.text, size: 44)
+            VStack(alignment: .leading, spacing: 5) {
+                Text(item.label.text).font(.px(.headline, .bold)).foregroundStyle(Palette.gold)
+                Text(item.detail.text).font(.px(.body))
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(.horizontal, 20).padding(.vertical, 16)
+        .background { FramePanel(item.frame.text, pixelScale: 0.38) }
+        .accessibilityElement(children: .combine)
     }
 
     private func guideCard(_ item: RuleValue) -> some View {

@@ -418,11 +418,121 @@ Json bossLesson(const Json &b, string route) {
                            "tourney_champion");
   return result;
 }
-} // namespace
 
-Json tutorial(const Json &request) {
-  const auto &b = request.at("balance");
-  auto route = word(request, "route");
+// The server lessons are local, even when the host has a live table. Only
+// navigation tiles have actions. A step can never invoke a real host control.
+Json serverGuide(const string &route) {
+  auto step = [](string label, string detail, string art) {
+    return Json::array({tile(label, "", false, detail, art, -1, "message_frame")});
+  };
+  auto link = [](string label, string topic, string art, string detail = "") {
+    return Json::array({tile(label, "server/" + topic, false, detail, art)});
+  };
+
+  Json page;
+  if (route == "server/setup")
+    page = screen("Set up the table",
+        "Use an iPad or Mac as the server. Keep it open and use matching game versions on all devices.",
+        {step("1. Connect the devices",
+              "In SETTINGS → NETWORK, leave at least one connection on. For a mixed group, put everyone on the same Wi-Fi network and enable Wi-Fi in each app.",
+              "net_wifi"),
+         step("2. Check the connection type",
+              "P2P Wi-Fi alone cannot link Apple and Android. Bluetooth works across both, but use Wi-Fi for tournaments. On Bluetooth alone, waiting players have no ping readings and watching is off by default.",
+              "net_bluetooth"),
+         step("3. Label the event",
+              "For event rankings, turn on EVENT in SETTINGS. Use the same EVENT NAME across tables and a different TABLE LABEL for each. Labels don’t restrict access. Set them before the run.",
+              "cog"),
+         step("4. Find a missing phone",
+              "Close SETTINGS to apply changes. In PRESENCE VIEWER, find the phone by device code and tap it to see its links. If it’s missing, check network permissions and Wi-Fi on both devices.",
+              "presence"),
+         link("Next · Host a Raid", "raid", "mode_raid")});
+  else if (route == "server/raid")
+    page = screen("Host a Raid",
+        "One to four heroes fight together through a series of rooms. Defeat the boss to win.",
+        {step("1. Set the difficulty",
+              "In SETTINGS → GAME, pick EASY, NORMAL or HARD, or let PLAYERS VOTE. Ties favor the easier option. With no votes, the game picks Normal. Changes during play apply to the next run.",
+              "cog"),
+         step("2. Share the JOIN CODE",
+              "Open RAID. On each phone, choose RAID W/HOST, select a hero, enter the four letters and tap JOIN. NEW CODE replaces the code and keeps seated players.",
+              "mode_raid"),
+         step("3. Check PLAYERS",
+              "Wait for everyone to appear. To try it alone, choose a class and skill and use + ADD BOT. Bots take a seat and make the whole run unranked.",
+              "class_warrior"),
+         step("4. Press START ROOM",
+              "Start with at least one seat filled. Seated players can reconnect, but nobody new can join. Between rooms, wait for players or the timer, or press CONTINUE to move everyone on.",
+              "tourney_start"),
+         step("5. Return to the lobby",
+              "END RAID stops a run early and keeps the score. After any result, press BACK TO LOBBY to admit players or change bots. MENU keeps the table active.",
+              "tutorial_replay"),
+         link("Next · Register a tournament", "register", "menu_tournament")});
+  else if (route == "server/register")
+    page = screen("Registration",
+        "PVP TOURNAMENT is single elimination. For a casual 1v1, both phones open ARENA PVP. One creates a match and the other joins. 2v2 needs a tournament.",
+        {step("1. Open PVP TOURNAMENT",
+              "If the Raid table is in use, confirming Close raid ends the run and removes everyone, including bots. Raid joins and host bots stay off in tournament mode.",
+              "menu_tournament"),
+         step("2. Choose 1V1 or 2V2",
+              "Press OPEN REGISTRATION once sync is ready. On each phone, open TOURNAMENT, choose a hero and select this tournament. No Raid code is needed.",
+              "tourney_register"),
+         step("1V1 · 2, 4, 8, 16 or 32 players",
+              "Each player taps REGISTER. Check the entrants on the server. With six players, invite two more to reach eight or ask two to withdraw to play with four.",
+              "tourney_1v1"),
+         step("2V2 · 4, 8, 16 or 32 players",
+              "One partner taps CREATE A TEAM. The other enters the four-letter TEAM CODE and taps JOIN A TEAM. PLAY SOLO lets the server pair players at the draw.",
+              "tourney_2v2"),
+         step("3. Check the bracket size",
+              "Only the first 32 entrants count. REMOVE bars that entry for this tournament. Once the count fits, confirm START TOURNAMENT to lock the roster, heroes and teams.",
+              "tourney_ladder"),
+         link("Next · Run the matches", "matches", "tourney_start")});
+  else if (route == "server/matches")
+    page = screen("Run the matches",
+        "Play one match at a time. Winners advance until one player or team is champion. Replay a tie.",
+        {step("1. Call the fighters",
+              "Press NEXT MATCH. Ask fighters to keep TOURNAMENT open near the server. When all fighters are ready, press START MATCH.",
+              "tourney_start"),
+         step("2. Invite spectators",
+              "Other entrants, even eliminated players, can tap WATCH. Up to four can watch by default on Wi-Fi. Spectators cannot play cards.",
+              "tourney_watch"),
+         step("3. Handle a missing player",
+              "The timer only reminds you to check in. You decide whether to wait or use FORFEIT. In 2V2 the whole team forfeits. Use RESTART MATCH during countdown or play to start that match over.",
+              "tourney_2v2"),
+         step("4. Check each result",
+              "Use CHANGE RESULT to correct a win or replay a match before the winner’s next match starts. After a server relaunch, press RESUME to continue the saved tournament.",
+              "tutorial_replay"),
+         step("5. Finish or switch modes",
+              "After the final, pick NEW TOURNAMENT or return to RAID from MENU. To switch sooner, use CANCEL TOURNAMENT. Leaving the screen keeps registration or play active.",
+              "tourney_champion"),
+         link("Next · Scores and prizes", "prizes", "menu_leaderboards")});
+  else if (route == "server/prizes")
+    page = screen("Scores and prizes",
+        "Raid and phone Arena results sync over the mesh. Tournament matches crown a champion but don’t add leaderboard scores or issue prize codes.",
+        {step("1. Open LEADERBOARD",
+              "Choose the event name or ALL TIME. TOP TEAMS lists winning Raid teams of two to four by difficulty. Damage, healing and Arena wins rank individuals.",
+              "menu_leaderboards"),
+         step("2. Check eligibility",
+              "Bots and autoplay exclude the entire game from rankings. Human players can still claim a prize from that game. Bots never get codes.",
+              "mode_arena"),
+         step("3. Ask for the code",
+              "Have the player open SETTINGS → MY CODES with the right hero selected. In CLAIM, use SCAN on an iPad with camera access or ENTER CODE on either server. SEARCH by name is lookup only.",
+              "tourney_register"),
+         step("4. Issue one prize",
+              "Wait for the record to sync. Check the hero and result, then press MARK CLAIMED only for an unclaimed code. Use one claim desk if hosts are offline to avoid duplicate prizes.",
+              "tourney_champion"),
+         link("Review table setup", "setup", "cog")});
+  else
+    return screen("Server tutorial",
+        "Choose a topic or start with setup. These lessons won’t change your live table.",
+        {link("Set up the table", "setup", "cog", "Network, event labels and Presence Viewer"),
+         link("Host a Raid", "raid", "mode_raid", "Join codes, difficulty and bots"),
+         link("Register a tournament", "register", "menu_tournament", "1v1 and 2v2 bracket sizes, team codes and solos"),
+         link("Run the matches", "matches", "tourney_ladder", "Call fighters, watch and correct results"),
+         link("Scores and prizes", "prizes", "menu_leaderboards", "Rankings and prize claims"),
+         link("Player tutorial", "player", "menu_demo", "Practice games, class guide and card combos")});
+  page["backRoute"] = "server";
+  return page;
+}
+
+Json playerTutorial(const Json &b, const string &route) {
   if (route.empty())
     return screen(
         "TUTORIAL",
@@ -559,5 +669,18 @@ Json tutorial(const Json &request) {
       step.rfind("boss", 0) == 0)
     return bossLesson(b, route);
   return practice(b, route);
+}
+} // namespace
+
+Json tutorial(const Json &request) {
+  const auto route = word(request, "route");
+  if (route == "server/player") {
+    auto page = playerTutorial(request.at("balance"), "");
+    page["backRoute"] = "server";
+    return page;
+  }
+  if (route == "server" || route.rfind("server/", 0) == 0)
+    return serverGuide(route);
+  return playerTutorial(request.at("balance"), route);
 }
 } // namespace rrgame
