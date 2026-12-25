@@ -19,6 +19,12 @@ extern "C" {
 
 typedef struct rrfx_engine rrfx_engine;
 
+/* Castle title screen. Source and destination are distinct, tightly packed, top-down RGBA8
+ * buffers of RRFX_MENU_BYTES bytes each. Time is monotonic seconds. */
+enum { RRFX_MENU_WIDTH = 432, RRFX_MENU_HEIGHT = 576,
+       RRFX_MENU_BYTES = RRFX_MENU_WIDTH * RRFX_MENU_HEIGHT * 4, RRFX_MENU_FPS = 15 };
+void rrfx_menu_frame(const uint8_t* source, uint8_t* destination, double seconds);
+
 /* Effects level. */
 static const int32_t RRFX_LEVEL_FULL = 0;
 static const int32_t RRFX_LEVEL_REDUCED = 1;

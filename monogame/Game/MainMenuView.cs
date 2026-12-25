@@ -15,6 +15,44 @@ internal sealed partial class DesktopGame
     int menuWidth, menuHeight;
     float menuScroll, menuScrollLimit;
 
+    [System.Runtime.InteropServices.LibraryImport("rrfx")]
+    private static unsafe partial void rrfx_menu_frame(Color* source, Color* destination, double seconds);
+
+    Color[]? castleArt, castlePixels;
+    Texture2D? castleTexture;
+    long castleTick = -1;
+
+    unsafe void DrawCastle(Rectangle window)
+    {
+        if (Texture("background_menu") is not { } art) return;
+        var image = art;
+        if (!reducedFx && art.Width == 432 && art.Height == 576)
+        {
+            if (castleTexture == null)
+            {
+                castleArt = new Color[art.Width * art.Height];
+                art.GetData(castleArt);
+                castlePixels = new Color[castleArt.Length];
+                castleTexture = new Texture2D(GraphicsDevice, art.Width, art.Height);
+            }
+            long tick = (long)(clock * 15);
+            if (castleTick != tick)
+            {
+                fixed (Color* source = castleArt, destination = castlePixels)
+                    rrfx_menu_frame(source, destination, clock);
+                castleTexture.SetData(castlePixels!);
+                castleTick = tick;
+            }
+            image = castleTexture;
+        }
+        // Aspect fill, keeping the sky visible on wide screens.
+        float scale = Math.Max((float)window.Width / image.Width, (float)window.Height / image.Height);
+        int w = Math.Max(1, (int)Math.Round(window.Width / scale));
+        int h = Math.Max(1, (int)Math.Round(window.Height / scale));
+        batch.Draw(image, window, new Rectangle((image.Width - w) / 2, 0, w, h), Color.White);
+    }
+
+
     void SetViewportTransform()
     {
         var view = GraphicsDevice.Viewport;
@@ -55,7 +93,7 @@ internal sealed partial class DesktopGame
     void DrawHome()
     {
         var window = new Rectangle(0, 0, menuWidth, menuHeight);
-        Art("background_menu", window, crop: true);
+        DrawCastle(window);
         batch.Draw(menuScrim, window, Color.White);
 
         const int rowCount = 7, footerHeight = 66;
@@ -84,6 +122,7 @@ internal sealed partial class DesktopGame
         int brandX = split ? 16 + columnWidth / 2 : menuWidth / 2;
         int menuX = split ? menuWidth - brandX : brandX;
         int brandTop = split ? (menuHeight - brandHeight - 10 - footerHeight) / 2 : top;
+        Art("wordmark-stacked", new(brandX - wordWidth / 2, brandTop + 3, wordWidth, wordHeight), tint: Ink);
         Art("wordmark-stacked", new(brandX - wordWidth / 2, brandTop, wordWidth, wordHeight));
         Art("emblem", new(brandX - emblem / 2, brandTop + wordHeight - trim, emblem, emblem));
         if (collectLabels)

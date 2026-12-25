@@ -173,7 +173,7 @@ internal sealed partial class DesktopGame : Game
         foreach (var fallback in FontFallback.Fonts) { fonts.AddFont(fallback); boldFonts.AddFont(fallback); }
         menuScrim = new(GraphicsDevice, 1, 256);
         menuScrim.SetData(Enumerable.Range(0, 256)
-            .Select(i => Color.Black * (0.5f + 0.3f * i / 255f)).ToArray());
+            .Select(i => Color.Black * (0.32f + 0.46f * i / 255f)).ToArray());
         pixel = new(GraphicsDevice, 1, 1);
         pixel.SetData(new[] { Color.White });
         catalog = new(Path.Combine(assets, "balance.json"));
@@ -232,6 +232,7 @@ internal sealed partial class DesktopGame : Game
         foreach (var t in textures.Values) t.Dispose();
         clipRasterizer.Dispose();
         menuScrim?.Dispose();
+        castleTexture?.Dispose();
         splashGradient?.Dispose();
         targetRules?.Dispose();
         boldFonts?.Dispose();

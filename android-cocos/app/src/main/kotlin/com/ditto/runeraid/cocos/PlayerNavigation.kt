@@ -239,7 +239,7 @@ internal class PlayerNavigation(
                         .collect { if (page == TOURNAMENT_PAGE || (page == "SETTINGS" && settingsOverMatch)) publish() }
                 }
             }
-            launch { table.settings.effective.collect { if (page == "SETTINGS" || page == "LEADERBOARDS") publish() } }
+            launch { table.settings.effective.collect { if (page == "MENU" || page == "SETTINGS" || page == "LEADERBOARDS") publish() } }
             launch { service.status.collectLatest { status ->
                 if (page == "SETTINGS" && status.started && radios == openedRadios) {
                     openedRadios = status.transportSet
@@ -811,13 +811,21 @@ internal class PlayerNavigation(
             .put("back", backJson()).toString()
     }
 
+    fun menuMotionChanged() {
+        if (page == "MENU" && scope != null) publish()
+    }
+
     private fun menuPage(): String {
+        // As with monster art, standard Game Mode can keep the low-rate loop.
+        val effects = table.settings.effective.value.effects
+        val still = CocosReplayBridge.animationsOff() || effects == EffectsChoice.REDUCED ||
+            (effects == EffectsChoice.AUTO && CocosReplayBridge.batteryMode())
         val rows = JSONArray()
         cocosMenuItems(tournament != null).forEach {
             rows.put(JSONObject().put("text", it.title).put("action", it.name)
                 .put("asset", "icons/${it.icon}.png").put("enabled", true))
         }
-        return JSONObject().put("page", "MENU").put("title", "").put("rows", rows)
+        return JSONObject().put("page", "MENU").put("still", still).put("title", "").put("rows", rows)
             .put("clientVersion", "Client v${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE})")
             .put("device", service.deviceCode).toString()
     }

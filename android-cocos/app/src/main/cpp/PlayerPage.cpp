@@ -1,3 +1,5 @@
+#include "rrfx.h"
+#include <memory>
 #include "SceneAccessibility.h"
 #include "PlayerPage.h"
 #include "PlayingCard.h"
@@ -156,6 +158,11 @@ Brand brandBlock(bool large, float emblemWidth) {
     if (word) {
         const auto h = word->getBoundingBox().size.height;
         word->setPosition(Vec2(0, -h / 2));
+        auto shadow = Sprite::createWithTexture(word->getTexture());
+        shadow->setColor(Color3B(9, 6, 22));
+        shadow->setScale(word->getScale());
+        shadow->setPosition(Vec2(0, -h / 2 - 3));
+        node->addChild(shadow, -1);
         y += h;
     }
     if (emblem) {
@@ -1616,6 +1623,34 @@ Node* arenaPrize(const rapidjson::Value& prize, Size viewport, float density, fl
     return page;
 }
 
+namespace {
+// Decode once per menu. The sprite owns its clock and a private texture, so
+// leaving the page releases both without changing the shared PNG cache.
+Sprite* castle(Node* parent, float screenW, bool still) {
+    constexpr auto path = "backgrounds/background_menu.png";
+    if (still) return picture(parent, path, screenW);
+    auto image = std::make_shared<Image>();
+    if (!image->initWithImageFile(path) || image->getWidth() != RRFX_MENU_WIDTH ||
+        image->getHeight() != RRFX_MENU_HEIGHT || image->getPixelFormat() != backend::PixelFormat::RGBA8888 ||
+        image->getDataLen() != RRFX_MENU_BYTES)
+        return picture(parent, path, screenW);
+    auto texture = new Texture2D();
+    texture->autorelease();
+    if (!texture->initWithImage(image.get())) return picture(parent, path, screenW);
+    texture->setAliasTexParameters();
+    auto sprite = Sprite::createWithTexture(texture);
+    sprite->setScale(screenW / sprite->getContentSize().width);
+    parent->addChild(sprite);
+    auto pixels = std::make_shared<std::vector<uint8_t>>(RRFX_MENU_BYTES);
+    sprite->schedule([image, pixels, texture](float) {
+        const auto now = std::chrono::steady_clock::now().time_since_epoch();
+        rrfx_menu_frame(image->getData(), pixels->data(), std::chrono::duration<double>(now).count());
+        texture->updateWithData(pixels->data(), 0, 0, RRFX_MENU_WIDTH, RRFX_MENU_HEIGHT);
+    }, 1.f / RRFX_MENU_FPS, "castle");
+    return sprite;
+}
+} // namespace
+
 Node* makePage(const rapidjson::Document& data, Node* previous) {
     const float offset = scrollOffset(previous);
     auto previousStrip = previous ? utils::findChild<ScrollView*>(previous, "hero-strip") : nullptr;
@@ -1643,12 +1678,13 @@ Node* makePage(const rapidjson::Document& data, Node* previous) {
         screenW, screenH);
     page->addChild(bg);
     if (menu || (route == "TUTORIAL" && !data.HasMember("fight"))) {
-        auto art = picture(bg, menu ? "backgrounds/background_menu.png" : "backgrounds/background_training_hall.png", screenW);
+        auto art = menu ? castle(bg, screenW, data.HasMember("still") && data["still"].GetBool())
+                        : picture(bg, "backgrounds/background_training_hall.png", screenW);
         if (art) {
             art->setScale(std::max(art->getScale(), screenH / art->getContentSize().height));
-            art->setPosition(Vec2(screenW / 2, screenH / 2));
+            art->setPosition(Vec2(screenW / 2, menu ? screenH - art->getBoundingBox().size.height / 2 : screenH / 2));
         }
-        auto scrim = LayerGradient::create(Color4B(0, 0, 0, 128), Color4B(0, 0, 0, 204), Vec2(0, -1));
+        auto scrim = LayerGradient::create(Color4B(0, 0, 0, menu ? 82 : 128), Color4B(0, 0, 0, menu ? 199 : 204), Vec2(0, -1));
         scrim->setContentSize(Size(screenW, screenH));
         bg->addChild(scrim);
     }

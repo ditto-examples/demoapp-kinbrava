@@ -43,6 +43,7 @@ struct MainMenuView: View {
             if let wordmark = UIArt.branding("wordmark-stacked") {
                 Image(decorative: wordmark, scale: 1).resizable().interpolation(.none).scaledToFit()
                     .frame(width: large ? 230 : 190)
+                    .shadow(color: Color.black.opacity(0.9), radius: 0, y: 3)
             } else {
                 Text("Kinbrava Mesh").font(.px(size: 30, .heavy)).foregroundStyle(Palette.gold)
             }
@@ -123,9 +124,9 @@ struct MainMenuBackground: View {
             ZStack {
                 Palette.background
                 if let art = BackgroundArt.cgImage(wing: "menu") {
-                    Image(decorative: art, scale: 1).resizable().interpolation(.none).scaledToFill()
-                        .frame(width: geo.size.width, height: geo.size.height).clipped()
-                    LinearGradient(colors: [.black.opacity(0.5), .black.opacity(0.65), .black.opacity(0.8)], startPoint: .top, endPoint: .bottom)
+                    CastleBackdrop(art: art)
+                        .frame(width: geo.size.width, height: geo.size.height, alignment: .top).clipped()
+                    LinearGradient(colors: [.black.opacity(0.32), .black.opacity(0.55), .black.opacity(0.78)], startPoint: .top, endPoint: .bottom)
                 } else {
                     RadialGradient(stops: [.init(color: Color(red: 0x14 / 255, green: 0x21 / 255, blue: 0x3D / 255), location: 0),
                                            .init(color: Color(red: 0x07 / 255, green: 0x0B / 255, blue: 0x14 / 255), location: 0.55),
@@ -137,5 +138,42 @@ struct MainMenuBackground: View {
         }
         .ignoresSafeArea()
         .accessibilityHidden(true)
+    }
+}
+
+/// Scope the clock to the illustration. Menu controls, focus and scrolling never tick.
+private struct CastleBackdrop: View {
+    let art: CGImage
+    @Environment(\.scenePhase) private var phase
+    @State private var animation: MenuAnimation?
+    @State private var motion: MotionPreference?
+    @State private var reduced = true
+
+    var body: some View {
+        Group {
+            if let animation, !reduced, phase == .active {
+                TimelineView(.animation(minimumInterval: MenuAnimation.interval)) { _ in
+                    picture(animation.frame(seconds: ProcessInfo.processInfo.systemUptime) ?? art)
+                }
+            } else {
+                picture(art)
+            }
+        }
+        .onAppear {
+            let preference = MotionPreference()
+            reduced = preference.reduced
+            preference.onChange = { [binding = $reduced] in binding.wrappedValue = $0 }
+            motion = preference
+            animation = MenuAnimation(art: art)
+        }
+        .onDisappear {
+            motion?.onChange = nil
+            motion = nil
+            animation = nil
+        }
+    }
+
+    private func picture(_ image: CGImage) -> some View {
+        Image(decorative: image, scale: 1).resizable().interpolation(.none).scaledToFill()
     }
 }
