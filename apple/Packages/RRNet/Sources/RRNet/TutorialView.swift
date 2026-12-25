@@ -1,25 +1,27 @@
 import SwiftUI
 
-/// The server opens its local hosting guide first, with the player lessons one level below it.
+/// Player lessons fill the current presentation, including when opened from the server guide.
 struct TutorialView: View {
-    @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var textSize
+    private let onClose: () -> Void
     @State private var page: RuleValue
     private let server: Bool
 
-    init(server: Bool = false) {
+    init(server: Bool = false, onClose: @escaping () -> Void) {
+        self.onClose = onClose
         self.server = server
-        _page = State(initialValue: Self.load(server ? "server" : ""))
+        _page = State(initialValue: Self.load(server ? "server/player" : ""))
     }
 
     private var backRoute: String? {
         if let route = page.backRoute.string { return route }
-        if page.backToTutorial.flag { return server ? "server/player" : "" }
+        if page.backToTutorial.flag || server { return server ? "server/player" : "" }
         return nil
     }
 
     private func goBack() {
-        if let backRoute { page = Self.load(backRoute) }
-        else { dismiss() }
+        if let backRoute, backRoute != "server" { page = Self.load(backRoute) }
+        else { onClose() }
     }
 
     private static func load(_ route: String) -> RuleValue {
@@ -35,10 +37,10 @@ struct TutorialView: View {
                 Spacer()
                 Text(page.title.text).font(.px(.title2, .bold)).foregroundStyle(Palette.gold)
             }
+            .clearsWindowControls()
             if inPractice { practice } else { guide }
         }
         .padding(inPractice ? 10 : 16)
-        .frame(maxWidth: inPractice ? 960 : 620)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background {
             if inPractice { FightBackground() }
@@ -46,41 +48,52 @@ struct TutorialView: View {
         }
         .foregroundStyle(Palette.text)
         .accessibilityAction(.escape, goBack)
-        #if os(macOS)
-        .frame(width: 560, height: 680)
-        #endif
     }
 
     private var guide: some View {
-        ScrollView {
+        let rows = page.rows.list
+        // Class choices and mode tabs precede the deck. Keep each set of controls
+        // together so the first card never lands beside the class or mode picker.
+        let controls = rows.prefix { $0.list.count > 1 }
+        let columns = [GridItem(.adaptive(minimum: textSize.isAccessibilitySize ? 540 : 340), spacing: 12, alignment: .top)]
+        return ScrollView {
             VStack(spacing: 10) {
                 Text(page.prompt.text)
                     .font(.px(.body)).multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 20).padding(.vertical, 14).frame(maxWidth: .infinity)
                     .background { FramePanel("message_frame", pixelScale: 0.38) }
-                ForEach(Array(page.rows.list.enumerated()), id: \.offset) { _, row in
-                    HStack(spacing: 6) {
-                        ForEach(Array(row.list.enumerated()), id: \.offset) { _, item in
-                            if item.effects.optional != nil {
-                                guideCard(item)
-                            } else if server && item.action.text.isEmpty {
-                                instruction(item)
-                            } else if item.action.text.isEmpty {
-                                tile(item, columns: 1)
-                            } else {
-                                Button { choose(item) } label: {
-                                    tile(item, columns: row.list.count)
-                                }
-                                .buttonStyle(.plain)
-                                .accessibilityAddTraits(item.focus.flag ? .isSelected : [])
-                            }
+                if let modes = controls.last {
+                    let classes = controls.dropLast().flatMap(\.list)
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 130), spacing: 8)], spacing: 8) {
+                        ForEach(classes, id: \.action.text) { item in
+                            option(item, columns: 2)
+                        }
+                    }
+                    HStack(spacing: 8) {
+                        ForEach(modes.list, id: \.action.text) { item in
+                            option(item, columns: modes.list.count)
+                        }
+                    }
+                }
+                LazyVGrid(columns: columns, spacing: 12) {
+                    ForEach(rows.dropFirst(controls.count).flatMap(\.list), id: \.art.text) { item in
+                        if item.effects.optional != nil {
+                            guideCard(item)
+                        } else {
+                            option(item, columns: 1)
                         }
                     }
                 }
             }
         }
         .id(page.title.text)
+    }
+
+    private func option(_ item: RuleValue, columns: Int) -> some View {
+        Button { choose(item) } label: { tile(item, columns: columns) }
+            .buttonStyle(.plain)
+            .accessibilityAddTraits(item.focus.flag ? .isSelected : [])
     }
 
     private var inPractice: Bool { page.fight.optional != nil }
@@ -336,21 +349,6 @@ struct TutorialView: View {
             Image(decorative: image, scale: 1)
                 .interpolation(.none).resizable().scaledToFit().frame(width: size, height: size)
         }
-    }
-
-    private func instruction(_ item: RuleValue) -> some View {
-        HStack(spacing: 12) {
-            picture(item.art.text, size: 44)
-            VStack(alignment: .leading, spacing: 5) {
-                Text(item.label.text).font(.px(.headline, .bold)).foregroundStyle(Palette.gold)
-                Text(item.detail.text).font(.px(.body))
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .fixedSize(horizontal: false, vertical: true)
-        .padding(.horizontal, 20).padding(.vertical, 16)
-        .background { FramePanel(item.frame.text, pixelScale: 0.38) }
-        .accessibilityElement(children: .combine)
     }
 
     private func guideCard(_ item: RuleValue) -> some View {

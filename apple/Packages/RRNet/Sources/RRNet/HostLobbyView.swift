@@ -45,7 +45,9 @@ public struct HostLobbyView: View {
 
     public var body: some View {
         Group {
-            if showMenu {
+            if showTutorial {
+                HostTutorialView { showTutorial = false }
+            } else if showMenu {
                 HostMenuView(showTournament: tournament != nil, onPick: pick)
             } else {
                 tableScreen
@@ -85,7 +87,6 @@ public struct HostLobbyView: View {
             }
         }
         // Full screen on an iPad (every section in view), a sheet the window's size on a Mac (`configCover`).
-        .configCover(isPresented: $showTutorial) { TutorialView(server: true) }
         .configCover(isPresented: $showNetwork) {
             HostConfigSheet(table: table, bootstrap: bootstrap,
                             raidPaused: table.pauseLine,
@@ -172,6 +173,7 @@ public struct HostLobbyView: View {
     /// Shows the table screen with its sidebar open.
     private func open() {
         columns = .all
+        showTutorial = false
         showMenu = false
     }
 

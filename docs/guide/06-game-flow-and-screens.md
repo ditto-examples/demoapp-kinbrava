@@ -244,7 +244,9 @@ Settings and the Presence Viewer open only from here. Code: `RRNet/MainMenuView.
 
 The Mesh Server bot picker uses the same class tips and emblems as the guide. Raid monster tags show setup timers. Hero tags show remaining healing ticks and the amount a ward can absorb. [Classes and cards](12-classes-and-cards.md) explains the numbers.
 
-On the iPad or Mac Mesh Server, open **TUTORIAL** for the hosting guide. Start with network and event setup, or go straight to Raid, tournament registration, match management, or scores and prizes. Each lesson links to the next. The numbered steps are instructions only. They leave the live table, settings and records untouched. Use **‹ TUTORIAL** to return to the topics and **‹ MENU** to operate the server.
+On the iPad or Mac Mesh Server, **TUTORIAL** replaces the menu in the same window. Wide windows show the topics beside the current lesson. In portrait, a compact topic bar sits above the lesson. Both open with network and event setup. Select Raid, tournament registration, match management or scores and prizes directly, or follow the link to the next lesson. The numbered steps leave the live table, settings and records untouched. Narrow windows and large text sizes can show the topics separately, with **‹ TUTORIAL** to return to them. **‹ MENU** returns to the server menu.
+
+The Apple player lessons also use the full Mac window and iPad presentation. The class and mode pickers sit above a grid that fits more cards across as the window grows. The iPhone keeps its sheet.
 
 Open **TUTORIAL** from the player or desktop menu, or **Player tutorial** inside the server guide. **Learn Raid** puts you in a Warrior's hand against a Skeleton Archer. Drag Cleave onto the archer in the training hall, drag Shield Wall onto YOU, interrupt the special attack, skip the power refill and drag Flame Brand onto the archer to exploit its fire weakness. Gold highlights show the next card and target. You can also tap the card and then its target. Missed drops cost nothing. The last two steps teach separate targets and a repeating boss countdown. At zero, the boss hits without knocking the learner out. A victory sting, medal and confetti celebrate the last hit on the same battlefield. The class and mode buttons use their menu emblems, and the deck cards use their combat frames. A missed tap gives a hint. The guided match has no deadline. **Restart** resets the match and **MENU** exits.
 
@@ -260,7 +262,7 @@ Open **TUTORIAL** from the player or desktop menu, or **Player tutorial** inside
 
 `cpp/rules/src/raid/PracticeRaid.cpp` uses the local Raid room with two seats and a fixed seed. A short replay of casts, one-second ticks and room advances reconstructs each snapshot. The lesson pauses during drags, between rooms and in the background. It has no live table, record or prize code.
 
-The shared `tutorial` query in `cpp/rules/src/catalog/Tutorial.cpp` reads the packaged balance. It returns local pages with action destinations for SwiftUI `TutorialView`, Cocos `PlayerNavigation` and `PlayerPage.cpp`, and MonoGame `TutorialView.cs`. Practice uses scripted hits and a short enemy health bar. It never joins a table or writes a result. The native catalog test walks the actions, retries and replay and checks each deck against balance.
+The shared `tutorial` query in `cpp/rules/src/catalog/Tutorial.cpp` reads the packaged balance. It returns local pages with action destinations for SwiftUI `HostTutorialView` and `TutorialView`, Cocos `PlayerNavigation` and `PlayerPage.cpp`, and MonoGame `TutorialView.cs`. Practice uses scripted hits and a short enemy health bar. It never joins a table or writes a result. The native catalog test walks the actions, retries and replay and checks each deck against balance.
 
 ### Tournament lobby, phase 3: the ladder (the phone)
 
