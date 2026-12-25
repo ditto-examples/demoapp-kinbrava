@@ -45,7 +45,9 @@ public struct HostLobbyView: View {
 
     public var body: some View {
         Group {
-            if showMenu {
+            if showTutorial {
+                HostTutorialView { showTutorial = false }
+            } else if showMenu {
                 HostMenuView(showTournament: tournament != nil, onPick: pick)
             } else {
                 tableScreen
@@ -75,16 +77,16 @@ public struct HostLobbyView: View {
         // Play in progress always shows (launch switches, a re-adopted registration, RR_AUTOSTART).
         .onChange(of: tournament?.mode == .tournament) { _, on in if on { open() } }
         .onChange(of: table.roomStarted) { _, started in if started { open() } }
-        // RR_HOST_SCREEN=raid|tournament (test runs): open that table screen at launch, as the menu button does.
+        // RR_HOST_SCREEN=tutorial|raid|tournament (test runs): open that screen at launch, as the menu button does.
         .task {
             switch ProcessInfo.processInfo.environment["RR_HOST_SCREEN"] {
+            case "tutorial": pick(.tutorial)
             case "raid": enter(.raid)
             case "tournament": enter(.tournament)
             default: break
             }
         }
         // Full screen on an iPad (every section in view), a sheet the window's size on a Mac (`configCover`).
-        .configCover(isPresented: $showTutorial) { TutorialView() }
         .configCover(isPresented: $showNetwork) {
             HostConfigSheet(table: table, bootstrap: bootstrap,
                             raidPaused: table.pauseLine,
@@ -171,6 +173,7 @@ public struct HostLobbyView: View {
     /// Shows the table screen with its sidebar open.
     private func open() {
         columns = .all
+        showTutorial = false
         showMenu = false
     }
 

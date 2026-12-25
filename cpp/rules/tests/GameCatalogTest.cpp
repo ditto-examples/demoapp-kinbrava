@@ -2,6 +2,7 @@
 #include "rrgame.h"
 #include "../src/Draw.hpp"
 #include <set>
+#include <vector>
 #include <fstream>
 #include <iostream>
 #include <memory>
@@ -106,6 +107,28 @@ static void tutorialTest(const Json &balance) {
     return screen;
   };
   auto home = page("");
+  const auto server = page("server");
+  const auto &topics = server.at("rows");
+  const std::vector<std::string> lessons = {"server/setup", "server/raid", "server/register",
+                                            "server/matches", "server/prizes"};
+  check(!server.contains("backRoute") && topics.size() == lessons.size() + 1,
+        "Server tutorial opens its own topic list");
+  for (size_t i = 0; i < lessons.size(); ++i) {
+    check(topics[i][0]["action"] == lessons[i], "Missing host topic");
+    const auto lesson = page(lessons[i]);
+    const auto &rows = lesson.at("rows");
+    check(lesson.at("backRoute") == "server" && !lesson.contains("fight") &&
+              !lesson.contains("tick") && rows.size() > 1,
+          "Hosting lessons are local reading pages with a way back");
+    for (size_t j = 0; j + 1 < rows.size(); ++j)
+      check(rows[j].size() == 1 && rows[j][0]["action"] == "" && rows[j][0]["detail"] != "",
+            "Hosting instructions are read-only");
+    check(rows.back()[0]["action"] == lessons[(i + 1) % lessons.size()],
+          "Next links follow the topic list");
+  }
+  const auto practiceMenu = page(topics.back()[0]["action"]);
+  check(practiceMenu.at("rows") == home.at("rows") && practiceMenu.at("backRoute") == "server" &&
+            !home.contains("backRoute"), "Only the host's player lessons lead back to the server tutorial");
   const std::string intro = home.at("prompt");
   check(intro.find("Raid") != std::string::npos &&
             intro.find("PvP") != std::string::npos,

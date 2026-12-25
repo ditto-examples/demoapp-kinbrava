@@ -154,8 +154,15 @@ public struct PlayerView: View {
         }
         .font(.px(.body)) // default for text without its own font
         .onGeometryChange(for: CGSize.self) { $0.size } action: { windowSize = $0 }
-        // Full screen on an iPad, a sheet on an iPhone and a Mac (`configCover`).
-        .configCover(isPresented: $showTutorial) { TutorialView() }
+        #if os(macOS)
+        .disabled(showTutorial)
+        .accessibilityHidden(showTutorial)
+        .overlay {
+            if showTutorial { TutorialView { showTutorial = false } }
+        }
+        #else
+        .configCover(isPresented: $showTutorial) { TutorialView { showTutorial = false } }
+        #endif
         .configCover(isPresented: $showConfig) {
             PlayerConfigSheet(client: client, status: status, peer: networkPeer.peer, peerRole: networkPeer.role,
                               onStartBot: { startBot($0) },

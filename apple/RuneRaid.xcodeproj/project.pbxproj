@@ -252,7 +252,10 @@
 				ENABLE_RESOURCE_ACCESS_PRINTING = NO;
 				ENABLE_RESOURCE_ACCESS_USB = NO;
 				INFOPLIST_FILE = RuneRaidHost/Info.plist;
-				INFOPLIST_KEY_CFBundleDisplayName = "Kinbrava Host";
+				HOST_BUNDLE_NAME = "$(PRODUCT_NAME)";
+				"HOST_BUNDLE_NAME[sdk=macosx*]" = "Kinbrava Server";
+				INFOPLIST_KEY_CFBundleDisplayName = "Kinbrava Mesh Host";
+				"INFOPLIST_KEY_CFBundleDisplayName[sdk=macosx*]" = "$(HOST_BUNDLE_NAME)";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.developer-tools";
 				IPHONEOS_DEPLOYMENT_TARGET = 26.6;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -295,7 +298,10 @@
 				ENABLE_RESOURCE_ACCESS_PRINTING = NO;
 				ENABLE_RESOURCE_ACCESS_USB = NO;
 				INFOPLIST_FILE = RuneRaidHost/Info.plist;
-				INFOPLIST_KEY_CFBundleDisplayName = "Kinbrava Host";
+				HOST_BUNDLE_NAME = "$(PRODUCT_NAME)";
+				"HOST_BUNDLE_NAME[sdk=macosx*]" = "Kinbrava Server";
+				INFOPLIST_KEY_CFBundleDisplayName = "Kinbrava Mesh Host";
+				"INFOPLIST_KEY_CFBundleDisplayName[sdk=macosx*]" = "$(HOST_BUNDLE_NAME)";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.developer-tools";
 				IPHONEOS_DEPLOYMENT_TARGET = 26.6;
 				LD_RUNPATH_SEARCH_PATHS = (

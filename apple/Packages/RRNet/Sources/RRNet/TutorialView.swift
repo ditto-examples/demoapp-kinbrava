@@ -1,9 +1,66 @@
 import SwiftUI
 
-/// Both menus use the same local practice match, even without a connected table.
+/// Measure at the final column width so wrapped text and larger fonts set the
+/// height for every card in the row. A single column keeps its natural heights.
+struct TutorialCardGrid: Layout {
+    var columns: Int? = nil
+    var minimumWidth: CGFloat = 340
+    var spacing: CGFloat = 12
+    var rowSpacing: CGFloat = 10
+
+    private func frames(width: CGFloat, subviews: Subviews) -> [CGRect] {
+        let count = columns ?? max(1, Int((width + spacing) / (minimumWidth + spacing)))
+        let cardWidth = max(0, (width - CGFloat(count - 1) * spacing) / CGFloat(count))
+        let proposal = ProposedViewSize(width: cardWidth, height: nil)
+        var frames: [CGRect] = []
+        var y: CGFloat = 0
+        for start in stride(from: 0, to: subviews.count, by: count) {
+            let row = subviews[start..<min(start + count, subviews.count)]
+            let height = row.map { $0.sizeThatFits(proposal).height }.max() ?? 0
+            for column in 0..<row.count {
+                frames.append(CGRect(x: CGFloat(column) * (cardWidth + spacing), y: y, width: cardWidth, height: height))
+            }
+            y += height + rowSpacing
+        }
+        return frames
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? minimumWidth
+        return CGSize(width: width, height: frames(width: width, subviews: subviews).last?.maxY ?? 0)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for (view, frame) in zip(subviews, frames(width: bounds.width, subviews: subviews)) {
+            view.place(at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY),
+                       anchor: .topLeading, proposal: ProposedViewSize(frame.size))
+        }
+    }
+}
+
+/// Player lessons fill the current presentation, including when opened from the server guide.
 struct TutorialView: View {
-    @Environment(\.dismiss) private var dismiss
-    @State private var page = load("")
+    @Environment(\.dynamicTypeSize) private var textSize
+    private let onClose: () -> Void
+    @State private var page: RuleValue
+    private let server: Bool
+
+    init(server: Bool = false, onClose: @escaping () -> Void) {
+        self.onClose = onClose
+        self.server = server
+        _page = State(initialValue: Self.load(server ? "server/player" : ""))
+    }
+
+    private var backRoute: String? {
+        if let route = page.backRoute.string { return route }
+        if page.backToTutorial.flag || server { return server ? "server/player" : "" }
+        return nil
+    }
+
+    private func goBack() {
+        if let backRoute, backRoute != "server" { page = Self.load(backRoute) }
+        else { onClose() }
+    }
 
     private static func load(_ route: String) -> RuleValue {
         NativeGame.query("tutorial", ["balance": NativeGame.base.raw, "route": route])
@@ -12,61 +69,68 @@ struct TutorialView: View {
     var body: some View {
         VStack(spacing: 10) {
             HStack {
-                BackButton(place: page.backToTutorial.flag ? .tutorial : .menu, escape: true) {
-                    if page.backToTutorial.flag { page = Self.load("") }
-                    else { dismiss() }
-                }
-                .padding(.horizontal, 12)
-                .background { FramePanel("button_frame", pixelScale: 0.32) }
+                BackButton(place: backRoute == nil ? .menu : .tutorial, escape: true, action: goBack)
+                    .padding(.horizontal, 12)
+                    .background { FramePanel("button_frame", pixelScale: 0.32) }
                 Spacer()
                 Text(page.title.text).font(.px(.title2, .bold)).foregroundStyle(Palette.gold)
             }
+            .clearsWindowControls()
             if inPractice { practice } else { guide }
         }
         .padding(inPractice ? 10 : 16)
-        .frame(maxWidth: inPractice ? 960 : 620)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background {
             if inPractice { FightBackground() }
             else { RoomBackdropView(wing: "training_hall").overlay(.black.opacity(0.45)).ignoresSafeArea() }
         }
         .foregroundStyle(Palette.text)
-        #if os(macOS)
-        .frame(width: 560, height: 680)
-        #endif
+        .accessibilityAction(.escape, goBack)
     }
 
     private var guide: some View {
-        ScrollView {
+        let rows = page.rows.list
+        // Class choices and mode tabs precede the deck. Keep each set of controls
+        // together so the first card never lands beside the class or mode picker.
+        let controls = rows.prefix { $0.list.count > 1 }
+        return ScrollView {
             VStack(spacing: 10) {
                 Text(page.prompt.text)
                     .font(.px(.body)).multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 20).padding(.vertical, 14).frame(maxWidth: .infinity)
                     .background { FramePanel("message_frame", pixelScale: 0.38) }
-                ForEach(Array(page.rows.list.enumerated()), id: \.offset) { _, row in
-                    HStack(spacing: 6) {
-                        ForEach(Array(row.list.enumerated()), id: \.offset) { _, item in
-                            if item.effects.optional != nil {
-                                guideCard(item)
-                            } else if item.action.text.isEmpty {
-                                tile(item, columns: 1)
-                            } else {
-                                Button {
-                                    SoundPlayer.shared.cue("ui.tap")
-                                    page = Self.load(item.action.text)
-                                } label: {
-                                    tile(item, columns: row.list.count)
-                                }
-                                .buttonStyle(.plain)
-                                .accessibilityAddTraits(item.focus.flag ? .isSelected : [])
-                            }
+                if let modes = controls.last {
+                    let classes = controls.dropLast().flatMap(\.list)
+                    TutorialCardGrid(minimumWidth: 130, spacing: 8, rowSpacing: 8) {
+                        ForEach(classes, id: \.action.text) { item in
+                            option(item, columns: 2)
+                        }
+                    }
+                    HStack(spacing: 8) {
+                        ForEach(modes.list, id: \.action.text) { item in
+                            option(item, columns: modes.list.count)
+                        }
+                    }
+                }
+                TutorialCardGrid(minimumWidth: textSize.isAccessibilitySize ? 540 : 340, rowSpacing: 12) {
+                    ForEach(rows.dropFirst(controls.count).flatMap(\.list), id: \.art.text) { item in
+                        if item.effects.optional != nil {
+                            guideCard(item)
+                        } else {
+                            option(item, columns: 1)
                         }
                     }
                 }
             }
         }
         .id(page.title.text)
+    }
+
+    private func option(_ item: RuleValue, columns: Int) -> some View {
+        Button { choose(item) } label: { tile(item, columns: columns) }
+            .buttonStyle(.plain)
+            .accessibilityAddTraits(item.focus.flag ? .isSelected : [])
     }
 
     private var inPractice: Bool { page.fight.optional != nil }
@@ -350,7 +414,7 @@ struct TutorialView: View {
             }
         }
         .fixedSize(horizontal: false, vertical: true)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .padding(17)
         .background { FramePanel(item.frame.text, pixelScale: 0.4) }
         .accessibilityElement(children: .combine)
@@ -383,7 +447,7 @@ struct TutorialView: View {
         }
         .padding(.horizontal, hand ? 8 : columns == 1 ? 16 : 12)
         .padding(.vertical, hand ? 12 : 10)
-        .frame(maxWidth: .infinity, minHeight: columns == 3 ? 82 : 52)
+        .frame(maxWidth: .infinity, minHeight: columns == 3 ? 82 : 52, maxHeight: .infinity)
         .background { FramePanel(item.frame.text, pixelScale: card || columns > 1 ? 0.31 : 0.38) }
         .contentShape(Rectangle())
     }
