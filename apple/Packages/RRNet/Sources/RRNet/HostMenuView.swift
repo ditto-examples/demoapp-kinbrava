@@ -43,8 +43,12 @@ public enum HostMenuItem: String, CaseIterable, Sendable {
 }
 
 /// The host app's name on the splash, the menu and the table screen's sidebar.
-enum HostBrand {
-    static let title = "KinBrava Mesh Server"
+public enum HostBrand {
+    #if os(macOS)
+    public static let title = Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String ?? "Kinbrava Server"
+    #else
+    public static let title = "KinBrava Mesh Server"
+    #endif
 }
 
 struct HostMenuView: View {

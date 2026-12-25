@@ -4,7 +4,7 @@ import SwiftUI
 /// the emblem, "Powered by" and the Ditto logo, centred on a navy-to-black glow. It fades in, holds ~2 s, fades out;
 /// a tap skips it. Twin of Android's `LaunchSplash.kt` (same sizes and colours). `RR_SPLASH=0` skips it (test runs).
 public extension View {
-    /// `title` (the host: "KinBrava Mesh Server") replaces the Kinbrava Mesh wordmark with that title in the pixel font.
+    /// The host’s `title` replaces the Kinbrava Mesh wordmark with that title in the pixel font.
     func launchSplash(title: String? = nil) -> some View { modifier(LaunchSplashModifier(title: title)) }
 }
 
