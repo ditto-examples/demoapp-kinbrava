@@ -685,6 +685,15 @@ internal class PlayerNavigation(
                 roster.state.value.characters.find { it.id == draft.id }?.let { "THE BOOK OF ${it.name.uppercase()}" } ?: "A NEW HERO"
             }
             "SETTINGS" -> {
+                // The sheet leaves the menu mounted. Update both the live scene and
+                // the snapshot used on resize, even if the sheet itself hasn't changed.
+                if (overlayReturn == "MENU") {
+                    val menu = menuPage()
+                    if (menu != settingsBackdrop) {
+                        settingsBackdrop = menu
+                        CocosReplayBridge.updateMenuBehindSettings(menu)
+                    }
+                }
                 emit(settingsPage())
                 return
             }
@@ -812,7 +821,7 @@ internal class PlayerNavigation(
     }
 
     fun menuMotionChanged() {
-        if (page == "MENU" && scope != null) publish()
+        if (scope != null && (page == "MENU" || (page == "SETTINGS" && overlayReturn == "MENU"))) publish()
     }
 
     private fun menuPage(): String {

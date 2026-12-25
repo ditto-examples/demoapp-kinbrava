@@ -166,6 +166,11 @@ object CocosReplayBridge {
         (if (matchOverlayJson != null) latestJson else null) ?: navigation?.settingsBackdrop.orEmpty()
 
     @Synchronized
+    internal fun updateMenuBehindSettings(menu: String) {
+        if (liveDriver == null && controller == null) attached?.nativeRenderReplay(menu, true)
+    }
+
+    @Synchronized
     internal fun hasNavigableMatch() = liveDriver != null && navigation != null
 
     @Synchronized

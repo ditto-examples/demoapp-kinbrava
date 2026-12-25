@@ -150,7 +150,14 @@ public struct PlayerView: View {
         // The fight: the charcoal gradient; the Arena (every phase) and the Tournament lobby (in its style): one flat
         // colour (user, 2026-11-23, as Android's ArenaBackgroundColor); every other screen keeps the dark violet.
         .background {
-            if atMenu { MainMenuBackground() } else if arenaMode || tournamentMode { ArenaBackground() } else if fighting { FightBackground() } else { Palette.background.ignoresSafeArea() }
+            if atMenu {
+                #if os(macOS)
+                // The tutorial covers the window. Remove the hidden animation until we return.
+                if !showTutorial { MainMenuBackground() }
+                #else
+                MainMenuBackground()
+                #endif
+            } else if arenaMode || tournamentMode { ArenaBackground() } else if fighting { FightBackground() } else { Palette.background.ignoresSafeArea() }
         }
         .font(.px(.body)) // default for text without its own font
         .onGeometryChange(for: CGSize.self) { $0.size } action: { windowSize = $0 }
