@@ -166,6 +166,11 @@ object CocosReplayBridge {
         (if (matchOverlayJson != null) latestJson else null) ?: navigation?.settingsBackdrop.orEmpty()
 
     @Synchronized
+    internal fun updateMenuBehindSettings(menu: String) {
+        if (liveDriver == null && controller == null) attached?.nativeRenderReplay(menu, true)
+    }
+
+    @Synchronized
     internal fun hasNavigableMatch() = liveDriver != null && navigation != null
 
     @Synchronized
@@ -261,6 +266,9 @@ object CocosReplayBridge {
     @Synchronized
     internal fun animationsOff(): Boolean = animationsOff
 
+    @Synchronized
+    internal fun batteryMode(): Boolean = gameMode == GameModeKind.BATTERY
+
     /** Re-reads "Remove animations" (MainActivity, with Game Mode: on resume and when the window gets focus back). */
     @JvmStatic
     @Synchronized
@@ -269,6 +277,7 @@ object CocosReplayBridge {
         if (animationsOff == off) return
         val wasReduced = isReducedEffects()
         animationsOff = off
+        navigation?.menuMotionChanged()
         val reduced = isReducedEffects()
         Log.i(TAG, "animations off=$animationsOff mode=$gameMode choice=$effectsChoice reduced=$reduced")
         if (wasReduced != reduced) {
@@ -312,6 +321,7 @@ object CocosReplayBridge {
         if (gameMode == next) return
         val wasReduced = isReducedEffects()
         gameMode = next
+        navigation?.menuMotionChanged()
         val reduced = isReducedEffects()
         Log.i(TAG, "game mode=$gameMode choice=$effectsChoice reduced=$reduced")
         if (wasReduced != reduced) {

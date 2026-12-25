@@ -42,6 +42,20 @@ internal sealed partial class DesktopGame
             skipped.RunOneFrame();
             if (skipped.splashVisible || !skipped.buttons.Any(b => b.Name == "RAID W/HOST"))
                 throw new InvalidDataException("RR_SPLASH=0 did not launch directly into the menu");
+            skipped.reducedFx = false;
+            skipped.clock = 1;
+            skipped.Draw(new GameTime());
+            var castle = skipped.castlePixels ?? throw new InvalidDataException("Missing title animation");
+            var first = castle.ToArray();
+            skipped.clock = 2;
+            skipped.Draw(new GameTime());
+            if (castle.SequenceEqual(first) || castle[50 * 432 + 124] != first[50 * 432 + 124])
+                throw new InvalidDataException("Castle stopped or flagpole moved");
+            skipped.reducedFx = true;
+            skipped.clock = 3;
+            var tick = skipped.castleTick;
+            skipped.Draw(new GameTime());
+            if (skipped.castleTick != tick) throw new InvalidDataException("Reduced menu kept drawing frames");
             Console.WriteLine("Cold-launch splash, focus/input isolation, skip, timing and RR_SPLASH=0 passed.");
         }
         finally { folder.Delete(true); }

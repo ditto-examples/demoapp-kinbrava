@@ -224,6 +224,10 @@ Then both platforms pick the body with the same rule (`PlayerView.content`, `Pla
 
 ### Main screen
 
+The castle on the host and player menus animates at 15 frames per second. The clouds move in front of the moon, the pennants ripple, and the stars, embers, torches and gate runes change light. All clients top-align the backdrop so wide screens keep the sky. The controls and launch splash have their own timing.
+
+The shared renderer in `cpp/fx/src/Menu.cpp` takes the original 432 × 576 RGBA image and elapsed seconds. Its cloud masks, flagpoles and light positions match `art/menu/menu.png`. If the painting changes, check those coordinates and the palette against the new artwork. Apple uses `MenuAnimation` and `CastleBackdrop`, Android uses `player::castle` in `PlayerPage.cpp`, and MonoGame uses `DrawCastle`. Reduced graphics or system motion reduction keeps the original image still. Android Auto also pauses the menu in Battery Game Mode, while Standard keeps the animation.
+
 One centred column over the menu backdrop (`MainMenuBackground`: the art `background_menu.png` from `art/menu`, filling the window under a dark scrim; the splash's navy glow when it isn't installed): the Kinbrava Mesh wordmark, the emblem, seven buttons, "DEVICE CODE · #K7Q2" (`DeviceCode`), “Powered by Ditto” and the installed client version and build on the next line. A phone on its side puts the brand on the left and the buttons on the right. Buttons, text and art come from `MainMenu.Item` (each button carries its pixel art from `art/icons`):
 
 | Button | Art | Does |

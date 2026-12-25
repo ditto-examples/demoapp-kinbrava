@@ -88,6 +88,7 @@ struct HostMenuView: View {
         VStack(spacing: 0) {
             Text(HostBrand.title).font(.px(size: 34, .heavy)).foregroundStyle(Palette.gold)
                 .multilineTextAlignment(.center).minimumScaleFactor(0.6)
+                .shadow(color: Color.black.opacity(0.9), radius: 0, y: 3)
             if let art = UIArt.branding("emblem") {
                 // The emblem PNG has ~11% transparent margin top and bottom; pull the neighbours in.
                 Image(decorative: art, scale: 1).resizable().interpolation(.none).scaledToFit()

@@ -344,7 +344,8 @@
 				ENABLE_RESOURCE_ACCESS_PRINTING = NO;
 				ENABLE_RESOURCE_ACCESS_USB = NO;
 				INFOPLIST_FILE = RuneRaidPlayer/Info.plist;
-				INFOPLIST_KEY_CFBundleDisplayName = Kinbrava;
+				INFOPLIST_KEY_CFBundleDisplayName = "Kinbrava Mesh";
+				"INFOPLIST_KEY_CFBundleDisplayName[sdk=macosx*]" = "$(PLAYER_BUNDLE_NAME)";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.role-playing-games";
 				IPHONEOS_DEPLOYMENT_TARGET = 26.6;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -356,6 +357,8 @@
 					"@executable_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 26.6;
+				PLAYER_BUNDLE_NAME = "$(PRODUCT_NAME)";
+				"PLAYER_BUNDLE_NAME[sdk=macosx*]" = Kinbrava;
 				PRODUCT_BUNDLE_IDENTIFIER = com.ditto.runeraid.player;
 				SDKROOT = auto;
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator macosx";
@@ -520,7 +523,8 @@
 				ENABLE_RESOURCE_ACCESS_PRINTING = NO;
 				ENABLE_RESOURCE_ACCESS_USB = NO;
 				INFOPLIST_FILE = RuneRaidPlayer/Info.plist;
-				INFOPLIST_KEY_CFBundleDisplayName = Kinbrava;
+				INFOPLIST_KEY_CFBundleDisplayName = "Kinbrava Mesh";
+				"INFOPLIST_KEY_CFBundleDisplayName[sdk=macosx*]" = "$(PLAYER_BUNDLE_NAME)";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.role-playing-games";
 				IPHONEOS_DEPLOYMENT_TARGET = 26.6;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -532,6 +536,8 @@
 					"@executable_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 26.6;
+				PLAYER_BUNDLE_NAME = "$(PRODUCT_NAME)";
+				"PLAYER_BUNDLE_NAME[sdk=macosx*]" = Kinbrava;
 				PRODUCT_BUNDLE_IDENTIFIER = com.ditto.runeraid.player;
 				SDKROOT = auto;
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator macosx";
