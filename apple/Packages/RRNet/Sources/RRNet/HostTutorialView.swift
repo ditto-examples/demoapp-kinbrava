@@ -33,7 +33,7 @@ struct HostTutorialView: View {
                     }
                     .clearsWindowControls()
                     if layout.topicBar {
-                        LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 3)) {
+                        TutorialCardGrid(columns: 3, spacing: 8, rowSpacing: 8) {
                             ForEach(Self.topics, id: \.action.text) { topic in
                                 TopicButton(item: topic, selected: topic.action.text == current, labelOnly: true, choose: choose)
                             }
@@ -97,7 +97,7 @@ private struct HostTopics: View {
                 Text(prompt).font(.px(.callout)).multilineTextAlignment(.center)
                     .padding(.horizontal, 16).padding(.vertical, 12).frame(maxWidth: .infinity)
                     .background { FramePanel("message_frame", pixelScale: 0.38) }
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: columns), spacing: 10) {
+                TutorialCardGrid(columns: columns, spacing: 10) {
                     ForEach(topics, id: \.action.text) { topic in
                         TopicButton(item: topic, selected: topic.action.text == selected, choose: choose)
                     }
@@ -130,7 +130,7 @@ private struct TopicButton: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .padding(.horizontal, 16).padding(.vertical, 10)
-            .frame(minHeight: labelOnly ? 72 : 64)
+            .frame(minHeight: labelOnly ? 72 : 64, maxHeight: .infinity)
             .background { FramePanel(selected ? "button_frame_on" : item.frame.text, pixelScale: 0.4) }
             .contentShape(Rectangle())
         }
@@ -158,7 +158,7 @@ private struct HostLesson: View {
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 18).padding(.vertical, compact ? 12 : 18).frame(maxWidth: .infinity)
                 .background { FramePanel("message_frame", pixelScale: 0.4) }
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 14, alignment: .top), count: columns), spacing: 10) {
+                TutorialCardGrid(columns: columns, spacing: 14) {
                     ForEach(items, id: \.label.text) { item in
                         if item.action.text.isEmpty {
                             HostInstruction(item: item, compact: compact)
@@ -186,7 +186,7 @@ private struct HostInstruction: View {
             Text(item.detail.text).font(.px(size: compact ? 17 : 19))
         }
         .fixedSize(horizontal: false, vertical: true)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .padding(.horizontal, 18).padding(.vertical, compact ? 13 : 20)
         .background { FramePanel(item.frame.text, pixelScale: 0.4) }
         .accessibilityElement(children: .combine)
